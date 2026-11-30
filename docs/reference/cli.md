@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-11-29
+last_edited: 2026-11-30
 ---
 
 # CLI reference
@@ -1874,7 +1874,7 @@ pass individual values to `--actor`. Quote values containing spaces in a shell.
 ## Projects
 
 ```sh
-kata projects list
+kata projects list [--federation]
 kata projects create <name>
 kata projects show <project>
 kata projects rename <project> <name>
@@ -1885,6 +1885,20 @@ kata projects purge <project> --force --confirm "PURGE <project>" [--reason TEXT
 kata projects detach <alias-identity>
 kata projects rewrite-author [<project>] --from <old-author> --to <new-author>
 ```
+
+`projects list --federation` groups the projects by the immediate upstream
+catalog recorded for them and shows each project's local name and UID, role,
+connection state, last successful sync and, when recorded, upstream project and
+root authority. Projects with no upstream (`standalone and root`), an
+unconfigured, unknown or withheld catalog, or no summary each get their own
+group, so unrelated projects with an unknown catalog are never listed under one
+hub. The view is what this daemon recorded locally, not a live check or a
+global inventory; the footer names the commands for details. The catalog is a
+hub name recorded for bridge-connected or config-managed projects, and it is
+not a workspace alias. `--json` returns the daemon response unchanged and
+`--agent` appends fields (see [agent output](agent-output.md#reads)). The flag
+needs daemon API 0.78.0 or newer and fails with an upgrade error otherwise;
+without it the output is unchanged.
 
 `projects create` creates or returns an active daemon project by name without
 writing workspace files, attaching aliases, or changing `.kata.toml`. Use it for

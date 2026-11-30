@@ -32,6 +32,11 @@ const (
 	apiVersionReadyPrioritySort         = "0.41.0"
 	apiVersionGlobalListFilters         = "0.9.0"
 	apiVersionDeleteReason              = "0.73.0"
+	// apiVersionProjectFederationDiscovery is the first daemon API that
+	// returns include=federation on project listings. Older daemons silently
+	// ignore unknown include tokens, so the opt-in request is version-gated
+	// instead of trusting an absent field.
+	apiVersionProjectFederationDiscovery = "0.78.0"
 	// apiVersionMCPServer is the oldest daemon the native MCP server can
 	// drive: it pins relationship targets with to_project_uid and
 	// expected_project_uids and pages audit rows by event_id.

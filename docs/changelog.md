@@ -9,6 +9,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- See which hub each project belongs to with `kata projects list --federation`, `GET /api/v1/projects?include=federation` and the MCP `kata.projects` tool's `include_federation` option on daemon API 0.78.0 or newer. One request returns every project's locally recorded federation role, connection state, upstream catalog, root authority and last successful sync. The view is local state, not a live check, and the catalog name is owner-only. Default listings are unchanged and the new option refuses to run against an older daemon.
+
 - Read every active project's aliases in one request with `GET /api/v1/projects?include=aliases` (combinable with `stats` and `archived`) on daemon API 0.77.0 or newer. CLI project selection now uses this batch read, removing its per-project `GET /api/v1/projects/{project_id}` loop.
 
 - Declare and resolve typed cron job inputs through a paired CLI or the HTTP API on daemon API 0.76.0 or newer. See [declared inputs](reference/cron.md#declared-inputs).
