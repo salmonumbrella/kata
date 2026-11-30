@@ -5,10 +5,12 @@
   import PlusIcon from '@lucide/svelte/icons/plus'
   import StarIcon from '@lucide/svelte/icons/star'
   import TimerIcon from '@lucide/svelte/icons/timer'
+  import type { CronTab } from '../lib/router'
   import UsersIcon from '@lucide/svelte/icons/users'
   import { ScrollBox, showFlash, Tooltip } from '@kenn-io/kit-ui'
 
   import GroupedSidebarSection from './GroupedSidebarSection.svelte'
+  import CronSidebarGroup from './cron/CronSidebarGroup.svelte'
 
   import type {
     KataTaskMutationResponse,
@@ -29,6 +31,10 @@
     credentialAuditActive?: boolean | undefined
     cronAvailable?: boolean | undefined
     cronActive?: boolean | undefined
+    cronTab?: CronTab | undefined
+    cronCollapsed?: boolean | undefined
+    onToggleCron?: (() => void) | undefined
+    onOpenCronTab?: ((tab: CronTab) => void | Promise<void>) | undefined
     onOpenView: (name: KataTaskViewName) => void | Promise<void>
     onOpenProject: (projectUID: string) => void | Promise<void>
     onCreateProject: (name: string) => Promise<KataTaskMutationResponse>
@@ -47,6 +53,10 @@
     credentialAuditActive = false,
     cronAvailable = false,
     cronActive = false,
+    cronTab = 'jobs',
+    cronCollapsed = false,
+    onToggleCron = () => {},
+    onOpenCronTab = () => {},
     onOpenView,
     onOpenProject,
     onCreateProject,
@@ -180,15 +190,17 @@
         </button>
       {/each}
       {#if cronAvailable}
-        <button
-          type="button"
-          class:active={cronActive}
-          aria-label="Cron"
-          onclick={() => void onOpenCron()}
-        >
-          <span class="nav-icon"><TimerIcon size={14} strokeWidth={1.75} /></span>
-          <span class="nav-label">Cron</span>
-        </button>
+        <div class="cron-mobile-link">
+          <button
+            type="button"
+            class:active={cronActive}
+            aria-label="Cron"
+            onclick={() => void onOpenCron()}
+          >
+            <span class="nav-icon"><TimerIcon size={14} strokeWidth={1.75} /></span>
+            <span class="nav-label">Cron</span>
+          </button>
+        </div>
       {/if}
       {#if credentialAuditAvailable}
         <button
@@ -202,6 +214,15 @@
         </button>
       {/if}
     </nav>
+
+    {#if cronAvailable}
+      <CronSidebarGroup
+        activeTab={cronTab}
+        collapsed={cronCollapsed}
+        onToggle={onToggleCron}
+        onNavigate={(tab) => void onOpenCronTab(tab)}
+      />
+    {/if}
 
     {#each areas as area (area.name)}
       <GroupedSidebarSection
@@ -271,6 +292,10 @@
     min-height: 0;
     border-right: 1px solid var(--border-muted);
     background: var(--bg-primary);
+  }
+
+  .cron-mobile-link {
+    display: none;
   }
 
   .kata-nav {
@@ -372,6 +397,12 @@
     font: inherit;
     font-size: var(--font-size-sm);
     padding: 5px 8px;
+  }
+
+  @media (max-width: 759px) {
+    .cron-mobile-link {
+      display: block;
+    }
   }
 
   .project-create-form input:focus {

@@ -24,6 +24,7 @@
   import type { WebDaemonInfo } from '../lib/daemons/client'
   import {
     defaultCronRoute,
+    withCronTab,
     type CronRoute,
     type KataRoute,
     type ShareableFilters,
@@ -459,6 +460,11 @@
     navigate({ kind: 'kata', view: 'cron', graph: false, filters: emptyShareableFilters(), cron })
   }
 
+  function openCronTab(tab: import('../lib/router').CronTab): void {
+    closeNavigation()
+    openCronRoute(withCronTab(route.cron ?? defaultCronRoute(), tab))
+  }
+
   function openIssue(issueUID: string): void {
     navigate({ kind: 'kata', issueUID, graph: false, filters: emptyShareableFilters() })
   }
@@ -730,6 +736,16 @@
     credentialAuditActive={credentialRoute}
     cronAvailable={!scopedAuthority}
     cronActive={cronRoute}
+    cronTab={route.cron?.tab ?? 'jobs'}
+    cronCollapsed={preferences.collapsedGroups.includes('cron')}
+    onToggleCron={() =>
+      onPreferencesChange({
+        ...preferences,
+        collapsedGroups: preferences.collapsedGroups.includes('cron')
+          ? preferences.collapsedGroups.filter((group) => group !== 'cron')
+          : [...preferences.collapsedGroups, 'cron'],
+      })}
+    onOpenCronTab={openCronTab}
     onOpenCron={openCron}
     onOpenView={openView}
     onOpenProject={openProject}

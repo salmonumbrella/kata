@@ -324,12 +324,14 @@
   </PageHeader>
 
   <div class="cron-controls">
-    <SegmentedControl
-      ariaLabel="Cron records"
-      options={cronTabs.map((tab) => ({ value: tab, label: tabLabels[tab] }))}
-      value={route.tab}
-      onchange={changeTab}
-    />
+    <div class="cron-tabs-mobile">
+      <SegmentedControl
+        ariaLabel="Cron records"
+        options={cronTabs.map((tab) => ({ value: tab, label: tabLabels[tab] }))}
+        value={route.tab}
+        onchange={changeTab}
+      />
+    </div>
     <FilterDropdown
       label="Project"
       badgeCount={route.projectUIDs.length}
@@ -582,6 +584,10 @@
     background: var(--bg-primary);
   }
 
+  .cron-tabs-mobile {
+    display: none;
+  }
+
   .cron-controls,
   .cron-chips,
   .cron-notice,
@@ -710,6 +716,12 @@
     font: inherit;
     text-align: left;
     cursor: pointer;
+  }
+
+  @media (max-width: 759px) {
+    .cron-tabs-mobile {
+      display: block;
+    }
   }
 
   @media (max-width: 640px) {

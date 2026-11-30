@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseRoute, serializeRoute, screenNameForRoute } from './router'
+import { parseRoute, serializeRoute, screenNameForRoute, withCronTab } from './router'
 
 const issueUID = '01HZNQ7VFPK1XGD8R5MABCD4EX'
 
@@ -186,5 +186,25 @@ describe('screen names', () => {
     expect(screenNameForRoute(parseRoute(new URL(`https://daemon.example/kata${query}`)))).toBe(
       screen,
     )
+  })
+})
+
+describe('Cron sidebar navigation', () => {
+  it('changes tabs while preserving project filters and clears stale selection/statuses', () => {
+    const route = {
+      tab: 'runs' as const,
+      projectUIDs: ['01J00000000000000000000002'],
+      statuses: ['failed' as const],
+      selection: {
+        kind: 'run' as const,
+        projectUID: '01J00000000000000000000002',
+        uid: '01J00000000000000000000003',
+      },
+    }
+    expect(withCronTab(route, 'jobs')).toEqual({
+      tab: 'jobs',
+      projectUIDs: route.projectUIDs,
+      statuses: [],
+    })
   })
 })

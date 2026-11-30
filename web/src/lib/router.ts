@@ -141,6 +141,15 @@ export function defaultCronRoute(): CronRoute {
   return { tab: 'jobs', projectUIDs: [], statuses: [] }
 }
 
+/** Change the Cron tab while preserving project filters and clearing stale detail state. */
+export function withCronTab(route: CronRoute, tab: CronTab): CronRoute {
+  return {
+    tab,
+    projectUIDs: [...route.projectUIDs],
+    statuses: tab === 'runs' ? [...route.statuses] : [],
+  }
+}
+
 // A present but malformed Cron parameter makes the whole link a route error,
 // so a damaged link never silently opens a wider view. Absent ones default.
 function parseCronRoute(query: URLSearchParams): CronRoute | undefined {
