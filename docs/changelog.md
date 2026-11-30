@@ -9,6 +9,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Preview native `agent-hook install` and `uninstall` with `--dry-run` before changing hook files.
+
 - Restore `--dry-run` as the canonical spelling for close, move, and hookless
   instruction previews while retaining `--dry` for compatibility. Repeated
   identical values are accepted, while mixed or cross-spelling contradictions

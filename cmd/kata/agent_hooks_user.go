@@ -23,13 +23,28 @@ func contractRegistrationHook(agent agenthook.Agent) agenthook.Hook {
 
 const codexAgentHookTrustNote = "Codex runs new hooks only after you trust them: open Codex and run /hooks."
 
+type agentHookSelection struct {
+	Contract  bool `json:"contract"`
+	Attention bool `json:"attention"`
+}
+type agentHookMutationChange struct {
+	Path   string `json:"path"`
+	Action string `json:"action"`
+}
+
 type agentHookMutation struct {
-	Harness    string   `json:"harness"`
-	ConfigPath string   `json:"config_path"`
-	Changed    bool     `json:"changed"`
-	State      string   `json:"state"`
-	Reason     string   `json:"reason"`
-	Warnings   []string `json:"warnings"`
+	Scope      string                     `json:"scope"`
+	Selected   agentHookSelection         `json:"selected"`
+	Before     agentHookConfigured        `json:"before"`
+	After      agentHookConfigured        `json:"after"`
+	Changes    *[]agentHookMutationChange `json:"changes,omitempty"`
+	API        string                     `json:"api,omitempty"`
+	Harness    string                     `json:"harness"`
+	ConfigPath string                     `json:"config_path"`
+	Changed    bool                       `json:"changed"`
+	State      string                     `json:"state"`
+	Reason     string                     `json:"reason"`
+	Warnings   []string                   `json:"warnings"`
 }
 
 func validateAgentHookConfigFlag(cmd *cobra.Command, config string) error {
@@ -50,28 +65,46 @@ func agentHookUserCompletion(single bool) func(*cobra.Command, []string, string)
 
 func newAgentHooksUninstallCmd() *cobra.Command { return newNativeAgentHooksMutationCmd(true) }
 
-func printAgentHookMutations(cmd *cobra.Command, verb string, results []agentHookMutation) error {
+func printAgentHookMutations(cmd *cobra.Command, verb string, dryRun bool, results []agentHookMutation) error {
 	if currentOutputMode() == outputJSON {
 		return emitJSON(cmd.OutOrStdout(), struct {
 			Action  string              `json:"action"`
+			DryRun  bool                `json:"dry_run"`
 			Results []agentHookMutation `json:"results"`
-		}{verb, results})
+		}{verb, dryRun, results})
 	}
 	if flags.Quiet {
 		return nil
 	}
 	for _, result := range results {
 		if currentOutputMode() == outputAgent {
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "harness=%s config_path=%s state=%s changed=%t reason=%s\n", agentValue(result.Harness), agentValue(result.ConfigPath), result.State, result.Changed, agentValue(result.Reason)); err != nil {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "harness=%s config_path=%s state=%s changed=%t reason=%s dry_run=%t\n", agentValue(result.Harness), agentValue(result.ConfigPath), result.State, result.Changed, agentValue(result.Reason), dryRun); err != nil {
 				return err
 			}
 		} else {
 			state := result.State
+			if dryRun {
+				switch state {
+				case "installed":
+					state = "would install"
+				case "removed":
+					state = "would remove"
+				case "absent":
+					state = "unchanged"
+				}
+			}
 			if result.Reason != "" {
 				state += " (" + result.Reason + ")"
 			}
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s — %s\n", result.Harness, state, textsafe.Line(result.ConfigPath)); err != nil {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s — %s\n", textsafe.Line(result.Harness), textsafe.Line(state), textsafe.Line(result.ConfigPath)); err != nil {
 				return err
+			}
+		}
+		if dryRun && currentOutputMode() == outputAgent && result.Changes != nil {
+			for _, change := range *result.Changes {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "change=%s path=%s\n", change.Action, agentValue(change.Path)); err != nil {
+					return err
+				}
 			}
 		}
 		for _, warning := range result.Warnings {
