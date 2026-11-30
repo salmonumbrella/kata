@@ -455,7 +455,7 @@
 
   function openCron(): void {
     closeNavigation()
-    openCronRoute(defaultCronRoute())
+    openCronRoute(cronRoute ? (route.cron ?? defaultCronRoute()) : defaultCronRoute())
   }
 
   function openCronRoute(cron: CronRoute): void {

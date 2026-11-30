@@ -308,4 +308,9 @@ describe('Cron sidebar authority state', () => {
     renderSidebar({ cronAvailable: true, cronActive: false, cronTab: undefined })
     expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBeNull()
   })
+
+  it('marks the mobile Cron entry as current on the Cron route', () => {
+    renderSidebar({ cronAvailable: true, cronActive: true, cronTab: 'runs' })
+    expect(screen.getByRole('button', { name: 'Cron' }).getAttribute('aria-current')).toBe('page')
+  })
 })

@@ -197,6 +197,7 @@
             type="button"
             class:active={cronActive}
             aria-label="Cron"
+            aria-current={cronActive ? 'page' : undefined}
             onclick={() => void onOpenCron()}
           >
             <span class="nav-icon"><TimerIcon size={14} strokeWidth={1.75} /></span>
