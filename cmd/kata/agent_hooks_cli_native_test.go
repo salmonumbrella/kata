@@ -569,3 +569,37 @@ func TestAgentHookDryRunTextProfileOpenCodeAPI(t *testing.T) {
 		require.Contains(t, out, "api=v2")
 	}
 }
+
+func TestAgentHookDryRunOpenCodePartialRemovalWithoutRegistration(t *testing.T) {
+	home := isolateAgentHookHomes(t)
+	installOpenCodeVersionFixture(t, "printf '2.0.0\\n'")
+	resetFlags(t)
+	_, _, err := executeAgentHook(t, strings.NewReader(""), "agent-hook", "install", "opencode", "--attention", "--executable", os.Args[0])
+	require.NoError(t, err)
+	cfg := filepath.Join(home, ".config", "opencode", "opencode.json")
+	require.NoError(t, os.WriteFile(cfg, []byte("{}\n"), 0600))
+	resetFlags(t)
+	out, _, err := executeAgentHook(t, strings.NewReader(""), "agent-hook", "uninstall", "opencode", "--contract-only", "--dry-run", "--json")
+	require.NoError(t, err)
+	var report struct {
+		Results []agentHookMutation `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &report))
+	require.Len(t, report.Results, 1)
+	require.False(t, report.Results[0].Before.AttentionStart)
+	require.False(t, report.Results[0].After.AttentionStart)
+	resetFlags(t)
+	_, _, err = executeAgentHook(t, strings.NewReader(""), "agent-hook", "uninstall", "opencode", "--contract-only")
+	require.NoError(t, err)
+	resetFlags(t)
+	out, _, err = executeAgentHook(t, strings.NewReader(""), "agent-hook", "status", "opencode", "--json")
+	require.NoError(t, err)
+	var status struct {
+		Harnesses []struct {
+			Configured agentHookConfigured `json:"configured"`
+		} `json:"harnesses"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &status))
+	require.Len(t, status.Harnesses, 1)
+	require.False(t, status.Harnesses[0].Configured.AttentionStart)
+}
