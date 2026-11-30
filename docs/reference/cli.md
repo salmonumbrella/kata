@@ -1182,7 +1182,8 @@ versions, offline closes, and stable retries, see
 `--dry-run` validates the close without changing the issue, reports the close
 event it would record, and skips posting `--comment`, though an empty
 `--comment` is still rejected. The historical `--dry` spelling remains accepted
-as an alias.
+as an alias. The unreleased main CLI uses `--dry-run`; Kata 0.24.0 clients use
+`--dry`.
 
 `-m` is short for `--message`, and `--body` is accepted as an alias, matching
 `kata comment`. Without `--dry-run`, `--comment` posts a separate follow-up comment.

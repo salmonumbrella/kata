@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -43,9 +44,19 @@ type BodySources struct {
 // resolveDryRunFlags accepts the canonical --dry-run spelling and the legacy
 // --dry alias. When both are explicit, only equal values are unambiguous.
 func resolveDryRunFlags(cmd *cobra.Command, canonical, legacy bool) (bool, error) {
-	canonicalSet := cmd.Flags().Changed("dry-run")
-	legacySet := cmd.Flags().Changed("dry")
-	if canonicalSet && legacySet && canonical != legacy {
+	canonicalValues := dryRunFlagValues(cmd, "dry-run", canonical)
+	legacyValues := dryRunFlagValues(cmd, "dry", legacy)
+	canonicalSet := len(canonicalValues) > 0
+	legacySet := len(legacyValues) > 0
+	if !canonicalSet && !legacySet {
+		return false, nil
+	}
+	canonicalMixed := hasMixedDryRunValues(canonicalValues)
+	legacyMixed := hasMixedDryRunValues(legacyValues)
+	if canonicalMixed || legacyMixed {
+		return true, nil
+	}
+	if canonicalSet && legacySet && canonicalValues[0] != legacyValues[0] {
 		return false, &cliError{
 			Message:  "flag conflict: --dry-run and --dry must have the same value when both are set",
 			Kind:     kindUsage,
@@ -53,14 +64,60 @@ func resolveDryRunFlags(cmd *cobra.Command, canonical, legacy bool) (bool, error
 		}
 	}
 	if canonicalSet {
-		return canonical, nil
+		return canonicalValues[0], nil
 	}
-	return legacy, nil
+	return legacyValues[0], nil
+}
+
+type dryRunFlagValue struct {
+	target *bool
+	values []bool
+}
+
+func (v *dryRunFlagValue) Set(raw string) error {
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return err
+	}
+	v.values = append(v.values, value)
+	*v.target = value
+	return nil
+}
+
+func (v *dryRunFlagValue) String() string { return strconv.FormatBool(*v.target) }
+func (v *dryRunFlagValue) Type() string   { return "bool" }
+
+func dryRunFlagValues(cmd *cobra.Command, name string, fallback bool) []bool {
+	flag := cmd.Flags().Lookup(name)
+	if flag == nil {
+		return nil
+	}
+	if value, ok := flag.Value.(*dryRunFlagValue); ok {
+		return value.values
+	}
+	if flag.Changed {
+		return []bool{fallback}
+	}
+	return nil
+}
+
+func hasMixedDryRunValues(values []bool) bool {
+	if len(values) < 2 {
+		return false
+	}
+	for _, value := range values[1:] {
+		if value != values[0] {
+			return true
+		}
+	}
+	return false
 }
 
 func registerDryRunFlags(cmd *cobra.Command, canonical, legacy *bool, description string) {
-	cmd.Flags().BoolVar(canonical, "dry-run", false, description)
-	cmd.Flags().BoolVar(legacy, "dry", false, "compatibility alias for --dry-run")
+	cmd.Flags().Var(&dryRunFlagValue{target: canonical}, "dry-run", description)
+	cmd.Flags().Lookup("dry-run").NoOptDefVal = "true"
+	cmd.Flags().Var(&dryRunFlagValue{target: legacy}, "dry", "compatibility alias for --dry-run")
+	cmd.Flags().Lookup("dry").NoOptDefVal = "true"
 	_ = cmd.Flags().MarkHidden("dry")
 }
 

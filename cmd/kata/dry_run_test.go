@@ -20,12 +20,13 @@ func TestResolveDryRunFlags(t *testing.T) {
 		{name: "equal false", args: []string{"--dry-run=false", "--dry=false"}},
 		{name: "conflict", args: []string{"--dry-run=false", "--dry=true"}, wantErr: true},
 		{name: "conflict reverse", args: []string{"--dry=true", "--dry-run=false"}, wantErr: true},
+		{name: "repeated false cannot override true", args: []string{"--dry-run", "--dry-run=false"}, want: true},
+		{name: "repeated reverse", args: []string{"--dry-run=false", "--dry-run=true", "--dry-run=false"}, want: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := &cobra.Command{}
 			var canonical, legacy bool
-			cmd.Flags().BoolVar(&canonical, "dry-run", false, "")
-			cmd.Flags().BoolVar(&legacy, "dry", false, "")
+			registerDryRunFlags(cmd, &canonical, &legacy, "")
 			require.NoError(t, cmd.ParseFlags(tc.args))
 			got, err := resolveDryRunFlags(cmd, canonical, legacy)
 			if tc.wantErr {

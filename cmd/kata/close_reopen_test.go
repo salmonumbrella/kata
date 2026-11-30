@@ -339,7 +339,7 @@ func TestCloseCmd_DryRunAliasDoesNotMutate(t *testing.T) {
 		"--done",
 		"--message", "Fixed the issue and recorded evidence successfully.",
 		"--commit", "abc1234",
-		"--dry-run")
+		"--dry-run", "--dry-run=false")
 	assert.Contains(t, out, "dry-run")
 
 	show := runCLI(t, env, dir, "show", ref, "--json")
