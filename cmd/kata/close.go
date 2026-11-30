@@ -191,10 +191,8 @@ The close message has a minimum length that depends on the reason:
 		"typed evidence, repeatable: commit:<sha>, pr:<url>, test:<cmd>, "+
 			"reviewed-paths:<path>, external:<account>, no-change-audit:<text>, "+
 			"duplicate-of:<N>, superseded-by:<N>, attachment:<id-or-suffix>")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false,
+	registerDryRunFlags(cmd, &dryRun, &dryRunAlias,
 		"validate without mutating; reports the would-be close event")
-	cmd.Flags().BoolVar(&dryRunAlias, "dry", false, "compatibility alias for --dry-run")
-	_ = cmd.Flags().MarkHidden("dry")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "",
 		"send Idempotency-Key header for safe retry")
 	cmd.Flags().StringVar(&ifMatch, "if-match", "",

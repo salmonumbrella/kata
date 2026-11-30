@@ -357,6 +357,18 @@ func TestAgentInstructionsDryRunAliasDoesNotWrite(t *testing.T) {
 				_, stderr, err := executeAgentHook(t, unreadableHookInput{}, "agent-hook", "instructions", "install", "muse", "--home", home, "--actor", "example-agent")
 				require.NoError(t, err, stderr)
 			}
+			before := map[string][]byte{}
+			if verb == "uninstall" {
+				for _, path := range []string{
+					filepath.Join(home, "AGENTS.md"),
+					filepath.Join(home, "workspace", "skills", "kata", "SKILL.md"),
+					filepath.Join(home, "workspace", "skills", "kata", "POLL.md"),
+				} {
+					data, readErr := os.ReadFile(path) //nolint:gosec // fixture under TempDir.
+					require.NoError(t, readErr)
+					before[path] = data
+				}
+			}
 
 			args := []string{"agent-hook", "instructions", verb, "muse", "--home", home}
 			if verb == "install" {
@@ -368,6 +380,12 @@ func TestAgentInstructionsDryRunAliasDoesNotWrite(t *testing.T) {
 			if verb == "install" {
 				_, statErr := os.Stat(filepath.Join(home, "AGENTS.md"))
 				require.ErrorIs(t, statErr, os.ErrNotExist)
+			} else {
+				for path, want := range before {
+					got, readErr := os.ReadFile(path) //nolint:gosec // fixture under TempDir.
+					require.NoError(t, readErr)
+					require.Equal(t, want, got)
+				}
 			}
 		})
 	}

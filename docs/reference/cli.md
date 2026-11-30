@@ -275,7 +275,9 @@ code 1 when a selected agent needs attention.
 
 ## Agent hook
 
-These commands require Kata 0.19.0 or later.
+These commands require Kata 0.19.0 or later. Kata 0.19.0 uses `--dry` for
+previews; `--dry-run` is available in releases that include this compatibility
+alias.
 
 Kata renamed this command group from `kata agent-hooks` to `kata agent-hook`.
 This is a breaking change, and the plural spelling fails as an unknown command.
@@ -1024,6 +1026,8 @@ names that descendant. A descendant in an archived project fails the move with
 first. A preview validates the current state, and a later move checks it again.
 Because a preview is a move request, it requires the same write authority as a
 real move; read-only tokens and `--insecure-readonly` clients cannot preview.
+The historical `--dry` spelling remains accepted as an alias for this
+single-issue preview.
 
 Subtree moves require daemon API 0.35.0 or newer. Against older daemons,
 `--single` preserves the legacy move request, and `--single --dry-run` requires
@@ -1034,7 +1038,6 @@ request fields.
 
 Two or more refs, or `--refs-from`, move each issue alone, without its
 descendants; a single ref still moves the subtree. Batches reject `--dry-run`.
-The historical `--dry` spelling remains accepted as an alias for single-issue previews.
 
 ```sh
 kata move source#abc4 source#def5 target-project --comment "routed"

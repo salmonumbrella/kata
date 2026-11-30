@@ -53,9 +53,7 @@ assigned in the target project.`,
 			return runMoveBatch(cmd, args, refsFrom)
 		},
 	}
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "validate and preview without mutating")
-	cmd.Flags().BoolVar(&dryRunAlias, "dry", false, "compatibility alias for --dry-run")
-	_ = cmd.Flags().MarkHidden("dry")
+	registerDryRunFlags(cmd, &dryRun, &dryRunAlias, "validate and preview without mutating")
 	cmd.Flags().BoolVar(&single, "single", false, "move only the selected issue")
 	cmd.Flags().StringVar(&refsFrom, "refs-from", "", "read ref or ref<TAB>project per line from a file")
 	addCommentFlag(cmd)

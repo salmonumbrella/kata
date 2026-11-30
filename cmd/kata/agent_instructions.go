@@ -97,9 +97,7 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 		cmd.Flags().StringVar(&actor, "actor", "", "required exact actor or actor/teammate inbox address")
 	}
 	if verb != "status" {
-		cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print proposed contents without writing files or creating directories")
-		cmd.Flags().BoolVar(&dryRunAlias, "dry", false, "compatibility alias for --dry-run")
-		_ = cmd.Flags().MarkHidden("dry")
+		registerDryRunFlags(cmd, &dryRun, &dryRunAlias, "print proposed contents without writing files or creating directories")
 	}
 	return cmd
 }

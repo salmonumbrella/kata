@@ -358,6 +358,8 @@ func TestCloseCmd_DryRunFlagsConflictBeforeResolution(t *testing.T) {
 	assert.Contains(t, stderr, "flag conflict")
 	assert.Contains(t, stderr, "--dry-run")
 	assert.Contains(t, stderr, "--dry")
+	show := runCLI(t, env, dir, "show", ref, "--json")
+	assert.Contains(t, show, `"status":"open"`)
 }
 
 // TestCloseCmd_AlreadyClosedIsIdempotent pins that a second close on an

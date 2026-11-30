@@ -58,6 +58,12 @@ func resolveDryRunFlags(cmd *cobra.Command, canonical, legacy bool) (bool, error
 	return legacy, nil
 }
 
+func registerDryRunFlags(cmd *cobra.Command, canonical, legacy *bool, description string) {
+	cmd.Flags().BoolVar(canonical, "dry-run", false, description)
+	cmd.Flags().BoolVar(legacy, "dry", false, "compatibility alias for --dry-run")
+	_ = cmd.Flags().MarkHidden("dry")
+}
+
 // gitUserFn is a function signature for resolveActor's git fallback so tests
 // can inject a stub instead of touching the real `git config user.name`.
 type gitUserFn func(context.Context) (string, error)

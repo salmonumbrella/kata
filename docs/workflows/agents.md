@@ -33,7 +33,9 @@ guide's [sync explanation](../guide/project-relays.md#what-sync-means-for-your-w
 ## Hookless harnesses
 
 For consumer Muse, you can generate standing instructions, a Kata skill, and a
-recurring poll specification. This support requires Kata 0.19.0 or later.
+recurring poll specification. This support requires Kata 0.19.0 or later. Kata
+0.19.0 uses `--dry`; `--dry-run` is available in releases that include this
+compatibility alias.
 
 ```sh
 kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent --dry-run --json
