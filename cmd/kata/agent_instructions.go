@@ -47,7 +47,7 @@ func newAgentInstructionsCmd() *cobra.Command {
 
 func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 	var home, actor string
-	var dryRun bool
+	var dryRun, dryRunAlias bool
 	cmd := &cobra.Command{
 		Use: verb + " muse", Short: verb + " a hookless instruction bundle (e.g. Muse)",
 		Args: cobra.ExactArgs(1),
@@ -58,6 +58,11 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			var err error
+			dryRun, err = resolveDryRunFlags(cmd, dryRun, dryRunAlias)
+			if err != nil {
+				return err
+			}
 			if args[0] != "muse" {
 				return agentHookUsage("hookless instructions support consumer muse only")
 			}
@@ -92,7 +97,9 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 		cmd.Flags().StringVar(&actor, "actor", "", "required exact actor or actor/teammate inbox address")
 	}
 	if verb != "status" {
-		cmd.Flags().BoolVar(&dryRun, "dry", false, "print proposed contents without writing files or creating directories")
+		cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print proposed contents without writing files or creating directories")
+		cmd.Flags().BoolVar(&dryRunAlias, "dry", false, "compatibility alias for --dry-run")
+		_ = cmd.Flags().MarkHidden("dry")
 	}
 	return cmd
 }

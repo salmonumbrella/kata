@@ -36,7 +36,7 @@ For consumer Muse, you can generate standing instructions, a Kata skill, and a
 recurring poll specification. This support requires Kata 0.19.0 or later.
 
 ```sh
-kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent --dry --json
+kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent --dry-run --json
 kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent
 kata agent-hook instructions status muse --home /path/to/muse-home
 kata agent-hook instructions uninstall muse --home /path/to/muse-home
@@ -45,8 +45,9 @@ kata agent-hook instructions uninstall muse --home /path/to/muse-home
 `--home` is required and points to the Muse home directory. Under that
 directory, the installer manages a block in `AGENTS.md`,
 `workspace/skills/kata/SKILL.md`, and `workspace/skills/kata/POLL.md`, all
-carrying the canonical hook contract. Pass `--dry` to inspect existing files and
+carrying the canonical hook contract. Pass `--dry-run` to inspect existing files and
 print the proposed contents without writing files or creating directories.
+The historical `--dry` spelling remains accepted as an alias.
 
 Installation preserves bytes outside the marked blocks along with existing file
 modes, and reinstalling identical instructions leaves files untouched. Install

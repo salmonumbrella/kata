@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/spf13/cobra"
 	gitcmd "go.kenn.io/kit/git/cmd"
 )
 
@@ -37,6 +38,24 @@ type BodySources struct {
 	File    string
 	FileSet bool
 	Stdin   bool
+}
+
+// resolveDryRunFlags accepts the canonical --dry-run spelling and the legacy
+// --dry alias. When both are explicit, only equal values are unambiguous.
+func resolveDryRunFlags(cmd *cobra.Command, canonical, legacy bool) (bool, error) {
+	canonicalSet := cmd.Flags().Changed("dry-run")
+	legacySet := cmd.Flags().Changed("dry")
+	if canonicalSet && legacySet && canonical != legacy {
+		return false, &cliError{
+			Message:  "flag conflict: --dry-run and --dry must have the same value when both are set",
+			Kind:     kindUsage,
+			ExitCode: ExitUsage,
+		}
+	}
+	if canonicalSet {
+		return canonical, nil
+	}
+	return legacy, nil
 }
 
 // gitUserFn is a function signature for resolveActor's git fallback so tests

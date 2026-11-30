@@ -182,8 +182,9 @@ when the candidate session is unchanged. Retrying from another chat with
 different automatic context conflicts; set `KATA_TRANSCRIPT_SESSION_ID` to the
 original session ID and `KATA_TRANSCRIPT_AGENT` to the original agent. If the
 original close turned attachment on with `KATA_CLOSE_TRANSCRIPT_ENABLED`, set
-it again for the retry. Passing `--dry` validates without writing an event or
-attaching persistent provenance.
+it again for the retry. Passing `--dry-run` validates without writing an event or
+attaching persistent provenance. The historical `--dry` spelling remains accepted
+as an alias.
 
 You can open the session link in the web issue's **Events** history, or
 retrieve provenance with the event API. For example, in a small project:

@@ -21,6 +21,7 @@ func newCloseCmd() *cobra.Command {
 		message        string
 		evidence       []string
 		dryRun         bool
+		dryRunAlias    bool
 		idempotencyKey string
 		ifMatch        string
 
@@ -64,6 +65,11 @@ The close message has a minimum length that depends on the reason:
   kata close abc4 --duplicate-of d4ex -m "Same Safari race as d4ex." --agent`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			var err error
+			dryRun, err = resolveDryRunFlags(cmd, dryRun, dryRunAlias)
+			if err != nil {
+				return err
+			}
 			if cmd.Flags().Changed("idempotency-key") && strings.TrimSpace(idempotencyKey) == "" {
 				return &cliError{
 					Message:  "--idempotency-key must not be blank",
@@ -185,8 +191,10 @@ The close message has a minimum length that depends on the reason:
 		"typed evidence, repeatable: commit:<sha>, pr:<url>, test:<cmd>, "+
 			"reviewed-paths:<path>, external:<account>, no-change-audit:<text>, "+
 			"duplicate-of:<N>, superseded-by:<N>, attachment:<id-or-suffix>")
-	cmd.Flags().BoolVar(&dryRun, "dry", false,
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false,
 		"validate without mutating; reports the would-be close event")
+	cmd.Flags().BoolVar(&dryRunAlias, "dry", false, "compatibility alias for --dry-run")
+	_ = cmd.Flags().MarkHidden("dry")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "",
 		"send Idempotency-Key header for safe retry")
 	cmd.Flags().StringVar(&ifMatch, "if-match", "",

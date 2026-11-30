@@ -102,13 +102,24 @@ func TestMoveCLI_PreviewRejectsRecurrence(t *testing.T) {
 	assert.Contains(t, stderr, "recurrence")
 }
 
-func TestMoveCLI_RejectsDryRunSpelling(t *testing.T) {
+func TestMoveCLI_DryRunAliasPreview(t *testing.T) {
 	env, dir, source, target, issue := setupMoveCLIProjects(t)
-	_, stderr, err := runCLIWithErr(t, env, dir, "--project", source.Name, "move", issue.ShortID, target.Name, "--dry-run")
-	require.Error(t, err)
-	assert.Contains(t, stderr, "unknown flag: --dry-run")
+	out := runCLI(t, env, dir, "--project", source.Name, "move", issue.ShortID, target.Name, "--dry-run")
+	assert.Contains(t, out, "dry-run: would move")
 
 	stored, err := env.DB.IssueByID(t.Context(), issue.ID)
 	require.NoError(t, err)
+	assert.Equal(t, issue, stored)
+}
+
+func TestMoveCLI_DryRunFlagsConflictBeforeResolution(t *testing.T) {
+	env, dir, source, target, issue := setupMoveCLIProjects(t)
+	_, stderr, err := runCLIWithErr(t, env, dir, "--project", source.Name, "move", issue.ShortID, target.Name, "--dry-run=false", "--dry=true")
+	require.Error(t, err)
+	assert.Contains(t, stderr, "flag conflict")
+	assert.Contains(t, stderr, "--dry-run")
+	assert.Contains(t, stderr, "--dry")
+	stored, readErr := env.DB.IssueByID(t.Context(), issue.ID)
+	require.NoError(t, readErr)
 	assert.Equal(t, issue, stored)
 }

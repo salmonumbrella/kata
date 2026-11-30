@@ -1,0 +1,38 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/spf13/cobra"
+	"github.com/stretchr/testify/require"
+)
+
+func TestResolveDryRunFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		want    bool
+		wantErr bool
+	}{
+		{name: "canonical", args: []string{"--dry-run"}, want: true},
+		{name: "legacy", args: []string{"--dry"}, want: true},
+		{name: "equal true", args: []string{"--dry-run=true", "--dry=true"}, want: true},
+		{name: "equal false", args: []string{"--dry-run=false", "--dry=false"}},
+		{name: "conflict", args: []string{"--dry-run=false", "--dry=true"}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := &cobra.Command{}
+			var canonical, legacy bool
+			cmd.Flags().BoolVar(&canonical, "dry-run", false, "")
+			cmd.Flags().BoolVar(&legacy, "dry", false, "")
+			require.NoError(t, cmd.ParseFlags(tc.args))
+			got, err := resolveDryRunFlags(cmd, canonical, legacy)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}

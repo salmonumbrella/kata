@@ -348,7 +348,7 @@ func TestAgentInstructionsJSONOmitsContentsOutsideDryRuns(t *testing.T) {
 	require.Equal(t, privateText, string(data))
 }
 
-func TestAgentInstructionsRejectsDryRunAlias(t *testing.T) {
+func TestAgentInstructionsDryRunAliasDoesNotWrite(t *testing.T) {
 	for _, verb := range []string{"install", "uninstall"} {
 		t.Run(verb, func(t *testing.T) {
 			resetFlags(t)
@@ -362,12 +362,27 @@ func TestAgentInstructionsRejectsDryRunAlias(t *testing.T) {
 			if verb == "install" {
 				args = append(args, "--actor", "example-agent")
 			}
-			_, stderr, err := executeAgentHook(t, unreadableHookInput{}, append(args, "--dry-run")...)
-			require.Error(t, err)
-			require.Contains(t, stderr, "unknown flag: --dry-run")
-			require.Equal(t, ExitUsage, exitCodeForErr(err, runEEntered))
+			out, stderr, err := executeAgentHook(t, unreadableHookInput{}, append(args, "--dry-run")...)
+			require.NoError(t, err, stderr)
+			require.Contains(t, out, "dry_run=true")
+			if verb == "install" {
+				_, statErr := os.Stat(filepath.Join(home, "AGENTS.md"))
+				require.ErrorIs(t, statErr, os.ErrNotExist)
+			}
 		})
 	}
+}
+
+func TestAgentInstructionsDryRunFlagsConflictBeforePlanning(t *testing.T) {
+	resetFlags(t)
+	home := t.TempDir()
+	_, stderr, err := executeAgentHook(t, unreadableHookInput{}, "agent-hook", "instructions", "install", "muse", "--home", home, "--actor", "example-agent", "--dry-run=false", "--dry=true")
+	require.Error(t, err)
+	require.Contains(t, stderr, "flag conflict")
+	require.Contains(t, stderr, "--dry-run")
+	require.Contains(t, stderr, "--dry")
+	_, statErr := os.Stat(filepath.Join(home, "AGENTS.md"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
 }
 
 func TestAgentInstructionsRefusesForeignAndMalformedBeforeWriting(t *testing.T) {
