@@ -1070,6 +1070,15 @@ var storageScenarios = []scenario{
 		run: checkFederationControlLifecycle,
 	},
 	{
+		name: "federation batch sync statuses",
+		methods: []string{
+			"BatchFederationSyncStatuses", "CreateProject", "FederationSyncStatusByProject",
+			"RecordFederationSyncError", "RecordFederationSyncPullSuccess", "RecordFederationSyncPushSuccess",
+			"UpsertFederationBinding",
+		},
+		run: checkFederationBatchSyncStatuses,
+	},
+	{
 		name: "federation binding endpoint rebind",
 		methods: []string{
 			"CreateProject", "FederationBindingByProject", "RebindFederationBinding",

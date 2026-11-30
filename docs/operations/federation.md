@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-11-27
+last_edited: 2026-11-30
 ---
 
 # Federation
@@ -63,6 +63,36 @@ Roles apply to a single project, not an entire daemon.
 | Replay horizon | The event boundary before which a direct spoke needs baseline snapshots instead of ordinary replay. |
 | Lease | An optional reservation for coordinating edits to an existing issue. The API capability and stored events use the name `claim`. |
 | Quarantine | A recorded batch rejection that requires operator recovery. A relay quarantine stops automatic sync for that project. |
+
+## Find which hub a project belongs to
+
+Run `kata projects list --federation` to see every project's role, connection
+state, immediate upstream catalog and last successful sync in one request. The
+equivalents are `GET /api/v1/projects?include=federation` and the MCP
+`kata.projects` tool with `include_federation`. They need daemon API 0.78.0 or
+newer. See the [HTTP API reference](../reference/http-api.md#project-federation-summary)
+for every field.
+
+- The answer is what this daemon recorded locally. It is not a live health
+  check and not a global inventory, and it never contacts an upstream.
+- The catalog name is recorded only for bridge-connected or config-managed
+  projects. A project joined with a raw URL shows an `unconfigured` catalog, and
+  a project whose credential is missing, unreadable or does not match its
+  binding shows `unknown`.
+- Only the daemon owner sees the catalog name and the upstream project name; for
+  everyone else, including database tokens, the owner-local web session and a
+  mounted host controller, they are `withheld`. Owner-only pending setup is
+  likewise invisible to other callers.
+- The immediate upstream differs from the root authority on a relay chain.
+  Legacy native spokes do not record the root authority, so it is omitted rather
+  than guessed.
+- The catalog name is not a workspace alias. Local aliases identify the project
+  in your workspaces; the catalog names the hub it connects to.
+- Projects archived with `include=archived` keep their summary, because archiving
+  does not detach a project.
+
+For one project, use `kata federation status --project <name>`, and on the
+daemon owner `kata federation bridge status --project <name>`.
 
 ## Moving issues between projects
 

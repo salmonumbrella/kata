@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-11-28
+last_edited: 2026-11-30
 ---
 
 # HTTP API schema
@@ -27,6 +27,52 @@ mode forces lexical search. When no provider is configured, the header is
 Call `GET /api/v1/projects/resolve?name=...` to look up a project by its exact
 name. You need read access to that project, and this route does not resolve
 aliases or filesystem paths.
+
+## Project federation summary
+
+`GET /api/v1/projects?include=federation` adds a compact `federation` object to
+every project the request returns, including standalone projects. It combines
+with `stats`, `aliases` and `archived` (for example
+`include=stats,aliases,federation`). An absent `federation` field means the
+summary was not requested, the daemon is older than API `0.78.0`, or the
+credential is issue-scoped. Older daemons silently ignore unknown `include`
+tokens, so check the daemon API version before you rely on the field.
+
+The summary is built only from state this daemon recorded locally. It makes no
+upstream call, so it is not a live health check or a global inventory of the
+federation. `name` and `uid` stay the project's local identity.
+
+| Field | Meaning |
+| --- | --- |
+| `role` | `standalone` (no binding), `root` (this daemon is the hub), `relay` (a negotiated spoke that serves the project onward) or `leaf` (any other spoke). Pausing or revoking a binding does not change its role. |
+| `connection_state` | The recorded state: `unconfigured`, `enabled`, `connected`, `paused`, `enrollment_pending`, `revoked`, `signing_rejected`, `offline` or `unknown`. It is derived from the binding, the recorded sync times and, for owners, credential metadata. It is not reachability. |
+| `upstream` | The immediate upstream of a spoke binding. Omitted for standalone and root projects. It is not necessarily the root. |
+| `upstream.catalog` | The upstream catalog name recorded in the project's credential metadata: `{"status": "known", "name": "..."}`, or a `status` of `unconfigured` (a credential without a catalog name, such as a raw URL enrollment), `unknown` (no matching credential could be read) or `withheld` (the caller may not see credential-derived fields). |
+| `upstream.instance_uid` | The immediate upstream's instance UID. Recorded for negotiated relay bindings only. |
+| `upstream.project_uid` | The upstream project's UID. |
+| `upstream.project_name` | The upstream project's name, only when the daemon recorded one and the caller may see it. |
+| `root_authority_uid` | The root authority's instance UID. For a root project it is this daemon. Omitted when unknown, as for a native spoke binding recorded before relay negotiation. It is never copied from the immediate upstream. |
+| `last_successful_sync_at` | The newest recorded successful sync, or `null` when none is recorded. |
+
+The catalog name is not a workspace alias. `aliases` are the local project's
+workspace and Git identities, while `upstream.catalog` is the name of the hub
+the project connects to. Never compare one with the other.
+
+Topology, the upstream project UID and sync facts follow ordinary project read
+access. The catalog name and the credential-derived upstream project name are
+owner-only: the bootstrap or static-token owner sees them, and every other
+caller, including a database token, the owner-local web session and any request
+governed by a mounted host access controller, gets `withheld`. This is
+deliberately conservative. For the same reason only an owner can see a retained
+pending enrollment, which appears as `enrollment_pending` on an otherwise
+unconfigured project.
+
+The summary never contains URLs, tokens, accounts, helper commands, credential
+paths, error text, enrollment lists, or claim, queue and quarantine counts. A
+credential that cannot be read degrades fields to `unknown` instead of failing
+the request. Archived rows get a summary only with `include=archived`; archiving
+does not detach a project. Use `GET /api/v1/federation/status` and the owner-only
+bridge status route for details.
 
 ## Local embeddings setup
 
@@ -406,6 +452,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.78.0` | `GET /api/v1/projects` accepts `include=federation` to add each project's locally recorded federation role, connection state, upstream and last successful sync. |
 | `0.77.0` | `GET /api/v1/projects` accepts `include=aliases` (combinable with `stats` and `archived`) to return each active project's aliases in one request. |
 | `0.76.0` | Adds `getCronJobInputs` to resolve declared cron inputs and diagnostics. |
 | `0.75.0` | Existing-issue write routes (edit, reopen, assign, unassign, priority, labels, and links) accept an optional `If-Match: "rev-N"` precondition header; priority, label, and link changes (on both endpoints, including initial links on issue creation) advance `issues.revision`. |
