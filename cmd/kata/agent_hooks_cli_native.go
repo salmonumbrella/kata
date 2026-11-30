@@ -250,7 +250,11 @@ func newNativeAgentHooksMutationCmdWithTerminalCheck(remove bool, isTerminal fun
 			combined.ProjectRoot = dir
 		}
 		for _, target := range targets {
-			result := agentHookMutation{Harness: target.capability.Name, Scope: scope, ConfigPath: target.path, State: "unchanged", Warnings: []string{}, Selected: agentHookSelection{Contract: target.capability.Contract, Attention: attention}}
+			result := agentHookMutation{Harness: target.capability.Name, Scope: scope, ConfigPath: target.path, State: "unchanged", Warnings: []string{}, Selected: &agentHookSelection{Contract: target.capability.Contract, Attention: attention}}
+			if dryRun {
+				changes := []agentHookMutationChange{}
+				result.Changes = &changes
+			}
 			if target.skip != "" {
 				result.State = "skipped"
 				result.Reason = target.skip
@@ -311,6 +315,9 @@ func newNativeAgentHooksMutationCmdWithTerminalCheck(remove bool, isTerminal fun
 				if !opts.ManagedAttention {
 					opts.Attention = false
 					result.Reason = "contract configured; attention permission needed: kata agent-hook install muse --managed-attention (user scope)"
+					if dryRun {
+						result.Reason = "would configure contract; attention permission needed: kata agent-hook install muse --managed-attention (user scope)"
+					}
 				}
 				plan, err = planNativeAgentHooks(opts, false)
 			}
@@ -318,8 +325,8 @@ func newNativeAgentHooksMutationCmdWithTerminalCheck(remove bool, isTerminal fun
 				return fmt.Errorf("plan %s (%s) config %q: %w", opts.Agent, scope, target.path, err)
 			}
 			result.ConfigPath = plan.Path
-			result.Before = agentHookConfigured{Contract: plan.CurrentContract, AttentionStart: plan.CurrentAttentionStart, AttentionEnd: plan.CurrentAttentionEnd}
-			result.After = agentHookConfigured{Contract: plan.Contract, AttentionStart: plan.AttentionStart, AttentionEnd: plan.AttentionEnd}
+			result.Before = &agentHookConfigured{Contract: plan.CurrentContract, AttentionStart: plan.CurrentAttentionStart, AttentionEnd: plan.CurrentAttentionEnd}
+			result.After = &agentHookConfigured{Contract: plan.Contract, AttentionStart: plan.AttentionStart, AttentionEnd: plan.AttentionEnd}
 			if dryRun {
 				changes := make([]agentHookMutationChange, 0, len(plan.Changes))
 				for _, change := range plan.Changes {
@@ -337,7 +344,7 @@ func newNativeAgentHooksMutationCmdWithTerminalCheck(remove bool, isTerminal fun
 				if opts.Agent == "opencode" && !remove {
 					result.API = opts.API
 				}
-				if managed && opts.Agent == "muse" {
+				if managed && opts.Agent == "muse" && plan.MusePolicyChanged {
 					result.Warnings = append(result.Warnings, "Would configure the user-wide managed_hooks_env_vars allowlist for every managed hook, including hooks from other tools; it may forward KATA_AUTH_TOKEN and is retained on uninstall.")
 				}
 			}

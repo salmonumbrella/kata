@@ -406,7 +406,11 @@ On unreleased main, pass `--dry-run` to preview install or uninstall without
 writing files or prompting. JSON reports each planned path and action without
 printing config contents. Install previews still run the bounded `opencode
 --version` probe when OpenCode is selected. A preview cannot guarantee later
-writability or protect against subsequent edits. Muse attention previews require
+writability or protect against subsequent edits. JSON output has an `action`, a
+`dry_run` boolean, and `results`. Each preview result has `changes`, an array
+of `{path, action}` objects whose action is `create`, `update`, `remove`, or
+`unchanged`. Paths may include existing files; config contents are never shown.
+Non-preview results omit `changes`. Muse attention previews require
 `--managed-attention` to include its user-wide forwarding policy change.
 
 User scope is the default; pass `--local` or `--scope project` to target the

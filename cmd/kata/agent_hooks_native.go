@@ -39,6 +39,7 @@ type nativeAgentHookPlan struct {
 	CurrentContract, CurrentAttentionStart, CurrentAttentionEnd bool
 	CurrentOwnedContract, CurrentOwnedAttention                 bool
 	CurrentAPI                                                  string
+	MusePolicyChanged                                           bool
 	Warnings                                                    []string
 }
 

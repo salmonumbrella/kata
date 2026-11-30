@@ -33,10 +33,10 @@ type agentHookMutationChange struct {
 }
 
 type agentHookMutation struct {
-	Scope      string                     `json:"scope"`
-	Selected   agentHookSelection         `json:"selected"`
-	Before     agentHookConfigured        `json:"before"`
-	After      agentHookConfigured        `json:"after"`
+	Scope      string                     `json:"scope,omitempty"`
+	Selected   *agentHookSelection        `json:"selected,omitempty"`
+	Before     *agentHookConfigured       `json:"before,omitempty"`
+	After      *agentHookConfigured       `json:"after,omitempty"`
 	Changes    *[]agentHookMutationChange `json:"changes,omitempty"`
 	API        string                     `json:"api,omitempty"`
 	Harness    string                     `json:"harness"`
@@ -98,6 +98,13 @@ func printAgentHookMutations(cmd *cobra.Command, verb string, dryRun bool, resul
 			}
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s — %s\n", textsafe.Line(result.Harness), textsafe.Line(state), textsafe.Line(result.ConfigPath)); err != nil {
 				return err
+			}
+		}
+		if dryRun && currentOutputMode() != outputAgent && result.Changes != nil {
+			for _, change := range *result.Changes {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  %s %s\n", textsafe.Line(change.Action), textsafe.Line(change.Path)); err != nil {
+					return err
+				}
 			}
 		}
 		if dryRun && currentOutputMode() == outputAgent && result.Changes != nil {

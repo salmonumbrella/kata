@@ -447,6 +447,8 @@ func TestAgentHookDryRunMuseConsent(t *testing.T) {
 	require.Empty(t, diagnostic)
 	require.Contains(t, out, "managed_hooks_env_vars")
 	require.Contains(t, out, "KATA_AUTH_TOKEN")
+	require.Contains(t, out, "create "+filepath.Join(home, ".config", "muse", "settings.json"))
+	require.Contains(t, out, "create "+filepath.Join(home, ".config", "muse", "kata-managed-hooks.json"))
 	_, err = os.Stat(filepath.Join(home, ".config", "muse"))
 	require.True(t, os.IsNotExist(err))
 }
@@ -501,4 +503,30 @@ func TestAgentHookDryRunOutputModes(t *testing.T) {
 			require.Contains(t, out, "would install")
 		}
 	}
+}
+
+func TestAgentHookDryRunHumanListsFileActions(t *testing.T) {
+	isolateAgentHookHomes(t)
+	dir := t.TempDir()
+	resetFlags(t)
+	out, _, err := executeAgentHook(t, strings.NewReader(""), "agent-hook", "install", "codex", "--local", "--workspace", dir, "--dry-run")
+	require.NoError(t, err)
+	require.Contains(t, out, "create "+filepath.Join(dir, ".codex", "hooks.json"))
+}
+
+func TestAgentHookDryRunMuseWarningOnlyForPolicyChange(t *testing.T) {
+	isolateAgentHookHomes(t)
+	_, _, err := runMuseSetup(t, false, unreadableHookInput{}, "muse", "--managed-attention", "--executable", os.Args[0])
+	require.NoError(t, err)
+	out, _, err := runMuseSetup(t, false, unreadableHookInput{}, "muse", "--managed-attention", "--dry-run", "--executable", os.Args[0])
+	require.NoError(t, err)
+	require.NotContains(t, out, "Would configure the user-wide")
+}
+
+func TestAgentHookDryRunMusePartialIsProspective(t *testing.T) {
+	isolateAgentHookHomes(t)
+	out, _, err := runMuseSetup(t, true, unreadableHookInput{}, "muse", "--dry-run", "--executable", os.Args[0])
+	require.NoError(t, err)
+	require.Contains(t, out, "would configure contract")
+	require.NotContains(t, out, "contract configured;")
 }
