@@ -297,3 +297,15 @@ function project(overrides: Partial<KataProjectSummary>): KataProjectSummary {
     ...overrides,
   }
 }
+
+describe('Cron sidebar authority state', () => {
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('does not mark Jobs active outside the Cron route', () => {
+    renderSidebar({ cronAvailable: true, cronActive: false, cronTab: undefined })
+    expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBeNull()
+  })
+})

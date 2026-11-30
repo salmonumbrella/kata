@@ -748,7 +748,7 @@
     credentialAuditActive={credentialRoute}
     cronAvailable={!scopedAuthority}
     cronActive={cronRoute}
-    cronTab={route.cron?.tab ?? 'jobs'}
+    cronTab={cronRoute ? (route.cron?.tab ?? 'jobs') : undefined}
     cronCollapsed={preferences.collapsedGroups.includes('cron')}
     onToggleCron={() =>
       onPreferencesChange({

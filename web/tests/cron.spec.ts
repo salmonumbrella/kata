@@ -122,7 +122,7 @@ test('browses real cron jobs, runs and workflows across projects and daemons', a
 
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 1440, height: 960 })
-  await page.getByRole('button', { name: 'Cron', exact: true }).click()
+  await page.getByRole('link', { name: 'Jobs', exact: true }).click()
   await expect(page).toHaveURL(/\?view=cron$/)
   await expect(page.getByRole('heading', { name: 'Cron', exact: true })).toBeVisible()
   const jobs = page.getByRole('table', { name: 'Cron jobs' })
@@ -194,7 +194,7 @@ test('browses real cron jobs, runs and workflows across projects and daemons', a
   await page.getByRole('button', { name: 'Switch Kata daemon: example-local' }).click()
   await page.getByRole('menuitemradio', { name: /example-remote/ }).click()
   await expect(page.getByRole('button', { name: /Remote daemon task/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Cron', exact: true }).click()
+  await page.getByRole('link', { name: 'Jobs', exact: true }).click()
   await expect(page.getByText('No cron jobs yet')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Daily summary', exact: true })).toHaveCount(0)
   await capture(page, testInfo, 'cron-desktop-remote-empty')

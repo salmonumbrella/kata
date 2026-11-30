@@ -54,7 +54,7 @@
     credentialAuditActive = false,
     cronAvailable = false,
     cronActive = false,
-    cronTab = 'jobs',
+    cronTab = undefined,
     cronCollapsed = false,
     onToggleCron = () => {},
     onOpenCronTab = () => {},
