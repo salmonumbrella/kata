@@ -123,3 +123,13 @@ func TestMoveCLI_DryRunFlagsConflictBeforeResolution(t *testing.T) {
 	require.NoError(t, readErr)
 	assert.Equal(t, issue, stored)
 }
+
+func TestMoveCLI_DryRunSingleAndBatchValidation(t *testing.T) {
+	env, dir, source, target, issue := setupMoveCLIProjects(t)
+	preview := runCLI(t, env, dir, "--project", source.Name, "move", issue.ShortID, target.Name, "--single", "--dry-run")
+	assert.Contains(t, preview, "dry-run: would move")
+
+	_, stderr, err := runCLIWithErr(t, env, dir, "--project", source.Name, "move", issue.ShortID, issue.ShortID, target.Name, "--dry-run")
+	require.Error(t, err)
+	assert.Contains(t, stderr, "--dry-run accepts one issue ref and a target project")
+}

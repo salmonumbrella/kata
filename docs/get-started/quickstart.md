@@ -148,11 +148,12 @@ Consumer Muse can use a standing instruction block, a skill, and a recurring
 poll specification. Preview the bundle before installing it:
 
 ```sh
-kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent --dry-run --json
+kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent --dry --json
 ```
 
 This setup relies on instruction-following and has no native attention hooks.
-The historical `--dry` spelling remains accepted as an alias.
+Kata 0.19.0 uses `--dry`; Kata 0.25.0 and later also accept canonical
+`--dry-run`.
 Choose authentication explicitly and create the task in Muse. Follow
 [Hookless harnesses](../workflows/agents.md#hookless-harnesses) for
 installation and both authentication options.

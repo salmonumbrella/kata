@@ -19,6 +19,7 @@ func TestResolveDryRunFlags(t *testing.T) {
 		{name: "equal true", args: []string{"--dry-run=true", "--dry=true"}, want: true},
 		{name: "equal false", args: []string{"--dry-run=false", "--dry=false"}},
 		{name: "conflict", args: []string{"--dry-run=false", "--dry=true"}, wantErr: true},
+		{name: "conflict reverse", args: []string{"--dry=true", "--dry-run=false"}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := &cobra.Command{}
