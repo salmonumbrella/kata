@@ -74,6 +74,9 @@ kata move intake-project#abc4 repository-project --dry-run
 kata move intake-project#abc4 repository-project
 ```
 
+These examples describe the unreleased main CLI. Kata 0.24.0 clients use
+`--dry` for the preview.
+
 Both projects must have active federation bindings. On a spoke, both must use
 that hub's HTTP(S) origin, use the same federation actor, and have push enabled
 for a local move. Relay-connected projects are unsupported, including hubs with
@@ -81,7 +84,6 @@ active downstream relays. Running with `--dry-run` checks the whole tree without
 changing issues, claims, or cursors. To move only the selected issue, pass
 `--single`. For per-issue restrictions, see the
 [CLI reference](../reference/cli.md).
-The historical `--dry` spelling remains accepted as an alias.
 
 To author a federated move, a spoke must join both projects. When a direct
 spoke pulls move history for a counterpart project that is missing on the

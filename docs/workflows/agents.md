@@ -33,11 +33,12 @@ guide's [sync explanation](../guide/project-relays.md#what-sync-means-for-your-w
 ## Hookless harnesses
 
 For consumer Muse, you can generate standing instructions, a Kata skill, and a
-recurring poll specification. This support requires Kata 0.19.0 or later. Kata
-0.19.0 uses `--dry`; Kata 0.25.0 and later also accept canonical `--dry-run`.
+recurring poll specification. This support requires Kata 0.19.0 or later. These
+instructions describe the unreleased main CLI, where `--dry-run` is canonical.
+Kata 0.24.0 clients use the compatibility spelling `--dry`.
 
 ```sh
-kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent --dry --json
+kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent --dry-run --json
 kata agent-hook instructions install muse --home /path/to/muse-home --actor example-agent
 kata agent-hook instructions status muse --home /path/to/muse-home
 kata agent-hook instructions uninstall muse --home /path/to/muse-home
@@ -46,9 +47,9 @@ kata agent-hook instructions uninstall muse --home /path/to/muse-home
 `--home` is required and points to the Muse home directory. Under that
 directory, the installer manages a block in `AGENTS.md`,
 `workspace/skills/kata/SKILL.md`, and `workspace/skills/kata/POLL.md`, all
-carrying the canonical hook contract. Pass `--dry` on Kata 0.19.0 to inspect
-existing files and print the proposed contents without writing files or creating
-directories. Kata 0.25.0 and later also accept canonical `--dry-run`.
+carrying the canonical hook contract. Pass `--dry-run` on the unreleased main
+CLI to inspect existing files and print the proposed contents without writing
+files or creating directories. Kata 0.24.0 clients use `--dry`.
 
 Installation preserves bytes outside the marked blocks along with existing file
 modes, and reinstalling identical instructions leaves files untouched. Install

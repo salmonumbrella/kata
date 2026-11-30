@@ -275,8 +275,9 @@ code 1 when a selected agent needs attention.
 
 ## Agent hook
 
-These commands require Kata 0.19.0 or later. Kata 0.19.0 uses `--dry` for
-previews; Kata 0.25.0 and later also accept canonical `--dry-run`.
+These commands require Kata 0.19.0 or later. The unreleased main CLI uses
+canonical `--dry-run`; Kata 0.24.0 clients use the compatibility spelling
+`--dry`.
 
 Kata renamed this command group from `kata agent-hooks` to `kata agent-hook`.
 This is a breaking change, and the plural spelling fails as an unknown command.
@@ -308,14 +309,14 @@ These commands are coding-agent hooks. Daemon event hooks configured in
 ### Hookless instructions
 
 `kata agent-hook instructions install muse --home <path> --actor <actor>
-[--dry]` generates consumer Muse's instruction block, skill, and scheduled poll
+[--dry-run]` generates consumer Muse's instruction block, skill, and scheduled poll
 specification. Both `--home` and `--actor` are required, and `--actor` may name
-an exact `actor/teammate` inbox address. If you pass `--dry --json`, the response
+an exact `actor/teammate` inbox address. If you pass `--dry-run --json`, the response
 includes the exact proposed file contents without creating any files or
 directories. The install response lists each artifact path and whether it would
-change. The historical `--dry` spelling remains accepted as an alias.
+change. Kata 0.24.0 clients use the compatibility spelling `--dry`.
 
-`instructions uninstall muse --home <path> [--dry]` removes only managed blocks,
+`instructions uninstall muse --home <path> [--dry-run]` removes only managed blocks,
 and `instructions status muse --home <path>` reads files without contacting a
 daemon. All three commands support human, `--agent`, and `--json` output.
 `native_attention` is always false, and the presence of these files does not
@@ -992,7 +993,7 @@ peers.
 Move between projects:
 
 ```sh
-kata move <issue-ref> <project> [--single] [--dry] [--comment TEXT]
+kata move <issue-ref> <project> [--single] [--dry-run] [--comment TEXT]
 ```
 
 `kata move` moves the issue and all active descendants in one transaction,
@@ -1025,8 +1026,7 @@ names that descendant. A descendant in an archived project fails the move with
 first. A preview validates the current state, and a later move checks it again.
 Because a preview is a move request, it requires the same write authority as a
 real move; read-only tokens and `--insecure-readonly` clients cannot preview.
-The historical `--dry` spelling remains accepted as an alias for this
-single-issue preview.
+The unreleased main CLI uses `--dry-run`; Kata 0.24.0 clients use `--dry`.
 
 Subtree moves require daemon API 0.35.0 or newer. Against older daemons,
 `--single` preserves the legacy move request, and `--single --dry-run` requires
@@ -1161,7 +1161,7 @@ kata close <ref> --done --message <text> \
   [--evidence <type:value>] \
   [--idempotency-key <key>] \
   [--if-match <revision>] \
-  [--dry]
+  [--dry-run]
 ```
 
 `kata close` removes the issue's `needs-review` label; reopening does not restore it.
