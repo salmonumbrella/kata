@@ -190,6 +190,20 @@ describe('screen names', () => {
 })
 
 describe('Cron sidebar navigation', () => {
+  it('preserves selection when the sidebar revisits the current tab', () => {
+    const route = {
+      tab: 'runs' as const,
+      projectUIDs: ['01J00000000000000000000002'],
+      statuses: ['failed' as const],
+      selection: {
+        kind: 'run' as const,
+        projectUID: '01J00000000000000000000002',
+        uid: '01J00000000000000000000003',
+      },
+    }
+    expect(withCronTab(route, 'runs')).toEqual(route)
+  })
+
   it('changes tabs while preserving project filters and clears stale selection/statuses', () => {
     const route = {
       tab: 'runs' as const,

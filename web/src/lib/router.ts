@@ -143,6 +143,14 @@ export function defaultCronRoute(): CronRoute {
 
 /** Change the Cron tab while preserving project filters and clearing stale detail state. */
 export function withCronTab(route: CronRoute, tab: CronTab): CronRoute {
+  if (route.tab === tab) {
+    return {
+      ...route,
+      projectUIDs: [...route.projectUIDs],
+      statuses: [...route.statuses],
+      ...(route.selection ? { selection: { ...route.selection } } : {}),
+    }
+  }
   return {
     tab,
     projectUIDs: [...route.projectUIDs],
