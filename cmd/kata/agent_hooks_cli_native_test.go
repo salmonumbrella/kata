@@ -530,3 +530,42 @@ func TestAgentHookDryRunMusePartialIsProspective(t *testing.T) {
 	require.Contains(t, out, "would configure contract")
 	require.NotContains(t, out, "contract configured;")
 }
+
+func TestAgentHookDryRunTextProfile(t *testing.T) {
+	isolateAgentHookHomes(t)
+	dir := t.TempDir()
+	for _, mode := range []string{"human", "agent"} {
+		for _, attention := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/attention=%t", mode, attention), func(t *testing.T) {
+				resetFlags(t)
+				args := []string{"agent-hook", "install", "codex", "--local", "--workspace", dir, "--dry-run"}
+				if mode == "agent" {
+					args = append(args, "--agent")
+				}
+				if !attention {
+					args = append(args, "--contract-only")
+				}
+				out, _, err := executeAgentHook(t, strings.NewReader(""), args...)
+				require.NoError(t, err)
+				for _, expected := range []string{"scope=project", "selected_contract=true", fmt.Sprintf("selected_attention=%t", attention), "before_contract=false", "before_attention_start=false", "before_attention_end=false", "after_contract=true", fmt.Sprintf("after_attention_start=%t", attention), fmt.Sprintf("after_attention_end=%t", attention)} {
+					require.Contains(t, out, expected)
+				}
+			})
+		}
+	}
+}
+
+func TestAgentHookDryRunTextProfileOpenCodeAPI(t *testing.T) {
+	isolateAgentHookHomes(t)
+	installOpenCodeVersionFixture(t, "printf '2.0.0\\n'")
+	for _, mode := range []string{"human", "agent"} {
+		resetFlags(t)
+		args := []string{"agent-hook", "install", "opencode", "--dry-run", "--executable", os.Args[0]}
+		if mode == "agent" {
+			args = append(args, "--agent")
+		}
+		out, _, err := executeAgentHook(t, strings.NewReader(""), args...)
+		require.NoError(t, err)
+		require.Contains(t, out, "api=v2")
+	}
+}

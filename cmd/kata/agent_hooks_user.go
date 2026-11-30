@@ -100,6 +100,28 @@ func printAgentHookMutations(cmd *cobra.Command, verb string, dryRun bool, resul
 				return err
 			}
 		}
+		if dryRun && result.Selected != nil {
+			prefix := "  "
+			if currentOutputMode() == outputAgent {
+				prefix = ""
+			}
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%sscope=%s selected_contract=%t selected_attention=%t", prefix, agentValue(result.Scope), result.Selected.Contract, result.Selected.Attention); err != nil {
+				return err
+			}
+			if result.API != "" {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), " api=%s", agentValue(result.API)); err != nil {
+					return err
+				}
+			}
+			if _, err := fmt.Fprintln(cmd.OutOrStdout()); err != nil {
+				return err
+			}
+			if result.Before != nil && result.After != nil {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%sbefore_contract=%t before_attention_start=%t before_attention_end=%t after_contract=%t after_attention_start=%t after_attention_end=%t\n", prefix, result.Before.Contract, result.Before.AttentionStart, result.Before.AttentionEnd, result.After.Contract, result.After.AttentionStart, result.After.AttentionEnd); err != nil {
+					return err
+				}
+			}
+		}
 		if dryRun && currentOutputMode() != outputAgent && result.Changes != nil {
 			for _, change := range *result.Changes {
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  %s %s\n", textsafe.Line(change.Action), textsafe.Line(change.Path)); err != nil {

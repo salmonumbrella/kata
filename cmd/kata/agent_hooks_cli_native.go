@@ -341,8 +341,11 @@ func newNativeAgentHooksMutationCmdWithTerminalCheck(remove bool, isTerminal fun
 					changes = append(changes, agentHookMutationChange{Path: change.Path, Action: action})
 				}
 				result.Changes = &changes
-				if opts.Agent == "opencode" && !remove {
+				if opts.Agent == "opencode" {
 					result.API = opts.API
+					if remove {
+						result.API = plan.CurrentAPI
+					}
 				}
 				if managed && opts.Agent == "muse" && plan.MusePolicyChanged {
 					result.Warnings = append(result.Warnings, "Would configure the user-wide managed_hooks_env_vars allowlist for every managed hook, including hooks from other tools; it may forward KATA_AUTH_TOKEN and is retained on uninstall.")
