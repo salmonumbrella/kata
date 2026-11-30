@@ -374,7 +374,7 @@ func TestAgentInstructionsDryRunAliasDoesNotWrite(t *testing.T) {
 			if verb == "install" {
 				args = append(args, "--actor", "example-agent")
 			}
-			out, stderr, err := executeAgentHook(t, unreadableHookInput{}, append(args, "--dry-run", "--dry-run=false")...)
+			out, stderr, err := executeAgentHook(t, unreadableHookInput{}, append(args, "--dry-run", "--dry-run=true")...)
 			require.NoError(t, err, stderr)
 			require.Contains(t, out, "dry_run=true")
 			if verb == "install" {

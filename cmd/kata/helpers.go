@@ -53,20 +53,23 @@ func resolveDryRunFlags(cmd *cobra.Command, canonical, legacy bool) (bool, error
 	}
 	canonicalMixed := hasMixedDryRunValues(canonicalValues)
 	legacyMixed := hasMixedDryRunValues(legacyValues)
-	if canonicalMixed || legacyMixed {
-		return true, nil
+	if canonicalMixed {
+		return false, dryRunFlagConflict("--dry-run values must agree when repeated")
+	}
+	if legacyMixed {
+		return false, dryRunFlagConflict("--dry values must agree when repeated")
 	}
 	if canonicalSet && legacySet && canonicalValues[0] != legacyValues[0] {
-		return false, &cliError{
-			Message:  "flag conflict: --dry-run and --dry must have the same value when both are set",
-			Kind:     kindUsage,
-			ExitCode: ExitUsage,
-		}
+		return false, dryRunFlagConflict("--dry-run and --dry must have the same value when both are set")
 	}
 	if canonicalSet {
 		return canonicalValues[0], nil
 	}
 	return legacyValues[0], nil
+}
+
+func dryRunFlagConflict(message string) error {
+	return &cliError{Message: "flag conflict: " + message, Kind: kindUsage, ExitCode: ExitUsage}
 }
 
 type dryRunFlagValue struct {

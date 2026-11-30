@@ -104,7 +104,7 @@ func TestMoveCLI_PreviewRejectsRecurrence(t *testing.T) {
 
 func TestMoveCLI_DryRunAliasPreview(t *testing.T) {
 	env, dir, source, target, issue := setupMoveCLIProjects(t)
-	out := runCLI(t, env, dir, "--project", source.Name, "move", issue.ShortID, target.Name, "--dry-run", "--dry-run=false")
+	out := runCLI(t, env, dir, "--project", source.Name, "move", issue.ShortID, target.Name, "--dry-run", "--dry-run=true")
 	assert.Contains(t, out, "dry-run: would move")
 
 	stored, err := env.DB.IssueByID(t.Context(), issue.ID)

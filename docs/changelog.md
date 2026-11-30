@@ -10,9 +10,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 ## Unreleased
 
 - Restore `--dry-run` as the canonical spelling for close, move, and hookless
-  instruction previews while retaining `--dry` for compatibility. Both
-  spellings produce the same preview, while contradictory explicit values fail
-  before work begins.
+  instruction previews while retaining `--dry` for compatibility. Repeated
+  identical values are accepted, while mixed or cross-spelling contradictions
+  fail before work begins.
 
 - Read every active project's aliases in one request with `GET /api/v1/projects?include=aliases` (combinable with `stats` and `archived`) on daemon API 0.77.0 or newer. CLI project selection now uses this batch read, removing its per-project `GET /api/v1/projects/{project_id}` loop.
 

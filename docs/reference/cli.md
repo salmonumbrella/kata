@@ -314,7 +314,9 @@ specification. Both `--home` and `--actor` are required, and `--actor` may name
 an exact `actor/teammate` inbox address. If you pass `--dry-run --json`, the response
 includes the exact proposed file contents without creating any files or
 directories. The install response lists each artifact path and whether it would
-change. Kata 0.24.0 clients use the compatibility spelling `--dry`.
+change. Kata 0.24.0 clients use the compatibility spelling `--dry`. Repeating
+either spelling with mixed values, or supplying contradictory values across
+the spellings, returns a usage error before planning starts.
 
 `instructions uninstall muse --home <path> [--dry-run]` removes only managed blocks,
 and `instructions status muse --home <path>` reads files without contacting a
