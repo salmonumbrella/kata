@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-11-28
+last_edited: 2026-11-30
 ---
 
 # Model Context Protocol server
@@ -425,7 +425,16 @@ absent, including through empty pages. Pass a request's `from_address` to `kata 
 hold, and lease along with the actor the server writes as. `kata.unassign`
 accepts `expected_owner` so a handoff clears ownership only while that actor
 still holds the issue. `kata.project_show` returns one project's metadata and
-workspace aliases.
+workspace aliases. `kata.projects` accepts `include_federation: true` to add a
+typed `federation` summary to each returned project (role, connection state,
+upstream catalog and project, root authority and last successful sync) and a
+`federation_view` note. The summary is what this daemon recorded locally, not a
+live health check or a global inventory; use `kata.federation_status` and
+`kata.federation_bridge_status` for details. The option needs daemon API 0.78.0
+or newer and fails with an upgrade error otherwise, and a default
+`kata.projects` call is unchanged and works against older daemons. Results stay
+inside the startup scope. A catalog name appears only for the daemon owner and
+is otherwise `withheld`; it is distinct from the project's workspace aliases.
 
 `kata.search_docs` and `kata.read_doc` search and read the user documentation
 bundled into the `kata` binary, covering the overview, getting-started, guide,

@@ -14,9 +14,19 @@ import (
 
 // ProjectsInput selects project records in the startup scope.
 type ProjectsInput struct {
-	Project         string `json:"project,omitempty"`
-	IncludeArchived bool   `json:"include_archived,omitempty"`
+	Project           string `json:"project,omitempty"`
+	IncludeArchived   bool   `json:"include_archived,omitempty"`
+	IncludeFederation bool   `json:"include_federation,omitempty" jsonschema:"Add each project's locally recorded federation role, state and upstream; needs daemon API 0.78.0+"`
 }
+
+// projectFederationAPIVersion is the first daemon API that accepts
+// include=federation. Older daemons silently ignore unknown include tokens, so
+// the opt-in is version-gated instead of trusting an empty response.
+const projectFederationAPIVersion = "0.78.0"
+
+// projectFederationViewNote qualifies the federation fields: they are one
+// daemon's recorded state, not a live probe or an inventory of the federation.
+const projectFederationViewNote = "Locally recorded by this daemon; not a live health check or global inventory. Details: kata.federation_status, kata.federation_bridge_status."
 
 // ProjectSummary is the compact MCP project representation.
 type ProjectSummary struct {
@@ -28,11 +38,16 @@ type ProjectSummary struct {
 	Archived  bool           `json:"archived"`
 	CreatedAt string         `json:"created_at"`
 	DeletedAt string         `json:"deleted_at,omitempty"`
+	// Federation is the daemon's locally recorded federation summary. It is
+	// present only when kata.projects was called with include_federation.
+	Federation *generated.ProjectFederationSummaryOut `json:"federation,omitempty"`
 }
 
 // ProjectsOutput contains project summaries.
 type ProjectsOutput struct {
 	Projects []ProjectSummary `json:"projects"`
+	// FederationView qualifies the federation fields when they were requested.
+	FederationView string `json:"federation_view,omitempty"`
 }
 
 // ProjectShowInput selects one project in the startup scope.
@@ -146,7 +161,7 @@ func registerProjectTools(server *sdkmcp.Server, handlers toolHandlers) {
 	addTool(server, "kata.project_restore", "Restore project", "Restore an archived in-scope project.", additive, handlers.projectRestore)
 	addTool(server, "kata.project_show", "Show project", "Read one project with its metadata and workspace aliases.", read, handlers.projectShow)
 	addTool(server, "kata.project_update", "Update project", "Rename, patch metadata, rewrite authors, or detach an alias.", mutating, handlers.projectUpdate)
-	addTool(server, "kata.projects", "List projects", "List or select projects inside the startup scope.", read, handlers.projects)
+	addTool(server, "kata.projects", "List projects", "List or select projects inside the startup scope; optionally with local federation context.", read, handlers.projects)
 }
 
 func registerSystemTools(server *sdkmcp.Server, handlers toolHandlers) {
@@ -155,9 +170,23 @@ func registerSystemTools(server *sdkmcp.Server, handlers toolHandlers) {
 }
 
 func (h toolHandlers) projects(ctx context.Context, _ *sdkmcp.CallToolRequest, input ProjectsInput) (*sdkmcp.CallToolResult, ProjectsOutput, error) {
-	var include *string
+	var tokens []string
 	if input.IncludeArchived {
-		value := "archived"
+		tokens = append(tokens, "archived")
+	}
+	if input.IncludeFederation {
+		supported, err := h.daemonSupportsAPIVersion(ctx, projectFederationAPIVersion)
+		if err != nil {
+			return nil, ProjectsOutput{}, err
+		}
+		if !supported {
+			return nil, ProjectsOutput{}, fmt.Errorf("include_federation needs daemon API %s or newer; upgrade the daemon or omit include_federation", projectFederationAPIVersion)
+		}
+		tokens = append(tokens, "federation")
+	}
+	var include *string
+	if len(tokens) > 0 {
+		value := strings.Join(tokens, ",")
 		include = &value
 	}
 	response, err := h.options.Client.ListProjects(ctx, &generated.ListProjectsRequestOptions{
@@ -188,7 +217,11 @@ func (h toolHandlers) projects(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 	if h.options.Scope.Mode() != ScopeAll && name == "" && len(result) == 0 {
 		return nil, ProjectsOutput{}, errors.New("no projects in the MCP startup scope are available")
 	}
-	return successResult(), ProjectsOutput{Projects: result}, nil
+	output := ProjectsOutput{Projects: result}
+	if input.IncludeFederation {
+		output.FederationView = projectFederationViewNote
+	}
+	return successResult(), output, nil
 }
 
 func (h toolHandlers) projectShow(ctx context.Context, _ *sdkmcp.CallToolRequest, input ProjectShowInput) (*sdkmcp.CallToolResult, ProjectShowOutput, error) {
@@ -413,7 +446,7 @@ func (h toolHandlers) system(ctx context.Context, _ *sdkmcp.CallToolRequest, _ S
 }
 
 func projectSummaryOut(project generated.ProjectOut) ProjectSummary {
-	result := ProjectSummary{ID: project.ID, UID: project.UID, Name: project.Name, Revision: project.Revision, Metadata: project.Metadata, Archived: project.DeletedAt != nil}
+	result := ProjectSummary{ID: project.ID, UID: project.UID, Name: project.Name, Revision: project.Revision, Metadata: project.Metadata, Archived: project.DeletedAt != nil, Federation: project.Federation}
 	result.CreatedAt = formatTime(project.CreatedAt)
 	if project.DeletedAt != nil {
 		result.DeletedAt = formatTime(*project.DeletedAt)
