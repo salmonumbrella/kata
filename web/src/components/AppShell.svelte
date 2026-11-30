@@ -24,8 +24,10 @@
   import type { WebDaemonInfo } from '../lib/daemons/client'
   import {
     defaultCronRoute,
+    serializeRoute,
     withCronTab,
     type CronRoute,
+    type CronTab,
     type KataRoute,
     type ShareableFilters,
     type SystemView,
@@ -460,9 +462,19 @@
     navigate({ kind: 'kata', view: 'cron', graph: false, filters: emptyShareableFilters(), cron })
   }
 
-  function openCronTab(tab: import('../lib/router').CronTab): void {
+  function cronRouteForTab(tab: CronTab): AppRoute {
+    return {
+      kind: 'kata',
+      view: 'cron',
+      graph: false,
+      filters: emptyShareableFilters(),
+      cron: withCronTab(route.cron ?? defaultCronRoute(), tab),
+    }
+  }
+
+  function openCronTab(tab: CronTab): void {
     closeNavigation()
-    openCronRoute(withCronTab(route.cron ?? defaultCronRoute(), tab))
+    navigate(cronRouteForTab(tab))
   }
 
   function openIssue(issueUID: string): void {
@@ -746,6 +758,7 @@
           : [...preferences.collapsedGroups, 'cron'],
       })}
     onOpenCronTab={openCronTab}
+    cronHrefForTab={(tab) => serializeRoute(cronRouteForTab(tab))}
     onOpenCron={openCron}
     onOpenView={openView}
     onOpenProject={openProject}

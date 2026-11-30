@@ -35,6 +35,7 @@
     cronCollapsed?: boolean | undefined
     onToggleCron?: (() => void) | undefined
     onOpenCronTab?: ((tab: CronTab) => void | Promise<void>) | undefined
+    cronHrefForTab?: ((tab: CronTab) => string) | undefined
     onOpenView: (name: KataTaskViewName) => void | Promise<void>
     onOpenProject: (projectUID: string) => void | Promise<void>
     onCreateProject: (name: string) => Promise<KataTaskMutationResponse>
@@ -57,6 +58,7 @@
     cronCollapsed = false,
     onToggleCron = () => {},
     onOpenCronTab = () => {},
+    cronHrefForTab = () => '?view=cron',
     onOpenView,
     onOpenProject,
     onCreateProject,
@@ -221,6 +223,7 @@
         collapsed={cronCollapsed}
         onToggle={onToggleCron}
         onNavigate={(tab) => void onOpenCronTab(tab)}
+        hrefForTab={cronHrefForTab}
       />
     {/if}
 
@@ -399,7 +402,7 @@
     padding: 5px 8px;
   }
 
-  @media (max-width: 759px) {
+  @media (max-width: 760px) {
     .cron-mobile-link {
       display: block;
     }

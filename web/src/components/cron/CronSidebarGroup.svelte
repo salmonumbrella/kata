@@ -5,13 +5,14 @@
   import type { CronTab } from '../../lib/router'
 
   interface Props {
-    activeTab: CronTab
+    activeTab?: CronTab | undefined
     collapsed: boolean
     onToggle: () => void
     onNavigate: (tab: CronTab) => void
+    hrefForTab: (tab: CronTab) => string
   }
 
-  const { activeTab, collapsed, onToggle, onNavigate }: Props = $props()
+  const { activeTab, collapsed, onToggle, onNavigate, hrefForTab }: Props = $props()
   const entries: Array<{ tab: CronTab; label: string }> = [
     { tab: 'jobs', label: 'Jobs' },
     { tab: 'runs', label: 'Runs' },
@@ -31,10 +32,18 @@
     <div class="cron-group-entries">
       {#each entries as entry (entry.tab)}
         <a
-          href={`?view=cron${entry.tab === 'jobs' ? '' : `&cron_tab=${entry.tab}`}`}
-          aria-current={activeTab === entry.tab ? 'page' : 'false'}
+          href={hrefForTab(entry.tab)}
+          aria-current={activeTab === entry.tab ? 'page' : undefined}
           class:active={activeTab === entry.tab}
           onclick={(event) => {
+            if (
+              event.button !== 0 ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.altKey
+            )
+              return
             event.preventDefault()
             onNavigate(entry.tab)
           }}>{entry.label}</a
@@ -98,7 +107,7 @@
     background: color-mix(in srgb, var(--accent-blue) 12%, var(--bg-surface));
     color: var(--text-primary);
   }
-  @media (max-width: 759px) {
+  @media (max-width: 760px) {
     .cron-sidebar-group {
       display: none;
     }

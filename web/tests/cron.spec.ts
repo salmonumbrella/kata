@@ -132,14 +132,14 @@ test('browses real cron jobs, runs and workflows across projects and daemons', a
   ).toBeVisible()
   await capture(page, testInfo, 'cron-desktop-jobs')
 
-  await page.getByRole('radio', { name: 'Workflows' }).click()
+  await page.getByRole('link', { name: 'Workflows', exact: true }).click()
   await expect(page).toHaveURL(/cron_tab=workflows/)
   await page.getByRole('button', { name: 'nightly-checks', exact: true }).click()
   const drawer = page.getByRole('dialog', { name: 'nightly-checks' })
   await expect(drawer.getByText('go test ./...')).toBeVisible()
   await drawer.getByRole('button', { name: 'Close' }).click()
 
-  await page.getByRole('radio', { name: 'Runs' }).click()
+  await page.getByRole('link', { name: 'Runs', exact: true }).click()
   await expect(page).toHaveURL(/cron_tab=runs/)
   const runs = page.getByRole('table', { name: 'Cron runs' }).locator('tbody tr')
   // The daemon holds 52 runs; the page loads only the newest 50.

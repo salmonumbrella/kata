@@ -718,7 +718,7 @@
     cursor: pointer;
   }
 
-  @media (max-width: 759px) {
+  @media (max-width: 760px) {
     .cron-tabs-mobile {
       display: block;
     }
