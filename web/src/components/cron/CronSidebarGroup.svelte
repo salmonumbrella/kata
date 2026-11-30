@@ -1,6 +1,6 @@
 <script lang="ts">
   import CalendarClockIcon from '@lucide/svelte/icons/calendar-clock'
-  import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
+  import GroupedSidebarSection from '../GroupedSidebarSection.svelte'
 
   import type { CronTab } from '../../lib/router'
 
@@ -20,15 +20,9 @@
   ]
 </script>
 
-<section class="cron-sidebar-group">
-  <button type="button" class="cron-group-header" aria-expanded={!collapsed} onclick={onToggle}>
-    <span class:collapsed class="cron-group-chevron"
-      ><ChevronDownIcon size={10} strokeWidth={1.8} /></span
-    >
-    <CalendarClockIcon size={14} strokeWidth={1.75} />
-    <span class="cron-group-label">Cron</span>
-  </button>
-  {#if !collapsed}
+<div class="cron-sidebar-group">
+  <GroupedSidebarSection label="Cron" count={entries.length} {collapsed} onclick={onToggle}>
+    {#snippet leading()}<CalendarClockIcon size={14} strokeWidth={1.75} />{/snippet}
     <div class="cron-group-entries">
       {#each entries as entry (entry.tab)}
         <a
@@ -49,50 +43,18 @@
           }}>{entry.label}</a
         >
       {/each}
-    </div>
-  {/if}
-</section>
+    </div></GroupedSidebarSection
+  >
+</div>
 
 <style>
   .cron-sidebar-group {
-    display: grid;
-    gap: var(--space-1);
-    padding: 0 12px var(--space-2);
-  }
-  .cron-group-header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-    min-height: 30px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    font: inherit;
-    font-size: var(--font-size-md);
-    text-align: left;
-  }
-  .cron-group-header:hover {
-    background: var(--bg-surface-hover);
-    color: var(--text-primary);
-  }
-  .cron-group-chevron {
-    display: inline-flex;
-    transition: transform 120ms ease;
-  }
-  .cron-group-chevron.collapsed {
-    transform: rotate(-90deg);
-  }
-  .cron-group-label {
-    flex: 1;
+    display: block;
   }
   .cron-group-entries {
     display: grid;
     gap: var(--space-1);
-    padding-left: 36px;
+    padding: 0 12px var(--space-2) 48px;
   }
   .cron-group-entries a {
     min-height: 28px;
@@ -110,11 +72,6 @@
   @media (max-width: 760px) {
     .cron-sidebar-group {
       display: none;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .cron-group-chevron {
-      transition: none;
     }
   }
 </style>

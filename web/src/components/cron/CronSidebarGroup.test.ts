@@ -17,7 +17,7 @@ describe('CronSidebarGroup', () => {
         hrefForTab: (tab) => `/kata?view=cron&cron_tab=${tab}`,
       },
     })
-    expect(screen.getByRole('button', { name: 'Cron' }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: /^Cron/ }).getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByRole('link', { name: 'Jobs' }).getAttribute('aria-current')).toBeNull()
     expect(screen.getByRole('link', { name: 'Runs' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('link', { name: 'Runs' }).getAttribute('href')).toBe(
