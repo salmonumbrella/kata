@@ -65,7 +65,8 @@ caller, including a database token, the owner-local web session and any request
 governed by a mounted host access controller, gets `withheld`. This is
 deliberately conservative. For the same reason only an owner can see a retained
 pending enrollment, which appears as `enrollment_pending` on an otherwise
-unconfigured project.
+unconfigured project or on a native spoke binding the enrollment is replacing.
+The daemon reads its credential store once per request, never once per project.
 
 The summary never contains URLs, tokens, accounts, helper commands, credential
 paths, error text, enrollment lists, or claim, queue and quarantine counts. A

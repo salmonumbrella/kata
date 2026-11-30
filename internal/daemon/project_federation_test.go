@@ -23,10 +23,35 @@ import (
 // projectFederationCredentials is an in-memory credential store that counts
 // reads and fails the test on any write, so a summary cannot mutate state.
 type projectFederationCredentials struct {
-	t         *testing.T
-	byProject map[string]config.FederationCredential
-	failFor   map[string]error
-	reads     atomic.Int64
+	t            *testing.T
+	byProject    map[string]config.FederationCredential
+	failFor      map[string]error
+	failSnapshot error
+	reads        atomic.Int64
+	snapshots    atomic.Int64
+}
+
+// FederationCredentialRecords is the bulk, redacted read: one call returns
+// every credential without its token.
+func (s *projectFederationCredentials) FederationCredentialRecords(context.Context) (map[string]config.FederationCredentialRecord, error) {
+	s.snapshots.Add(1)
+	if s.failSnapshot != nil {
+		return nil, s.failSnapshot
+	}
+	for _, err := range s.failFor {
+		return nil, err // an unreadable store fails the whole bulk read
+	}
+	records := make(map[string]config.FederationCredentialRecord, len(s.byProject))
+	for uid, credential := range s.byProject {
+		records[uid] = credential.Record()
+	}
+	return records, nil
+}
+
+// perProjectCredentials hides the bulk read, like a host-provided store that
+// only implements the base interface.
+type perProjectCredentials struct {
+	config.FederationCredentialStore
 }
 
 func (s *projectFederationCredentials) FederationCredential(_ context.Context, uid string) (config.FederationCredential, bool, error) {
@@ -85,7 +110,7 @@ func pfCredential(mutate func(*config.FederationCredential)) config.FederationCr
 func pfBuilder(owner bool, credentials config.FederationCredentialStore, statuses map[int64]db.FederationSyncStatus) projectFederationBuilder {
 	return projectFederationBuilder{
 		ctx: context.Background(), owner: owner, instanceUID: "00000000000000000000000010",
-		credentials: credentials, syncStatuses: statuses,
+		credentials: newProjectCredentialIndex(context.Background(), credentials, owner), syncStatuses: statuses,
 	}
 }
 
@@ -497,3 +522,138 @@ func TestProjectFederationSummariesRelayThroughStore(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestProjectFederationPendingEnrollmentOnNativeBinding(t *testing.T) {
+	t.Parallel()
+	project := db.Project{ID: 1, UID: "00000000000000000000000020", Name: "alpha"}
+	t0 := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
+	success := db.FederationSyncStatus{LastPullSuccessAt: ptrTime(t0)}
+	pending := func(mutate func(*config.FederationCredential)) *config.FederationCredential {
+		return ptr(pfCredential(func(c *config.FederationCredential) {
+			c.RelayEnrollmentPending = true
+			c.SpokeProjectName = "alpha"
+			c.Actor = "sync-agent"
+			if mutate != nil {
+				mutate(c)
+			}
+		}))
+	}
+	for _, tc := range []struct {
+		name       string
+		owner      bool
+		enabled    bool
+		credential *config.FederationCredential
+		want       string
+	}{
+		{"owner sees pending, not native connected", true, true, pending(nil), "enrollment_pending"},
+		{"pending beats paused", true, false, pending(nil), "enrollment_pending"},
+		{"other project name is a native spoke", true, true, pending(func(c *config.FederationCredential) { c.SpokeProjectName = "beta" }), "connected"},
+		{"other bound actor is a native spoke", true, true, pending(func(c *config.FederationCredential) { c.Actor = "someone-else" }), "connected"},
+		{"stale hub is a native spoke", true, true, pending(func(c *config.FederationCredential) { c.HubProjectID = 99 }), "connected"},
+		{"not pending is a native spoke", true, true, ptr(pfCredential(nil)), "connected"},
+		{"non-owner cannot see pending setup", false, true, pending(nil), "connected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			credentials := newProjectFederationCredentials(t)
+			credentials.byProject[project.UID] = *tc.credential
+			binding := pfSpoke(project, nil)
+			binding.Enabled = tc.enabled
+			summary := pfBuilder(tc.owner, credentials, map[int64]db.FederationSyncStatus{project.ID: success}).bound(project, binding)
+			assert.Equal(t, api.ProjectFederationRoleLeaf, summary.Role)
+			assert.Equal(t, tc.want, summary.ConnectionState)
+		})
+	}
+}
+
+// TestProjectFederationReadsCredentialsOncePerRequest pins that the number of
+// credential reads does not grow with the number of projects.
+func TestProjectFederationReadsCredentialsOncePerRequest(t *testing.T) {
+	store := openAuthTestDB(t)
+	ctx := t.Context()
+	credentials := newProjectFederationCredentials(t)
+	var projects []db.Project
+	for i := range 12 {
+		project, err := store.CreateProject(ctx, "project-"+string(rune('a'+i)))
+		require.NoError(t, err)
+		projects = append(projects, project)
+		if i%2 == 0 {
+			_, err = store.UpsertFederationBinding(ctx, pfSpoke(project, nil))
+			require.NoError(t, err)
+			credentials.byProject[project.UID] = pfCredential(func(c *config.FederationCredential) { c.HubCatalog = "team-hub" })
+		}
+	}
+	// An unrelated stored credential must not be read per project either.
+	credentials.byProject["00000000000000000000000099"] = pfCredential(nil)
+	cfg := ServerConfig{DB: store, FederationCredentials: credentials}
+
+	summaries, err := projectFederationSummaries(WithPrincipal(ctx, Principal{Kind: PrincipalBootstrap}), cfg, projects)
+	require.NoError(t, err)
+	require.Len(t, summaries, 12)
+	assert.Equal(t, int64(1), credentials.snapshots.Load(), "one bulk read for the whole list")
+	assert.Zero(t, credentials.reads.Load(), "no per-project credential reads")
+	for i, project := range projects {
+		if i%2 == 0 {
+			assert.Equal(t, "known", summaries[project.ID].Upstream.Catalog.Status)
+		} else {
+			assert.Equal(t, api.ProjectFederationStateUnconfigured, summaries[project.ID].ConnectionState)
+		}
+	}
+
+	// Non-owners and an empty list read nothing.
+	credentials.snapshots.Store(0)
+	_, err = projectFederationSummaries(WithPrincipal(ctx, Principal{Kind: PrincipalDBToken, Actor: "member"}), cfg, projects)
+	require.NoError(t, err)
+	_, err = projectFederationSummaries(WithPrincipal(ctx, Principal{Kind: PrincipalBootstrap}), cfg, nil)
+	require.NoError(t, err)
+	assert.Zero(t, credentials.snapshots.Load()+credentials.reads.Load())
+}
+
+func TestProjectFederationBulkReadFailureDegradesToUnknown(t *testing.T) {
+	store := openAuthTestDB(t)
+	ctx := t.Context()
+	bound, err := store.CreateProject(ctx, "bound")
+	require.NoError(t, err)
+	plain, err := store.CreateProject(ctx, "plain")
+	require.NoError(t, err)
+	_, err = store.UpsertFederationBinding(ctx, pfSpoke(bound, nil))
+	require.NoError(t, err)
+	credentials := newProjectFederationCredentials(t)
+	credentials.failSnapshot = errors.New("unreadable canary")
+	summaries, err := projectFederationSummaries(WithPrincipal(ctx, Principal{Kind: PrincipalBootstrap}),
+		ServerConfig{DB: store, FederationCredentials: credentials}, []db.Project{bound, plain})
+	require.NoError(t, err, "a credential read failure never fails the list")
+	assert.Equal(t, api.ProjectFederationCatalogUnknown, summaries[bound.ID].Upstream.Catalog.Status)
+	assert.Equal(t, api.ProjectFederationStateUnknown, summaries[plain.ID].ConnectionState)
+	assert.Equal(t, int64(1), credentials.snapshots.Load(), "the failed read is not retried per project")
+	assert.Zero(t, credentials.reads.Load())
+	body, err := json.Marshal(summaries)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "canary")
+}
+
+// A store without the bulk read still answers, bounded by the bound projects:
+// it is read per bound spoke and never per unbound project.
+func TestProjectFederationFallsBackToBoundSpokeReads(t *testing.T) {
+	store := openAuthTestDB(t)
+	ctx := t.Context()
+	credentials := newProjectFederationCredentials(t)
+	var projects []db.Project
+	for i := range 10 {
+		project, err := store.CreateProject(ctx, "project-"+string(rune('a'+i)))
+		require.NoError(t, err)
+		projects = append(projects, project)
+		if i < 3 {
+			_, err = store.UpsertFederationBinding(ctx, pfSpoke(project, nil))
+			require.NoError(t, err)
+			credentials.byProject[project.UID] = pfCredential(func(c *config.FederationCredential) { c.HubCatalog = "team-hub" })
+		}
+	}
+	cfg := ServerConfig{DB: store, FederationCredentials: perProjectCredentials{credentials}}
+	summaries, err := projectFederationSummaries(WithPrincipal(ctx, Principal{Kind: PrincipalBootstrap}), cfg, projects)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), credentials.reads.Load(), "one read per bound spoke")
+	assert.Zero(t, credentials.snapshots.Load())
+	assert.Equal(t, "known", summaries[projects[0].ID].Upstream.Catalog.Status)
+	assert.Equal(t, api.ProjectFederationStateUnconfigured, summaries[projects[9].ID].ConnectionState)
+}

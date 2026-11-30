@@ -97,7 +97,7 @@ func projectFederationSummaries(
 		ctx:          ctx,
 		owner:        owner,
 		instanceUID:  cfg.DB.InstanceUID(),
-		credentials:  cfg.federationCredentialStore(),
+		credentials:  newProjectCredentialIndex(ctx, cfg.federationCredentialStore(), owner && len(projects) > 0),
 		syncStatuses: syncStatuses,
 	}
 	out := make(map[int64]api.ProjectFederationSummaryOut, len(projects))
@@ -116,8 +116,57 @@ type projectFederationBuilder struct {
 	ctx          context.Context
 	owner        bool
 	instanceUID  string
-	credentials  config.FederationCredentialStore
+	credentials  *projectCredentialIndex
 	syncStatuses map[int64]db.FederationSyncStatus
+}
+
+// projectCredentialIndex answers credential lookups for one request without
+// reading the store once per project. A store with the bulk redacted read is
+// read once, and only for a diagnostic owner. A store without it is read per
+// bound spoke, so the cost is bounded by the bindings rather than by every
+// listed project, and an unbound project's retained pending enrollment cannot
+// be seen. Records are redacted, so no token reaches the summary code.
+type projectCredentialIndex struct {
+	ctx     context.Context
+	store   config.FederationCredentialStore
+	records map[string]config.FederationCredentialRecord
+	bulk    bool
+	bulkErr error
+}
+
+// newProjectCredentialIndex reads the store once when it can. enabled is false
+// for callers who may not see credential-derived fields, which reads nothing.
+func newProjectCredentialIndex(ctx context.Context, store config.FederationCredentialStore, enabled bool) *projectCredentialIndex {
+	index := &projectCredentialIndex{ctx: ctx, store: store}
+	if !enabled {
+		return index
+	}
+	if reader, ok := store.(config.FederationCredentialRecordReader); ok {
+		index.bulk = true
+		index.records, index.bulkErr = reader.FederationCredentialRecords(ctx)
+	}
+	return index
+}
+
+// lookup returns the redacted credential for a project. checked is false when
+// the store cannot answer for an unbound project without a per-project read;
+// err is a read failure.
+func (i *projectCredentialIndex) lookup(projectUID string, bound bool) (record config.FederationCredentialRecord, found, checked bool, err error) {
+	if i.bulk {
+		if i.bulkErr != nil {
+			return record, false, true, i.bulkErr
+		}
+		record, found = i.records[projectUID]
+		return record, found, true, nil
+	}
+	if !bound {
+		return record, false, false, nil
+	}
+	credential, found, err := i.store.FederationCredential(i.ctx, projectUID)
+	if err != nil || !found {
+		return record, false, true, err
+	}
+	return credential.Record(), true, true, nil
 }
 
 // unbound summarizes a project with no federation binding. Only a diagnostic
@@ -130,11 +179,12 @@ func (b projectFederationBuilder) unbound(project db.Project) api.ProjectFederat
 	if !b.owner {
 		return summary
 	}
-	credential, found, err := b.credentials.FederationCredential(b.ctx, project.UID)
+	credential, found, checked, err := b.credentials.lookup(project.UID, false)
 	switch {
+	case !checked:
 	case err != nil:
 		summary.ConnectionState = api.ProjectFederationStateUnknown
-	case found && credential.RelayEnrollmentPending && credential.SpokeProjectName == project.Name:
+	case found && credential.EnrollmentPending && credential.SpokeProjectName == project.Name:
 		summary.ConnectionState = api.ProjectFederationStateEnrollmentPending
 	}
 	return summary
@@ -164,7 +214,7 @@ func (b projectFederationBuilder) bound(project db.Project, binding db.Federatio
 		upstream.InstanceUID = relay.UpstreamInstanceUID
 	}
 
-	var credential *config.FederationCredential
+	var credential *config.FederationCredentialRecord
 	upstream.Catalog = api.ProjectFederationCatalogOut{Status: api.ProjectFederationCatalogWithheld}
 	if b.owner {
 		upstream.Catalog = api.ProjectFederationCatalogOut{Status: api.ProjectFederationCatalogUnknown}
@@ -192,15 +242,29 @@ func (b projectFederationBuilder) bound(project db.Project, binding db.Federatio
 		}
 		if credential != nil {
 			facts.Credential = &bridgeCredentialFacts{
-				EnrollmentPending: credential.RelayEnrollmentPending,
-				Usable:            credential.Token != "" && !credential.LeavePending,
+				EnrollmentPending: credential.EnrollmentPending,
+				Usable:            credential.TokenPresent && !credential.LeavePending,
 			}
 		}
 		summary.ConnectionState = bridgeConnectionState(facts)
 		return summary
 	}
+	if credential != nil && pendingNativeEnrollment(project, binding, *credential) {
+		// A retained bridge enrollment is replacing this native binding: report
+		// the pending setup, not the old native connection.
+		summary.ConnectionState = api.ProjectFederationStateEnrollmentPending
+		return summary
+	}
 	summary.ConnectionState = nativeConnectionState(binding, lastSuccess, failing)
 	return summary
+}
+
+// pendingNativeEnrollment mirrors the bridge status route: a retained pending
+// enrollment belongs to a native spoke binding only when it names this project
+// and the binding's hub and bound account.
+func pendingNativeEnrollment(project db.Project, binding db.FederationBinding, credential config.FederationCredentialRecord) bool {
+	return credential.EnrollmentPending && credential.SpokeProjectName == project.Name &&
+		binding.Role == db.FederationRoleSpoke && credential.Actor == binding.Actor
 }
 
 // nativeConnectionState is the recorded state of a native (non-negotiated)
@@ -222,8 +286,8 @@ func nativeConnectionState(binding db.FederationBinding, lastSuccess *time.Time,
 // matchingCredential returns the project's credential only when it was read
 // and belongs to this binding. A missing, unreadable, conflicting or stale
 // credential yields nil so nothing is inferred from it.
-func (b projectFederationBuilder) matchingCredential(project db.Project, binding db.FederationBinding) *config.FederationCredential {
-	credential, found, err := b.credentials.FederationCredential(b.ctx, project.UID)
+func (b projectFederationBuilder) matchingCredential(project db.Project, binding db.FederationBinding) *config.FederationCredentialRecord {
+	credential, found, _, err := b.credentials.lookup(project.UID, true)
 	if err != nil || !found {
 		return nil
 	}
