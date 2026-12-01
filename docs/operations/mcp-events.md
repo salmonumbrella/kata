@@ -214,8 +214,9 @@ proxy. They use TLS 1.2 or newer and time out after 10 seconds.
 The response returns `id`, `refreshBefore`, `cursor`, `truncated`, and
 `deliveryStatus` (`active`, `lastDeliveryAt`, `lastError`, `failedSince`). The
 `lastError` value is a category such as `timeout` or `http_5xx`, never a body, a
-header, or a URL. `cursor` is always `null` and `truncated` is always `false`;
-see [No replay](#no-replay).
+header, or a URL. A failed attempt without a category the daemon can verify, such
+as a redirect or a DNS failure, leaves `lastError` unset. `cursor` is always
+`null` and `truncated` is always `false`; see [No replay](#no-replay).
 
 ### Lifetimes
 
@@ -401,14 +402,15 @@ The error depends on why the subscription ended:
 | The principal was revoked or expired. | `-32024` `Forbidden` | `principal_revoked` |
 | The selection has no visible project left. | `-32024` `Forbidden` | `scope_removed` |
 | The event type was removed. | `-32023` `NotFound` | `event_removed` |
-| The endpoint is dead, and the final failure has a spec category. | `-32027` `CallbackEndpointError` | `http_4xx`, `http_5xx`, `timeout`, or `tls_error` |
+| The endpoint is dead, and the final failure has a spec category. | `-32027` `CallbackEndpointError` | `http_4xx`, `http_5xx`, `timeout`, `tls_error`, or `connection_refused` |
 | The endpoint is dead, and the final failure has no reliable category. | `-32010` `Unavailable` | `endpoint_dead` |
 
 `Forbidden` is reserved for lost authorization, so a dead endpoint never uses
 it. For a dead endpoint, `data.reason` names the category of the attempt that
-ended the subscription: an HTTP 4xx or 5xx status, a timeout, or a TLS failure.
-A redirect or any other network failure has no category the daemon can verify,
-so the notice uses `Unavailable` with `endpoint_dead` instead of guessing one.
+ended the subscription: an HTTP 4xx or 5xx status, a timeout, a TLS failure, or
+a refused connection. A redirect, a DNS failure, or any other network failure
+has no category the daemon can verify, so the notice uses `Unavailable` with
+`endpoint_dead` instead of guessing one.
 In every case the subscription's stored end reason is `endpoint_dead`.
 
 Because the body carries no archive data, the daemon sends it even after the

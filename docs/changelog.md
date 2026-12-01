@@ -1,13 +1,20 @@
 ---
 title: Changelog
 description: Release history for kata
-last_edited: 2026-11-30
+last_edited: 2026-12-01
 ---
 
 All notable changes to kata, grouped by release. Versioned releases start with
 0.5.0; earlier entries are a retroactive project history grouped by ISO week.
 
 ## Unreleased
+
+- MCP Events clients get spec-conformant answers: `events/list` accepts and
+  ignores a `cursor`, only `server/discover` advertises Events, and a dead
+  endpoint's terminated notice uses `CallbackEndpointError` (`-32027`) with the
+  failure category, including `connection_refused`, or `Unavailable`
+  (`-32010`) with `endpoint_dead`, never `Forbidden`. See
+  [terminated notices](operations/mcp-events.md#terminated-notices).
 
 - Choose common cron schedules from the `kata tui` job form's Preset field.
   The Jobs list shows readable schedule labels, and the detail keeps the raw
