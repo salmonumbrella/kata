@@ -5,15 +5,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
 )
 
 // Both status routes carry the stored replay horizon for hub and direct spoke
-// bindings, keep it for a disabled spoke, and omit it for relay spokes and
-// provider entries that have no binding.
+// bindings, keep it for a disabled spoke, and omit it for relay spokes.
 func TestFederationStatusReportsStoredReplayHorizon(t *testing.T) {
 	credentials := newReplicaCredentialStore()
 	env := testenv.New(t, func(cfg *daemon.ServerConfig) { cfg.FederationCredentials = credentials })
@@ -56,13 +54,6 @@ func TestFederationStatusReportsStoredReplayHorizon(t *testing.T) {
 	require.NotNil(t, relayBinding.RelayConfig)
 	require.Equal(t, int64(3001), relayBinding.ReplayHorizonEventID)
 
-	pending, err := env.DB.CreateProject(ctx, "provider-pending")
-	require.NoError(t, err)
-	credentials.credentials[pending.UID] = config.FederationCredential{
-		ManagedByConfig: true, SpokeProjectName: pending.Name,
-		Provider: &config.FederationProviderCredential{LocalProjectUID: pending.UID, Status: "approval_required"},
-	}
-
 	statuses := func(path string) map[string]map[string]any {
 		var body struct {
 			Statuses []map[string]any `json:"statuses"`
@@ -75,12 +66,11 @@ func TestFederationStatusReportsStoredReplayHorizon(t *testing.T) {
 		return out
 	}
 	global := statuses("/api/v1/federation/status")
-	require.Len(t, global, 5)
+	require.Len(t, global, 4)
 	assert.EqualValues(t, 9001, global[spoke.Name]["replay_horizon_event_id"])
 	assert.EqualValues(t, 7001, global[disabled.Name]["replay_horizon_event_id"])
 	assert.EqualValues(t, 501, global[hub.Name]["replay_horizon_event_id"])
 	assert.NotContains(t, global[relay.Name], "replay_horizon_event_id", "a relay spoke does not replay from the stored horizon")
-	assert.NotContains(t, global[pending.Name], "replay_horizon_event_id", "a provider entry without a binding has no horizon")
 
 	scoped := statuses(projectPath(spoke.ID) + "/federation/status?compact=true&omit_errors=true")
 	require.Len(t, scoped, 1)

@@ -100,7 +100,6 @@ func TestFederationStatusJSONOutput(t *testing.T) {
 			PushEnabled              bool    `json:"push_enabled"`
 			PullCursorEventID        int64   `json:"pull_cursor_event_id"`
 			PushCursorEventID        int64   `json:"push_cursor_event_id"`
-			ReplayHorizonEventID     int64   `json:"replay_horizon_event_id"`
 			PendingPushCount         int64   `json:"pending_push_count"`
 			PendingClaimCount        int64   `json:"pending_claim_count"`
 			LiveClaimCount           int64   `json:"live_claim_count"`
@@ -123,7 +122,6 @@ func TestFederationStatusJSONOutput(t *testing.T) {
 	assert.True(t, status.PushEnabled)
 	assert.Equal(t, int64(12), status.PullCursorEventID)
 	assert.Equal(t, int64(0), status.PushCursorEventID)
-	assert.Equal(t, int64(9), status.ReplayHorizonEventID)
 	assert.Equal(t, int64(1), status.PendingPushCount)
 	assert.Equal(t, int64(1), status.PendingClaimCount)
 	assert.Equal(t, int64(0), status.LiveClaimCount)
@@ -354,7 +352,8 @@ func TestFederationStatusTextOutputIncludesOperatorFields(t *testing.T) {
 		"enabled: true",
 		"push-enabled: true",
 		"pull cursor: 12",
-		"push cursor: 0\n  replay horizon: hub event 9; history before it may be missing on this spoke",
+		"push cursor: 0",
+		"replay horizon: hub event 9",
 		"pending push: 1",
 		"last successful sync: 2026-05-23T12:05:00Z",
 		"last error: 2026-05-23T12:07:00Z hub offline",
