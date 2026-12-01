@@ -1293,48 +1293,95 @@ func (d *Store) withFederationMaterialization(ctx context.Context, apply func(co
 	return nil
 }
 
-// materializeFederatedIssuesTx relocates scoped issues under the writer lock.
-func (d *Store) materializeFederatedIssuesTx(ctx context.Context, tx *sql.Tx, projectID int64, scope, accepted []string, validator *db.CronReplayValidator) error {
-	bumped := map[int64]struct{}{}
-	return d.materializeFederatedIssuesPassTx(ctx, tx, projectID, scope, accepted, validator, bumped)
+// federatedReplay is the locked fold and move plan that full and scoped
+// materialization share.
+type federatedReplay struct {
+	binding db.FederationBinding
+	// loaded is the validated fold input. events adds snapshot relocation
+	// history to it.
+	loaded       []db.FoldEvent
+	events       []db.FoldEvent
+	projection   db.FoldProjection
+	moved        db.FederatedMoveIndex
+	decisions    []db.FederatedMoveDecision
+	destinations []int64
 }
 
-func (d *Store) materializeFederatedIssuesPassTx(ctx context.Context, tx *sql.Tx, projectID int64, scope, accepted []string, validator *db.CronReplayValidator, bumped map[int64]struct{}) error {
+// planFederatedReplayTx takes the project's writer lock, folds the events that
+// load returns, validates them and plans their moves.
+func planFederatedReplayTx(ctx context.Context, tx *sql.Tx, projectID int64, load func() ([]db.FoldEvent, error)) (federatedReplay, error) {
+	// Take this lock before reading anything. Besides serializing cron
+	// state, it makes a fresh deferred transaction, such as the one
+	// materializeFederatedProject begins, a writer before it reads the event
+	// log: a write after those reads fails with SQLITE_BUSY_SNAPSHOT whenever
+	// another connection commits in between, which starves spoke pulls under
+	// steady local writes. The write queue covers this within one store
+	// handle; the lock covers other handles and processes on the same file.
+	// Callers whose transaction has already written are writers already.
 	if err := db.LockCronProject(ctx, tx, projectID); err != nil {
-		return err
+		return federatedReplay{}, err
 	}
-	binding, err := scanFederationBinding(tx.QueryRowContext(ctx, federationBindingSelect+` WHERE project_id = ?`, projectID))
+	binding, err := scanFederationBinding(tx.QueryRowContext(ctx,
+		federationBindingSelect+` WHERE project_id = ?`, projectID))
 	if err != nil {
-		return err
+		return federatedReplay{}, err
 	}
-	events, err := federationFoldEventsForIssues(ctx, tx, projectID, scope)
+	loaded, err := load()
 	if err != nil {
-		return err
+		return federatedReplay{}, err
 	}
-	// A mixed batch may include cron events without an issue UID, so they are
-	// absent from the scoped query used to decide whether cron needs replay.
-	events = slices.DeleteFunc(events, func(event db.FoldEvent) bool {
-		return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
-	})
-	cronEvents, err := federationCronFoldEvents(ctx, tx, projectID)
-	if err != nil {
-		return err
-	}
-	events = append(events, cronEvents...)
-	for _, event := range events {
+	for _, event := range loaded {
 		if err := db.ValidateFederationEntries(event.Type, event.UID, event.Payload); err != nil {
-			return err
+			return federatedReplay{}, err
 		}
 	}
-	events, projection, moved, decisions, destinations, err := planFederatedMaterialization(ctx, tx, projectID, events)
+	r := federatedReplay{binding: binding, loaded: loaded}
+	r.events, r.projection, r.moved, r.decisions, r.destinations, err = planFederatedMaterialization(ctx, tx, projectID, loaded)
+	return r, err
+}
+
+// rehomeFederatedReplayTx moves the planned issues, then follow reconciles
+// each destination project unless this is already such a pass. It leaves only
+// this project's issues in the projection.
+func (d *Store) rehomeFederatedReplayTx(ctx context.Context, tx *sql.Tx, projectID int64, r *federatedReplay, accepted []string, follow func(ctx context.Context, projectID int64) error) error {
+	if err := d.rehomeFederatedMovedIssues(ctx, tx, r.moved, r.projection, r.decisions, accepted); err != nil {
+		return err
+	}
+	if !db.FollowingMovedProjects(ctx) {
+		for _, pid := range r.destinations {
+			if pid != projectID {
+				if err := follow(db.WithMovedProjectPass(ctx), pid); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	projectUID, err := projectUIDTx(ctx, tx, projectID)
 	if err != nil {
 		return err
 	}
-	decided := make(map[string]bool, len(decisions))
-	for _, decision := range decisions {
+	db.RestrictFoldProject(&r.projection, projectUID)
+	return nil
+}
+
+// materializeFederatedIssuesTx relocates scoped issues under the writer lock.
+// cron is set when the batch has cron events, so cron history is replayed.
+func (d *Store) materializeFederatedIssuesTx(ctx context.Context, tx *sql.Tx, projectID int64, scope []string, cron bool, accepted []string, validator *db.CronReplayValidator) error {
+	return d.materializeFederatedIssuesPassTx(ctx, tx, projectID, scope, cron, accepted, validator, map[int64]struct{}{})
+}
+
+func (d *Store) materializeFederatedIssuesPassTx(ctx context.Context, tx *sql.Tx, projectID int64, scope []string, cron bool, accepted []string, validator *db.CronReplayValidator, bumped map[int64]struct{}) error {
+	replay, err := planFederatedReplayTx(ctx, tx, projectID, func() ([]db.FoldEvent, error) {
+		return federationScopedFoldEvents(ctx, tx, projectID, scope, cron)
+	})
+	if err != nil {
+		return err
+	}
+	decided := make(map[string]bool, len(replay.decisions))
+	for _, decision := range replay.decisions {
 		decided[decision.IssueUID] = true
 	}
-	for uid := range projection.Issues {
+	for uid := range replay.projection.Issues {
 		if decided[uid] {
 			continue
 		}
@@ -1347,49 +1394,37 @@ func (d *Store) materializeFederatedIssuesPassTx(ctx context.Context, tx *sql.Tx
 		}
 	}
 	if !db.FollowingMovedProjects(ctx) {
-		for _, pid := range destinations {
+		for _, pid := range replay.destinations {
 			if pid == projectID {
 				continue
 			}
-			if !slices.ContainsFunc(decisions, func(decision db.FederatedMoveDecision) bool { return decision.TargetID == pid }) {
+			if !slices.ContainsFunc(replay.decisions, func(decision db.FederatedMoveDecision) bool { return decision.TargetID == pid }) {
 				return d.materializeFederatedProjectTx(ctx, tx, projectID, true, accepted, validator)
 			}
 		}
 	}
-	if err := d.rehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, accepted); err != nil {
-		return err
-	}
-	if !db.FollowingMovedProjects(ctx) {
-		for _, pid := range destinations {
-			if pid == projectID {
-				continue
-			}
-			var targetScope []string
-			for _, decision := range decisions {
-				if decision.TargetID == pid {
-					targetScope = append(targetScope, decision.IssueUID)
-				}
-			}
-			if err := d.materializeFederatedIssuesPassTx(db.WithMovedProjectPass(ctx), tx, pid, targetScope, accepted, validator, bumped); err != nil {
-				return err
+	if err := d.rehomeFederatedReplayTx(ctx, tx, projectID, &replay, accepted, func(ctx context.Context, pid int64) error {
+		var targetScope []string
+		for _, decision := range replay.decisions {
+			if decision.TargetID == pid {
+				targetScope = append(targetScope, decision.IssueUID)
 			}
 		}
-	}
-	projectUID, err := projectUIDTx(ctx, tx, projectID)
-	if err != nil {
+		// Cron events are accepted only in the ingest project.
+		return d.materializeFederatedIssuesPassTx(ctx, tx, pid, targetScope, false, accepted, validator, bumped)
+	}); err != nil {
 		return err
 	}
-	db.RestrictFoldProject(&projection, projectUID)
-	projection.ProjectMetadata = nil
-	m := federationMaterialization{binding: binding, projection: projection}
-	m.cronAffected = db.CronMaterializationNeeded(events, accepted)
+	replay.projection.ProjectMetadata = nil
+	m := federationMaterialization{binding: replay.binding, projection: replay.projection}
+	m.cronAffected = db.CronMaterializationNeeded(replay.events, accepted)
 	if m.cronAffected {
 		if validator == nil {
 			validator = db.NewCronReplayValidator(tx, false)
 		}
 	}
 	if len(accepted) > 0 {
-		m.status, err = prepareFederatedStatusIntentTx(ctx, tx, projectID, events, accepted, m.projection)
+		m.status, err = prepareFederatedStatusIntentTx(ctx, tx, projectID, replay.events, accepted, m.projection)
 		if err != nil {
 			return err
 		}
@@ -1402,7 +1437,7 @@ func (d *Store) materializeFederatedIssuesPassTx(ctx context.Context, tx *sql.Tx
 	}
 	// Both passes have already written their rows. Resolve all group endpoints
 	// from those rows, including untouched issues in this project.
-	return reconcileFederatedLinks(ctx, tx, binding, 0, nil, bumped)
+	return reconcileFederatedLinks(ctx, tx, replay.binding, 0, nil, bumped)
 }
 
 // materializeFederatedProjectTx rebuilds the project's projection from its
@@ -1417,53 +1452,18 @@ func (d *Store) materializeFederatedProjectTx(
 	acceptedEventUIDs []string,
 	validator *db.CronReplayValidator,
 ) error {
-	// Take this lock before reading anything. Besides serializing cron
-	// state, it makes a fresh deferred transaction, such as the one
-	// materializeFederatedProject begins, a writer before it reads the event
-	// log: a write after those reads fails with SQLITE_BUSY_SNAPSHOT whenever
-	// another connection commits in between, which starves spoke pulls under
-	// steady local writes. The write queue covers this within one store
-	// handle; the lock covers other handles and processes on the same file.
-	// Callers whose transaction has already written are writers already.
-	if err := db.LockCronProject(ctx, tx, projectID); err != nil {
-		return err
-	}
-	binding, err := scanFederationBinding(tx.QueryRowContext(ctx,
-		federationBindingSelect+` WHERE project_id = ?`, projectID))
+	replay, err := planFederatedReplayTx(ctx, tx, projectID, func() ([]db.FoldEvent, error) {
+		return federationFoldEvents(ctx, tx, projectID)
+	})
 	if err != nil {
 		return err
 	}
-
-	events, err := federationFoldEvents(ctx, tx, projectID)
-	if err != nil {
+	if err := d.rehomeFederatedReplayTx(ctx, tx, projectID, &replay, acceptedEventUIDs, func(ctx context.Context, pid int64) error {
+		return d.materializeFederatedProjectTx(ctx, tx, pid, true, acceptedEventUIDs, validator)
+	}); err != nil {
 		return err
 	}
-	for _, event := range events {
-		if err := db.ValidateFederationEntries(event.Type, event.UID, event.Payload); err != nil {
-			return err
-		}
-	}
-	_, projection, moved, decisions, destinations, err := planFederatedMaterialization(ctx, tx, projectID, events)
-	if err != nil {
-		return err
-	}
-	if err := d.rehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, acceptedEventUIDs); err != nil {
-		return err
-	}
-	if !db.FollowingMovedProjects(ctx) {
-		for _, pid := range destinations {
-			if pid != projectID {
-				if err := d.materializeFederatedProjectTx(db.WithMovedProjectPass(ctx), tx, pid, true, acceptedEventUIDs, validator); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	projectUID, err := projectUIDTx(ctx, tx, projectID)
-	if err != nil {
-		return err
-	}
-	db.RestrictFoldProject(&projection, projectUID)
+	binding, projection, events := replay.binding, replay.projection, replay.loaded
 
 	if db.CronMaterializationNeeded(events, acceptedEventUIDs) {
 		if validator == nil {

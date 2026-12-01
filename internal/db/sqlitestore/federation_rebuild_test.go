@@ -2,12 +2,15 @@ package sqlitestore
 
 import (
 	"crypto/ed25519"
+	"database/sql"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	katauid "go.kenn.io/kata/internal/uid"
 )
 
 func unapplyMove(t *testing.T, d *Store, issue db.Issue, source, destination db.Project, joined bool) {
@@ -61,7 +64,17 @@ func TestPulledEditRehomesIssueHeldElsewhere(t *testing.T) {
 	require.Equal(t, "pulled edit", got.Title)
 }
 
-func TestIngestMoveScopedMatchesRebuild(t *testing.T) {
+// scopedMoveFixture is a hub whose spoke pushes a move into destination, an
+// edit to the moved issue and an edit to a peer already there.
+type scopedMoveFixture struct {
+	d                   *Store
+	source, destination db.Project
+	issue, peer         db.Issue
+	params              db.FederationIngestParams
+}
+
+func newScopedMoveFixture(t testing.TB) scopedMoveFixture {
+	t.Helper()
 	ctx := t.Context()
 	d, source, issue := incrementalTestStore(t)
 	destination, err := d.CreateProject(ctx, "destination")
@@ -80,19 +93,117 @@ func TestIngestMoveScopedMatchesRebuild(t *testing.T) {
 	moved := incrementalRemoteEvent(t, destination, issue.UID, "issue.moved", string(move.Event.Payload), 9_000_000_000_000)
 	update := incrementalRemoteEvent(t, destination, issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"moved work"}`, issue.UID), 9_000_000_000_001)
 	peerUpdate := incrementalRemoteEvent(t, destination, peer.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"peer edit"}`, peer.UID), 9_000_000_000_002)
-	params := db.FederationIngestParams{ProjectID: destination.ID, SpokeInstanceUID: moved.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: moved}, {SourceEventID: 2, Event: update}, {SourceEventID: 3, Event: peerUpdate}}}
-	reference := cloneIncrementalStore(t, d)
-	result, err := d.IngestFederationEvents(ctx, params)
+	return scopedMoveFixture{d: d, source: source, destination: destination, issue: issue, peer: peer,
+		params: db.FederationIngestParams{ProjectID: destination.ID, SpokeInstanceUID: moved.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: moved}, {SourceEventID: 2, Event: update}, {SourceEventID: 3, Event: peerUpdate}}}}
+}
+
+// ingestMatchesRebuild pushes params to d and to a clone that replays
+// everything, then requires both projects to hold the same rows.
+func (f scopedMoveFixture) ingestMatchesRebuild(t *testing.T, params db.FederationIngestParams) db.FederationIngestResult {
+	t.Helper()
+	ctx := t.Context()
+	reference := cloneIncrementalStore(t, f.d)
+	result, err := f.d.IngestFederationEvents(ctx, params)
 	require.NoError(t, err)
-	require.Equal(t, 3, result.Accepted)
 	_, err = ingestFullRebuildReference(ctx, reference, params)
 	require.NoError(t, err)
-	for _, project := range []db.Project{source, destination} {
-		require.Equal(t, federationProjectionRows(t, reference, project.ID), federationProjectionRows(t, d, project.ID))
+	for _, project := range []db.Project{f.source, f.destination} {
+		require.Equal(t, federationProjectionRows(t, reference, project.ID), federationProjectionRows(t, f.d, project.ID))
 	}
-	result, err = d.IngestFederationEvents(ctx, params)
+	return result
+}
+
+func TestIngestMoveScopedMatchesRebuild(t *testing.T) {
+	f := newScopedMoveFixture(t)
+	result := f.ingestMatchesRebuild(t, f.params)
+	require.Equal(t, 3, result.Accepted)
+	result, err := f.d.IngestFederationEvents(t.Context(), f.params)
 	require.NoError(t, err)
 	require.Equal(t, 3, result.Duplicates)
+}
+
+// After the move is retained, later edits still scope to the issue. An edit
+// pushed to the project the issue left reaches the destination in a nested pass.
+func TestIngestScopedEditAfterRetainedMoveMatchesRebuild(t *testing.T) {
+	for _, route := range []string{"destination", "source"} {
+		t.Run(route, func(t *testing.T) {
+			f := newScopedMoveFixture(t)
+			_, err := f.d.IngestFederationEvents(t.Context(), f.params)
+			require.NoError(t, err)
+			target := f.destination
+			if route == "source" {
+				target = f.source
+			}
+			edit := incrementalRemoteEvent(t, target, f.issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"retained edit"}`, f.issue.UID), 9_000_000_000_100)
+			result := f.ingestMatchesRebuild(t, db.FederationIngestParams{ProjectID: target.ID, SpokeInstanceUID: edit.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 4, Event: edit}}})
+			require.Equal(t, 1, result.Accepted)
+			got, err := f.d.IssueByUID(t.Context(), f.issue.UID, db.IncludeDeletedYes)
+			require.NoError(t, err)
+			require.Equal(t, f.destination.ID, got.ProjectID)
+			require.Equal(t, "retained edit", got.Title)
+		})
+	}
+}
+
+// A move push replays the project's cron history only when the batch carries
+// a cron event, as an ordinary scoped push does. Selecting a project's history
+// still scans its events, about a page each, so replaying the cron payloads
+// too would cost more than that. Every batch must match a full rebuild.
+func TestIngestMoveScopedCronReadsFollowBatch(t *testing.T) {
+	ingest := func(t *testing.T, runs int, mixed bool) int {
+		f := newScopedMoveFixture(t)
+		ctx := t.Context()
+		workflow := cronPullWorkflow(t, f.destination, "workflow", 9_000_001_000_000)
+		tx, err := f.d.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		validator := db.NewCronReplayValidator(tx, false)
+		inserted, err := insertFederationEventTx(ctx, tx, f.destination.ID, f.destination.Name, workflow, validator)
+		require.NoError(t, err)
+		require.True(t, inserted)
+		for i := range runs {
+			uid, err := katauid.New()
+			require.NoError(t, err)
+			inserted, err := insertFederationEventTx(ctx, tx, f.destination.ID, f.destination.Name, cronPullRun(t, f.destination, workflow, uid, "history", 9_000_001_000_001+int64(i)), validator)
+			require.NoError(t, err)
+			require.True(t, inserted)
+		}
+		require.NoError(t, tx.Commit())
+		require.NoError(t, f.d.MaterializeFederatedProject(ctx, f.destination.ID))
+		params := f.params
+		if mixed {
+			run := cronPullRun(t, f.destination, workflow, "01ARZ3NDEKTSV4RRFFQ69G5FBB", "pushed", 9_000_002_000_000)
+			params.Events = append(slices.Clone(params.Events), db.FederationIngestEvent{SourceEventID: 4, Event: run})
+		}
+		reference := cloneIncrementalStore(t, f.d)
+		raw, err := sql.Open("sqlite", f.d.Path())
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, raw.Close()) })
+		raw.SetMaxOpenConns(1)
+		counted := &Store{DB: raw, path: f.d.path, instanceUID: f.d.instanceUID, readQ: raw, idempotencyLocks: f.d.idempotencyLocks, relayHistoryCache: f.d.relayHistoryCache}
+		conn, err := raw.Conn(ctx)
+		require.NoError(t, err)
+		cronPullPageFetches(t, conn, true)
+		require.NoError(t, conn.Close())
+		result, err := counted.IngestFederationEvents(ctx, params)
+		require.NoError(t, err)
+		require.Equal(t, len(params.Events), result.Accepted)
+		conn, err = raw.Conn(ctx)
+		require.NoError(t, err)
+		fetches := cronPullPageFetches(t, conn, false)
+		require.NoError(t, conn.Close())
+		_, err = ingestFullRebuildReference(ctx, reference, params)
+		require.NoError(t, err)
+		for _, project := range []db.Project{f.source, f.destination} {
+			require.Equal(t, federationProjectionRows(t, reference, project.ID), federationProjectionRows(t, f.d, project.ID))
+		}
+		require.Equal(t, cronPullRows(t, reference, f.destination.ID), cronPullRows(t, f.d, f.destination.ID))
+		return fetches
+	}
+	const small, large = 50, 3_000
+	few, many := ingest(t, small, false), ingest(t, large, false)
+	t.Logf("cron history %d: %d page fetches, %d: %d", small, few, large, many)
+	require.LessOrEqual(t, many-few, (large-small)*5/4, "cron history unrelated to the batch must not be replayed")
+	ingest(t, small, true)
 }
 
 func resetToRemoteIssue(t *testing.T, d *Store, project db.Project, issue db.Issue) db.Issue {

@@ -24,6 +24,7 @@ type federationMaterialization struct {
 	fullHistory      bool
 	relocate         bool
 	issueScope       []string
+	cronHistory      bool
 	linksAffected    bool
 	eventStamp       [32]byte
 	rowStamp         [32]byte
@@ -127,34 +128,23 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		}
 		return prepareCronFederationMaterialization(ctx, tx, projectID, binding, fresh, alreadyStored)
 	}
-	events, err := federationFoldEventsForIssues(ctx, tx, projectID, issueScope)
+	cronFresh := slices.ContainsFunc(fresh, func(event db.FoldEvent) bool {
+		return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
+	})
+	// A move in the batch needs relocation, whatever its stored history holds.
+	if slices.ContainsFunc(fresh, func(event db.FoldEvent) bool { return event.Type == "issue.moved" }) {
+		return federationMoveReplay(issueScope, cronFresh), nil
+	}
+	events, err := federationScopedFoldEvents(ctx, tx, projectID, issueScope, cronFresh)
 	if err != nil {
 		return federationMaterialization{}, err
-	}
-	if len(issueScope) > 0 && slices.ContainsFunc(fresh, func(event db.FoldEvent) bool {
-		return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
-	}) {
-		// Scoped history can include observations referencing a touched issue.
-		// Folding them twice is harmless but wasted work, so replace them with
-		// the complete project cron history.
-		events = slices.DeleteFunc(events, func(event db.FoldEvent) bool {
-			return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
-		})
-		cronEvents, err := federationCronFoldEvents(ctx, tx, projectID)
-		if err != nil {
-			return federationMaterialization{}, err
-		}
-		events = append(events, cronEvents...)
 	}
 	if !alreadyStored {
 		events = append(events, fresh...)
 	}
 	for _, event := range events {
 		if event.Type == "issue.moved" {
-			if len(issueScope) == 0 {
-				return federationMaterialization{fullReplay: true}, nil
-			}
-			return federationMaterialization{relocate: true, issueScope: issueScope}, nil
+			return federationMoveReplay(issueScope, cronFresh), nil
 		}
 	}
 	for _, event := range events {
@@ -171,10 +161,7 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		return federationMaterialization{}, err
 	}
 	if rehome {
-		if len(issueScope) == 0 {
-			return federationMaterialization{fullReplay: true}, nil
-		}
-		return federationMaterialization{relocate: true, issueScope: issueScope}, nil
+		return federationMoveReplay(issueScope, cronFresh), nil
 	}
 	if deferRows && len(issueScope) == 0 {
 		if err := m.prepareFullHistory(ctx, tx, projectID, events, linksAffected); err != nil {
@@ -221,6 +208,34 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		m.rowStamp = m.rowHasher.sum()
 	}
 	return m, nil
+}
+
+// federationMoveReplay selects the replay for a batch that needs relocation: a
+// scoped issue pass, or a full replay when the batch has no issue scope.
+func federationMoveReplay(issueScope []string, cron bool) federationMaterialization {
+	if len(issueScope) == 0 {
+		return federationMaterialization{fullReplay: true}
+	}
+	return federationMaterialization{relocate: true, issueScope: issueScope, cronHistory: cron}
+}
+
+// federationScopedFoldEvents reads the scoped issue history. Scoped history can
+// include observations referencing a touched issue, but a cron event without an
+// issue UID is outside the scoped query. A batch with cron events therefore
+// replaces them with the complete project cron history.
+func federationScopedFoldEvents(ctx context.Context, tx *sql.Tx, projectID int64, issueScope []string, cron bool) ([]db.FoldEvent, error) {
+	events, err := federationFoldEventsForIssues(ctx, tx, projectID, issueScope)
+	if err != nil || !cron || len(issueScope) == 0 {
+		return events, err
+	}
+	events = slices.DeleteFunc(events, func(event db.FoldEvent) bool {
+		return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
+	})
+	cronEvents, err := federationCronFoldEvents(ctx, tx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	return append(events, cronEvents...), nil
 }
 
 // Prepared inserts cannot reuse identities held in another project. Full replay
