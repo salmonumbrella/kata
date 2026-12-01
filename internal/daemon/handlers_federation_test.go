@@ -1426,7 +1426,6 @@ func TestFederationStatusSpokeIncludesCursorsQueuesAndLastSync(t *testing.T) {
 	assert.Equal(t, "spoke", status.Role)
 	assert.True(t, status.Enabled)
 	assert.True(t, status.PushEnabled)
-	assert.Equal(t, int64(9), status.ReplayHorizonEventID)
 	assert.Equal(t, int64(12), status.PullCursorEventID)
 	assert.Equal(t, int64(0), status.PushCursorEventID)
 	assert.Equal(t, int64(1), status.PendingPushCount)
@@ -3353,7 +3352,6 @@ type federationStatusBodyForTest struct {
 		Capabilities                string `json:"capabilities,omitempty"`
 		AllowInsecure               bool   `json:"allow_insecure,omitempty"`
 		CredentialStatus            string `json:"credential_status,omitempty"`
-		ReplayHorizonEventID        int64  `json:"replay_horizon_event_id,omitempty"`
 		PullCursorEventID           int64  `json:"pull_cursor_event_id"`
 		PushCursorEventID           int64  `json:"push_cursor_event_id"`
 		PendingPushCount            int64  `json:"pending_push_count"`

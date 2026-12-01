@@ -1992,9 +1992,8 @@ metadata request fills an empty project UID and replaces nonpositive
 replay-horizon and baseline values while keeping any positive values you
 supplied. Kata sets the initial pull cursor to one below the replay horizon,
 with a minimum of zero. `--baseline-through` does not select the pull cursor.
-`--replay-horizon` sets where ordinary project replay starts for a normal
-join. Replay does not fetch the project's older events, so history before the
-horizon can be incomplete on the spoke. See
+For a normal join, replay does not fetch the project's events older than the
+replay horizon, so history before it can be incomplete on the spoke. See
 [operator commands](#operator-commands) for what status reports about it.
 
 If you reach the hub over plain HTTP through a private overlay hostname instead
@@ -2681,11 +2680,9 @@ it roots. Run
 list and error. The TUI shows the same retained errors in a spoke row's detail
 view.
 
-The replay horizon line shows the stored boundary before which the binding
-takes baseline snapshots instead of ordinary replay. A direct spoke shows it as
-a hub event ID, such as `replay horizon: hub event 9001; history before it may
-be missing on this spoke`. A hub shows its own boundary as
-`replay horizon: local event 501`.
+A direct spoke shows its stored replay horizon as a hub event ID, such as
+`replay horizon: hub event 9001; history before it may be missing on this
+spoke`. A hub shows its own boundary as `replay horizon: local event 501`.
 
 On a spoke, ordinary project replay pulls hub events from the horizon onward.
 Events older than the horizon arrive only in two ways:

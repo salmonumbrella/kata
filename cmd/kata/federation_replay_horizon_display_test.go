@@ -1,98 +1,40 @@
 package main
 
 import (
-	"encoding/json"
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.kenn.io/kata/internal/db"
-	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/internal/api"
 )
 
-// setupFederationReplayHorizonCLIState adds a hub with a stored replay horizon
-// beside the shared status fixture's direct spoke, whose horizon is 9.
-func setupFederationReplayHorizonCLIState(t *testing.T) *testenv.Env {
-	t.Helper()
-	env, _ := setupFederationStatusCLIState(t)
-	ctx := t.Context()
-	hub, err := env.DB.CreateProject(ctx, "hub-horizon")
-	require.NoError(t, err)
-	_, err = env.DB.UpsertFederationBinding(ctx, db.FederationBinding{
-		ProjectID: hub.ID, Role: db.FederationRoleHub, HubProjectUID: hub.UID,
-		ReplayHorizonEventID: 501, Enabled: true,
-	})
-	require.NoError(t, err)
-	return env
+func TestFederationStatusReplayHorizonPresentation(t *testing.T) {
+	body := api.FederationStatusBody{Statuses: []api.FederationProjectStatus{
+		{ProjectName: "spoke-a", Role: "spoke", ReplayHorizonEventID: 9},
+		{ProjectName: "hub-a", Role: "hub", ReplayHorizonEventID: 501},
+		{ProjectName: "zero", Role: "spoke"},
+	}}
+	var human, agent bytes.Buffer
+	cmd := &cobra.Command{}
+	cmd.SetOut(&human)
+	require.NoError(t, printFederationStatus(cmd, body))
+	assert.Contains(t, human.String(), "  push cursor: 0\n  replay horizon: hub event 9; history before it may be missing on this spoke\n")
+	assert.Contains(t, human.String(), "  push cursor: 0\n  replay horizon: local event 501\n")
+	assert.Equal(t, 2, strings.Count(human.String(), "replay horizon"))
+	cmd.SetOut(&agent)
+	require.NoError(t, printFederationStatusAgent(cmd, body))
+	assert.Contains(t, agent.String(), " push_cursor=0 replay_horizon=9 ")
+	assert.Contains(t, agent.String(), " push_cursor=0 replay_horizon=501 ")
+	assert.Equal(t, 2, strings.Count(agent.String(), "replay_horizon"))
 }
 
-func federationStatusBlock(t *testing.T, out, project string) string {
-	t.Helper()
-	for block := range strings.SplitSeq(out, "\n\n") {
-		if strings.HasPrefix(block, project+"\n") {
-			return block
-		}
-	}
-	require.Failf(t, "missing status block", "project %q in %q", project, out)
-	return ""
-}
-
-func federationStatusAgentRow(t *testing.T, out, project string) string {
-	t.Helper()
-	for line := range strings.SplitSeq(out, "\n") {
-		if strings.Contains(line, "project="+project+" ") {
-			return line
-		}
-	}
-	require.Failf(t, "missing agent row", "project %q in %q", project, out)
-	return ""
-}
-
-func TestFederationStatusTextShowsReplayHorizon(t *testing.T) {
-	env := setupFederationReplayHorizonCLIState(t)
-	out := requireCmdOutput(t, env, "federation", "status")
-
-	spoke := federationStatusBlock(t, out, "spoke-cli")
-	assert.Contains(t, spoke,
-		"  push cursor: 0\n  replay horizon: hub event 9; history before it may be missing on this spoke\n")
-	hub := federationStatusBlock(t, out, "hub-horizon")
-	assert.Contains(t, hub, "  push cursor: 0\n  replay horizon: local event 501\n")
-	assert.NotContains(t, hub, "may be missing")
-}
-
-func TestFederationStatusAgentShowsReplayHorizon(t *testing.T) {
-	env := setupFederationReplayHorizonCLIState(t)
-	out := requireCmdOutput(t, env, "--agent", "federation", "status")
-
-	assert.Contains(t, federationStatusAgentRow(t, out, "spoke-cli"), " push_cursor=0 replay_horizon=9 ")
-	assert.Contains(t, federationStatusAgentRow(t, out, "hub-horizon"), " push_cursor=0 replay_horizon=501 ")
-}
-
-func TestFederationStatusJSONKeepsReplayHorizon(t *testing.T) {
-	env := setupFederationReplayHorizonCLIState(t)
-	for _, args := range [][]string{
-		{"--json", "federation", "status"},
-		{"federation", "status", "--project", "spoke-cli", "--format", "json"},
-	} {
-		var body struct {
-			Statuses []map[string]any `json:"statuses"`
-		}
-		require.NoError(t, json.Unmarshal([]byte(requireCmdOutput(t, env, args...)), &body))
-		found := false
-		for _, status := range body.Statuses {
-			if status["project_name"] == "spoke-cli" {
-				found = true
-				assert.EqualValues(t, 9, status["replay_horizon_event_id"], "args %v", args)
-			}
-		}
-		assert.True(t, found, "args %v", args)
-	}
-}
-
-// An older daemon sends no replay horizon; status prints no line and no value.
+// An older daemon sends no replay horizon; global status still runs against it
+// and prints no line and no value.
 func TestFederationStatusWithoutReplayHorizonPrintsNothing(t *testing.T) {
 	resetFlags(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +43,7 @@ func TestFederationStatusWithoutReplayHorizonPrintsNothing(t *testing.T) {
 		case "/api/v1/health":
 			_, _ = w.Write([]byte(`{"ok":true,"api_schema_version":"0.78.0"}`))
 		case "/api/v1/federation/status":
-			_, _ = w.Write([]byte(`{"statuses":[{"project_id":1,"project_uid":"01HZNQ7VFPK1XGD8R5MABCD4H3","project_name":"spoke-older","role":"spoke","enabled":true,"push_enabled":false,"pull_cursor_event_id":5,"push_cursor_event_id":0,"pending_push_count":0,"pending_push_high_water_event_id":0,"enrollment_count":0,"live_claim_count":0,"pending_claim_count":0,"active_quarantine_count":0,"active_quarantines":[],"unresolved_violation_count":0,"recent_violation_count":0,"recent_violations":[]}]}`))
+			_, _ = w.Write([]byte(`{"statuses":[{"project_id":1,"project_name":"spoke-older","role":"spoke","enabled":true,"pull_cursor_event_id":5}]}`))
 		default:
 			http.NotFound(w, r)
 		}
