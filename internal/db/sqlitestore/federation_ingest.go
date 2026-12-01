@@ -488,6 +488,8 @@ func (d *Store) ingestFederationEventsOnce(
 		// prepared batch, so they need the full replay.
 		if materialization.fullReplay || len(repeatedWinners) > 0 {
 			err = d.materializeFederatedProjectTx(ctx, tx, p.ProjectID, true, result.InsertedEventUIDs, cronValidator)
+		} else if materialization.relocate {
+			err = d.materializeFederatedIssuesTx(ctx, tx, p.ProjectID, materialization.issueScope, result.InsertedEventUIDs, cronValidator)
 		} else {
 			err = materialization.apply(ctx, tx, p.ProjectID, cronValidator)
 		}

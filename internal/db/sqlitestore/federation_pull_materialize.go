@@ -62,7 +62,7 @@ func (d *Store) MaterializeFederatedEvents(ctx context.Context, projectID int64,
 				return d.applyFullPull(ctx, projectID, eventUIDs, materialization)
 			}
 		}
-		if materialization.fullReplay {
+		if materialization.fullReplay || materialization.relocate {
 			if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
 				return err
 			}

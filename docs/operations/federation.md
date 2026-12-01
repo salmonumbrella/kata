@@ -2418,11 +2418,12 @@ On SQLite, ordinary issue pushes fold the histories of touched issues and
 reconcile only their projection rows. Cron events add the project's complete
 cron history without widening that scope, so a cron-only push reconciles no
 issue rows. Batches touching more than 500 issues keep complete preparation to
-stay within SQLite query limits. Project, move, and unidentified events also
-keep a complete fold, and retained moves in a touched issue's history require a
-complete fold too. Feature negotiation and some history queries still scan
-retained events, so ingest time is not strictly bounded by batch size. Other
-storage backends keep their existing complete materialization.
+stay within SQLite query limits. Moves and retained moves scope issue replay to
+the affected issues and destinations but still reconcile the federation group’s
+link history. Project and unidentified events keep a complete fold; ambiguous
+relocations also fall back to one. Feature negotiation and some history
+queries still scan retained events, so ingest time is not strictly bounded by
+batch size. Other storage backends keep their existing complete materialization.
 
 Metadata, comment, label, status, and claim-only batches skip the federation
 group's link rebuild because they cannot change link state. Link mutations,

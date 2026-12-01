@@ -22,6 +22,8 @@ import (
 type federationMaterialization struct {
 	fullReplay       bool
 	fullHistory      bool
+	relocate         bool
+	issueScope       []string
 	linksAffected    bool
 	eventStamp       [32]byte
 	rowStamp         [32]byte
@@ -33,8 +35,7 @@ type federationMaterialization struct {
 	maxEventID       int64
 	moveIssueUIDs    map[string]struct{}
 	// foldedIssueUIDs lists the issues in this project's own fold, without
-	// those read only for links. If another project holds one, only a full
-	// replay can reconcile it, so apply rechecks them under the writer.
+	// those read only for links. Apply rechecks their owners under the writer.
 	foldedIssueUIDs []string
 	relayOrigins    relayOriginClassifier
 	projection      db.FoldProjection
@@ -69,9 +70,9 @@ func prepareFederationMaterializationTx(ctx context.Context, tx *sql.Tx, project
 			continue
 		}
 		uid := db.EventIssueUID(ev.IssueUID)
-		// Project events, moves and unidentified events can affect the entire
+		// Project events and unidentified events can affect the entire
 		// projection. Ordinary issue batches use the same scope as pulled pages.
-		if uid == "" || strings.HasPrefix(ev.Type, "project.") || ev.Type == "issue.moved" {
+		if uid == "" || strings.HasPrefix(ev.Type, "project.") {
 			scope = nil
 			break
 		}
@@ -150,7 +151,10 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 	}
 	for _, event := range events {
 		if event.Type == "issue.moved" {
-			return federationMaterialization{fullReplay: true}, nil
+			if len(issueScope) == 0 {
+				return federationMaterialization{fullReplay: true}, nil
+			}
+			return federationMaterialization{relocate: true, issueScope: issueScope}, nil
 		}
 	}
 	for _, event := range events {
@@ -167,7 +171,10 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		return federationMaterialization{}, err
 	}
 	if rehome {
-		return federationMaterialization{fullReplay: true}, nil
+		if len(issueScope) == 0 {
+			return federationMaterialization{fullReplay: true}, nil
+		}
+		return federationMaterialization{relocate: true, issueScope: issueScope}, nil
 	}
 	if deferRows && len(issueScope) == 0 {
 		if err := m.prepareFullHistory(ctx, tx, projectID, events, linksAffected); err != nil {

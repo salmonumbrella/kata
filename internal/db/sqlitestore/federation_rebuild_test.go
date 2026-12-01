@@ -36,6 +36,65 @@ func unapplyMove(t *testing.T, d *Store, issue db.Issue, source, destination db.
 	require.NoError(t, err)
 }
 
+// A non-move pull must repair an issue whose projection is held elsewhere.
+func TestPulledEditRehomesIssueHeldElsewhere(t *testing.T) {
+	ctx := t.Context()
+	d, project, issue := incrementalTestStore(t)
+	elsewhere, err := d.CreateProject(ctx, "elsewhere")
+	require.NoError(t, err)
+	for _, p := range []db.Project{project, elsewhere} {
+		_, err = d.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: p.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: p.ID, HubProjectUID: p.UID, Enabled: true, PushEnabled: true, Actor: "tester"})
+		require.NoError(t, err)
+	}
+	_, err = d.ExecContext(ctx, `UPDATE issues SET project_id = ? WHERE id = ?`, elsewhere.ID, issue.ID)
+	require.NoError(t, err)
+	event := incrementalRemoteEvent(t, project, issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"pulled edit"}`, issue.UID), 9_000_000_000_000)
+	_, err = d.InsertRemoteEvents(ctx, project.ID, []db.RemoteEvent{event})
+	require.NoError(t, err)
+	reference := cloneIncrementalStore(t, d)
+	require.NoError(t, reference.MaterializeFederatedProject(ctx, project.ID))
+	require.NoError(t, d.MaterializeFederatedEvents(ctx, project.ID, []string{event.EventUID}))
+	require.Equal(t, federationProjectionRows(t, reference, project.ID), federationProjectionRows(t, d, project.ID))
+	got, err := d.IssueByUID(ctx, issue.UID, db.IncludeDeletedYes)
+	require.NoError(t, err)
+	require.Equal(t, project.ID, got.ProjectID)
+	require.Equal(t, "pulled edit", got.Title)
+}
+
+func TestIngestMoveScopedMatchesRebuild(t *testing.T) {
+	ctx := t.Context()
+	d, source, issue := incrementalTestStore(t)
+	destination, err := d.CreateProject(ctx, "destination")
+	require.NoError(t, err)
+	_, err = d.EnableProjectFederation(ctx, destination.ID, "tester")
+	require.NoError(t, err)
+	peer, _, err := d.CreateIssue(ctx, db.CreateIssueParams{ProjectID: destination.ID, Title: "peer", Author: "tester"})
+	require.NoError(t, err)
+	_, _, err = d.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: peer.ID, Type: "related", Author: "tester"}, db.LinkEventParams{EventType: "issue.linked", EventIssueID: issue.ID, FromUID: issue.UID, ToUID: peer.UID, Actor: "tester"})
+	require.NoError(t, err)
+	issue, err = d.IssueByID(ctx, issue.ID)
+	require.NoError(t, err)
+	hub := cloneIncrementalStore(t, d)
+	move, err := hub.MoveIssueProject(ctx, db.MoveIssueProjectIn{IssueID: issue.ID, FromProjectID: source.ID, ToProjectID: destination.ID, IfMatchRev: issue.Revision, Actor: "tester"})
+	require.NoError(t, err)
+	moved := incrementalRemoteEvent(t, destination, issue.UID, "issue.moved", string(move.Event.Payload), 9_000_000_000_000)
+	update := incrementalRemoteEvent(t, destination, issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"moved work"}`, issue.UID), 9_000_000_000_001)
+	peerUpdate := incrementalRemoteEvent(t, destination, peer.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"peer edit"}`, peer.UID), 9_000_000_000_002)
+	params := db.FederationIngestParams{ProjectID: destination.ID, SpokeInstanceUID: moved.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: moved}, {SourceEventID: 2, Event: update}, {SourceEventID: 3, Event: peerUpdate}}}
+	reference := cloneIncrementalStore(t, d)
+	result, err := d.IngestFederationEvents(ctx, params)
+	require.NoError(t, err)
+	require.Equal(t, 3, result.Accepted)
+	_, err = ingestFullRebuildReference(ctx, reference, params)
+	require.NoError(t, err)
+	for _, project := range []db.Project{source, destination} {
+		require.Equal(t, federationProjectionRows(t, reference, project.ID), federationProjectionRows(t, d, project.ID))
+	}
+	result, err = d.IngestFederationEvents(ctx, params)
+	require.NoError(t, err)
+	require.Equal(t, 3, result.Duplicates)
+}
+
 func resetToRemoteIssue(t *testing.T, d *Store, project db.Project, issue db.Issue) db.Issue {
 	t.Helper()
 	ctx := t.Context()

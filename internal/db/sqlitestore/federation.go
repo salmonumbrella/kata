@@ -1293,6 +1293,118 @@ func (d *Store) withFederationMaterialization(ctx context.Context, apply func(co
 	return nil
 }
 
+// materializeFederatedIssuesTx relocates scoped issues under the writer lock.
+func (d *Store) materializeFederatedIssuesTx(ctx context.Context, tx *sql.Tx, projectID int64, scope, accepted []string, validator *db.CronReplayValidator) error {
+	bumped := map[int64]struct{}{}
+	return d.materializeFederatedIssuesPassTx(ctx, tx, projectID, scope, accepted, validator, bumped)
+}
+
+func (d *Store) materializeFederatedIssuesPassTx(ctx context.Context, tx *sql.Tx, projectID int64, scope, accepted []string, validator *db.CronReplayValidator, bumped map[int64]struct{}) error {
+	if err := db.LockCronProject(ctx, tx, projectID); err != nil {
+		return err
+	}
+	binding, err := scanFederationBinding(tx.QueryRowContext(ctx, federationBindingSelect+` WHERE project_id = ?`, projectID))
+	if err != nil {
+		return err
+	}
+	events, err := federationFoldEventsForIssues(ctx, tx, projectID, scope)
+	if err != nil {
+		return err
+	}
+	// A mixed batch may include cron events without an issue UID, so they are
+	// absent from the scoped query used to decide whether cron needs replay.
+	events = slices.DeleteFunc(events, func(event db.FoldEvent) bool {
+		return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
+	})
+	cronEvents, err := federationCronFoldEvents(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	events = append(events, cronEvents...)
+	for _, event := range events {
+		if err := db.ValidateFederationEntries(event.Type, event.UID, event.Payload); err != nil {
+			return err
+		}
+	}
+	events, projection, moved, decisions, destinations, err := planFederatedMaterialization(ctx, tx, projectID, events)
+	if err != nil {
+		return err
+	}
+	decided := make(map[string]bool, len(decisions))
+	for _, decision := range decisions {
+		decided[decision.IssueUID] = true
+	}
+	for uid := range projection.Issues {
+		if decided[uid] {
+			continue
+		}
+		held, err := federationIssuesHeldElsewhere(ctx, tx, projectID, []string{uid})
+		if err != nil {
+			return err
+		}
+		if held {
+			return d.materializeFederatedProjectTx(ctx, tx, projectID, true, accepted, validator)
+		}
+	}
+	if !db.FollowingMovedProjects(ctx) {
+		for _, pid := range destinations {
+			if pid == projectID {
+				continue
+			}
+			if !slices.ContainsFunc(decisions, func(decision db.FederatedMoveDecision) bool { return decision.TargetID == pid }) {
+				return d.materializeFederatedProjectTx(ctx, tx, projectID, true, accepted, validator)
+			}
+		}
+	}
+	if err := d.rehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, accepted); err != nil {
+		return err
+	}
+	if !db.FollowingMovedProjects(ctx) {
+		for _, pid := range destinations {
+			if pid == projectID {
+				continue
+			}
+			var targetScope []string
+			for _, decision := range decisions {
+				if decision.TargetID == pid {
+					targetScope = append(targetScope, decision.IssueUID)
+				}
+			}
+			if err := d.materializeFederatedIssuesPassTx(db.WithMovedProjectPass(ctx), tx, pid, targetScope, accepted, validator, bumped); err != nil {
+				return err
+			}
+		}
+	}
+	projectUID, err := projectUIDTx(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	db.RestrictFoldProject(&projection, projectUID)
+	projection.ProjectMetadata = nil
+	m := federationMaterialization{binding: binding, projection: projection}
+	m.cronAffected = db.CronMaterializationNeeded(events, accepted)
+	if m.cronAffected {
+		if validator == nil {
+			validator = db.NewCronReplayValidator(tx, false)
+		}
+	}
+	if len(accepted) > 0 {
+		m.status, err = prepareFederatedStatusIntentTx(ctx, tx, projectID, events, accepted, m.projection)
+		if err != nil {
+			return err
+		}
+	}
+	if err := m.prepareRows(ctx, tx, projectID, scope); err != nil {
+		return err
+	}
+	if err := m.applyWithBumped(ctx, tx, projectID, validator, bumped); err != nil {
+		return err
+	}
+	// Both passes have already written their rows. Resolve all group endpoints
+	// from those rows, including untouched issues in this project.
+	return reconcileFederatedLinks(ctx, tx, binding, 0, nil, bumped)
+}
+
 // materializeFederatedProjectTx rebuilds the project's projection from its
 // event log. reconcileLinks controls the binding-group link pass, whose cost
 // scales with every federated project in the group rather than with this
