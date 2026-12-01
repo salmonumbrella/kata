@@ -13,21 +13,12 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 )
 
-// setupFederationReplayHorizonCLIState binds one direct spoke and one hub with
-// synthetic stored replay horizons.
+// setupFederationReplayHorizonCLIState adds a hub with a stored replay horizon
+// beside the shared status fixture's direct spoke, whose horizon is 9.
 func setupFederationReplayHorizonCLIState(t *testing.T) *testenv.Env {
 	t.Helper()
-	resetFlags(t)
-	env := testenv.New(t)
+	env, _ := setupFederationStatusCLIState(t)
 	ctx := t.Context()
-	spoke, err := env.DB.CreateProject(ctx, "spoke-horizon")
-	require.NoError(t, err)
-	_, err = env.DB.UpsertFederationBinding(ctx, db.FederationBinding{
-		ProjectID: spoke.ID, Role: db.FederationRoleSpoke, HubURL: "http://127.0.0.1:7373",
-		HubProjectID: 42, HubProjectUID: "01HZNQ7VFPK1XGD8R5MABCD4H1",
-		ReplayHorizonEventID: 9001, PullCursorEventID: 9005, Actor: "tester", Enabled: true,
-	})
-	require.NoError(t, err)
 	hub, err := env.DB.CreateProject(ctx, "hub-horizon")
 	require.NoError(t, err)
 	_, err = env.DB.UpsertFederationBinding(ctx, db.FederationBinding{
@@ -64,9 +55,9 @@ func TestFederationStatusTextShowsReplayHorizon(t *testing.T) {
 	env := setupFederationReplayHorizonCLIState(t)
 	out := requireCmdOutput(t, env, "federation", "status")
 
-	spoke := federationStatusBlock(t, out, "spoke-horizon")
+	spoke := federationStatusBlock(t, out, "spoke-cli")
 	assert.Contains(t, spoke,
-		"  push cursor: 0\n  replay horizon: hub event 9001; history before it may be missing on this spoke\n")
+		"  push cursor: 0\n  replay horizon: hub event 9; history before it may be missing on this spoke\n")
 	hub := federationStatusBlock(t, out, "hub-horizon")
 	assert.Contains(t, hub, "  push cursor: 0\n  replay horizon: local event 501\n")
 	assert.NotContains(t, hub, "may be missing")
@@ -76,7 +67,7 @@ func TestFederationStatusAgentShowsReplayHorizon(t *testing.T) {
 	env := setupFederationReplayHorizonCLIState(t)
 	out := requireCmdOutput(t, env, "--agent", "federation", "status")
 
-	assert.Contains(t, federationStatusAgentRow(t, out, "spoke-horizon"), " push_cursor=0 replay_horizon=9001 ")
+	assert.Contains(t, federationStatusAgentRow(t, out, "spoke-cli"), " push_cursor=0 replay_horizon=9 ")
 	assert.Contains(t, federationStatusAgentRow(t, out, "hub-horizon"), " push_cursor=0 replay_horizon=501 ")
 }
 
@@ -84,7 +75,7 @@ func TestFederationStatusJSONKeepsReplayHorizon(t *testing.T) {
 	env := setupFederationReplayHorizonCLIState(t)
 	for _, args := range [][]string{
 		{"--json", "federation", "status"},
-		{"federation", "status", "--project", "spoke-horizon", "--format", "json"},
+		{"federation", "status", "--project", "spoke-cli", "--format", "json"},
 	} {
 		var body struct {
 			Statuses []map[string]any `json:"statuses"`
@@ -92,9 +83,9 @@ func TestFederationStatusJSONKeepsReplayHorizon(t *testing.T) {
 		require.NoError(t, json.Unmarshal([]byte(requireCmdOutput(t, env, args...)), &body))
 		found := false
 		for _, status := range body.Statuses {
-			if status["project_name"] == "spoke-horizon" {
+			if status["project_name"] == "spoke-cli" {
 				found = true
-				assert.EqualValues(t, 9001, status["replay_horizon_event_id"], "args %v", args)
+				assert.EqualValues(t, 9, status["replay_horizon_event_id"], "args %v", args)
 			}
 		}
 		assert.True(t, found, "args %v", args)

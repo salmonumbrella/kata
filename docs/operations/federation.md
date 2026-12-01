@@ -1992,9 +1992,10 @@ metadata request fills an empty project UID and replaces nonpositive
 replay-horizon and baseline values while keeping any positive values you
 supplied. Kata sets the initial pull cursor to one below the replay horizon,
 with a minimum of zero. `--baseline-through` does not select the pull cursor.
-`--replay-horizon` sets where ordinary replay starts for a normal join. It
-does not fetch older events for audit, so history before the horizon stays
-incomplete unless the spoke already held it.
+`--replay-horizon` sets where ordinary project replay starts for a normal
+join. Replay does not fetch the project's older events, so history before the
+horizon can be incomplete on the spoke. See
+[operator commands](#operator-commands) for what status reports about it.
 
 If you reach the hub over plain HTTP through a private overlay hostname instead
 of a literal non-public IP address, opt in with `--allow-insecure`:
@@ -2683,14 +2684,24 @@ view.
 The replay horizon line shows the stored boundary before which the binding
 takes baseline snapshots instead of ordinary replay. A direct spoke shows it as
 a hub event ID, such as `replay horizon: hub event 9001; history before it may
-be missing on this spoke`. The spoke holds events older than the horizon only
-if it already had them, so its local history before that point may be
-incomplete. Status reads only the stored value; it does not count or compare
-events. A hub shows its own boundary as `replay horizon: local event 501`.
+be missing on this spoke`. A hub shows its own boundary as
+`replay horizon: local event 501`.
+
+On a spoke, ordinary project replay pulls hub events from the horizon onward.
+Events older than the horizon arrive only in two ways:
+
+- The spoke already held them before the current horizon was set.
+- A pulled `issue.moved` event makes the spoke request that issue's history
+  from its first event, which can include events older than the horizon.
+
+Other issues can have gaps before the horizon. Status reads only the stored
+value; it does not count, compare, or detect missing events.
+
 Agent output adds `replay_horizon=<event-id>` and JSON adds
-`replay_horizon_event_id`. Relay spokes sync from signed checkpoints rather
-than this boundary, so their entries omit it, as do provider entries without a
-binding and daemons older than API `0.79.0`. Disabled bindings keep it.
+`replay_horizon_event_id`. Both omit a zero horizon, which status prints as no
+line. Relay spokes sync from signed checkpoints rather than this boundary, so
+their entries omit it, as do provider entries without a binding and daemons
+older than API `0.79.0`. Disabled bindings keep it.
 
 Pass `--project <name>` to show only that project's status. If the project has
 no federation status entry, the command exits with a not-found error. This
