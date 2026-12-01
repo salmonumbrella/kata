@@ -39,6 +39,15 @@ func checkIssueSyncDistinctProviders(t *testing.T, store db.Storage) error {
 	second, err := store.UpsertIssueSyncBinding(ctx, params)
 	require.NoError(t, err)
 	assert.NotEqual(t, first.ID, second.ID)
+	_, err = store.IssueSyncBindingByProject(ctx, project.ID)
+	assert.ErrorIs(t, err, db.ErrIssueSyncAmbiguousProject)
+	_, err = store.IssueSyncStatusByProject(ctx, project.ID)
+	assert.ErrorIs(t, err, db.ErrIssueSyncAmbiguousProject)
+	_, err = store.DisableIssueSyncBinding(ctx, project.ID)
+	assert.ErrorIs(t, err, db.ErrIssueSyncAmbiguousProject)
+	firstAfter, err := store.IssueSyncBindingByID(ctx, first.ID)
+	require.NoError(t, err)
+	assert.True(t, firstAfter.Enabled)
 	updated, err := store.UpsertIssueSyncBinding(ctx, params)
 	require.NoError(t, err)
 	assert.Equal(t, second.ID, updated.ID)
@@ -896,6 +905,14 @@ func checkIssueSyncExpectedBinding(t *testing.T, store db.Storage) error {
 	p.ExpectedBinding = &db.IssueSyncBindingPrecondition{}
 	initial, err := store.UpsertIssueSyncBinding(ctx, p)
 	require.NoError(t, err)
+	other := p
+	other.SourceKey, other.RemoteID = "notion:other", "other"
+	other.ExpectedBinding = &db.IssueSyncBindingPrecondition{ID: initial.ID, Config: initial.Config, IntervalSeconds: initial.IntervalSeconds}
+	_, err = store.UpsertIssueSyncBinding(ctx, other)
+	require.ErrorIs(t, err, db.ErrIssueSyncProjectAlreadyBound)
+	other.ExpectedBinding.Config = jsontext.Value(`{"since":"stale"}`)
+	_, err = store.UpsertIssueSyncBinding(ctx, other)
+	require.ErrorIs(t, err, db.ErrIssueSyncBindingChanged)
 	_, err = store.UpsertIssueSyncBinding(ctx, p)
 	require.ErrorIs(t, err, db.ErrIssueSyncBindingChanged)
 	observed := &db.IssueSyncBindingPrecondition{ID: initial.ID, Config: initial.Config, IntervalSeconds: initial.IntervalSeconds}

@@ -35,7 +35,7 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 			return db.IssueSyncBinding{}, err
 		}
 
-		existing, err := scanIssueSyncBinding(tx.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=? AND b.provider=? AND b.source_key=?`, p.ProjectID, p.Provider, p.SourceKey))
+		existing, err := scanIssueSyncBinding(tx.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=? AND b.provider=?`, p.ProjectID, p.Provider))
 		if expected := p.ExpectedBinding; expected != nil && (err == nil || errors.Is(err, db.ErrNotFound)) {
 			matches := false
 			if err == nil && expected.ID != 0 {
@@ -50,7 +50,7 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 			}
 		}
 		if err == nil {
-			if existing.RemoteID != p.RemoteID {
+			if existing.SourceKey != p.SourceKey || existing.RemoteID != p.RemoteID {
 				return db.IssueSyncBinding{}, db.ErrIssueSyncProjectAlreadyBound
 			}
 			oldMode, err := db.IssueStatusMode(existing.Config)
@@ -103,15 +103,6 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 			return updated, nil
 		}
 		if !errors.Is(err, db.ErrNotFound) {
-			return db.IssueSyncBinding{}, err
-		}
-
-		var otherID int64
-		err = tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=? AND provider=? LIMIT 1`, p.ProjectID, p.Provider).Scan(&otherID)
-		if err == nil {
-			return db.IssueSyncBinding{}, db.ErrIssueSyncProjectAlreadyBound
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
 			return db.IssueSyncBinding{}, err
 		}
 
@@ -573,7 +564,14 @@ func rejectIssueSyncedFederationProject(ctx context.Context, q queryer, projectI
 }
 
 func issueSyncBindingByProject(ctx context.Context, q queryer, projectID int64) (db.IssueSyncBinding, error) {
-	return scanIssueSyncBinding(q.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.project_id = ?`, projectID))
+	var count int
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM issue_sync_bindings WHERE project_id=?`, projectID).Scan(&count); err != nil {
+		return db.IssueSyncBinding{}, err
+	}
+	if count > 1 {
+		return db.IssueSyncBinding{}, db.ErrIssueSyncAmbiguousProject
+	}
+	return scanIssueSyncBinding(q.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.project_id = ? AND NOT EXISTS (SELECT 1 FROM issue_sync_bindings other WHERE other.project_id=b.project_id AND other.id<>b.id)`, projectID))
 }
 
 func issueSyncBindingByID(ctx context.Context, q queryer, bindingID int64) (db.IssueSyncBinding, error) {
@@ -611,7 +609,11 @@ func scanIssueSyncBinding(r rowScanner) (db.IssueSyncBinding, error) {
 }
 
 func issueSyncStatusByProject(ctx context.Context, q queryer, projectID int64) (db.IssueSyncStatus, error) {
-	return scanIssueSyncStatus(q.QueryRowContext(ctx, issueSyncStatusSelect+` WHERE project_id = ?`, projectID))
+	binding, err := issueSyncBindingByProject(ctx, q, projectID)
+	if err != nil {
+		return db.IssueSyncStatus{}, err
+	}
+	return issueSyncStatusByBinding(ctx, q, binding.ID)
 }
 
 func issueSyncStatusByBinding(ctx context.Context, q queryer, bindingID int64) (db.IssueSyncStatus, error) {

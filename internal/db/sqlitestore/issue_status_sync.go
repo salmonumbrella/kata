@@ -184,6 +184,13 @@ func prepareFederatedStatusIntentTx(ctx context.Context, tx *sql.Tx, projectID i
 	if len(acceptedUIDs) == 0 {
 		return nil, nil
 	}
+	var eligible bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issue_sync_bindings b WHERE b.project_id=? AND json_extract(b.config_json, '$.status_sync')='two-way')`, projectID).Scan(&eligible); err != nil {
+		return nil, err
+	}
+	if !eligible {
+		return nil, nil
+	}
 	acceptedSet := make(map[string]bool, len(acceptedUIDs))
 	for _, uid := range acceptedUIDs {
 		acceptedSet[uid] = true

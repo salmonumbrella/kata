@@ -150,6 +150,13 @@ func reconcileFederatedStatusIntentTx(ctx context.Context, tx *sql.Tx, projectID
 	if len(acceptedUIDs) == 0 {
 		return nil
 	}
+	var eligible bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issue_sync_bindings b WHERE b.project_id=$1 AND b.config_json::jsonb->>'status_sync'='two-way')`, projectID).Scan(&eligible); err != nil {
+		return err
+	}
+	if !eligible {
+		return nil
+	}
 	acceptedSet := make(map[string]bool, len(acceptedUIDs))
 	for _, uid := range acceptedUIDs {
 		acceptedSet[uid] = true

@@ -16,8 +16,8 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 )
 
-// dropSchema56IssueMetadataIndex returns a fresh schema's issue indexes to
-// and issue sync binding constraint to their schema 55 shape.
+// dropSchema56IssueMetadataIndex returns a fresh schema's issue indexes and
+// issue sync binding constraint to their schema 55 shape.
 func dropSchema56IssueMetadataIndex(ctx context.Context, t *testing.T, admin *sql.DB, schema string) {
 	t.Helper()
 	dropSchema57CronSummaryIndexes(ctx, t, admin, schema)
@@ -88,4 +88,40 @@ func TestIssueMetadataIndexMigrationUpgradesVersion55(t *testing.T) {
 	migrated := issueMetadataIndex(ctx, t, admin, schema)
 	assert.Equal(t, issueMetadataIndex(ctx, t, admin, "issue_metadata_index_fresh"), migrated, "migrated and fresh schemas must agree")
 	assert.Equal(t, "CREATE INDEX idx_issues_metadata ON issues USING gin (((metadata)::jsonb))", migrated)
+}
+
+// Schema 56's project-only constraint is replaced while retaining existing bindings.
+func TestIssueSyncBindingMigrationUpgradesVersion56(t *testing.T) {
+	if testing.Short() {
+		t.Skip("requires PostgreSQL")
+	}
+	ctx := t.Context()
+	dsn, cleanup := testenv.NewPostgresContainer(t, ctx)
+	t.Cleanup(cleanup)
+	const schema = "issue_sync_binding_upgrade"
+	config := pgstore.Config{Schema: schema, SchemaMode: pgstore.SchemaModeBootstrap}
+	store, err := pgstore.OpenWithConfig(ctx, dsn, config)
+	require.NoError(t, err)
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	params := db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{}`), IntervalSeconds: 60}
+	first, err := store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+
+	admin, err := sql.Open("pgx", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Close() })
+	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_binding_upgrade.idx_issue_sync_bindings_identity; ALTER TABLE issue_sync_binding_upgrade.issue_sync_bindings ADD CONSTRAINT issue_sync_bindings_project_id_key UNIQUE (project_id); UPDATE issue_sync_binding_upgrade.meta SET value='56' WHERE key='schema_version'`)
+	require.NoError(t, err)
+	upgraded, err := pgstore.OpenWithConfig(ctx, dsn, config)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = upgraded.Close() })
+	retained, err := upgraded.IssueSyncBindingByID(ctx, first.ID)
+	require.NoError(t, err)
+	require.Equal(t, first.SourceKey, retained.SourceKey)
+	params.Provider, params.SourceKey = "todoist", "todoist:example"
+	second, err := upgraded.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	require.NotEqual(t, first.ID, second.ID)
 }

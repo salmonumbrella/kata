@@ -160,8 +160,11 @@ var (
 	ErrIssueSyncAlreadyRunning = errors.New("issue sync already running")
 
 	// ErrIssueSyncProjectAlreadyBound is returned when a project is already
-	// bound to a different provider source.
-	ErrIssueSyncProjectAlreadyBound = errors.New("issue sync project already bound")
+	// bound to a different source for the same provider.
+	ErrIssueSyncProjectAlreadyBound = errors.New("issue sync provider already bound to another source")
+
+	// ErrIssueSyncAmbiguousProject indicates that a project has multiple bindings.
+	ErrIssueSyncAmbiguousProject = errors.New("issue sync project has multiple bindings; select a binding")
 
 	// ErrIssueSyncFederationBinding is returned when issue sync conflicts with
 	// a federation spoke binding. Issue sync may run on federation hubs.

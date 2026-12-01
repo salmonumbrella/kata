@@ -374,6 +374,8 @@ type Storage interface {
 	IssueSyncBindingsByProjectProvider(ctx context.Context, projectID int64, provider string) ([]IssueSyncBinding, error)
 	IssueSyncStatusByBinding(ctx context.Context, bindingID int64) (IssueSyncStatus, error)
 	DisableIssueSyncBindingByID(ctx context.Context, bindingID int64) (IssueSyncBinding, error)
+	// Project-only methods return ErrIssueSyncAmbiguousProject when more than
+	// one binding exists; callers should prefer binding-specific methods.
 	DisableIssueSyncBinding(ctx context.Context, projectID int64) (IssueSyncBinding, error)
 	IssueSyncBindingByProject(ctx context.Context, projectID int64) (IssueSyncBinding, error)
 	IssueSyncBindingByID(ctx context.Context, bindingID int64) (IssueSyncBinding, error)

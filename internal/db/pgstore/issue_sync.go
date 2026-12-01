@@ -47,7 +47,7 @@ func (s *Store) UpsertIssueSyncBinding(
 			return err
 		}
 		existing, err := scanIssueSyncBinding(tx.QueryRowContext(ctx,
-			issueSyncBindingSelect+` WHERE b.project_id=$1 AND b.provider=$2 AND b.source_key=$3 FOR UPDATE`, params.ProjectID, params.Provider, params.SourceKey))
+			issueSyncBindingSelect+` WHERE b.project_id=$1 AND b.provider=$2 FOR UPDATE`, params.ProjectID, params.Provider))
 		if expected := params.ExpectedBinding; expected != nil && (err == nil || errors.Is(err, db.ErrNotFound)) {
 			matches := false
 			if err == nil && expected.ID != 0 {
@@ -62,7 +62,7 @@ func (s *Store) UpsertIssueSyncBinding(
 			}
 		}
 		if err == nil {
-			if existing.RemoteID != params.RemoteID {
+			if existing.SourceKey != params.SourceKey || existing.RemoteID != params.RemoteID {
 				return db.ErrIssueSyncProjectAlreadyBound
 			}
 			oldMode, err := db.IssueStatusMode(existing.Config)
@@ -106,14 +106,6 @@ VALUES($1,$2) ON CONFLICT(binding_id) DO NOTHING`, existing.ID, existing.Project
 		}
 		if !errors.Is(err, db.ErrNotFound) {
 			return err
-		}
-		var otherID int64
-		err = tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=$1 AND provider=$2 LIMIT 1`, params.ProjectID, params.Provider).Scan(&otherID)
-		if err == nil {
-			return db.ErrIssueSyncProjectAlreadyBound
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return mapSQLError(err, nil)
 		}
 
 		insertConfig, err := db.PublicIssueSyncConfig(params.Config)
@@ -168,11 +160,17 @@ func rejectExternalRootIssueSyncSourceTx(
 func (s *Store) DisableIssueSyncBinding(ctx context.Context, projectID int64) (db.IssueSyncBinding, error) {
 	var binding db.IssueSyncBinding
 	err := s.withSerializableTx(ctx, func(tx *sql.Tx) error {
-		current, err := scanIssueSyncBinding(tx.QueryRowContext(ctx,
-			issueSyncBindingSelect+` WHERE b.project_id=$1 FOR UPDATE`, projectID))
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, projectID); err != nil {
+			return mapSQLError(err, nil)
+		}
+		current, err := issueSyncBindingByProject(ctx, tx, projectID)
 		if errors.Is(err, db.ErrNotFound) {
 			return db.ErrIssueSyncNotEnabled
 		}
+		if err != nil {
+			return err
+		}
+		current, err = scanIssueSyncBinding(tx.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.id=$1 FOR UPDATE`, current.ID))
 		if err != nil {
 			return err
 		}
@@ -231,10 +229,20 @@ func (s *Store) DisableIssueSyncBindingByID(ctx context.Context, bindingID int64
 	return binding, err
 }
 
+func issueSyncBindingByProject(ctx context.Context, q rowQueryer, projectID int64) (db.IssueSyncBinding, error) {
+	var count int
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM issue_sync_bindings WHERE project_id=$1`, projectID).Scan(&count); err != nil {
+		return db.IssueSyncBinding{}, mapSQLError(err, nil)
+	}
+	if count > 1 {
+		return db.IssueSyncBinding{}, db.ErrIssueSyncAmbiguousProject
+	}
+	return scanIssueSyncBinding(q.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=$1 AND NOT EXISTS (SELECT 1 FROM issue_sync_bindings other WHERE other.project_id=b.project_id AND other.id<>b.id)`, projectID))
+}
+
 // IssueSyncBindingByProject returns the binding for one project.
 func (s *Store) IssueSyncBindingByProject(ctx context.Context, projectID int64) (db.IssueSyncBinding, error) {
-	return scanIssueSyncBinding(s.QueryRowContext(ctx,
-		issueSyncBindingSelect+` WHERE b.project_id=$1`, projectID))
+	return issueSyncBindingByProject(ctx, s, projectID)
 }
 
 // IssueSyncBindingByID returns one binding by row identity.
@@ -244,7 +252,11 @@ func (s *Store) IssueSyncBindingByID(ctx context.Context, bindingID int64) (db.I
 
 // IssueSyncStatusByProject returns runner state for one project.
 func (s *Store) IssueSyncStatusByProject(ctx context.Context, projectID int64) (db.IssueSyncStatus, error) {
-	return scanIssueSyncStatus(s.QueryRowContext(ctx, issueSyncStatusSelect+` WHERE project_id=$1`, projectID))
+	binding, err := issueSyncBindingByProject(ctx, s, projectID)
+	if err != nil {
+		return db.IssueSyncStatus{}, err
+	}
+	return s.IssueSyncStatusByBinding(ctx, binding.ID)
 }
 
 // ListDueIssueSyncBindings returns claimable bindings whose interval elapsed.
