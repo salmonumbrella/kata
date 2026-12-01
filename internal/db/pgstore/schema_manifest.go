@@ -13,7 +13,7 @@ import (
 const (
 	canonicalColumnFingerprint     = "2c573a26533e056618e458d7addc7836bf7d95e98b0ad258b6b7c2a50725186d"
 	canonicalConstraintFingerprint = "baaeb0c9eb45d7936080ee277a42d7eeb44ab168d2601931c08b575b2b90e6b7"
-	canonicalIndexFingerprint      = "7e3ef50d97f5669eacdf922e1fe9ffc47c46abd6a4edbaf411fbae0c7b869ed1"
+	canonicalIndexFingerprint      = "95c63cfd79c93bb0cb2f1807352ecbf16b2993658927eeec48d5a0ee416e6855"
 	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
 	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
 	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"

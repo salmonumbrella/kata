@@ -11,12 +11,12 @@ import (
 // the step's drops and additions. A rebuild is for a change SQLite cannot make
 // in place, such as removing an inline UNIQUE.
 var inPlaceRebuilds = map[int]func(context.Context, *sql.Tx, map[string]string, map[string]string) error{
-	56: rebuildIssueSyncBindings,
+	57: rebuildIssueSyncBindings,
 }
 
 const issueSyncBindingColumns = `id, project_id, provider, source_key, remote_id, display_name, config_json, enabled, interval_seconds, last_cursor_at, created_at, updated_at`
 
-// rebuildIssueSyncBindings replaces schema 56's one-binding-per-project table
+// rebuildIssueSyncBindings replaces schema 57's one-binding-per-project table
 // with the canonical one, keeping every row and id. The upgrade connection
 // leaves foreign keys off, so dropping the parent neither cascades into
 // issue_sync_status nor rewrites its reference. The caller's transaction rolls
@@ -34,11 +34,11 @@ func rebuildIssueSyncBindings(ctx context.Context, tx *sql.Tx, tables, schema ma
 		return fmt.Errorf("read issue_sync_bindings id high-water mark: %w", err)
 	}
 	statements := []string{
-		`CREATE TEMP TABLE issue_sync_bindings_56 AS SELECT ` + issueSyncBindingColumns + ` FROM issue_sync_bindings`,
+		`CREATE TEMP TABLE issue_sync_bindings_57 AS SELECT ` + issueSyncBindingColumns + ` FROM issue_sync_bindings`,
 		`DROP TABLE issue_sync_bindings`,
 		tables["issue_sync_bindings"],
-		`INSERT INTO issue_sync_bindings(` + issueSyncBindingColumns + `) SELECT ` + issueSyncBindingColumns + ` FROM issue_sync_bindings_56`,
-		`DROP TABLE issue_sync_bindings_56`,
+		`INSERT INTO issue_sync_bindings(` + issueSyncBindingColumns + `) SELECT ` + issueSyncBindingColumns + ` FROM issue_sync_bindings_57`,
+		`DROP TABLE issue_sync_bindings_57`,
 		schema["idx_issue_sync_bindings_identity"],
 		schema["idx_issue_sync_bindings_due"],
 		schema["trg_issue_sync_identity_immutable"],

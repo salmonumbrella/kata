@@ -578,12 +578,12 @@ migrate. SQLite upgrades in place. Start the matching schema 56 binary after
 migration. Older binaries cannot open schema 56; rollback requires the
 pre-upgrade backup and matching older binary.
 
-## Schema 57: issue sync binding identity
+## Schema 58: issue sync binding identity
 
-Schema 57 replaces the project-only uniqueness constraint on issue sync
+Schema 58 replaces the project-only uniqueness constraint on issue sync
 bindings with a unique index on project, provider, and source key. PostgreSQL
 operators must apply the forward migration before starting the matching binary.
-SQLite databases at schema 56 upgrade in place on first start by rebuilding the
+SQLite databases at schema 57 upgrade in place on first start by rebuilding the
 binding table in one transaction. Back up the database before upgrading. Older
-binaries cannot open schema 57; rollback requires the pre-upgrade backup and the
+binaries cannot open schema 58; rollback requires the pre-upgrade backup and the
 matching older binary.

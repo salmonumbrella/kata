@@ -200,11 +200,11 @@ func TestOpen_RunsCutoverOnPreCurrentSQLite(t *testing.T) {
 	require.Equal(t, db.CurrentSchemaVersion(), version)
 }
 
-// Opening a physical schema-56 file must take the in-place upgrade route: the
+// Opening a physical schema-57 file must take the in-place upgrade route: the
 // binding is retained, a second provider can be added, and the exact token
 // last-use time survives. The JSONL cutover route drops that time. The rebuild
-// itself is covered by sqlitestore's TestUpgradeInPlaceRebuildsSchema56Bindings.
-func TestOpen_Schema56IssueSyncInPlaceUpgrade(t *testing.T) {
+// itself is covered by sqlitestore's TestUpgradeInPlaceRebuildsSchema57Bindings.
+func TestOpen_Schema57IssueSyncInPlaceUpgrade(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "kata.db")
@@ -226,7 +226,7 @@ func TestOpen_Schema56IssueSyncInPlaceUpgrade(t *testing.T) {
 	require.NotNil(t, before.LastUsedAt)
 	require.True(t, usedAt.Equal(*before.LastUsedAt))
 	require.NoError(t, source.Close())
-	// Rebuild the table with schema 56's inline UNIQUE, which cannot be
+	// Rebuild the table with schema 57's inline UNIQUE, which cannot be
 	// removed with DROP INDEX. Keep the original status foreign key intact.
 	raw, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
@@ -241,13 +241,13 @@ func TestOpen_Schema56IssueSyncInPlaceUpgrade(t *testing.T) {
 	require.NoError(t, err)
 	_, err = raw.ExecContext(ctx, `INSERT INTO legacy_issue_sync_bindings SELECT * FROM issue_sync_bindings`)
 	require.NoError(t, err)
-	_, err = raw.ExecContext(ctx, `DROP TABLE issue_sync_bindings; ALTER TABLE legacy_issue_sync_bindings RENAME TO issue_sync_bindings; CREATE INDEX idx_issue_sync_bindings_due ON issue_sync_bindings(enabled, project_id, interval_seconds); UPDATE meta SET value='56' WHERE key='schema_version'`)
+	_, err = raw.ExecContext(ctx, `DROP TABLE issue_sync_bindings; ALTER TABLE legacy_issue_sync_bindings RENAME TO issue_sync_bindings; CREATE INDEX idx_issue_sync_bindings_due ON issue_sync_bindings(enabled, project_id, interval_seconds); UPDATE meta SET value='57' WHERE key='schema_version'`)
 	require.NoError(t, err)
 	var legacyDDL, legacyVersion string
 	require.NoError(t, raw.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE name='issue_sync_bindings'`).Scan(&legacyDDL))
 	require.Contains(t, legacyDDL, "project_id       INTEGER NOT NULL UNIQUE REFERENCES")
 	require.NoError(t, raw.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).Scan(&legacyVersion))
-	require.Equal(t, "56", legacyVersion)
+	require.Equal(t, "57", legacyVersion)
 	var legacyIdentityIndexes int
 	require.NoError(t, raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='idx_issue_sync_bindings_identity'`).Scan(&legacyIdentityIndexes))
 	require.Zero(t, legacyIdentityIndexes)
@@ -270,7 +270,7 @@ func TestOpen_Schema56IssueSyncInPlaceUpgrade(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, token.ID, resolved.ID)
 	require.Equal(t, "example-actor", resolved.Actor)
-	if assert.NotNil(t, after.LastUsedAt, "last-use observation must survive the schema 56 in-place upgrade") {
+	if assert.NotNil(t, after.LastUsedAt, "last-use observation must survive the schema 57 in-place upgrade") {
 		assert.True(t, usedAt.Equal(*after.LastUsedAt), "last-use observation must retain the exact instant")
 	}
 }

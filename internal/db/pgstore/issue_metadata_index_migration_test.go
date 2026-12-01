@@ -21,7 +21,7 @@ import (
 func dropSchema56IssueMetadataIndex(ctx context.Context, t *testing.T, admin *sql.DB, schema string) {
 	t.Helper()
 	dropSchema57CronSummaryIndexes(ctx, t, admin, schema)
-	_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %[1]s.idx_issues_metadata; DROP INDEX %[1]s.idx_issue_sync_bindings_identity; ALTER TABLE %[1]s.issue_sync_bindings ADD CONSTRAINT issue_sync_bindings_project_id_key UNIQUE (project_id)`, schema)) // #nosec G201 -- schema is a fixed test identifier.
+	_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %[1]s.idx_issues_metadata; DROP INDEX IF EXISTS %[1]s.idx_issue_sync_bindings_identity; ALTER TABLE %[1]s.issue_sync_bindings DROP CONSTRAINT IF EXISTS issue_sync_bindings_project_id_key; ALTER TABLE %[1]s.issue_sync_bindings ADD CONSTRAINT issue_sync_bindings_project_id_key UNIQUE (project_id)`, schema)) // #nosec G201 -- schema is a fixed test identifier.
 	require.NoError(t, err)
 }
 
@@ -90,8 +90,8 @@ func TestIssueMetadataIndexMigrationUpgradesVersion55(t *testing.T) {
 	assert.Equal(t, "CREATE INDEX idx_issues_metadata ON issues USING gin (((metadata)::jsonb))", migrated)
 }
 
-// Schema 56's project-only constraint is replaced while retaining existing bindings.
-func TestIssueSyncBindingMigrationUpgradesVersion56(t *testing.T) {
+// Schema 57's project-only constraint is replaced while retaining existing bindings.
+func TestIssueSyncBindingMigrationUpgradesVersion57(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
@@ -112,9 +112,9 @@ func TestIssueSyncBindingMigrationUpgradesVersion56(t *testing.T) {
 	admin, err := sql.Open("pgx", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
-	// Schema 56 declared the uniqueness inline without a constraint name;
-	// PostgreSQL names it issue_sync_bindings_project_id_key, which migration 57 drops.
-	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_binding_upgrade.idx_issue_sync_bindings_identity; ALTER TABLE issue_sync_binding_upgrade.issue_sync_bindings ADD UNIQUE (project_id); UPDATE issue_sync_binding_upgrade.meta SET value='56' WHERE key='schema_version'`)
+	// Schema 57 declared the uniqueness inline without a constraint name;
+	// PostgreSQL names it issue_sync_bindings_project_id_key, which migration 58 drops.
+	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_binding_upgrade.idx_issue_sync_bindings_identity; ALTER TABLE issue_sync_binding_upgrade.issue_sync_bindings ADD UNIQUE (project_id); UPDATE issue_sync_binding_upgrade.meta SET value='57' WHERE key='schema_version'`)
 	require.NoError(t, err)
 	var constraint string
 	err = admin.QueryRowContext(ctx, `SELECT conname FROM pg_constraint WHERE conrelid='issue_sync_binding_upgrade.issue_sync_bindings'::regclass AND contype='u'`).Scan(&constraint)

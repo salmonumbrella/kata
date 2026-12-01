@@ -86,7 +86,7 @@ func TestCronSummaryIndexesMigrationUpgradesVersion56(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
 	dropSchema57CronSummaryIndexes(ctx, t, admin, schema)
-	_, err = admin.ExecContext(ctx, `UPDATE cron_summary_index_upgrade.meta SET value='56' WHERE key='schema_version'`)
+	_, err = admin.ExecContext(ctx, `DROP INDEX cron_summary_index_upgrade.idx_issue_sync_bindings_identity; ALTER TABLE cron_summary_index_upgrade.issue_sync_bindings ADD UNIQUE (project_id); UPDATE cron_summary_index_upgrade.meta SET value='56' WHERE key='schema_version'`)
 	require.NoError(t, err)
 
 	upgraded, err := pgstore.OpenWithConfig(ctx, dsn, pgstore.Config{Schema: schema, SchemaMode: pgstore.SchemaModeBootstrap})

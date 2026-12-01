@@ -96,10 +96,10 @@ func TestFederationCursorFenceMigrationUpgradesVersion53(t *testing.T) {
 	require.Equal(t, db.CurrentSchemaVersion(), version)
 }
 
-// stageSchema56Bindings writes a physical schema-56 file: project_id carries
+// stageSchema57Bindings writes a physical schema-57 file: project_id carries
 // the inline UNIQUE, there is no identity index, the first binding's status has
 // recognizable values, and the id sequence remembers a deleted binding.
-func stageSchema56Bindings(t *testing.T, path string) (first, removed db.IssueSyncBinding) {
+func stageSchema57Bindings(t *testing.T, path string) (first, removed db.IssueSyncBinding) {
 	t.Helper()
 	ctx := t.Context()
 	d, err := sqlitestore.Open(ctx, path)
@@ -129,7 +129,7 @@ func stageSchema56Bindings(t *testing.T, path string) (first, removed db.IssueSy
 	tableDDL = strings.Replace(tableDDL, "CREATE TABLE issue_sync_bindings", "CREATE TABLE legacy_issue_sync_bindings", 1)
 	tableDDL = strings.Replace(tableDDL, "project_id       INTEGER NOT NULL REFERENCES", "project_id       INTEGER NOT NULL UNIQUE REFERENCES", 1)
 	require.Contains(t, tableDDL, "NOT NULL UNIQUE")
-	_, err = raw.ExecContext(ctx, tableDDL+`; INSERT INTO legacy_issue_sync_bindings SELECT * FROM issue_sync_bindings; DROP TABLE issue_sync_bindings; ALTER TABLE legacy_issue_sync_bindings RENAME TO issue_sync_bindings; CREATE INDEX idx_issue_sync_bindings_due ON issue_sync_bindings(enabled, project_id, interval_seconds); `+triggerDDL+`; UPDATE meta SET value='56' WHERE key='schema_version'`)
+	_, err = raw.ExecContext(ctx, tableDDL+`; INSERT INTO legacy_issue_sync_bindings SELECT * FROM issue_sync_bindings; DROP TABLE issue_sync_bindings; ALTER TABLE legacy_issue_sync_bindings RENAME TO issue_sync_bindings; CREATE INDEX idx_issue_sync_bindings_due ON issue_sync_bindings(enabled, project_id, interval_seconds); `+triggerDDL+`; UPDATE meta SET value='57' WHERE key='schema_version'`)
 	require.NoError(t, err)
 	// The copy reset the AUTOINCREMENT high-water mark to the highest surviving id.
 	_, err = raw.ExecContext(ctx, `UPDATE sqlite_sequence SET seq=? WHERE name='issue_sync_bindings'`, removed.ID)
@@ -137,14 +137,14 @@ func stageSchema56Bindings(t *testing.T, path string) (first, removed db.IssueSy
 	return first, removed
 }
 
-// The schema 56 to 57 step rebuilds issue_sync_bindings in place. An injected
-// foreign-key fault must roll the whole rebuild back to the schema-56 table,
+// The schema 57 to 58 step rebuilds issue_sync_bindings in place. An injected
+// foreign-key fault must roll the whole rebuild back to the schema-57 table,
 // and the same file must then upgrade with its rows, ids, status, indexes,
 // trigger and id high-water mark intact.
-func TestUpgradeInPlaceRebuildsSchema56Bindings(t *testing.T) {
+func TestUpgradeInPlaceRebuildsSchema57Bindings(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "kata.db")
-	first, removed := stageSchema56Bindings(t, path)
+	first, removed := stageSchema57Bindings(t, path)
 	raw, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = raw.Close() })
@@ -165,9 +165,9 @@ func TestUpgradeInPlaceRebuildsSchema56Bindings(t *testing.T) {
 	require.ErrorContains(t, sqlitestore.UpgradeInPlace(ctx, path), "foreign keys")
 	var ddl, version string
 	require.NoError(t, raw.QueryRowContext(ctx, tableDDL).Scan(&ddl))
-	assert.Contains(t, ddl, "NOT NULL UNIQUE", "the failed rebuild must leave the schema-56 table")
+	assert.Contains(t, ddl, "NOT NULL UNIQUE", "the failed rebuild must leave the schema-57 table")
 	require.NoError(t, raw.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).Scan(&version))
-	assert.Equal(t, "56", version)
+	assert.Equal(t, "57", version)
 	assert.Zero(t, catalogEntries("idx_issue_sync_bindings_identity"))
 	assert.Equal(t, 1, catalogEntries("idx_issue_sync_bindings_due"))
 	assert.Equal(t, 1, catalogEntries("trg_issue_sync_identity_immutable"))
