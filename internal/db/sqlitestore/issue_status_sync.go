@@ -3,7 +3,6 @@ package sqlitestore
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -185,22 +184,6 @@ func prepareFederatedStatusIntentTx(ctx context.Context, tx *sql.Tx, projectID i
 	if len(acceptedUIDs) == 0 {
 		return nil, nil
 	}
-	binding, err := issueSyncBindingByProject(ctx, tx, projectID)
-	if errors.Is(err, db.ErrNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var config struct {
-		Mode string `json:"status_sync"`
-	}
-	if err := json.Unmarshal(binding.Config, &config); err != nil {
-		return nil, err
-	}
-	if config.Mode != "two-way" {
-		return nil, nil
-	}
 	acceptedSet := make(map[string]bool, len(acceptedUIDs))
 	for _, uid := range acceptedUIDs {
 		acceptedSet[uid] = true
@@ -230,7 +213,8 @@ func prepareFederatedStatusIntentTx(ctx context.Context, tx *sql.Tx, projectID i
 			continue
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT m.id,m.pending_event_uid FROM import_mappings m JOIN issues i ON i.id=m.issue_id
- WHERE m.project_id=$1 AND m.source=$2 AND m.object_type='issue' AND i.uid=$3 ORDER BY m.id`, projectID, binding.SourceKey, issue.UID)
+ JOIN issue_sync_bindings b ON b.project_id=m.project_id AND b.source_key=m.source
+ WHERE m.project_id=$1 AND m.object_type='issue' AND i.uid=$2 AND json_extract(b.config_json, '$.status_sync')='two-way' ORDER BY m.id`, projectID, issue.UID)
 		if err != nil {
 			return nil, err
 		}

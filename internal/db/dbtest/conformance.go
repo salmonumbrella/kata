@@ -884,6 +884,11 @@ var storageScenarios = []scenario{
 		run:     checkIssueStatusContentWarning,
 	},
 	{
+		name:    "issue sync distinct providers",
+		methods: []string{"CreateProject", "UpsertIssueSyncBinding"},
+		run:     checkIssueSyncDistinctProviders,
+	},
+	{
 		name: "issue sync lifecycle",
 		methods: []string{
 			"ClaimIssueSyncBinding", "CreateProject", "DisableIssueSyncBinding", "IssueSyncBindingByID",

@@ -199,6 +199,36 @@ func TestOpen_RunsCutoverOnPreCurrentSQLite(t *testing.T) {
 	require.Equal(t, db.CurrentSchemaVersion(), version)
 }
 
+// Schema 56 allowed one binding per project. The cutover must retain it and
+// install the new identity so a second provider can be added.
+func TestOpen_Schema56IssueSyncCutover(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "kata.db")
+	source, err := sqlitestore.Open(ctx, path)
+	require.NoError(t, err)
+	project, err := source.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	first, err := source.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+	require.NoError(t, err)
+	_, err = source.ExecContext(ctx, `DROP INDEX idx_issue_sync_bindings_identity`)
+	require.NoError(t, err)
+	_, err = source.ExecContext(ctx, `CREATE UNIQUE INDEX legacy_project_binding ON issue_sync_bindings(project_id)`)
+	require.NoError(t, err)
+	_, err = source.ExecContext(ctx, `UPDATE meta SET value='56' WHERE key='schema_version'`)
+	require.NoError(t, err)
+	require.NoError(t, source.Close())
+	upgraded, err := storeopen.Open(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = upgraded.Close() })
+	retained, err := upgraded.IssueSyncBindingByID(ctx, first.ID)
+	require.NoError(t, err)
+	require.Equal(t, first.SourceKey, retained.SourceKey)
+	require.True(t, retained.Enabled)
+	_, err = upgraded.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "todoist", SourceKey: "todoist:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+	require.NoError(t, err)
+}
+
 func TestOpen_RoutesVersionZeroExistingSQLiteThroughCutover(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
 	ctx := t.Context()

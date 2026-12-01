@@ -20,6 +20,34 @@ func checkIssueSyncLifecycle(t *testing.T, store db.Storage) error {
 	return checkIssueSyncLifecycleProvider(t, store, "github")
 }
 
+// A project can sync with different providers, but provider-addressed commands
+// still identify only one source per provider.
+func checkIssueSyncDistinctProviders(t *testing.T, store db.Storage) error {
+	t.Helper()
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "multiple-sync-providers")
+	if err != nil {
+		return err
+	}
+	params := db.UpsertIssueSyncBindingParams{
+		ProjectID: project.ID, Provider: "github", SourceKey: "github:example/repo",
+		RemoteID: "example/repo", DisplayName: "example/repo", Config: jsontext.Value(`{}`), IntervalSeconds: 60,
+	}
+	first, err := store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	params.Provider, params.SourceKey, params.RemoteID = "todoist", "todoist:example", "example"
+	second, err := store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	assert.NotEqual(t, first.ID, second.ID)
+	updated, err := store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	assert.Equal(t, second.ID, updated.ID)
+	params.SourceKey, params.RemoteID = "todoist:other", "other"
+	_, err = store.UpsertIssueSyncBinding(ctx, params)
+	assert.ErrorIs(t, err, db.ErrIssueSyncProjectAlreadyBound)
+	return nil
+}
+
 func checkIssueSyncLifecycleProvider(t *testing.T, store db.Storage, provider string) error {
 	t.Helper()
 	ctx := t.Context()

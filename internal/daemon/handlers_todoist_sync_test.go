@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/daemon"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/issuesync"
 	"go.kenn.io/kata/internal/todoistsync"
 )
@@ -87,4 +88,31 @@ func TestTodoistSyncLifecycle(t *testing.T) {
 	require.False(t, binding.Enabled)
 	_, err = d.db.IssueByID(ctx, *mapping.IssueID)
 	require.NoError(t, err)
+}
+
+func TestIssueSyncProvidersRemainIndependent(t *testing.T) {
+	d := openTestDB(t)
+	p, err := d.db.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	github, err := d.db.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: p.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 300})
+	require.NoError(t, err)
+	s := startTestServer(t, daemon.ServerConfig{DB: d.db, TodoistSyncFetcher: &lifecycleTodoist{}})
+	resp, raw := postJSON(t, s, issueSyncEndpoint(p.ID, "todoist", "enable"), map[string]any{"config": map[string]any{"project_id": "project123"}})
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	var out issueSyncResponseBody
+	decodeJSON(t, raw, &out)
+	require.Equal(t, "todoist", out.Binding.Provider)
+	require.Equal(t, out.Binding.ID, out.Status.BindingID)
+	resp, raw = getStatusBody(t, s, issueSyncEndpoint(p.ID, "todoist", "status"))
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	var status issueSyncResponseBody
+	decodeJSON(t, raw, &status)
+	require.Equal(t, out.Binding.ID, status.Status.BindingID)
+	resp, raw = postJSON(t, s, issueSyncEndpoint(p.ID, "todoist", "once"), map[string]any{})
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	resp, raw = postJSON(t, s, issueSyncEndpoint(p.ID, "todoist", "disable"), map[string]any{})
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	still, err := d.db.IssueSyncBindingByID(t.Context(), github.ID)
+	require.NoError(t, err)
+	require.True(t, still.Enabled)
 }
