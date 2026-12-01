@@ -127,11 +127,6 @@ func checkIssueSyncLifecycleProvider(t *testing.T, store db.Storage, provider st
 	assert.Equal(t, params.SourceKey, binding.SourceKey)
 	assert.Equal(t, params.RemoteID, binding.RemoteID)
 	assert.JSONEq(t, string(params.Config), string(binding.Config))
-	byProject, err := store.IssueSyncBindingByID(ctx, binding.ID)
-	if err != nil {
-		return fmt.Errorf("issue sync binding by project: %w", err)
-	}
-	assert.Equal(t, binding.ID, byProject.ID)
 	byID, err := store.IssueSyncBindingByID(ctx, binding.ID)
 	if err != nil {
 		return fmt.Errorf("issue sync binding by ID: %w", err)

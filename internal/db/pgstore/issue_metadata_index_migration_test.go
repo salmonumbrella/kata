@@ -112,13 +112,8 @@ func TestIssueSyncBindingMigrationUpgradesVersion56(t *testing.T) {
 	admin, err := sql.Open("pgx", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
-	// Schema 56 declared the uniqueness inline without a constraint name.
-	_, err = admin.ExecContext(ctx, `CREATE SCHEMA issue_sync_schema56_shape; CREATE TABLE issue_sync_schema56_shape.projects (id BIGINT PRIMARY KEY); CREATE TABLE issue_sync_schema56_shape.issue_sync_bindings (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id BIGINT NOT NULL UNIQUE REFERENCES issue_sync_schema56_shape.projects(id) ON DELETE CASCADE)`)
-	require.NoError(t, err)
-	var inlineConstraint string
-	err = admin.QueryRowContext(ctx, `SELECT conname FROM pg_constraint WHERE conrelid='issue_sync_schema56_shape.issue_sync_bindings'::regclass AND contype='u'`).Scan(&inlineConstraint)
-	require.NoError(t, err)
-	require.Equal(t, "issue_sync_bindings_project_id_key", inlineConstraint)
+	// Schema 56 declared the uniqueness inline without a constraint name;
+	// PostgreSQL names it issue_sync_bindings_project_id_key, which migration 57 drops.
 	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_binding_upgrade.idx_issue_sync_bindings_identity; ALTER TABLE issue_sync_binding_upgrade.issue_sync_bindings ADD UNIQUE (project_id); UPDATE issue_sync_binding_upgrade.meta SET value='56' WHERE key='schema_version'`)
 	require.NoError(t, err)
 	var constraint string

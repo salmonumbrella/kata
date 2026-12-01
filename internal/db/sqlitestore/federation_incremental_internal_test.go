@@ -557,6 +557,8 @@ func TestFederationIngestAcceptsEmptyPayload(t *testing.T) {
 }
 
 // Without a two-way binding, historical event count must not drive intent preparation.
+// The empty result alone cannot tell the guarded code from the unguarded; the
+// allocation comparison is the assertion.
 func TestFederatedStatusIntentSkipsHistoryWithoutTwoWayBinding(t *testing.T) {
 	d, p, _ := incrementalTestStore(t)
 	ctx := t.Context()

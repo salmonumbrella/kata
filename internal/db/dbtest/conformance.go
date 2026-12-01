@@ -891,8 +891,8 @@ var storageScenarios = []scenario{
 	{
 		name: "issue sync lifecycle",
 		methods: []string{
-			"ClaimIssueSyncBinding", "CreateProject", "IssueSyncBindingByID",
-			"ListDueIssueSyncBindings",
+			"ClaimIssueSyncBinding", "CreateProject", "DisableIssueSyncBindingByID", "IssueSyncBindingByID",
+			"IssueSyncStatusByBinding", "ListDueIssueSyncBindings",
 			"RecordIssueSyncError", "RecordIssueSyncSuccess", "RefreshIssueSyncBinding", "UpsertIssueSyncBinding",
 		},
 		run: checkIssueSyncLifecycle,
@@ -900,8 +900,8 @@ var storageScenarios = []scenario{
 	{
 		name: "notion_sync",
 		methods: []string{
-			"ClaimIssueSyncBinding", "CreateProject", "IssueSyncBindingByID",
-			"ListDueIssueSyncBindings",
+			"ClaimIssueSyncBinding", "CreateProject", "DisableIssueSyncBindingByID", "IssueSyncBindingByID",
+			"IssueSyncStatusByBinding", "ListDueIssueSyncBindings",
 			"RecordIssueSyncError", "RecordIssueSyncSuccess", "RefreshIssueSyncBinding", "UpsertIssueSyncBinding",
 			"ImportBatch", "UpsertFederationBinding", "CreateExternalRootBinding", "RemoveProject",
 			"CreateIssue", "UpsertImportMapping", "ImportMappingBySource", "PauseExternalRootBinding",
