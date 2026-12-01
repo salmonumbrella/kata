@@ -2,6 +2,7 @@ package issuesync
 
 import (
 	"context"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestStatusRunnerFailedScanUpdateReleasesClaim(t *testing.T) {
 	}}, run: run}
 	_, err := NewRunner(RunnerConfig{Store: &failingScanStore{Store: s}, Adapter: a, Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
 	require.ErrorIs(t, err, db.ErrIssueSyncBindingChanged)
-	status, err := s.IssueSyncStatusByProject(t.Context(), b.ProjectID)
+	status, err := syncfixture.SingleIssueSyncStatus(t.Context(), s, b.ProjectID)
 	require.NoError(t, err)
 	require.Nil(t, status.SyncStartedAt, "the run must release its claim")
 	require.NotNil(t, status.LastError)

@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"context"
 	"errors"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -173,7 +174,7 @@ func TestLinearEnableRemoteFailureAndIdentity(t *testing.T) {
 			resp, raw := postJSON(t, server, issueSyncEndpoint(p.ID, "linear", "enable"), linearEnableBody())
 			require.Equal(t, want, resp.StatusCode, string(raw))
 			require.NotContains(t, string(raw), "example-secret")
-			_, err = d.db.IssueSyncBindingByProject(t.Context(), p.ID)
+			_, err = syncfixture.SingleIssueSyncBinding(t.Context(), d.db, p.ID)
 			require.ErrorIs(t, err, db.ErrNotFound)
 		})
 	}
@@ -243,7 +244,7 @@ func TestLinearReenablePreservesPrivateStatusCheckpoint(t *testing.T) {
 	server := startTestServer(t, daemon.ServerConfig{DB: d.db, LinearSyncFetcher: f})
 	resp, raw := postJSON(t, server, issueSyncEndpoint(p.ID, "linear", "enable"), linearEnableBody())
 	require.Equal(t, 200, resp.StatusCode, string(raw))
-	b, err := d.db.IssueSyncBindingByProject(ctx, p.ID)
+	b, err := syncfixture.SingleIssueSyncBinding(ctx, d.db, p.ID)
 	require.NoError(t, err)
 	at := time.Now().UTC().Truncate(time.Millisecond)
 	_, ok, err := d.db.ClaimIssueSyncBinding(ctx, b.ID, "linear", at, at.Add(-time.Hour))
@@ -256,7 +257,7 @@ func TestLinearReenablePreservesPrivateStatusCheckpoint(t *testing.T) {
 	resp, raw = postJSON(t, server, issueSyncEndpoint(p.ID, "linear", "enable"), map[string]any{"interval": "2m"})
 	require.Equal(t, 200, resp.StatusCode, string(raw))
 	require.NotContains(t, string(raw), "_status_sync")
-	b, err = d.db.IssueSyncBindingByProject(ctx, p.ID)
+	b, err = syncfixture.SingleIssueSyncBinding(ctx, d.db, p.ID)
 	require.NoError(t, err)
 	scan, err := db.DecodeIssueStatusScan(b.Config)
 	require.NoError(t, err)

@@ -156,36 +156,6 @@ func rejectExternalRootIssueSyncSourceTx(
 	return db.ErrExternalRootIssueSyncConflict
 }
 
-// DisableIssueSyncBinding disables new work while retaining an in-flight claim.
-func (s *Store) DisableIssueSyncBinding(ctx context.Context, projectID int64) (db.IssueSyncBinding, error) {
-	var binding db.IssueSyncBinding
-	err := s.withSerializableTx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, projectID); err != nil {
-			return mapSQLError(err, nil)
-		}
-		current, err := issueSyncBindingByProject(ctx, tx, projectID)
-		if errors.Is(err, db.ErrNotFound) {
-			return db.ErrIssueSyncNotEnabled
-		}
-		if err != nil {
-			return err
-		}
-		current, err = scanIssueSyncBinding(tx.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.id=$1 FOR UPDATE`, current.ID))
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE issue_sync_bindings
-SET enabled=0, updated_at=$1 WHERE id=$2`, storedTime(db.NextIssueSyncBindingUpdatedAt(current.UpdatedAt, time.Now())), current.ID); err != nil {
-			return mapSQLError(err, nil)
-		}
-
-		binding, err = scanIssueSyncBinding(tx.QueryRowContext(ctx,
-			issueSyncBindingSelect+` WHERE b.id=$1`, current.ID))
-		return err
-	})
-	return binding, err
-}
-
 // IssueSyncBindingsByProjectProvider returns all sources for a provider in ID order.
 func (s *Store) IssueSyncBindingsByProjectProvider(ctx context.Context, projectID int64, provider string) ([]db.IssueSyncBinding, error) {
 	rows, err := s.QueryContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=$1 AND b.provider=$2 ORDER BY b.id`, projectID, provider)
@@ -229,34 +199,9 @@ func (s *Store) DisableIssueSyncBindingByID(ctx context.Context, bindingID int64
 	return binding, err
 }
 
-func issueSyncBindingByProject(ctx context.Context, q rowQueryer, projectID int64) (db.IssueSyncBinding, error) {
-	var count int
-	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM issue_sync_bindings WHERE project_id=$1`, projectID).Scan(&count); err != nil {
-		return db.IssueSyncBinding{}, mapSQLError(err, nil)
-	}
-	if count > 1 {
-		return db.IssueSyncBinding{}, db.ErrIssueSyncAmbiguousProject
-	}
-	return scanIssueSyncBinding(q.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=$1 AND NOT EXISTS (SELECT 1 FROM issue_sync_bindings other WHERE other.project_id=b.project_id AND other.id<>b.id)`, projectID))
-}
-
-// IssueSyncBindingByProject returns the binding for one project.
-func (s *Store) IssueSyncBindingByProject(ctx context.Context, projectID int64) (db.IssueSyncBinding, error) {
-	return issueSyncBindingByProject(ctx, s, projectID)
-}
-
 // IssueSyncBindingByID returns one binding by row identity.
 func (s *Store) IssueSyncBindingByID(ctx context.Context, bindingID int64) (db.IssueSyncBinding, error) {
 	return scanIssueSyncBinding(s.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.id=$1`, bindingID))
-}
-
-// IssueSyncStatusByProject returns runner state for one project.
-func (s *Store) IssueSyncStatusByProject(ctx context.Context, projectID int64) (db.IssueSyncStatus, error) {
-	binding, err := issueSyncBindingByProject(ctx, s, projectID)
-	if err != nil {
-		return db.IssueSyncStatus{}, err
-	}
-	return s.IssueSyncStatusByBinding(ctx, binding.ID)
 }
 
 // ListDueIssueSyncBindings returns claimable bindings whose interval elapsed.

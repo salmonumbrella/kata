@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -362,7 +363,7 @@ func TestNotionCursorAndFailure(t *testing.T) {
 				require.Equal(t, 64, completed, "serialized item metadata makes 64 one-MiB bodies exceed the aggregate bound")
 			}
 			if mode == "claim theft" {
-				status, readErr := s.IssueSyncStatusByProject(t.Context(), b.ProjectID)
+				status, readErr := syncfixture.SingleIssueSyncStatus(t.Context(), s, b.ProjectID)
 				require.NoError(t, readErr)
 				require.Equal(t, at.Add(31*time.Minute), *status.SyncStartedAt)
 			}

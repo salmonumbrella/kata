@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"context"
 	"errors"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -168,7 +169,7 @@ func TestPlaneEnableRemoteFailureAndIdentity(t *testing.T) {
 			resp, raw := postJSON(t, server, issueSyncEndpoint(p.ID, "plane", "enable"), planeEnableBody())
 			require.Equal(t, want, resp.StatusCode, string(raw))
 			require.NotContains(t, string(raw), "example-secret")
-			_, err = d.db.IssueSyncBindingByProject(t.Context(), p.ID)
+			_, err = syncfixture.SingleIssueSyncBinding(t.Context(), d.db, p.ID)
 			require.ErrorIs(t, err, db.ErrNotFound)
 		})
 	}

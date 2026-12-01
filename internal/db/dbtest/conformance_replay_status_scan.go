@@ -2,6 +2,7 @@ package dbtest
 
 import (
 	"encoding/json/jsontext"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -32,7 +33,7 @@ func checkSnapshotReplayRejectsMalformedRetainedStatusScan(t *testing.T, store d
 			require.ErrorIs(t, err, db.ErrNotFound)
 			// An ordinary restore drops private scan state rather than retaining it.
 			require.NoError(t, store.ImportReplay(ctx, records, db.ImportOptions{}))
-			binding, err := store.IssueSyncBindingByProject(ctx, 41)
+			binding, err := syncfixture.SingleIssueSyncBinding(ctx, store, 41)
 			require.NoError(t, err)
 			require.False(t, binding.Enabled)
 			require.JSONEq(t, `{"status_sync":"two-way"}`, string(binding.Config))
@@ -44,7 +45,7 @@ func checkSnapshotReplayRejectsMalformedRetainedStatusScan(t *testing.T, store d
 		&db.IssueSyncBindingExport{ID: 71, ProjectID: 41, Provider: "notion", SourceKey: "notion:example-source", RemoteID: "example-source", DisplayName: "Example tasks", Config: valid, Enabled: true, IntervalSeconds: 300, CreatedAt: "2026-09-29T00:00:00Z", UpdatedAt: "2026-09-29T00:00:00Z"},
 	}
 	require.NoError(t, store.ImportReplay(ctx, retainedRecords, db.ImportOptions{PreserveIssueSyncBindingEnabled: true}))
-	binding, err := store.IssueSyncBindingByProject(ctx, 41)
+	binding, err := syncfixture.SingleIssueSyncBinding(ctx, store, 41)
 	require.NoError(t, err)
 	require.True(t, binding.Enabled)
 	require.JSONEq(t, string(valid), string(binding.Config))

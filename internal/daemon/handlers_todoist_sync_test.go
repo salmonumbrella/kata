@@ -2,6 +2,7 @@ package daemon_test
 
 import (
 	"context"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -83,7 +84,7 @@ func TestTodoistSyncLifecycle(t *testing.T) {
 	require.Contains(t, string(raw), "last_success_at")
 	resp, raw = postJSON(t, s, issueSyncEndpoint(p.ID, "todoist", "disable"), map[string]any{})
 	require.Equal(t, 200, resp.StatusCode, string(raw))
-	binding, err := d.db.IssueSyncBindingByProject(ctx, p.ID)
+	binding, err := syncfixture.SingleIssueSyncBinding(ctx, d.db, p.ID)
 	require.NoError(t, err)
 	require.False(t, binding.Enabled)
 	_, err = d.db.IssueByID(ctx, *mapping.IssueID)

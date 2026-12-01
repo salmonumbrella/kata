@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"strings"
 	"testing"
 	"time"
@@ -39,15 +40,19 @@ func checkIssueSyncDistinctProviders(t *testing.T, store db.Storage) error {
 	second, err := store.UpsertIssueSyncBinding(ctx, params)
 	require.NoError(t, err)
 	assert.NotEqual(t, first.ID, second.ID)
-	_, err = store.IssueSyncBindingByProject(ctx, project.ID)
-	assert.ErrorIs(t, err, db.ErrIssueSyncAmbiguousProject)
-	_, err = store.IssueSyncStatusByProject(ctx, project.ID)
-	assert.ErrorIs(t, err, db.ErrIssueSyncAmbiguousProject)
-	_, err = store.DisableIssueSyncBinding(ctx, project.ID)
-	assert.ErrorIs(t, err, db.ErrIssueSyncAmbiguousProject)
-	firstAfter, err := store.IssueSyncBindingByID(ctx, first.ID)
+	bindings, err := store.IssueSyncBindingsByProjectProvider(ctx, project.ID, "github")
 	require.NoError(t, err)
-	assert.True(t, firstAfter.Enabled)
+	require.Len(t, bindings, 1)
+	assert.Equal(t, first.ID, bindings[0].ID)
+	status, err := store.IssueSyncStatusByBinding(ctx, first.ID)
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, status.BindingID)
+	disabled, err := store.DisableIssueSyncBindingByID(ctx, first.ID)
+	require.NoError(t, err)
+	assert.False(t, disabled.Enabled)
+	secondAfter, err := store.IssueSyncBindingByID(ctx, second.ID)
+	require.NoError(t, err)
+	assert.True(t, secondAfter.Enabled)
 	updated, err := store.UpsertIssueSyncBinding(ctx, params)
 	require.NoError(t, err)
 	assert.Equal(t, second.ID, updated.ID)
@@ -78,7 +83,7 @@ func checkIssueSyncLifecycleProvider(t *testing.T, store db.Storage, provider st
 	assert.Equal(t, params.SourceKey, binding.SourceKey)
 	assert.Equal(t, params.RemoteID, binding.RemoteID)
 	assert.JSONEq(t, string(params.Config), string(binding.Config))
-	byProject, err := store.IssueSyncBindingByProject(ctx, project.ID)
+	byProject, err := store.IssueSyncBindingByID(ctx, binding.ID)
 	if err != nil {
 		return fmt.Errorf("issue sync binding by project: %w", err)
 	}
@@ -88,7 +93,7 @@ func checkIssueSyncLifecycleProvider(t *testing.T, store db.Storage, provider st
 		return fmt.Errorf("issue sync binding by ID: %w", err)
 	}
 	assert.Equal(t, binding.ProjectID, byID.ProjectID)
-	status, err := store.IssueSyncStatusByProject(ctx, project.ID)
+	status, err := store.IssueSyncStatusByBinding(ctx, binding.ID)
 	if err != nil {
 		return fmt.Errorf("initial issue sync status: %w", err)
 	}
@@ -117,7 +122,7 @@ func checkIssueSyncLifecycleProvider(t *testing.T, store db.Storage, provider st
 		return fmt.Errorf("repeat issue sync claim: %w", err)
 	}
 	assert.False(t, claimed)
-	status, err = store.IssueSyncStatusByProject(ctx, project.ID)
+	status, err = store.IssueSyncStatusByBinding(ctx, binding.ID)
 	if err != nil {
 		return fmt.Errorf("claimed issue sync status: %w", err)
 	}
@@ -196,7 +201,7 @@ func checkIssueSyncLifecycleProvider(t *testing.T, store db.Storage, provider st
 	assert.JSONEq(t, `{"state":"open"}`, string(refreshed.Config))
 	assert.Equal(t, params.RemoteID, refreshed.RemoteID)
 
-	disabled, err := store.DisableIssueSyncBinding(ctx, project.ID)
+	disabled, err := store.DisableIssueSyncBindingByID(ctx, binding.ID)
 	if err != nil {
 		return fmt.Errorf("disable issue sync binding: %w", err)
 	}
@@ -843,7 +848,7 @@ func checkNotionSyncStorage(t *testing.T, store db.Storage) error {
 	require.NotNil(t, mapping.IssueID)
 	for _, disabled := range []bool{false, true} {
 		if disabled {
-			_, err = store.DisableIssueSyncBinding(ctx, p.ID)
+			_, err = syncfixture.DisableSingleIssueSyncBinding(ctx, store, p.ID)
 			require.NoError(t, err)
 		}
 		_, _, err = store.CreateExternalRootBinding(ctx, db.CreateExternalRootBindingParams{ProjectID: p.ID, IssueID: *mapping.IssueID, ConnectorInstance: "example-notes", ExternalRootKey: "example-root", ExternalAccountKey: "example-account", Actor: "editor", ReceiveCommentsAfter: at})
@@ -855,7 +860,7 @@ func checkNotionSyncStorage(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	_, _, err = store.ImportBatch(ctx, batch)
 	assert.ErrorIs(t, err, db.ErrIssueSyncBindingChanged)
-	status, err := store.IssueSyncStatusByProject(ctx, p.ID)
+	status, err := syncfixture.SingleIssueSyncStatus(ctx, store, p.ID)
 	require.NoError(t, err)
 	require.Equal(t, &successor, status.SyncStartedAt)
 	_, _, err = store.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: p.ID, Actor: "editor", Force: true})
@@ -923,7 +928,7 @@ func checkIssueSyncExpectedBinding(t *testing.T, store db.Storage) error {
 	p.Config = jsontext.Value(`{"since":"stale"}`)
 	_, err = store.UpsertIssueSyncBinding(ctx, p)
 	require.ErrorIs(t, err, db.ErrIssueSyncBindingChanged)
-	after, err := store.IssueSyncBindingByProject(ctx, project.ID)
+	after, err := syncfixture.SingleIssueSyncBinding(ctx, store, project.ID)
 	require.NoError(t, err)
 	require.JSONEq(t, string(accepted.Config), string(after.Config))
 	p.Config = accepted.Config
@@ -934,7 +939,7 @@ func checkIssueSyncExpectedBinding(t *testing.T, store db.Storage) error {
 	p.IntervalSeconds = 300
 	_, err = store.UpsertIssueSyncBinding(ctx, p)
 	require.ErrorIs(t, err, db.ErrIssueSyncBindingChanged)
-	after, err = store.IssueSyncBindingByProject(ctx, project.ID)
+	after, err = syncfixture.SingleIssueSyncBinding(ctx, store, project.ID)
 	require.NoError(t, err)
 	require.Equal(t, 120, after.IntervalSeconds)
 	p.ExpectedBinding = nil

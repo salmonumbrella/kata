@@ -112,8 +112,19 @@ func TestIssueSyncBindingMigrationUpgradesVersion56(t *testing.T) {
 	admin, err := sql.Open("pgx", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
-	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_binding_upgrade.idx_issue_sync_bindings_identity; ALTER TABLE issue_sync_binding_upgrade.issue_sync_bindings ADD CONSTRAINT issue_sync_bindings_project_id_key UNIQUE (project_id); UPDATE issue_sync_binding_upgrade.meta SET value='56' WHERE key='schema_version'`)
+	// Schema 56 declared the uniqueness inline without a constraint name.
+	_, err = admin.ExecContext(ctx, `CREATE SCHEMA issue_sync_schema56_shape; CREATE TABLE issue_sync_schema56_shape.projects (id BIGINT PRIMARY KEY); CREATE TABLE issue_sync_schema56_shape.issue_sync_bindings (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, project_id BIGINT NOT NULL UNIQUE REFERENCES issue_sync_schema56_shape.projects(id) ON DELETE CASCADE)`)
 	require.NoError(t, err)
+	var inlineConstraint string
+	err = admin.QueryRowContext(ctx, `SELECT conname FROM pg_constraint WHERE conrelid='issue_sync_schema56_shape.issue_sync_bindings'::regclass AND contype='u'`).Scan(&inlineConstraint)
+	require.NoError(t, err)
+	require.Equal(t, "issue_sync_bindings_project_id_key", inlineConstraint)
+	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_binding_upgrade.idx_issue_sync_bindings_identity; ALTER TABLE issue_sync_binding_upgrade.issue_sync_bindings ADD UNIQUE (project_id); UPDATE issue_sync_binding_upgrade.meta SET value='56' WHERE key='schema_version'`)
+	require.NoError(t, err)
+	var constraint string
+	err = admin.QueryRowContext(ctx, `SELECT conname FROM pg_constraint WHERE conrelid='issue_sync_binding_upgrade.issue_sync_bindings'::regclass AND contype='u'`).Scan(&constraint)
+	require.NoError(t, err)
+	require.Equal(t, "issue_sync_bindings_project_id_key", constraint)
 	upgraded, err := pgstore.OpenWithConfig(ctx, dsn, config)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = upgraded.Close() })
@@ -124,4 +135,26 @@ func TestIssueSyncBindingMigrationUpgradesVersion56(t *testing.T) {
 	second, err := upgraded.UpsertIssueSyncBinding(ctx, params)
 	require.NoError(t, err)
 	require.NotEqual(t, first.ID, second.ID)
+}
+
+// A schema that does not have the expected schema-56 constraint must not be
+// reported as upgraded while a differently named constraint still blocks coexistence.
+func TestIssueSyncBindingMigrationRejectsUnexpectedConstraint(t *testing.T) {
+	ctx := t.Context()
+	dsn, cleanup := testenv.NewPostgresContainer(t, ctx)
+	t.Cleanup(cleanup)
+	config := pgstore.Config{Schema: "issue_sync_unexpected_constraint", SchemaMode: pgstore.SchemaModeBootstrap}
+	store, err := pgstore.OpenWithConfig(ctx, dsn, config)
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	admin, err := sql.Open("pgx", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = admin.Close() })
+	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_unexpected_constraint.idx_issue_sync_bindings_identity; ALTER TABLE issue_sync_unexpected_constraint.issue_sync_bindings ADD UNIQUE (project_id); ALTER TABLE issue_sync_unexpected_constraint.issue_sync_bindings ADD CONSTRAINT custom_project_unique UNIQUE (project_id); UPDATE issue_sync_unexpected_constraint.meta SET value='56' WHERE key='schema_version'`)
+	require.NoError(t, err)
+	upgraded, err := pgstore.OpenWithConfig(ctx, dsn, config)
+	if upgraded != nil {
+		_ = upgraded.Close()
+	}
+	require.ErrorContains(t, err, "project-only unique index remains")
 }

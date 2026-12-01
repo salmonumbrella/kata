@@ -3,6 +3,7 @@ package twentysync
 import (
 	"context"
 	"errors"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"path/filepath"
 	"testing"
 	"time"
@@ -164,7 +165,10 @@ func TestAdapterCutoffFailureAndDisableRetainNativeData(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, result.Binding.LastCursorAt.UTC(), stored.LastCursorAt.UTC())
 	source.contentErr = nil
-	source.beforeTasks = func(ctx context.Context) error { _, err := store.DisableIssueSyncBinding(ctx, b.ProjectID); return err }
+	source.beforeTasks = func(ctx context.Context) error {
+		_, err := syncfixture.DisableSingleIssueSyncBinding(ctx, store, b.ProjectID)
+		return err
+	}
 	at = at.Add(time.Minute)
 	_, err = runner.RunOnce(t.Context(), b.ID)
 	require.ErrorIs(t, err, db.ErrIssueSyncNotEnabled)
