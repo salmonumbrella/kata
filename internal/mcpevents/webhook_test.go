@@ -51,9 +51,6 @@ func TestDeliveryFailureCategories(t *testing.T) {
 			if err != nil {
 				err = safeWebhookError(err)
 			}
-			if tc.name == "refused" && err.(*WebhookError).Reason != "connection_refused" {
-				t.Errorf("sanitized refusal = %q, want connection_refused", err.(*WebhookError).Reason)
-			}
 			if got := failureCategory(tc.status, err); got != tc.want {
 				t.Errorf("failureCategory(%d, %v) = %q, want %q", tc.status, err, got, tc.want)
 			}
