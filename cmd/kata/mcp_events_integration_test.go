@@ -220,6 +220,7 @@ func TestMCPServeCronNotificationDeliversSignedWebhookThroughTheDaemon(t *testin
 	require.Equal(t, http.StatusOK, status, "%v", listed)
 	require.NotContains(t, listed, "error", "%v", listed)
 	require.Len(t, listed["result"].(map[string]any)["events"], 1)
+	assert.Equal(t, "complete", listed["result"].(map[string]any)["resultType"])
 
 	// A project-bound forwarder refuses a selection that follows every project,
 	// and accepts one inside the projects it serves.

@@ -188,7 +188,7 @@ func endpointCategory(err error) string {
 		return "timeout"
 	case "tls_error":
 		return "tls_error"
-	case "connection_failed", "dns_error":
+	case "connection_refused", "connection_failed", "dns_error":
 		return "connection_refused"
 	default:
 		return "challenge_failed"

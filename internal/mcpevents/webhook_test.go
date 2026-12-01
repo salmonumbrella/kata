@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,6 +28,38 @@ import (
 )
 
 const fixtureCallback = "https://receiver.example/events?route=inbox"
+
+func TestDeliveryFailureCategories(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		err    error
+		want   string
+	}{
+		{"client response", 400, nil, "http_4xx"},
+		{"server response", 500, nil, "http_5xx"},
+		{"redirect", 302, nil, ""},
+		{"timeout", 0, context.DeadlineExceeded, "timeout"},
+		{"TLS", 0, tls.RecordHeaderError{}, "tls_error"},
+		{"refused", 0, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, "connection_refused"},
+		{"unknown network failure", 0, io.ErrUnexpectedEOF, ""},
+		{"policy refusal", 0, &WebhookError{Reason: "destination_not_allowed"}, "destination_not_allowed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.err
+			if err != nil {
+				err = safeWebhookError(err)
+			}
+			if tc.name == "refused" && err.(*WebhookError).Reason != "connection_refused" {
+				t.Errorf("sanitized refusal = %q, want connection_refused", err.(*WebhookError).Reason)
+			}
+			if got := failureCategory(tc.status, err); got != tc.want {
+				t.Errorf("failureCategory(%d, %v) = %q, want %q", tc.status, err, got, tc.want)
+			}
+		})
+	}
+}
 
 func fixtureURL(t *testing.T, raw string) *url.URL {
 	t.Helper()

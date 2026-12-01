@@ -8,12 +8,14 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"maps"
+	"net"
 	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -398,11 +400,18 @@ func TestDeliveryDeadEndpointAgesOutOnlyWithFailures(t *testing.T) {
 			assert.Equal(t, row.PendingBody, sk.all()[sk.count()-1].body, "the notice was attempted")
 		})
 	})
-	t.Run("a redirect ends without inventing an HTTP error category", func(t *testing.T) {
+	t.Run("a recovered redirect receives a neutral termination", func(t *testing.T) {
 		forEachBackend(t, func(t *testing.T, store db.Storage) {
 			h, sk := newDelivery(t, store)
-			sk.respond = always(http.StatusFound, "Location", "https://example.org/")
-			result := h.mustSubscribe(h.request("example-user"))
+			sk.respond = func(n int, _ hit) (int, http.Header) {
+				if n == 1 {
+					return http.StatusFound, http.Header{"Location": []string{"https://example.org/"}}
+				}
+				return http.StatusOK, nil
+			}
+			req := h.request("example-user")
+			req.TTLMS = mcpevents.TTLNull()
+			result := h.mustSubscribe(req)
 			seed(t, h, result.ID, 8*24*time.Hour, 19)
 			h.touch(result.ID)
 			h.drain()
@@ -410,19 +419,42 @@ func TestDeliveryDeadEndpointAgesOutOnlyWithFailures(t *testing.T) {
 			assert.Equal(t, db.MCPEventStateEnded, row.State)
 			assert.Equal(t, "endpoint_dead", row.EndReason)
 			assert.Empty(t, row.PendingKind)
-			assert.Empty(t, row.PendingBody)
+			hits := sk.all()
+			require.Len(t, hits, 2)
+			var notice struct {
+				Type  string `json:"type"`
+				Error struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+					Data    struct {
+						Reason string `json:"reason"`
+					} `json:"data"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(hits[1].body, &notice))
+			assert.Equal(t, "terminated", notice.Type)
+			assert.Equal(t, mcpevents.CodeUnavailable, notice.Error.Code)
+			assert.Equal(t, "Unavailable", notice.Error.Message)
+			assert.Equal(t, "endpoint_dead", notice.Error.Data.Reason)
 		})
 	})
-	t.Run("an unclassified network failure ends without inventing a reason", func(t *testing.T) {
+	t.Run("a recovered unclassified network failure receives a neutral termination", func(t *testing.T) {
 		forEachBackend(t, func(t *testing.T, store db.Storage) {
-			h, _ := newDelivery(t, store)
-			h.recv.deliver = func(w http.ResponseWriter, _ *http.Request, _ []byte) {
-				conn, _, err := w.(http.Hijacker).Hijack()
-				if err == nil {
-					_ = conn.Close()
+			h, sk := newDelivery(t, store)
+			var calls atomic.Int32
+			h.recv.deliver = func(w http.ResponseWriter, r *http.Request, raw []byte) {
+				if calls.Add(1) == 1 {
+					conn, _, err := w.(http.Hijacker).Hijack()
+					if err == nil {
+						_ = conn.Close()
+					}
+					return
 				}
+				sk.handle(w, r, raw)
 			}
-			result := h.mustSubscribe(h.request("example-user"))
+			req := h.request("example-user")
+			req.TTLMS = mcpevents.TTLNull()
+			result := h.mustSubscribe(req)
 			seed(t, h, result.ID, 8*24*time.Hour, 19)
 			h.touch(result.ID)
 			h.drain()
@@ -430,7 +462,60 @@ func TestDeliveryDeadEndpointAgesOutOnlyWithFailures(t *testing.T) {
 			assert.Equal(t, db.MCPEventStateEnded, row.State)
 			assert.Equal(t, "endpoint_dead", row.EndReason)
 			assert.Empty(t, row.PendingKind)
-			assert.Empty(t, row.PendingBody)
+			hits := sk.all()
+			require.Len(t, hits, 1)
+			var notice struct {
+				Type  string `json:"type"`
+				Error struct {
+					Code int `json:"code"`
+					Data struct {
+						Reason string `json:"reason"`
+					} `json:"data"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(hits[0].body, &notice))
+			assert.Equal(t, "terminated", notice.Type)
+			assert.Equal(t, mcpevents.CodeUnavailable, notice.Error.Code)
+			assert.Equal(t, "endpoint_dead", notice.Error.Data.Reason)
+		})
+	})
+	t.Run("a recovered refused connection receives a classified termination", func(t *testing.T) {
+		forEachBackend(t, func(t *testing.T, store db.Storage) {
+			h, sk := newDelivery(t, store)
+			req := h.request("example-user")
+			req.TTLMS = mcpevents.TTLNull()
+			result := h.mustSubscribe(req)
+			seed(t, h, result.ID, 8*24*time.Hour, 19)
+			var calls atomic.Int32
+			h.recv.client.WrapDialForTest(func(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+				return func(ctx context.Context, network, address string) (net.Conn, error) {
+					if calls.Add(1) == 1 {
+						return nil, &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}
+					}
+					return dial(ctx, network, address)
+				}
+			})
+			h.touch(result.ID)
+			h.drain()
+			row := h.row(result.ID)
+			assert.Equal(t, db.MCPEventStateEnded, row.State)
+			assert.Equal(t, "endpoint_dead", row.EndReason)
+			assert.Empty(t, row.PendingKind)
+			hits := sk.all()
+			require.Len(t, hits, 1)
+			var notice struct {
+				Type  string `json:"type"`
+				Error struct {
+					Code int `json:"code"`
+					Data struct {
+						Reason string `json:"reason"`
+					} `json:"data"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(hits[0].body, &notice))
+			assert.Equal(t, "terminated", notice.Type)
+			assert.Equal(t, mcpevents.CodeCallbackEndpoint, notice.Error.Code)
+			assert.Equal(t, "connection_refused", notice.Error.Data.Reason)
 		})
 	})
 	t.Run("a young failure run never ends it", func(t *testing.T) {

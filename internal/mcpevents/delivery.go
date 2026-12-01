@@ -255,13 +255,7 @@ func (s *Service) attempt(ctx context.Context, c *claim, row db.MCPEventSubscrip
 		retryAfter = receipt.RetryAfter
 	}
 	category := failureCategory(receipt.StatusCode, sendErr)
-	// Only send a reason supported by the actual response or transport error.
-	noticeReason := ""
-	if sendErr == nil && receipt.StatusCode >= 400 && receipt.StatusCode < 600 ||
-		sendErr != nil && (category == "timeout" || category == "tls_error") {
-		noticeReason = category
-	}
-	return s.failed(ctx, c, row, number, category, noticeReason, retryAfter)
+	return s.failed(ctx, c, row, number, category, retryAfter)
 }
 
 // signingKeys returns the current secret and, inside a rotation window, the
@@ -284,21 +278,23 @@ func (s *Service) signingKeys(row db.MCPEventSubscription, now time.Time) ([]str
 // the underlying error text.
 func failureCategory(status int, err error) string {
 	if err != nil {
-		switch safeWebhookError(err).Reason {
+		reason := safeWebhookError(err).Reason
+		switch reason {
 		case "destination_not_allowed":
 			return "destination_not_allowed"
-		case "timeout":
-			return "timeout"
-		case "tls_error":
-			return "tls_error"
+		case "timeout", "tls_error", "connection_refused":
+			return reason
 		default:
-			return "connection_refused"
+			return ""
 		}
 	}
-	if status >= 500 {
+	if status >= 500 && status < 600 {
 		return "http_5xx"
 	}
-	return "http_4xx"
+	if status >= 400 && status < 500 {
+		return "http_4xx"
+	}
+	return ""
 }
 
 // acknowledge settles a 2xx: the item is done and failure aging clears.
@@ -342,7 +338,7 @@ func (s *Service) exhaust(ctx context.Context, c *claim, row db.MCPEventSubscrip
 
 // failed records a failed attempt (§9.1, §9.2): it ages the endpoint, ends a
 // dead one, and either schedules the next attempt or exhausts the budget.
-func (s *Service) failed(ctx context.Context, c *claim, row db.MCPEventSubscription, number int, category, noticeReason string, retryAfter time.Duration) stepResult {
+func (s *Service) failed(ctx context.Context, c *claim, row db.MCPEventSubscription, number int, category string, retryAfter time.Duration) stepResult {
 	receiverFailure := category != "destination_not_allowed"
 	for {
 		now := s.now().UTC()
@@ -359,17 +355,15 @@ func (s *Service) failed(ctx context.Context, c *claim, row db.MCPEventSubscript
 				State:                  &state, EndReason: &reason, EndedAt: &now, BumpGeneration: true,
 				AttemptCount: &zero, ClearNextAttempt: true,
 			}
-			// Unclassified network failures and redirects have no reliable
-			// callback error category, so do not invent one for the notice.
-			if noticeReason == "" {
-				update.ClearPending = true
-			} else {
-				body, id, err := terminatedErrorBody(CodeCallbackEndpoint, noticeReason)
-				if err != nil {
-					return stepError
-				}
-				update.Pending = &db.MCPEventPending{Kind: db.MCPEventPendingTerminated, MessageID: id, Body: body}
+			code, noticeReason := CodeCallbackEndpoint, category
+			if category == "" {
+				code, noticeReason = CodeUnavailable, reason
 			}
+			body, id, err := terminatedErrorBody(code, noticeReason)
+			if err != nil {
+				return stepError
+			}
+			update.Pending = &db.MCPEventPending{Kind: db.MCPEventPendingTerminated, MessageID: id, Body: body}
 			ok, err := s.write(ctx, c, update)
 			if err != nil {
 				return s.writeFailed(ctx, err)

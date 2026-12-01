@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -343,6 +344,9 @@ func safeWebhookError(err error) *WebhookError {
 	}
 	if _, ok := errors.AsType[*net.DNSError](err); ok {
 		return &WebhookError{Reason: "dns_error"}
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return &WebhookError{Reason: "connection_refused"}
 	}
 	return &WebhookError{Reason: "connection_failed"}
 }

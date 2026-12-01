@@ -347,7 +347,9 @@ func wireCode(value any) (int, bool) {
 func nativeEventsCapabilities(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 	return func(ctx context.Context, method string, request sdkmcp.Request) (sdkmcp.Result, error) {
 		result, err := next(ctx, method, request)
-		if err != nil || (method != "server/discover" && method != "initialize") {
+		// initialize always negotiates a legacy protocol version, even when the
+		// client requested a newer one. Events requires the modern protocol.
+		if err != nil || method != "server/discover" {
 			return result, err
 		}
 		data, err := json.Marshal(result)
@@ -357,11 +359,6 @@ func nativeEventsCapabilities(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 		var wire map[string]any
 		if err := json.Unmarshal(data, &wire); err != nil {
 			return nil, err
-		}
-		// initialize always negotiates a legacy protocol version, even when the
-		// client requested a newer one. Events requires the modern protocol.
-		if method == "initialize" {
-			return result, nil
 		}
 		capabilities, ok := wire["capabilities"].(map[string]any)
 		if !ok {
