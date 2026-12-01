@@ -2,7 +2,6 @@ package daemon_test
 
 import (
 	"context"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"io"
 	"net/http"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"go.kenn.io/kata/internal/githubsync"
 	"go.kenn.io/kata/internal/notionsync"
 )

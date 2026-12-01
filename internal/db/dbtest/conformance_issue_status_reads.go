@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/jsontext"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 )
 
 func checkIssueStatusMappingReads(t *testing.T, store db.Storage) error {

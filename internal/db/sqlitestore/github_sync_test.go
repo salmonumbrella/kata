@@ -3,13 +3,13 @@ package sqlitestore_test
 import (
 	"context"
 	"errors"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"go.kenn.io/kata/internal/db/sqlitestore"
 	"go.kenn.io/kata/internal/githubsync"
 )

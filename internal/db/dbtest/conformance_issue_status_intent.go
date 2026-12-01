@@ -5,11 +5,11 @@ import (
 	"database/sql"
 	"encoding/json/jsontext"
 	"fmt"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 )
 
 func checkIssueStatusNativeIntent(t *testing.T, store db.Storage, backend Backend) error {

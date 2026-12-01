@@ -3,7 +3,6 @@ package daemon_test
 import (
 	"context"
 	"errors"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"go.kenn.io/kata/internal/issuesync"
 	"go.kenn.io/kata/internal/twentysync"
 )

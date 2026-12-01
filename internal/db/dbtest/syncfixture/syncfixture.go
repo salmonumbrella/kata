@@ -1,3 +1,4 @@
+// Package syncfixture provides helpers for synthetic issue sync tests.
 package syncfixture
 
 import (
@@ -25,6 +26,7 @@ func SingleIssueSyncBinding(ctx context.Context, store db.Storage, projectID int
 	return store.IssueSyncBindingByID(ctx, id)
 }
 
+// SingleIssueSyncStatus finds the status of the sole binding in a synthetic test project.
 func SingleIssueSyncStatus(ctx context.Context, store db.Storage, projectID int64) (db.IssueSyncStatus, error) {
 	binding, err := SingleIssueSyncBinding(ctx, store, projectID)
 	if err != nil {
@@ -33,6 +35,7 @@ func SingleIssueSyncStatus(ctx context.Context, store db.Storage, projectID int6
 	return store.IssueSyncStatusByBinding(ctx, binding.ID)
 }
 
+// DisableSingleIssueSyncBinding disables the sole binding in a synthetic test project.
 func DisableSingleIssueSyncBinding(ctx context.Context, store db.Storage, projectID int64) (db.IssueSyncBinding, error) {
 	binding, err := SingleIssueSyncBinding(ctx, store, projectID)
 	if err == db.ErrNotFound {

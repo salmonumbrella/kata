@@ -2,7 +2,6 @@ package daemon_test
 
 import (
 	"fmt"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 )
 
 // Project administration follows project access: a principal that can see a

@@ -3,12 +3,12 @@ package jsonl_test
 import (
 	"bytes"
 	"encoding/json/v2"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"go.kenn.io/kata/internal/jsonl"
 )
 

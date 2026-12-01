@@ -3,12 +3,12 @@ package dbtest
 import (
 	"context"
 	"encoding/json/jsontext"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 )
 
 func checkIssueStatusClaimRecovery(t *testing.T, store db.Storage) error {

@@ -2,11 +2,11 @@ package daemon_test
 
 import (
 	"context"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/daemon"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"go.kenn.io/kata/internal/tickticksync"
 )
 

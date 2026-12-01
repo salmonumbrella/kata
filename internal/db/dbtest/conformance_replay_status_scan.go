@@ -2,11 +2,11 @@ package dbtest
 
 import (
 	"encoding/json/jsontext"
-	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 )
 
 func checkSnapshotReplayRejectsMalformedRetainedStatusScan(t *testing.T, store db.Storage) error {
