@@ -1418,11 +1418,6 @@ func (d *Store) materializeFederatedIssuesPassTx(ctx context.Context, tx *sql.Tx
 	replay.projection.ProjectMetadata = nil
 	m := federationMaterialization{binding: replay.binding, projection: replay.projection}
 	m.cronAffected = db.CronMaterializationNeeded(replay.events, accepted)
-	if m.cronAffected {
-		if validator == nil {
-			validator = db.NewCronReplayValidator(tx, false)
-		}
-	}
 	if len(accepted) > 0 {
 		m.status, err = prepareFederatedStatusIntentTx(ctx, tx, projectID, replay.events, accepted, m.projection)
 		if err != nil {
