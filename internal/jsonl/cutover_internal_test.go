@@ -122,8 +122,12 @@ func TestAutoCutoverRefusesSourceChangedAfterExport(t *testing.T) {
 func TestAutoCutoverPreservesArtifactsWhenRestoreFails(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
 	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "kata.db")
+	path := cutoverFilePath(filepath.Join(t.TempDir(), "kata.db"))
 	source, err := sqlitestore.Open(ctx, path)
+	require.NoError(t, err)
+	project, err := source.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	_, _, err = source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "backup issue", Author: "example-actor"})
 	require.NoError(t, err)
 	_, err = source.ExecContext(ctx, `UPDATE meta SET value='28' WHERE key='schema_version'`)
 	require.NoError(t, err)
@@ -148,14 +152,20 @@ func TestAutoCutoverPreservesArtifactsWhenRestoreFails(t *testing.T) {
 	require.ErrorIs(t, err, installErr)
 	require.ErrorIs(t, err, restoreErr)
 	require.NoFileExists(t, path)
+	require.NotEmpty(t, backup)
 	require.FileExists(t, backup)
+	retained, err := sql.Open("sqlite", backup)
+	require.NoError(t, err)
+	var title string
+	require.NoError(t, retained.QueryRowContext(ctx, `SELECT title FROM issues WHERE title='backup issue'`).Scan(&title))
+	require.Equal(t, "backup issue", title)
+	require.NoError(t, retained.Close())
 	require.FileExists(t, path+".import.tmp.jsonl")
 	require.FileExists(t, path+".import.tmp.db")
 	require.ErrorIs(t, CheckCutoverSource(ctx, path), ErrCutoverInProgress)
 }
 
-// Index-only upgrades, and the one that adds the MCP Events table, must
-// match the fresh-store catalog without exporting.
+// These formerly in-place upgrades now cross schema 57 via JSONL cutover.
 func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 	for _, version := range []int{41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
@@ -173,7 +183,7 @@ func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 				},
 			})
 			require.NoError(t, err)
-			require.False(t, exported)
+			require.True(t, exported)
 			upgraded, err := sqlitestore.Open(t.Context(), path)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, upgraded.Close()) })
@@ -194,6 +204,9 @@ func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 				return entries
 			}
 			require.Equal(t, catalog(fresh), catalog(upgraded))
+			var title string
+			require.NoError(t, upgraded.QueryRowContext(t.Context(), `SELECT title FROM issues WHERE title='preserved issue'`).Scan(&title))
+			require.Equal(t, "preserved issue", title)
 			var resolved, issueUID int
 			require.NoError(t, upgraded.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master WHERE type='index' AND name='idx_events_resolved_issue_uid'`).Scan(&resolved))
 			require.NoError(t, upgraded.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master WHERE type='index' AND name='idx_events_issue_uid_id'`).Scan(&issueUID))
@@ -205,30 +218,47 @@ func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 
 func TestAutoCutoverInPlaceFailureLeavesSourceRetryable(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
-	path := indexOnlySource(t, 41)
+	ctx := t.Context()
+	path := cutoverFilePath(indexOnlySource(t, 41))
+	installErr := errors.New("injected install failure")
+	var backup string
+	err := autoCutover(ctx, path, cutoverOperations{
+		exportSource: exportCutoverSource,
+		replaceFile: func(from, to string) error {
+			if from == path {
+				backup = to
+				return atomicfile.Replace(from, to)
+			}
+			if from == backup {
+				return atomicfile.Replace(from, to)
+			}
+			return installErr
+		},
+	})
+	require.ErrorIs(t, err, installErr)
+	require.FileExists(t, path)
+	require.NotEmpty(t, backup)
+	require.NoFileExists(t, backup)
+	require.NoFileExists(t, path+".import.tmp.jsonl")
+	require.NoFileExists(t, path+".import.tmp.db")
+	version, err := sqlitestore.PeekSchemaVersion(ctx, path)
+	require.NoError(t, err)
+	require.Equal(t, 41, version)
 	raw, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, raw.Close()) })
-	// Inject a conflicting index to fail the last step after earlier DDL ran.
-	_, err = raw.ExecContext(t.Context(), `CREATE INDEX idx_events_moved_from_id ON events(id)`)
-	require.NoError(t, err)
-	ops := cutoverOperations{exportSource: func(context.Context, string, string) (int64, error) {
-		t.Fatal("index-only upgrade exported the source")
-		return 0, nil
-	}, replaceFile: atomicfile.Replace}
-	require.ErrorContains(t, autoCutover(t.Context(), path, ops), "add index idx_events_moved_from_id")
-	var version, indexes int
-	require.NoError(t, raw.QueryRowContext(t.Context(), `SELECT value FROM meta WHERE key='schema_version'`).Scan(&version))
-	require.Equal(t, 41, version)
-	require.NoError(t, raw.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master WHERE name='idx_issues_project_created'`).Scan(&indexes))
-	require.Zero(t, indexes)
-	_, err = raw.ExecContext(t.Context(), `DROP INDEX idx_events_moved_from_id`)
-	require.NoError(t, err)
+	var title string
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT title FROM issues WHERE title='preserved issue'`).Scan(&title))
+	require.Equal(t, "preserved issue", title)
 	require.NoError(t, raw.Close())
-	require.NoError(t, autoCutover(t.Context(), path, ops))
-	version, err = sqlitestore.PeekSchemaVersion(t.Context(), path)
+	require.NoError(t, autoCutover(ctx, path, cutoverOperations{exportSource: exportCutoverSource, replaceFile: atomicfile.Replace}))
+	version, err = sqlitestore.PeekSchemaVersion(ctx, path)
 	require.NoError(t, err)
 	require.Equal(t, db.CurrentSchemaVersion(), version)
+	upgraded, err := sqlitestore.Open(ctx, path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, upgraded.Close()) })
+	require.NoError(t, upgraded.QueryRowContext(ctx, `SELECT title FROM issues WHERE title='preserved issue'`).Scan(&title))
+	require.Equal(t, "preserved issue", title)
 }
 
 func indexOnlySource(t *testing.T, version int) string {
@@ -237,6 +267,10 @@ func indexOnlySource(t *testing.T, version int) string {
 	source, err := sqlitestore.Open(t.Context(), path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = source.DB.Close() })
+	project, err := source.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	_, _, err = source.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: project.ID, Title: "preserved issue", Author: "example-actor"})
+	require.NoError(t, err)
 	if version < 51 {
 		// Schema 51 replaced the released schema 43 index with a header-UID index.
 		var raw []byte
