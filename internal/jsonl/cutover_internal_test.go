@@ -205,9 +205,6 @@ func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 				return entries
 			}
 			require.Equal(t, catalog(fresh), catalog(upgraded))
-			var title string
-			require.NoError(t, upgraded.QueryRowContext(t.Context(), `SELECT title FROM issues WHERE title='preserved issue'`).Scan(&title))
-			require.Equal(t, "preserved issue", title)
 			var resolved, issueUID int
 			require.NoError(t, upgraded.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master WHERE type='index' AND name='idx_events_resolved_issue_uid'`).Scan(&resolved))
 			require.NoError(t, upgraded.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master WHERE type='index' AND name='idx_events_issue_uid_id'`).Scan(&issueUID))

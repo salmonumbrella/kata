@@ -200,9 +200,10 @@ func TestOpen_RunsCutoverOnPreCurrentSQLite(t *testing.T) {
 	require.Equal(t, db.CurrentSchemaVersion(), version)
 }
 
-// Schema 56 allowed one binding per project. The cutover must retain it and
-// install the new identity so a second provider can be added.
-func TestOpen_Schema56IssueSyncCutover(t *testing.T) {
+// Schema 56 allowed one binding per project. Opening it must upgrade in place,
+// retain the binding and its status, and install the new identity so a second
+// provider can be added.
+func TestOpen_Schema56IssueSyncInPlaceUpgrade(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "kata.db")
@@ -289,7 +290,7 @@ func TestOpen_Schema56IssueSyncCutover(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, token.ID, resolved.ID)
 	require.Equal(t, "example-actor", resolved.Actor)
-	if assert.NotNil(t, after.LastUsedAt, "last-use observation must survive schema 56 cutover") {
+	if assert.NotNil(t, after.LastUsedAt, "last-use observation must survive the schema 56 in-place upgrade") {
 		assert.True(t, usedAt.Equal(*after.LastUsedAt), "last-use observation must retain the exact instant")
 	}
 }

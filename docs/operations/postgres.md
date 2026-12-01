@@ -97,7 +97,7 @@ forward migrations from released versions.
 Schema 57 changes issue sync binding uniqueness. Apply the forward migration
 before starting the matching binary; see the
 [schema 57 migration requirements](../development/postgres-migrations.md#schema-57-issue-sync-binding-identity)
-for SQLite cutover and rollback details.
+for SQLite upgrade and rollback details.
 
 Schema 27 adds a nullable `comments.teammate` column. The registered 26 to 27
 forward migration leaves existing comments unattributed and keeps the canonical

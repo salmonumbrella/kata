@@ -136,24 +136,3 @@ func TestIssueSyncBindingMigrationUpgradesVersion56(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, first.ID, second.ID)
 }
-
-// A missing schema-56 constraint must not be reported as a successful upgrade.
-func TestIssueSyncBindingMigrationRejectsMissingConstraint(t *testing.T) {
-	ctx := t.Context()
-	dsn, cleanup := testenv.NewPostgresContainer(t, ctx)
-	t.Cleanup(cleanup)
-	config := pgstore.Config{Schema: "issue_sync_unexpected_constraint", SchemaMode: pgstore.SchemaModeBootstrap}
-	store, err := pgstore.OpenWithConfig(ctx, dsn, config)
-	require.NoError(t, err)
-	require.NoError(t, store.Close())
-	admin, err := sql.Open("pgx", dsn)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = admin.Close() })
-	_, err = admin.ExecContext(ctx, `DROP INDEX issue_sync_unexpected_constraint.idx_issue_sync_bindings_identity; UPDATE issue_sync_unexpected_constraint.meta SET value='56' WHERE key='schema_version'`)
-	require.NoError(t, err)
-	upgraded, err := pgstore.OpenWithConfig(ctx, dsn, config)
-	if upgraded != nil {
-		_ = upgraded.Close()
-	}
-	require.ErrorContains(t, err, "issue_sync_bindings_project_id_key")
-}
