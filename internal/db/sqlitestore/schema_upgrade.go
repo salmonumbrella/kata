@@ -34,6 +34,7 @@ var inPlaceUpgrades = []struct {
 	{54, 55, nil, nil, nil},
 	{55, 56, nil, nil, nil},
 	{56, 57, nil, []string{"idx_events_cron_summary_v2", "idx_cron_runs_summary_v2"}, nil},
+	{57, 58, nil, nil, nil},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
@@ -83,17 +84,7 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 		if err != nil {
 			return err
 		}
-		// retired holds every index any remaining step drops, regardless of
-		// order. This assumes no step re-adds a name an earlier step dropped;
-		// such a step would be skipped here and the index never created.
-		retired := map[string]bool{}
-		for _, step := range inPlaceUpgrades {
-			if step.From >= version {
-				for _, name := range step.DropIndexes {
-					retired[name] = true
-				}
-			}
-		}
+		retired := retiredIndexes(version)
 		skipped := map[string]bool{}
 		for _, step := range inPlaceUpgrades {
 			if step.From < version {
@@ -129,6 +120,11 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 					return fmt.Errorf("add index %s: %w", name, err)
 				}
 			}
+			if rebuild := inPlaceRebuilds[step.From]; rebuild != nil {
+				if err := rebuild(ctx, tx, tables, indexes); err != nil {
+					return err
+				}
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE meta SET value=? WHERE key='schema_version'`, db.CurrentSchemaVersion()); err != nil {
 			return fmt.Errorf("stamp index upgrade: %w", err)
@@ -137,7 +133,8 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 	})
 }
 
-// canonicalSQL reads the canonical schema's table and index DDL by name.
+// canonicalSQL reads the canonical schema's table DDL by name, and its index
+// and trigger DDL by name.
 func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err error) {
 	canonical, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -148,7 +145,7 @@ func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err e
 	if _, err := canonical.ExecContext(ctx, schemaSQL); err != nil {
 		return nil, nil, fmt.Errorf("create canonical schema: %w", err)
 	}
-	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL`)
+	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','index','trigger') AND sql IS NOT NULL`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read canonical schema: %w", err)
 	}

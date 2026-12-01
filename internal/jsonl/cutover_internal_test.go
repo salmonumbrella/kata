@@ -165,7 +165,8 @@ func TestAutoCutoverPreservesArtifactsWhenRestoreFails(t *testing.T) {
 	require.ErrorIs(t, CheckCutoverSource(ctx, path), ErrCutoverInProgress)
 }
 
-// These formerly in-place upgrades now cross schema 57 via JSONL cutover.
+// Index-only upgrades, the one that adds the MCP Events table, and the schema
+// 57 binding rebuild must match the fresh-store catalog without exporting.
 func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 	for _, version := range []int{41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 52} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
@@ -183,7 +184,7 @@ func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 				},
 			})
 			require.NoError(t, err)
-			require.True(t, exported)
+			require.False(t, exported)
 			upgraded, err := sqlitestore.Open(t.Context(), path)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, upgraded.Close()) })
@@ -218,8 +219,36 @@ func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 
 func TestAutoCutoverInPlaceFailureLeavesSourceRetryable(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
+	path := indexOnlySource(t, 41)
+	raw, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, raw.Close()) })
+	// Inject a conflicting index to fail the last step after earlier DDL ran.
+	_, err = raw.ExecContext(t.Context(), `CREATE INDEX idx_events_moved_from_id ON events(id)`)
+	require.NoError(t, err)
+	ops := cutoverOperations{exportSource: func(context.Context, string, string) (int64, error) {
+		t.Fatal("index-only upgrade exported the source")
+		return 0, nil
+	}, replaceFile: atomicfile.Replace}
+	require.ErrorContains(t, autoCutover(t.Context(), path, ops), "add index idx_events_moved_from_id")
+	var version, indexes int
+	require.NoError(t, raw.QueryRowContext(t.Context(), `SELECT value FROM meta WHERE key='schema_version'`).Scan(&version))
+	require.Equal(t, 41, version)
+	require.NoError(t, raw.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_master WHERE name='idx_issues_project_created'`).Scan(&indexes))
+	require.Zero(t, indexes)
+	_, err = raw.ExecContext(t.Context(), `DROP INDEX idx_events_moved_from_id`)
+	require.NoError(t, err)
+	require.NoError(t, raw.Close())
+	require.NoError(t, autoCutover(t.Context(), path, ops))
+	version, err = sqlitestore.PeekSchemaVersion(t.Context(), path)
+	require.NoError(t, err)
+	require.Equal(t, db.CurrentSchemaVersion(), version)
+}
+
+func TestAutoCutoverInstallFailureLeavesSourceRetryable(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
 	ctx := t.Context()
-	path := cutoverFilePath(indexOnlySource(t, 41))
+	path := cutoverFilePath(indexOnlySource(t, 40))
 	installErr := errors.New("injected install failure")
 	var backup string
 	err := autoCutover(ctx, path, cutoverOperations{
@@ -243,7 +272,7 @@ func TestAutoCutoverInPlaceFailureLeavesSourceRetryable(t *testing.T) {
 	require.NoFileExists(t, path+".import.tmp.db")
 	version, err := sqlitestore.PeekSchemaVersion(ctx, path)
 	require.NoError(t, err)
-	require.Equal(t, 41, version)
+	require.Equal(t, 40, version)
 	raw, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	var title string

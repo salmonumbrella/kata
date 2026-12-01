@@ -1,6 +1,7 @@
 package sqlitestore_test
 
 import (
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -92,6 +93,34 @@ func TestFederationCursorFenceMigrationUpgradesVersion53(t *testing.T) {
 	version, err := d.SchemaVersion(ctx)
 	require.NoError(t, err)
 	require.Equal(t, db.CurrentSchemaVersion(), version)
+}
+
+// A rebuild that leaves a status row without its binding must roll back,
+// leaving the schema-56 table, its rows and the version marker as they were.
+func TestUpgradeInPlaceRollsBackBindingRebuildOnForeignKeyViolation(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "kata.db")
+	d, err := sqlitestore.Open(ctx, path)
+	require.NoError(t, err)
+	project, err := d.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	binding, err := d.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+	require.NoError(t, err)
+	require.NoError(t, d.Close())
+	raw, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = raw.Close() })
+	_, err = raw.ExecContext(ctx, `INSERT INTO issue_sync_status(binding_id, project_id) VALUES(?, ?); UPDATE meta SET value='56' WHERE key='schema_version'`, binding.ID+100, project.ID)
+	require.NoError(t, err)
+	require.ErrorContains(t, sqlitestore.UpgradeInPlace(ctx, path), "foreign keys")
+	var version string
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).Scan(&version))
+	require.Equal(t, "56", version)
+	var rows int
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT count(*) FROM issue_sync_bindings WHERE id=?`, binding.ID).Scan(&rows))
+	require.Equal(t, 1, rows)
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='issue_sync_bindings_56'`).Scan(&rows))
+	require.Zero(t, rows)
 }
 
 func TestOpen_RejectsVersionZeroExistingTables(t *testing.T) {

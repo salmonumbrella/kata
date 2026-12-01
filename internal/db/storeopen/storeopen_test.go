@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofrs/flock"
 	"github.com/stretchr/testify/assert"
@@ -211,6 +212,25 @@ func TestOpen_Schema56IssueSyncCutover(t *testing.T) {
 	require.NoError(t, err)
 	first, err := source.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
 	require.NoError(t, err)
+	const syntheticToken = "synthetic-round6-token"
+	usedAt := time.Date(2026, 1, 2, 3, 4, 5, 123000000, time.UTC)
+	token, event, err := source.CreateAPIToken(ctx, db.CreateAPITokenParams{PlaintextToken: syntheticToken, Actor: "example-actor", AdminActor: db.BootstrapActor})
+	require.NoError(t, err)
+	require.Equal(t, "token.created", event.Type)
+	_, err = source.ExecContext(ctx, `UPDATE api_tokens SET last_used_at=? WHERE id=?`, usedAt.Format(time.RFC3339Nano), token.ID)
+	require.NoError(t, err)
+	before, err := source.APITokenByID(ctx, token.ID)
+	require.NoError(t, err)
+	require.NotNil(t, before.LastUsedAt)
+	require.True(t, usedAt.Equal(*before.LastUsedAt))
+	_, err = source.ExecContext(ctx, `UPDATE issue_sync_status SET last_created=7, last_error='example failure' WHERE binding_id=?`, first.ID)
+	require.NoError(t, err)
+	other, err := source.CreateProject(ctx, "other-project")
+	require.NoError(t, err)
+	removed, err := source.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: other.ID, Provider: "github", SourceKey: "github:other", RemoteID: "other", DisplayName: "Other", Config: []byte(`{}`), IntervalSeconds: 60})
+	require.NoError(t, err)
+	_, err = source.ExecContext(ctx, `DELETE FROM issue_sync_bindings WHERE id=?`, removed.ID)
+	require.NoError(t, err)
 	require.NoError(t, source.Close())
 	// Rebuild the table with schema 56's inline UNIQUE, which cannot be
 	// removed with DROP INDEX. Keep the original status foreign key intact.
@@ -220,6 +240,8 @@ func TestOpen_Schema56IssueSyncCutover(t *testing.T) {
 	var ddl string
 	err = raw.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='table' AND name='issue_sync_bindings'`).Scan(&ddl)
 	require.NoError(t, err)
+	var triggerDDL string
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_issue_sync_identity_immutable'`).Scan(&triggerDDL))
 	ddl = strings.Replace(ddl, "CREATE TABLE issue_sync_bindings", "CREATE TABLE legacy_issue_sync_bindings", 1)
 	ddl = strings.Replace(ddl, "project_id       INTEGER NOT NULL REFERENCES", "project_id       INTEGER NOT NULL UNIQUE REFERENCES", 1)
 	require.Contains(t, ddl, "project_id       INTEGER NOT NULL UNIQUE REFERENCES")
@@ -227,8 +249,20 @@ func TestOpen_Schema56IssueSyncCutover(t *testing.T) {
 	require.NoError(t, err)
 	_, err = raw.ExecContext(ctx, `INSERT INTO legacy_issue_sync_bindings SELECT * FROM issue_sync_bindings`)
 	require.NoError(t, err)
-	_, err = raw.ExecContext(ctx, `DROP TABLE issue_sync_bindings; ALTER TABLE legacy_issue_sync_bindings RENAME TO issue_sync_bindings; CREATE INDEX idx_issue_sync_bindings_due ON issue_sync_bindings(enabled, project_id, interval_seconds); UPDATE meta SET value='56' WHERE key='schema_version'`)
+	_, err = raw.ExecContext(ctx, `DROP TABLE issue_sync_bindings; ALTER TABLE legacy_issue_sync_bindings RENAME TO issue_sync_bindings; CREATE INDEX idx_issue_sync_bindings_due ON issue_sync_bindings(enabled, project_id, interval_seconds); `+triggerDDL+`; UPDATE meta SET value='56' WHERE key='schema_version'`)
 	require.NoError(t, err)
+	// The copy above resets the AUTOINCREMENT high-water mark to the highest
+	// surviving id; a real schema-56 file still remembers the deleted binding.
+	_, err = raw.ExecContext(ctx, `UPDATE sqlite_sequence SET seq=? WHERE name='issue_sync_bindings'`, removed.ID)
+	require.NoError(t, err)
+	var legacyDDL, legacyVersion string
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE name='issue_sync_bindings'`).Scan(&legacyDDL))
+	require.Contains(t, legacyDDL, "project_id       INTEGER NOT NULL UNIQUE REFERENCES")
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).Scan(&legacyVersion))
+	require.Equal(t, "56", legacyVersion)
+	var legacyIdentityIndexes int
+	require.NoError(t, raw.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name='idx_issue_sync_bindings_identity'`).Scan(&legacyIdentityIndexes))
+	require.Zero(t, legacyIdentityIndexes)
 	require.NoError(t, raw.Close())
 	upgraded, err := storeopen.Open(ctx, path)
 	require.NoError(t, err)
@@ -237,8 +271,64 @@ func TestOpen_Schema56IssueSyncCutover(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first.SourceKey, retained.SourceKey)
 	require.True(t, retained.Enabled)
-	_, err = upgraded.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "todoist", SourceKey: "todoist:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+	require.Equal(t, first.ID, retained.ID)
+	status, err := upgraded.IssueSyncStatusByBinding(ctx, first.ID)
 	require.NoError(t, err)
+	require.Equal(t, 7, status.LastCreated)
+	require.Equal(t, "example failure", status.LastError)
+	second, err := upgraded.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "todoist", SourceKey: "todoist:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+	require.NoError(t, err)
+	require.Greater(t, second.ID, removed.ID, "the id of a deleted binding must not be reused")
+	assertSchema56BindingTable(t, path, first.ID, second.ID)
+	version, err := upgraded.SchemaVersion(ctx)
+	require.NoError(t, err)
+	require.Equal(t, db.CurrentSchemaVersion(), version)
+	after, err := upgraded.APITokenByID(ctx, token.ID)
+	require.NoError(t, err)
+	resolved, err := upgraded.ResolveAPIToken(ctx, syntheticToken)
+	require.NoError(t, err)
+	require.Equal(t, token.ID, resolved.ID)
+	require.Equal(t, "example-actor", resolved.Actor)
+	if assert.NotNil(t, after.LastUsedAt, "last-use observation must survive schema 56 cutover") {
+		assert.True(t, usedAt.Equal(*after.LastUsedAt), "last-use observation must retain the exact instant")
+	}
+}
+
+// assertSchema56BindingTable checks the rebuilt table's physical shape and
+// that its constraints, trigger and foreign keys still act.
+func assertSchema56BindingTable(t *testing.T, path string, firstID, secondID int64) {
+	t.Helper()
+	ctx := t.Context()
+	store, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	var ddl string
+	require.NoError(t, store.QueryRowContext(ctx, `SELECT sql FROM sqlite_master WHERE type='table' AND name='issue_sync_bindings'`).Scan(&ddl))
+	assert.NotContains(t, ddl, "NOT NULL UNIQUE")
+	for _, name := range []string{"idx_issue_sync_bindings_identity", "idx_issue_sync_bindings_due", "trg_issue_sync_identity_immutable"} {
+		var found int
+		require.NoError(t, store.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name=? AND tbl_name='issue_sync_bindings'`, name).Scan(&found))
+		assert.Equal(t, 1, found, name)
+	}
+	var cascading int
+	require.NoError(t, store.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_list('issue_sync_status') WHERE "table"='issue_sync_bindings' AND "from"='binding_id' AND on_delete='CASCADE'`).Scan(&cascading))
+	assert.Equal(t, 1, cascading)
+	var violations int
+	require.NoError(t, store.QueryRowContext(ctx, `SELECT count(*) FROM pragma_foreign_key_check`).Scan(&violations))
+	assert.Zero(t, violations)
+	var projectID int64
+	require.NoError(t, store.QueryRowContext(ctx, `SELECT project_id FROM issue_sync_bindings WHERE id=?`, firstID).Scan(&projectID))
+	_, err = store.ExecContext(ctx, `INSERT INTO issue_sync_bindings(project_id, provider, source_key, remote_id, display_name, interval_seconds) VALUES(?, 'github', 'github:example', 'example', 'Example', 60)`, projectID)
+	require.ErrorContains(t, err, "UNIQUE")
+	_, err = store.ExecContext(ctx, `INSERT INTO issue_sync_bindings(project_id, provider, source_key, remote_id, display_name, interval_seconds) VALUES(?, 'github', 'github:extra', 'extra', 'Extra', 0)`, projectID)
+	require.ErrorContains(t, err, "CHECK")
+	_, err = store.ExecContext(ctx, `UPDATE issue_sync_bindings SET provider='linear' WHERE id=?`, firstID)
+	require.ErrorContains(t, err, "immutable")
+	_, err = store.ExecContext(ctx, `DELETE FROM issue_sync_bindings WHERE id=?`, secondID)
+	require.NoError(t, err)
+	var statuses int
+	require.NoError(t, store.QueryRowContext(ctx, `SELECT count(*) FROM issue_sync_status WHERE binding_id=?`, secondID).Scan(&statuses))
+	assert.Zero(t, statuses, "deleting a binding must still cascade to its status")
 }
 
 func TestOpen_RoutesVersionZeroExistingSQLiteThroughCutover(t *testing.T) {
