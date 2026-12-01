@@ -2366,6 +2366,11 @@ func printFederationStatus(cmd *cobra.Command, body api.FederationStatusBody) er
 			fmt.Sprintf("push-enabled: %t", status.PushEnabled),
 			fmt.Sprintf("pull cursor: %d", status.PullCursorEventID),
 			fmt.Sprintf("push cursor: %d", status.PushCursorEventID),
+		}
+		if line := formatFederationReplayHorizon(status); line != "" {
+			lines = append(lines, line)
+		}
+		lines = append(lines,
 			fmt.Sprintf("pending push: %d", status.PendingPushCount),
 			fmt.Sprintf("last successful sync: %s", formatFederationStatusTime(status.LastSuccessfulSyncAt)),
 			fmt.Sprintf("last error: %s", formatFederationStatusError(status.LastErrorAt, status.LastError)),
@@ -2376,7 +2381,7 @@ func printFederationStatus(cmd *cobra.Command, body api.FederationStatusBody) er
 			fmt.Sprintf("reset blocker: %s", formatFederationResetBlocker(status.ResetBlocker)),
 			fmt.Sprintf("unresolved violations: %d", status.UnresolvedViolationCount),
 			fmt.Sprintf("recent violations: %d", status.RecentViolationCount),
-		}
+		)
 		if status.ProviderStatus != "" {
 			provider := formatProviderStatus(status.ProviderStatus)
 			if federationprovider.Status(status.ProviderStatus) == federationprovider.StatusReleased && status.Role == "spoke" {
@@ -2523,6 +2528,19 @@ func formatFederationResetBlocker(blocker string) string {
 	return textsafe.Line(blocker)
 }
 
+// formatFederationReplayHorizon describes the stored replay horizon. It is
+// empty when the daemon reported none. The spoke caveat stays conditional:
+// status reads no history, so it cannot say whether older events are absent.
+func formatFederationReplayHorizon(status api.FederationProjectStatus) string {
+	if status.ReplayHorizonEventID <= 0 {
+		return ""
+	}
+	if status.Role == string(db.FederationRoleSpoke) {
+		return fmt.Sprintf("replay horizon: hub event %d; history before it may be missing on this spoke", status.ReplayHorizonEventID)
+	}
+	return fmt.Sprintf("replay horizon: local event %d", status.ReplayHorizonEventID)
+}
+
 func printFederationStatusAgent(cmd *cobra.Command, body api.FederationStatusBody) error {
 	out := cmd.OutOrStdout()
 	if _, err := fmt.Fprintf(out, "OK federation-status count=%d\n", len(body.Statuses)); err != nil {
@@ -2535,6 +2553,10 @@ func printFederationStatusAgent(cmd *cobra.Command, body api.FederationStatusBod
 			checkpointCapacity = strconv.FormatInt(status.RelayCheckpointCapacity, 10)
 		}
 		checkpointError := status.RelayCheckpointError
+		var replayHorizon string
+		if status.ReplayHorizonEventID > 0 {
+			replayHorizon = strconv.FormatInt(status.ReplayHorizonEventID, 10)
+		}
 		var retryReason, retryStatus, retryFailures, retryNext string
 		if retry := status.SyncRetry; retry != nil {
 			retryReason, retryStatus, retryFailures = retry.Reason, strconv.Itoa(retry.HTTPStatus), strconv.Itoa(retry.Failures)
@@ -2549,6 +2571,7 @@ func printFederationStatusAgent(cmd *cobra.Command, body api.FederationStatusBod
 			agentRowField("push_enabled", strconv.FormatBool(status.PushEnabled)),
 			agentRowField("pull_cursor", strconv.FormatInt(status.PullCursorEventID, 10)),
 			agentRowField("push_cursor", strconv.FormatInt(status.PushCursorEventID, 10)),
+			agentOptionalRowField("replay_horizon", &replayHorizon),
 			agentRowField("pending_push", strconv.FormatInt(status.PendingPushCount, 10)),
 			agentRowField("last_sync", formatFederationStatusTime(status.LastSuccessfulSyncAt)),
 			agentRowField("last_error", formatFederationStatusError(status.LastErrorAt, status.LastError)),

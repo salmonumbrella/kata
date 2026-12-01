@@ -1693,6 +1693,12 @@ func federationProjectStatus(
 	credentialAllowInsecure := credentialMetadata.AllowInsecure &&
 		credentialMetadata.HubProjectID == binding.HubProjectID &&
 		strings.TrimRight(credentialMetadata.HubURL, "/") == strings.TrimRight(binding.HubURL, "/")
+	// A relay spoke syncs by epoch and checkpoint, never from the stored
+	// horizon, so only hub and direct spoke bindings report it.
+	var replayHorizon int64
+	if binding.RelayConfig == nil {
+		replayHorizon = binding.ReplayHorizonEventID
+	}
 	return api.FederationProjectStatus{
 		ProjectID:     project.ID,
 		ProjectUID:    project.UID,
@@ -1712,6 +1718,7 @@ func federationProjectStatus(
 		CredentialStatus:            credentialMetadata.Status,
 		ProviderStatus:              credentialMetadata.ProviderStatus,
 		CredentialExpiresAt:         credentialMetadata.ExpiresAt,
+		ReplayHorizonEventID:        replayHorizon,
 		PullCursorEventID:           binding.PullCursorEventID,
 		PushCursorEventID:           binding.PushCursorEventID,
 		PendingPushCount:            pendingPush,

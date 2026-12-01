@@ -51,6 +51,8 @@ export interface FederationProjectStatus {
   relay_checkpoint_capacity_bytes?: number
   /** Why the relay checkpoint could not be measured for this status read. The size fields are omitted while it is set. */
   relay_checkpoint_error?: string
+  /** Stored replay horizon: the event ID before which this binding takes baseline snapshots instead of ordinary replay. On a spoke it is a hub event ID, and events older than it are present only if the spoke already held them, so history before it may be incomplete. On a hub it is a local event ID. Omitted for relay spokes and entries without a direct binding. */
+  replay_horizon_event_id?: number
   reset_blocker?: string
   role: string
   root_signing_key?: FederationProjectStatusRootSigningKey

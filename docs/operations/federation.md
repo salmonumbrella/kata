@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-11-27
+last_edited: 2026-11-30
 ---
 
 # Federation
@@ -1992,6 +1992,9 @@ metadata request fills an empty project UID and replaces nonpositive
 replay-horizon and baseline values while keeping any positive values you
 supplied. Kata sets the initial pull cursor to one below the replay horizon,
 with a minimum of zero. `--baseline-through` does not select the pull cursor.
+`--replay-horizon` sets where ordinary replay starts for a normal join. It
+does not fetch older events for audit, so history before the horizon stays
+incomplete unless the spoke already held it.
 
 If you reach the hub over plain HTTP through a private overlay hostname instead
 of a literal non-public IP address, opt in with `--allow-insecure`:
@@ -2668,13 +2671,26 @@ owner backups. They do not replicate to spokes and do not change event hashes
 or attribution.
 
 `kata federation status` reports local bindings, enabled and push state,
-cursors, pending push depth, sync timestamps, enrollment counts, lease counts,
-quarantine counts, reset blockers, recent lease violations, and whether this
-daemon can sign root receipts for each hub project it roots. Run
+cursors, stored replay horizons, pending push depth, sync timestamps,
+enrollment counts, lease counts, quarantine counts, reset blockers, recent lease
+violations, and whether this daemon can sign root receipts for each hub project
+it roots. Run
 `kata federation quarantine list` to inspect every active quarantine and
 `kata federation quarantine show <id>` to see its complete retained event UID
 list and error. The TUI shows the same retained errors in a spoke row's detail
 view.
+
+The replay horizon line shows the stored boundary before which the binding
+takes baseline snapshots instead of ordinary replay. A direct spoke shows it as
+a hub event ID, such as `replay horizon: hub event 9001; history before it may
+be missing on this spoke`. The spoke holds events older than the horizon only
+if it already had them, so its local history before that point may be
+incomplete. Status reads only the stored value; it does not count or compare
+events. A hub shows its own boundary as `replay horizon: local event 501`.
+Agent output adds `replay_horizon=<event-id>` and JSON adds
+`replay_horizon_event_id`. Relay spokes sync from signed checkpoints rather
+than this boundary, so their entries omit it, as do provider entries without a
+binding and daemons older than API `0.79.0`. Disabled bindings keep it.
 
 Pass `--project <name>` to show only that project's status. If the project has
 no federation status entry, the command exits with a not-found error. This

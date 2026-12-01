@@ -9,6 +9,14 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- See each federated project's stored replay horizon in `kata federation
+  status`. A direct spoke shows `replay horizon: hub event <id>; history before
+  it may be missing on this spoke`, a hub shows `replay horizon: local event
+  <id>`, agent output adds `replay_horizon` and JSON adds
+  `replay_horizon_event_id` on daemon API 0.79.0 or newer. Status reports the
+  stored boundary only and does not count events. Relay spokes omit it. See
+  [federation operator commands](operations/federation.md#operator-commands).
+
 - Choose common cron schedules from the `kata tui` job form's Preset field.
   The Jobs list shows readable schedule labels, and the detail keeps the raw
   expression. Custom drafts survive cycling through presets; the time zone

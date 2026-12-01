@@ -170,6 +170,7 @@ type FederationProjectStatus struct {
 	CredentialStatus            string                        `json:"credential_status,omitempty"`
 	ProviderStatus              string                        `json:"provider_status,omitempty"`
 	CredentialExpiresAt         *time.Time                    `json:"credential_expires_at,omitempty"`
+	ReplayHorizonEventID        int64                         `json:"replay_horizon_event_id,omitempty,omitzero" doc:"Stored replay horizon: the event ID before which this binding takes baseline snapshots instead of ordinary replay. On a spoke it is a hub event ID, and events older than it are present only if the spoke already held them, so history before it may be incomplete. On a hub it is a local event ID. Omitted for relay spokes and entries without a direct binding."`
 	PullCursorEventID           int64                         `json:"pull_cursor_event_id"`
 	PushCursorEventID           int64                         `json:"push_cursor_event_id"`
 	PendingPushCount            int64                         `json:"pending_push_count"`

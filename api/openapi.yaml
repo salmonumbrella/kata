@@ -2966,6 +2966,10 @@ components:
         relay_checkpoint_error:
           description: Why the relay checkpoint could not be measured for this status read. The size fields are omitted while it is set.
           type: string
+        replay_horizon_event_id:
+          description: "Stored replay horizon: the event ID before which this binding takes baseline snapshots instead of ordinary replay. On a spoke it is a hub event ID, and events older than it are present only if the spoke already held them, so history before it may be incomplete. On a hub it is a local event ID. Omitted for relay spokes and entries without a direct binding."
+          format: int64
+          type: integer
         reset_blocker:
           type: string
         role:
@@ -7932,7 +7936,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.78.0
+  version: 0.79.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
