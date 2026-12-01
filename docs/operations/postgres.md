@@ -1,7 +1,7 @@
 ---
 title: PostgreSQL operations
 description: Operate Kata on PostgreSQL with split migration and runtime roles, backups, upgrades, and health checks.
-last_edited: 2026-11-27
+last_edited: 2026-11-30
 ---
 
 # PostgreSQL operations
@@ -93,6 +93,11 @@ PostgreSQL support first ships with one canonical current schema and no pretend
 migrations for development-only schema versions that were never released. That
 first released version is the migration floor, and later releases add immutable
 forward migrations from released versions.
+
+Schema 57 changes issue sync binding uniqueness. Apply the forward migration
+before starting the matching binary; see the
+[schema 57 migration requirements](../development/postgres-migrations.md#schema-57-issue-sync-binding-identity)
+for SQLite cutover and rollback details.
 
 Schema 27 adds a nullable `comments.teammate` column. The registered 26 to 27
 forward migration leaves existing comments unattributed and keeps the canonical

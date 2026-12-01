@@ -234,6 +234,9 @@ var alreadyImplemented = map[string]bool{
 	"DetachProjectAlias":                   true, // project_lifecycle.go
 	"DeleteLinkAndEvent":                   true, // links.go
 	"DeleteLinkByID":                       true, // links.go
+	"DisableIssueSyncBindingByID":          true, // issue_sync.go
+	"IssueSyncBindingsByProjectProvider":   true, // issue_sync.go
+	"IssueSyncStatusByBinding":             true, // issue_sync.go
 	"DisableIssueSyncBinding":              true, // issue_sync.go
 	"EditComment":                          true, // comments.go
 	"EditIssue":                            true, // issue_lifecycle.go

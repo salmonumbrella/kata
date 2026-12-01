@@ -47,7 +47,7 @@ func (s *Store) UpsertIssueSyncBinding(
 			return err
 		}
 		existing, err := scanIssueSyncBinding(tx.QueryRowContext(ctx,
-			issueSyncBindingSelect+` WHERE b.project_id=$1 FOR UPDATE`, params.ProjectID))
+			issueSyncBindingSelect+` WHERE b.project_id=$1 AND b.provider=$2 AND b.source_key=$3 FOR UPDATE`, params.ProjectID, params.Provider, params.SourceKey))
 		if expected := params.ExpectedBinding; expected != nil && (err == nil || errors.Is(err, db.ErrNotFound)) {
 			matches := false
 			if err == nil && expected.ID != 0 {
@@ -62,7 +62,7 @@ func (s *Store) UpsertIssueSyncBinding(
 			}
 		}
 		if err == nil {
-			if existing.Provider != params.Provider || existing.RemoteID != params.RemoteID {
+			if existing.RemoteID != params.RemoteID {
 				return db.ErrIssueSyncProjectAlreadyBound
 			}
 			oldMode, err := db.IssueStatusMode(existing.Config)
@@ -107,6 +107,15 @@ VALUES($1,$2) ON CONFLICT(binding_id) DO NOTHING`, existing.ID, existing.Project
 		if !errors.Is(err, db.ErrNotFound) {
 			return err
 		}
+		var otherID int64
+		err = tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=$1 AND provider=$2 LIMIT 1`, params.ProjectID, params.Provider).Scan(&otherID)
+		if err == nil {
+			return db.ErrIssueSyncProjectAlreadyBound
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return mapSQLError(err, nil)
+		}
+
 		insertConfig, err := db.PublicIssueSyncConfig(params.Config)
 		if err != nil {
 			return err
@@ -174,6 +183,49 @@ SET enabled=0, updated_at=$1 WHERE id=$2`, storedTime(db.NextIssueSyncBindingUpd
 
 		binding, err = scanIssueSyncBinding(tx.QueryRowContext(ctx,
 			issueSyncBindingSelect+` WHERE b.id=$1`, current.ID))
+		return err
+	})
+	return binding, err
+}
+
+// IssueSyncBindingsByProjectProvider returns all sources for a provider in ID order.
+func (s *Store) IssueSyncBindingsByProjectProvider(ctx context.Context, projectID int64, provider string) ([]db.IssueSyncBinding, error) {
+	rows, err := s.QueryContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=$1 AND b.provider=$2 ORDER BY b.id`, projectID, provider)
+	if err != nil {
+		return nil, mapSQLError(err, nil)
+	}
+	defer func() { _ = rows.Close() }()
+	bindings := []db.IssueSyncBinding{}
+	for rows.Next() {
+		binding, err := scanIssueSyncBinding(rows)
+		if err != nil {
+			return nil, err
+		}
+		bindings = append(bindings, binding)
+	}
+	return bindings, mapSQLError(rows.Err(), nil)
+}
+
+// IssueSyncStatusByBinding returns the runner status for one binding.
+func (s *Store) IssueSyncStatusByBinding(ctx context.Context, bindingID int64) (db.IssueSyncStatus, error) {
+	return scanIssueSyncStatus(s.QueryRowContext(ctx, issueSyncStatusSelect+` WHERE binding_id=$1`, bindingID))
+}
+
+// DisableIssueSyncBindingByID disables one binding while preserving its status.
+func (s *Store) DisableIssueSyncBindingByID(ctx context.Context, bindingID int64) (db.IssueSyncBinding, error) {
+	var binding db.IssueSyncBinding
+	err := s.withSerializableTx(ctx, func(tx *sql.Tx) error {
+		current, err := scanIssueSyncBinding(tx.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.id=$1 FOR UPDATE`, bindingID))
+		if errors.Is(err, db.ErrNotFound) {
+			return db.ErrIssueSyncNotEnabled
+		}
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE issue_sync_bindings SET enabled=0, updated_at=$1 WHERE id=$2`, storedTime(db.NextIssueSyncBindingUpdatedAt(current.UpdatedAt, time.Now())), current.ID); err != nil {
+			return mapSQLError(err, nil)
+		}
+		binding, err = scanIssueSyncBinding(tx.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.id=$1`, current.ID))
 		return err
 	})
 	return binding, err

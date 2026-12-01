@@ -13,7 +13,7 @@ import (
 )
 
 // UpsertIssueSyncBinding creates or re-enables the issue sync binding for a
-// project. A project may only ever bind to one provider source in v1.
+// project and provider, retaining its immutable source identity.
 func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSyncBindingParams) (db.IssueSyncBinding, error) {
 	if err := validateIssueSyncBindingParams(p); err != nil {
 		return db.IssueSyncBinding{}, err
@@ -35,7 +35,7 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 			return db.IssueSyncBinding{}, err
 		}
 
-		existing, err := issueSyncBindingByProject(ctx, tx, p.ProjectID)
+		existing, err := scanIssueSyncBinding(tx.QueryRowContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=? AND b.provider=? AND b.source_key=?`, p.ProjectID, p.Provider, p.SourceKey))
 		if expected := p.ExpectedBinding; expected != nil && (err == nil || errors.Is(err, db.ErrNotFound)) {
 			matches := false
 			if err == nil && expected.ID != 0 {
@@ -50,7 +50,7 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 			}
 		}
 		if err == nil {
-			if existing.Provider != p.Provider || existing.RemoteID != p.RemoteID {
+			if existing.RemoteID != p.RemoteID {
 				return db.IssueSyncBinding{}, db.ErrIssueSyncProjectAlreadyBound
 			}
 			oldMode, err := db.IssueStatusMode(existing.Config)
@@ -103,6 +103,15 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 			return updated, nil
 		}
 		if !errors.Is(err, db.ErrNotFound) {
+			return db.IssueSyncBinding{}, err
+		}
+
+		var otherID int64
+		err = tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=? AND provider=? LIMIT 1`, p.ProjectID, p.Provider).Scan(&otherID)
+		if err == nil {
+			return db.IssueSyncBinding{}, db.ErrIssueSyncProjectAlreadyBound
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
 			return db.IssueSyncBinding{}, err
 		}
 
@@ -196,6 +205,59 @@ func (d *Store) DisableIssueSyncBinding(ctx context.Context, projectID int64) (d
 			return db.IssueSyncBinding{}, fmt.Errorf("commit issue sync disable: %w", err)
 		}
 		return disabled, nil
+	})
+}
+
+// IssueSyncBindingsByProjectProvider returns all sources for a provider in ID order.
+func (d *Store) IssueSyncBindingsByProjectProvider(ctx context.Context, projectID int64, provider string) ([]db.IssueSyncBinding, error) {
+	rows, err := d.QueryContext(ctx, issueSyncBindingSelect+` WHERE b.project_id=? AND b.provider=? ORDER BY b.id`, projectID, provider)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	bindings := []db.IssueSyncBinding{}
+	for rows.Next() {
+		binding, err := scanIssueSyncBinding(rows)
+		if err != nil {
+			return nil, err
+		}
+		bindings = append(bindings, binding)
+	}
+	return bindings, rows.Err()
+}
+
+// IssueSyncStatusByBinding returns the runner status for one binding.
+func (d *Store) IssueSyncStatusByBinding(ctx context.Context, bindingID int64) (db.IssueSyncStatus, error) {
+	return issueSyncStatusByBinding(ctx, d, bindingID)
+}
+
+// DisableIssueSyncBindingByID disables one binding while preserving its status.
+func (d *Store) DisableIssueSyncBindingByID(ctx context.Context, bindingID int64) (db.IssueSyncBinding, error) {
+	return retryWrite1(ctx, d, func() (db.IssueSyncBinding, error) {
+		tx, err := d.BeginTx(ctx, nil)
+		if err != nil {
+			return db.IssueSyncBinding{}, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		binding, err := issueSyncBindingByID(ctx, tx, bindingID)
+		if errors.Is(err, db.ErrNotFound) {
+			return db.IssueSyncBinding{}, db.ErrIssueSyncNotEnabled
+		}
+		if err != nil {
+			return db.IssueSyncBinding{}, err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE issue_sync_bindings SET enabled=0, updated_at=? WHERE id=?`, db.NextIssueSyncBindingUpdatedAt(binding.UpdatedAt, time.Now()).Format(sqliteTimeFormat), binding.ID)
+		if err != nil {
+			return db.IssueSyncBinding{}, err
+		}
+		binding, err = issueSyncBindingByID(ctx, tx, binding.ID)
+		if err != nil {
+			return db.IssueSyncBinding{}, err
+		}
+		if err = tx.Commit(); err != nil {
+			return db.IssueSyncBinding{}, err
+		}
+		return binding, nil
 	})
 }
 

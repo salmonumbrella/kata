@@ -16,12 +16,12 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 )
 
-// dropSchema56IssueMetadataIndex returns a fresh schema's indexes to their
-// schema 55 shape, including the later schema 57 cron summary indexes.
+// dropSchema56IssueMetadataIndex returns a fresh schema's issue indexes to
+// and issue sync binding constraint to their schema 55 shape.
 func dropSchema56IssueMetadataIndex(ctx context.Context, t *testing.T, admin *sql.DB, schema string) {
 	t.Helper()
 	dropSchema57CronSummaryIndexes(ctx, t, admin, schema)
-	_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %s.idx_issues_metadata`, schema)) // #nosec G201 -- schema is a fixed test identifier.
+	_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %[1]s.idx_issues_metadata; DROP INDEX %[1]s.idx_issue_sync_bindings_identity; ALTER TABLE %[1]s.issue_sync_bindings ADD CONSTRAINT issue_sync_bindings_project_id_key UNIQUE (project_id)`, schema)) // #nosec G201 -- schema is a fixed test identifier.
 	require.NoError(t, err)
 }
 

@@ -577,3 +577,12 @@ Existing table grants remain sufficient, and runtime credentials cannot
 migrate. SQLite upgrades in place. Start the matching schema 56 binary after
 migration. Older binaries cannot open schema 56; rollback requires the
 pre-upgrade backup and matching older binary.
+
+## Schema 57: issue sync binding identity
+
+Schema 57 replaces the project-only uniqueness constraint on issue sync
+bindings with a unique index on project, provider, and source key. PostgreSQL
+operators must apply the forward migration before starting the matching binary.
+SQLite databases at schema 56 use the existing JSONL cutover and retain its
+backup; they cannot upgrade in place. Older binaries cannot open schema 57.
+Rollback requires restoring a compatible backup.
