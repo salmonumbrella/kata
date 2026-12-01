@@ -286,7 +286,7 @@ func TestNotionEnableFederationPreflightAllowsEligibleProjects(t *testing.T) {
 	}
 }
 
-func TestNotionEnableForeignBindingPrecedesCredentialResolution(t *testing.T) {
+func TestNotionEnableWithExistingGitHubBinding(t *testing.T) {
 	for _, enabled := range []bool{true, false} {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			h := newNotionLifecycleHarness(t, nil)
@@ -297,22 +297,26 @@ func TestNotionEnableForeignBindingPrecedesCredentialResolution(t *testing.T) {
 			})
 			require.NoError(t, err)
 			if !enabled {
-				_, err = syncfixture.DisableSingleIssueSyncBinding(t.Context(), h.store, h.project.ID)
+				binding, err = syncfixture.DisableSingleIssueSyncBinding(t.Context(), h.store, h.project.ID)
 				require.NoError(t, err)
 			}
-			h.fetcher.credentialErr = errors.New("credentials unavailable")
-			resp, body := postJSON(t, h.server, issueSyncEndpoint(h.project.ID, "notion", "enable"), notionEnableBody())
-			assertAPIError(t, resp.StatusCode, body, http.StatusBadRequest, "validation")
-			require.NotContains(t, string(body), "credentials are unavailable")
-			require.Zero(t, h.fetcher.forRunCalls.Load())
-			require.Zero(t, h.fetcher.databaseCalls.Load())
-			require.Zero(t, h.fetcher.sourceCalls.Load())
-			stored, err := syncfixture.SingleIssueSyncBinding(t.Context(), h.store, h.project.ID)
+			out := h.enable(t, notionEnableBody(), http.StatusOK)
+			require.True(t, out.Binding.Enabled)
+			require.Equal(t, "notion", out.Binding.Provider)
+			require.Equal(t, "notion:"+notionSourceID, out.Binding.SourceKey)
+			require.NotEqual(t, binding.ID, out.Binding.ID)
+			require.Equal(t, out.Binding.ID, out.Status.BindingID)
+			require.Equal(t, int32(1), h.fetcher.forRunCalls.Load())
+			resp, body := getStatusBody(t, h.server, issueSyncEndpoint(h.project.ID, "notion", "status"))
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+			var status issueSyncResponseBody
+			decodeJSON(t, body, &status)
+			require.Equal(t, out.Binding.ID, status.Status.BindingID)
+			stored, err := h.store.IssueSyncBindingByID(t.Context(), binding.ID)
 			require.NoError(t, err)
-			require.Equal(t, binding.ID, stored.ID)
-			require.Equal(t, "github", stored.Provider)
+			require.Equal(t, binding, stored)
 			require.Equal(t, enabled, stored.Enabled)
-			require.Zero(t, h.wakes.Load())
+			require.Equal(t, int32(1), h.wakes.Load())
 			require.Zero(t, h.githubWakes.Load())
 		})
 	}
