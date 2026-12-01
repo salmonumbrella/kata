@@ -1,7 +1,7 @@
 ---
 title: MCP Events webhook delivery
 description: Run daemon-owned inbox subscriptions that survive restarts, and receive signed webhooks safely.
-last_edited: 2026-11-20
+last_edited: 2026-12-01
 ---
 
 # MCP Events webhook delivery
@@ -41,11 +41,17 @@ assistants through `kata mcp serve`, or enable the daemon's
 `/mcp` with a static MCP token or caller identity tokens. Enable both `[mcp]`
 and `[mcp_events]`, then start or restart the daemon.
 
-Modern HTTP clients use MCP 2026-07-28 discovery and per-request metadata,
-whereas legacy sessions neither advertise Events nor accept `events/*`. Both
-modern HTTP endpoints advertise Events even when the daemon has it turned off.
-While Events is off, `events/list` returns no events, and `events/subscribe` and
-`events/unsubscribe` fail with `Unavailable` (`-32010`) and the status reason.
+Clients discover Events through MCP 2026-07-28 `server/discover` and send
+per-request metadata. Both modern HTTP endpoints advertise Events even when the
+daemon has it turned off. Legacy sessions, including a stdio `initialize`, do not
+advertise Events (see [MCP transport](#mcp-transport)). While Events is off,
+`events/list` returns no events, and `events/subscribe` and `events/unsubscribe`
+fail with `Unavailable` (`-32010`) and the status reason.
+
+`events/list` takes no parameters besides `_meta` and an optional `cursor`
+string. The daemon accepts and ignores a supplied `cursor`, returns every event
+type in one result, and never sets `nextCursor`. Any other parameter fails with
+`-32602`.
 
 `kata mcp serve` has no Events flags, and the forwarder writes nothing under
 `KATA_HOME`.
@@ -388,21 +394,30 @@ and retry rules as a ping, and is abandoned after its attempts run out:
 }
 ```
 
-The `code` is `-32024` and the `message` is `Forbidden`, or `-32023` and
-`NotFound` when the event type was removed. The daemon sends a terminated notice
-in these cases:
+The error depends on why the subscription ended:
 
-- The principal was revoked or expired (`principal_revoked`).
-- The selection has no visible project left (`scope_removed`).
-- The endpoint is dead (`endpoint_dead`).
-- The event type was removed (`event_removed`).
+| Cause | `code` and `message` | `data.reason` |
+|---|---|---|
+| The principal was revoked or expired. | `-32024` `Forbidden` | `principal_revoked` |
+| The selection has no visible project left. | `-32024` `Forbidden` | `scope_removed` |
+| The event type was removed. | `-32023` `NotFound` | `event_removed` |
+| The endpoint is dead, and the final failure has a spec category. | `-32027` `CallbackEndpointError` | `http_4xx`, `http_5xx`, `timeout`, or `tls_error` |
+| The endpoint is dead, and the final failure has no reliable category. | `-32010` `Unavailable` | `endpoint_dead` |
+
+`Forbidden` is reserved for lost authorization, so a dead endpoint never uses
+it. For a dead endpoint, `data.reason` names the category of the attempt that
+ended the subscription: an HTTP 4xx or 5xx status, a timeout, or a TLS failure.
+A redirect or any other network failure has no category the daemon can verify,
+so the notice uses `Unavailable` with `endpoint_dead` instead of guessing one.
+In every case the subscription's stored end reason is `endpoint_dead`.
 
 Because the body carries no archive data, the daemon sends it even after the
 owner loses authority. Unsubscribing and expiry send no notice.
 
 An endpoint counts as dead when it has failed for more than 7 days with at least
 20 failed attempts since its last 2xx. An idle subscription never ages out,
-because it never fails. The daemon also ends a subscription with
+because it never fails. A policy refusal (`destination_not_allowed`) does not
+count toward a dead endpoint. The daemon also ends a subscription with
 `endpoint_dead`, without a notice, when it cannot read stored state due to local
 corruption, a secret it cannot decrypt, or unreadable arguments.
 
@@ -419,9 +434,13 @@ You can read the same data from `GET /api/v1/mcp-events/subscriptions`.
 
 ## MCP transport
 
-Events runs on the MCP 2026-07-28 HTTP path and on stdio. On a legacy-session
-HTTP connection, the server neither advertises nor serves Events, and `events/*`
-gets the SDK's plain HTTP 400 "not handled" answer.
+Events requires MCP 2026-07-28 or later and runs on the HTTP path and on stdio.
+The server advertises it only in the `server/discover` result. An `initialize`
+response, which always negotiates a legacy protocol version, never advertises
+it, on stdio as on HTTP, so a client that only initializes must not send
+`events/*`. On a legacy-session HTTP connection, the server neither advertises
+nor serves Events, and `events/*` gets the SDK's plain HTTP 400 "not handled"
+answer.
 
 On the supported HTTP path, `events/subscribe` and `events/unsubscribe` require
 an `Mcp-Name` header matching `params.name`. A missing or mismatched header
