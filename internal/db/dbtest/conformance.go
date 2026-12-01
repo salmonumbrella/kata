@@ -885,7 +885,7 @@ var storageScenarios = []scenario{
 	},
 	{
 		name:    "issue sync distinct providers",
-		methods: []string{"CreateProject", "UpsertIssueSyncBinding", "IssueSyncBindingsByProjectProvider", "IssueSyncStatusByBinding", "DisableIssueSyncBindingByID", "IssueSyncBindingByID"},
+		methods: []string{"CreateProject", "UpsertIssueSyncBinding", "IssueSyncBindingsByProjectProvider", "IssueSyncStatusByBinding", "DisableIssueSyncBindingByID", "IssueSyncBindingByID", "CreateIssue", "UpsertImportMapping", "CloseIssue", "ReopenIssue"},
 		run:     checkIssueSyncDistinctProviders,
 	},
 	{

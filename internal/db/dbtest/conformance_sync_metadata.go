@@ -32,7 +32,7 @@ func checkIssueSyncDistinctProviders(t *testing.T, store db.Storage) error {
 	}
 	params := db.UpsertIssueSyncBindingParams{
 		ProjectID: project.ID, Provider: "github", SourceKey: "github:example/repo",
-		RemoteID: "example/repo", DisplayName: "example/repo", Config: jsontext.Value(`{}`), IntervalSeconds: 60,
+		RemoteID: "example/repo", DisplayName: "example/repo", Config: jsontext.Value(`{"status_sync":"two-way"}`), IntervalSeconds: 60,
 	}
 	first, err := store.UpsertIssueSyncBinding(ctx, params)
 	require.NoError(t, err)
@@ -47,9 +47,53 @@ func checkIssueSyncDistinctProviders(t *testing.T, store db.Storage) error {
 	status, err := store.IssueSyncStatusByBinding(ctx, first.ID)
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, status.BindingID)
+	issue, err := createFixtureIssue(ctx, store, project.ID, "Shared task", "worker", nil)
+	require.NoError(t, err)
+	for _, binding := range []db.IssueSyncBinding{first, second} {
+		_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: project.ID, Source: binding.SourceKey, ExternalID: "task-1", ObjectType: "issue", IssueID: &issue.ID})
+		require.NoError(t, err)
+	}
+	summary := store.(interface {
+		CountPendingIssueStatuses(context.Context, int64) (int, error)
+	})
+	count := func(bindingID int64, want int) {
+		t.Helper()
+		got, err := summary.CountPendingIssueStatuses(ctx, bindingID)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+	}
+	_, closeEvent, changed, err := store.CloseIssue(ctx, issue.ID, "done", "worker", "Completed", nil)
+	require.NoError(t, err)
+	require.True(t, changed)
+	count(first.ID, 1)
+	count(second.ID, 1)
+	params.Config = jsontext.Value(`{"status_sync":"one-way"}`)
+	_, err = store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	count(first.ID, 1)
+	count(second.ID, 0)
+	params.Config = jsontext.Value(`{"status_sync":"two-way"}`)
+	_, err = store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	_, reopenEvent, changed, err := store.ReopenIssue(ctx, issue.ID, "worker")
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.NotEqual(t, closeEvent.UID, reopenEvent.UID)
+	count(first.ID, 1)
+	count(second.ID, 1)
+	query := store.(interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	})
+	for _, binding := range []db.IssueSyncBinding{first, second} {
+		var pending string
+		require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE project_id=$1 AND source=$2 AND object_type='issue'`, project.ID, binding.SourceKey).Scan(&pending))
+		require.Equal(t, reopenEvent.UID, pending)
+	}
 	disabled, err := store.DisableIssueSyncBindingByID(ctx, first.ID)
 	require.NoError(t, err)
 	assert.False(t, disabled.Enabled)
+	count(first.ID, 1)
+	count(second.ID, 1)
 	secondAfter, err := store.IssueSyncBindingByID(ctx, second.ID)
 	require.NoError(t, err)
 	assert.True(t, secondAfter.Enabled)
