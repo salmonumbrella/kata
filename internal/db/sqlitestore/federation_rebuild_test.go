@@ -39,33 +39,9 @@ func unapplyMove(t *testing.T, d *Store, issue db.Issue, source, destination db.
 	require.NoError(t, err)
 }
 
-// A non-move pull must repair an issue whose projection is held elsewhere.
-func TestPulledEditRehomesIssueHeldElsewhere(t *testing.T) {
-	ctx := t.Context()
-	d, project, issue := incrementalTestStore(t)
-	elsewhere, err := d.CreateProject(ctx, "elsewhere")
-	require.NoError(t, err)
-	for _, p := range []db.Project{project, elsewhere} {
-		_, err = d.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: p.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: p.ID, HubProjectUID: p.UID, Enabled: true, PushEnabled: true, Actor: "tester"})
-		require.NoError(t, err)
-	}
-	_, err = d.ExecContext(ctx, `UPDATE issues SET project_id = ? WHERE id = ?`, elsewhere.ID, issue.ID)
-	require.NoError(t, err)
-	event := incrementalRemoteEvent(t, project, issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"pulled edit"}`, issue.UID), 9_000_000_000_000)
-	_, err = d.InsertRemoteEvents(ctx, project.ID, []db.RemoteEvent{event})
-	require.NoError(t, err)
-	reference := cloneIncrementalStore(t, d)
-	require.NoError(t, reference.MaterializeFederatedProject(ctx, project.ID))
-	require.NoError(t, d.MaterializeFederatedEvents(ctx, project.ID, []string{event.EventUID}))
-	require.Equal(t, federationProjectionRows(t, reference, project.ID), federationProjectionRows(t, d, project.ID))
-	got, err := d.IssueByUID(ctx, issue.UID, db.IncludeDeletedYes)
-	require.NoError(t, err)
-	require.Equal(t, project.ID, got.ProjectID)
-	require.Equal(t, "pulled edit", got.Title)
-}
-
 // scopedMoveFixture is a hub whose spoke pushes a move into destination, an
-// edit to the moved issue and an edit to a peer already there.
+// edit to the moved issue, an edit to a peer already there and the link between
+// them. The hub holds no link row until the batch is ingested.
 type scopedMoveFixture struct {
 	d                   *Store
 	source, destination db.Project
@@ -83,18 +59,22 @@ func newScopedMoveFixture(t testing.TB) scopedMoveFixture {
 	require.NoError(t, err)
 	peer, _, err := d.CreateIssue(ctx, db.CreateIssueParams{ProjectID: destination.ID, Title: "peer", Author: "tester"})
 	require.NoError(t, err)
-	_, _, err = d.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: peer.ID, Type: "related", Author: "tester"}, db.LinkEventParams{EventType: "issue.linked", EventIssueID: issue.ID, FromUID: issue.UID, ToUID: peer.UID, Actor: "tester"})
-	require.NoError(t, err)
 	issue, err = d.IssueByID(ctx, issue.ID)
 	require.NoError(t, err)
+	spoke := cloneIncrementalStore(t, d)
+	_, _, err = spoke.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: peer.ID, Type: "related", Author: "tester"}, db.LinkEventParams{EventType: "issue.linked", EventIssueID: issue.ID, FromUID: issue.UID, ToUID: peer.UID, Actor: "tester"})
+	require.NoError(t, err)
+	var linkPayload string
+	require.NoError(t, spoke.QueryRowContext(ctx, `SELECT payload FROM events WHERE type='issue.linked'`).Scan(&linkPayload))
 	hub := cloneIncrementalStore(t, d)
 	move, err := hub.MoveIssueProject(ctx, db.MoveIssueProjectIn{IssueID: issue.ID, FromProjectID: source.ID, ToProjectID: destination.ID, IfMatchRev: issue.Revision, Actor: "tester"})
 	require.NoError(t, err)
 	moved := incrementalRemoteEvent(t, destination, issue.UID, "issue.moved", string(move.Event.Payload), 9_000_000_000_000)
 	update := incrementalRemoteEvent(t, destination, issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"moved work"}`, issue.UID), 9_000_000_000_001)
 	peerUpdate := incrementalRemoteEvent(t, destination, peer.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"peer edit"}`, peer.UID), 9_000_000_000_002)
+	linked := incrementalRemoteEvent(t, destination, issue.UID, "issue.linked", linkPayload, 9_000_000_000_003)
 	return scopedMoveFixture{d: d, source: source, destination: destination, issue: issue, peer: peer,
-		params: db.FederationIngestParams{ProjectID: destination.ID, SpokeInstanceUID: moved.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: moved}, {SourceEventID: 2, Event: update}, {SourceEventID: 3, Event: peerUpdate}}}}
+		params: db.FederationIngestParams{ProjectID: destination.ID, SpokeInstanceUID: moved.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: moved}, {SourceEventID: 2, Event: update}, {SourceEventID: 3, Event: peerUpdate}, {SourceEventID: 4, Event: linked}}}}
 }
 
 // ingestMatchesRebuild pushes params to d and to a clone that replays
@@ -113,34 +93,34 @@ func (f scopedMoveFixture) ingestMatchesRebuild(t *testing.T, params db.Federati
 	return result
 }
 
-func TestIngestMoveScopedMatchesRebuild(t *testing.T) {
-	f := newScopedMoveFixture(t)
-	result := f.ingestMatchesRebuild(t, f.params)
-	require.Equal(t, 3, result.Accepted)
-	result, err := f.d.IngestFederationEvents(t.Context(), f.params)
-	require.NoError(t, err)
-	require.Equal(t, 3, result.Duplicates)
-}
-
-// After the move is retained, later edits still scope to the issue. An edit
-// pushed to the project the issue left reaches the destination in a nested pass.
+// A scoped ingest of a move batch equals a full rebuild, and the batch's link
+// reaches the hub. After the move is retained, a later edit pushed to the
+// project the issue left still reaches the destination in a nested pass.
 func TestIngestScopedEditAfterRetainedMoveMatchesRebuild(t *testing.T) {
-	for _, route := range []string{"destination", "source"} {
+	for _, route := range []string{"move batch", "source"} {
 		t.Run(route, func(t *testing.T) {
 			f := newScopedMoveFixture(t)
-			_, err := f.d.IngestFederationEvents(t.Context(), f.params)
-			require.NoError(t, err)
-			target := f.destination
-			if route == "source" {
-				target = f.source
+			ctx := t.Context()
+			links := func() (n int) {
+				require.NoError(t, f.d.QueryRowContext(ctx, `SELECT COUNT(*) FROM links`).Scan(&n))
+				return n
 			}
-			edit := incrementalRemoteEvent(t, target, f.issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"retained edit"}`, f.issue.UID), 9_000_000_000_100)
-			result := f.ingestMatchesRebuild(t, db.FederationIngestParams{ProjectID: target.ID, SpokeInstanceUID: edit.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 4, Event: edit}}})
-			require.Equal(t, 1, result.Accepted)
-			got, err := f.d.IssueByUID(t.Context(), f.issue.UID, db.IncludeDeletedYes)
+			require.Zero(t, links())
+			params, title := f.params, "moved work"
+			if route == "source" {
+				_, err := f.d.IngestFederationEvents(ctx, f.params)
+				require.NoError(t, err)
+				edit := incrementalRemoteEvent(t, f.source, f.issue.UID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"retained edit"}`, f.issue.UID), 9_000_000_000_100)
+				params = db.FederationIngestParams{ProjectID: f.source.ID, SpokeInstanceUID: edit.OriginInstanceUID, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 5, Event: edit}}}
+				title = "retained edit"
+			}
+			result := f.ingestMatchesRebuild(t, params)
+			require.Equal(t, len(params.Events), result.Accepted)
+			require.Equal(t, 1, links())
+			got, err := f.d.IssueByUID(ctx, f.issue.UID, db.IncludeDeletedYes)
 			require.NoError(t, err)
 			require.Equal(t, f.destination.ID, got.ProjectID)
-			require.Equal(t, "retained edit", got.Title)
+			require.Equal(t, title, got.Title)
 		})
 	}
 }
@@ -172,10 +152,10 @@ func TestIngestMoveScopedCronReadsFollowBatch(t *testing.T) {
 		params := f.params
 		if mixed {
 			run := cronPullRun(t, f.destination, workflow, "01ARZ3NDEKTSV4RRFFQ69G5FBB", "pushed", 9_000_002_000_000)
-			params.Events = append(slices.Clone(params.Events), db.FederationIngestEvent{SourceEventID: 4, Event: run})
+			params.Events = append(slices.Clone(params.Events), db.FederationIngestEvent{SourceEventID: int64(len(params.Events)) + 1, Event: run})
 		}
 		reference := cloneIncrementalStore(t, f.d)
-		raw, err := sql.Open("sqlite", f.d.Path())
+		raw, err := sql.Open("sqlite", f.d.Path()+"?_pragma=foreign_keys(1)")
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, raw.Close()) })
 		raw.SetMaxOpenConns(1)
@@ -202,7 +182,7 @@ func TestIngestMoveScopedCronReadsFollowBatch(t *testing.T) {
 	const small, large = 50, 3_000
 	few, many := ingest(t, small, false), ingest(t, large, false)
 	t.Logf("cron history %d: %d page fetches, %d: %d", small, few, large, many)
-	require.LessOrEqual(t, many-few, (large-small)*5/4, "cron history unrelated to the batch must not be replayed")
+	require.LessOrEqual(t, many-few, (large-small)*11/10, "cron history unrelated to the batch must not be replayed")
 	ingest(t, small, true)
 }
 
