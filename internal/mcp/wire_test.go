@@ -65,6 +65,24 @@ func TestWireNegotiatesLegacyInitialization(t *testing.T) {
 	require.NotEmpty(t, toolsResult["tools"])
 }
 
+func TestLegacyStdioDoesNotAdvertiseEvents(t *testing.T) {
+	connection, reader := rawServerConnectionWithEvents(t, inertTestClient(t), true)
+	writeWireRequest(t, connection, 1, "initialize", map[string]any{
+		"protocolVersion": legacyProtocolVersion,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "legacy-client", "version": "1"},
+	})
+	response := readWireMap(t, reader)
+	require.NotContains(t, response, "error")
+	result := response["result"].(map[string]any)
+	require.Equal(t, legacyProtocolVersion, result["protocolVersion"])
+	capabilities := result["capabilities"].(map[string]any)
+	require.NotContains(t, capabilities, "events")
+	if extensions, ok := capabilities["extensions"].(map[string]any); ok {
+		require.NotContains(t, extensions, wantEventsExtensionID)
+	}
+}
+
 func TestWireRejectsUnsupportedProtocolVersion(t *testing.T) {
 	connection, reader := rawServerConnection(t)
 	writeWireRequest(t, connection, 1, "server/discover", map[string]any{
@@ -184,12 +202,18 @@ func rawServerConnection(t *testing.T) (net.Conn, *bufio.Reader) {
 
 func rawServerConnectionWithClient(t *testing.T, client *kataclient.Client) (net.Conn, *bufio.Reader) {
 	t.Helper()
+	return rawServerConnectionWithEvents(t, client, false)
+}
+
+func rawServerConnectionWithEvents(t *testing.T, client *kataclient.Client, events bool) (net.Conn, *bufio.Reader) {
+	t.Helper()
 	server, err := New(Options{
 		Client:      client,
 		ProjectID:   42,
 		ProjectName: "spoke-project",
 		Actor:       "example-agent",
 		Version:     "test-version",
+		Events:      events,
 	})
 	require.NoError(t, err)
 	serverConn, clientConn := net.Pipe()

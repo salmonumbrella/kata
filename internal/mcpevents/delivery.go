@@ -254,7 +254,14 @@ func (s *Service) attempt(ctx context.Context, c *claim, row db.MCPEventSubscrip
 	if sendErr == nil && (receipt.StatusCode == http.StatusTooManyRequests || receipt.StatusCode == http.StatusServiceUnavailable) {
 		retryAfter = receipt.RetryAfter
 	}
-	return s.failed(ctx, c, row, number, failureCategory(receipt.StatusCode, sendErr), retryAfter)
+	category := failureCategory(receipt.StatusCode, sendErr)
+	// Only send a reason supported by the actual response or transport error.
+	noticeReason := ""
+	if sendErr == nil && receipt.StatusCode >= 400 && receipt.StatusCode < 600 ||
+		sendErr != nil && (category == "timeout" || category == "tls_error") {
+		noticeReason = category
+	}
+	return s.failed(ctx, c, row, number, category, noticeReason, retryAfter)
 }
 
 // signingKeys returns the current secret and, inside a rotation window, the
@@ -335,7 +342,7 @@ func (s *Service) exhaust(ctx context.Context, c *claim, row db.MCPEventSubscrip
 
 // failed records a failed attempt (§9.1, §9.2): it ages the endpoint, ends a
 // dead one, and either schedules the next attempt or exhausts the budget.
-func (s *Service) failed(ctx context.Context, c *claim, row db.MCPEventSubscription, number int, category string, retryAfter time.Duration) stepResult {
+func (s *Service) failed(ctx context.Context, c *claim, row db.MCPEventSubscription, number int, category, noticeReason string, retryAfter time.Duration) stepResult {
 	receiverFailure := category != "destination_not_allowed"
 	for {
 		now := s.now().UTC()
@@ -344,19 +351,26 @@ func (s *Service) failed(ctx context.Context, c *claim, row db.MCPEventSubscript
 			since = *row.FailedSince
 		}
 		if receiverFailure && row.State == db.MCPEventStateActive && row.FailedAttempts+1 >= deadEndpointAttempts && now.Sub(since) > deadEndpointAge {
-			body, id, err := terminatedBody("endpoint_dead")
-			if err != nil {
-				return stepError
-			}
 			zero, reason := 0, "endpoint_dead"
 			state := db.MCPEventStateEnded
-			ok, err := s.write(ctx, c, db.MCPEventDeliveryUpdate{
+			update := db.MCPEventDeliveryUpdate{
 				PendingMessageID: row.PendingMessageID, RecordFailure: true, LastError: &category,
 				ExpectedFailureHistory: &db.MCPEventFailureHistory{Since: row.FailedSince, Attempts: row.FailedAttempts},
 				State:                  &state, EndReason: &reason, EndedAt: &now, BumpGeneration: true,
-				Pending:      &db.MCPEventPending{Kind: db.MCPEventPendingTerminated, MessageID: id, Body: body},
 				AttemptCount: &zero, ClearNextAttempt: true,
-			})
+			}
+			// Unclassified network failures and redirects have no reliable
+			// callback error category, so do not invent one for the notice.
+			if noticeReason == "" {
+				update.ClearPending = true
+			} else {
+				body, id, err := terminatedErrorBody(CodeCallbackEndpoint, noticeReason)
+				if err != nil {
+					return stepError
+				}
+				update.Pending = &db.MCPEventPending{Kind: db.MCPEventPendingTerminated, MessageID: id, Body: body}
+			}
+			ok, err := s.write(ctx, c, update)
 			if err != nil {
 				return s.writeFailed(ctx, err)
 			}

@@ -757,6 +757,10 @@ func terminatedBody(reason string) (body []byte, messageID string, err error) {
 	if reason == "event_removed" {
 		code = CodeNotFound
 	}
+	return terminatedErrorBody(code, reason)
+}
+
+func terminatedErrorBody(code int, reason string) (body []byte, messageID string, err error) {
 	body, err = json.Marshal(map[string]any{
 		"type":  "terminated",
 		"error": map[string]any{"code": code, "message": WireName(code), "data": map[string]any{"reason": reason}},

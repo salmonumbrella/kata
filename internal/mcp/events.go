@@ -155,7 +155,9 @@ func registerNativeEvents(server *sdkmcp.Server, client, longRunning *kataclient
 }
 
 func (f *eventsForwarder) list(ctx context.Context, params *nativeEventParams) (*nativeEventResult, error) {
-	if err := params.decode(&struct{}{}); err != nil {
+	if err := params.decode(&struct {
+		Cursor string `json:"cursor,omitempty"`
+	}{}); err != nil {
 		return nil, err
 	}
 	response, err := f.client.McpEventsList(ctx)
@@ -355,6 +357,11 @@ func nativeEventsCapabilities(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
 		var wire map[string]any
 		if err := json.Unmarshal(data, &wire); err != nil {
 			return nil, err
+		}
+		// initialize always negotiates a legacy protocol version, even when the
+		// client requested a newer one. Events requires the modern protocol.
+		if method == "initialize" {
+			return result, nil
 		}
 		capabilities, ok := wire["capabilities"].(map[string]any)
 		if !ok {

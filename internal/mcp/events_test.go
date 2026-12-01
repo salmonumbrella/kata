@@ -88,6 +88,17 @@ func TestResultsCarryCompleteResultType(t *testing.T) {
 	}
 }
 
+func TestEventsListAcceptsCursor(t *testing.T) {
+	_, client := newRecordingDaemon(t)
+	handler := newTestHTTPHandler(t, client, boundTestScope(t))
+	for _, params := range []string{"", `"cursor":"opaque"`} {
+		recorder, wire := serve(handler, currentRequest("events/list", "", eventsRPC("events/list", params)))
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		require.NotContains(t, wire, "error")
+		require.Len(t, wire["result"].(map[string]any)["events"], 1)
+	}
+}
+
 func TestSubscribeForwardsWireShapeAndScope(t *testing.T) {
 	daemon, client := newRecordingDaemon(t)
 	handler := newTestHTTPHandler(t, client, boundTestScope(t))

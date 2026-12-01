@@ -393,9 +393,44 @@ func TestDeliveryDeadEndpointAgesOutOnlyWithFailures(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(row.PendingBody, &body))
 			assert.Equal(t, "terminated", body.Type)
-			assert.Equal(t, mcpevents.CodeForbidden, body.Error.Code)
-			assert.Equal(t, "endpoint_dead", body.Error.Data.Reason)
+			assert.Equal(t, mcpevents.CodeCallbackEndpoint, body.Error.Code)
+			assert.Equal(t, "http_5xx", body.Error.Data.Reason)
 			assert.Equal(t, row.PendingBody, sk.all()[sk.count()-1].body, "the notice was attempted")
+		})
+	})
+	t.Run("a redirect ends without inventing an HTTP error category", func(t *testing.T) {
+		forEachBackend(t, func(t *testing.T, store db.Storage) {
+			h, sk := newDelivery(t, store)
+			sk.respond = always(http.StatusFound, "Location", "https://example.org/")
+			result := h.mustSubscribe(h.request("example-user"))
+			seed(t, h, result.ID, 8*24*time.Hour, 19)
+			h.touch(result.ID)
+			h.drain()
+			row := h.row(result.ID)
+			assert.Equal(t, db.MCPEventStateEnded, row.State)
+			assert.Equal(t, "endpoint_dead", row.EndReason)
+			assert.Empty(t, row.PendingKind)
+			assert.Empty(t, row.PendingBody)
+		})
+	})
+	t.Run("an unclassified network failure ends without inventing a reason", func(t *testing.T) {
+		forEachBackend(t, func(t *testing.T, store db.Storage) {
+			h, _ := newDelivery(t, store)
+			h.recv.deliver = func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+				conn, _, err := w.(http.Hijacker).Hijack()
+				if err == nil {
+					_ = conn.Close()
+				}
+			}
+			result := h.mustSubscribe(h.request("example-user"))
+			seed(t, h, result.ID, 8*24*time.Hour, 19)
+			h.touch(result.ID)
+			h.drain()
+			row := h.row(result.ID)
+			assert.Equal(t, db.MCPEventStateEnded, row.State)
+			assert.Equal(t, "endpoint_dead", row.EndReason)
+			assert.Empty(t, row.PendingKind)
+			assert.Empty(t, row.PendingBody)
 		})
 	})
 	t.Run("a young failure run never ends it", func(t *testing.T) {

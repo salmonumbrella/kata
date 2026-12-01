@@ -216,6 +216,11 @@ func TestMCPServeCronNotificationDeliversSignedWebhookThroughTheDaemon(t *testin
 	assert.Equal(t, map[string]any{}, capabilities["events"])
 	assert.Equal(t, map[string]any{}, capabilities["extensions"].(map[string]any)["io.modelcontextprotocol/events"])
 
+	status, listed := mcpRPC(t, endpoint, "events/list", map[string]any{"cursor": "opaque-client-cursor"})
+	require.Equal(t, http.StatusOK, status, "%v", listed)
+	require.NotContains(t, listed, "error", "%v", listed)
+	require.Len(t, listed["result"].(map[string]any)["events"], 1)
+
 	// A project-bound forwarder refuses a selection that follows every project,
 	// and accepts one inside the projects it serves.
 	status, refused := mcpRPC(t, endpoint, "events/subscribe", eventsSubscribeParams("example-agent/worker", nil))
@@ -260,9 +265,13 @@ func TestMCPServeCronNotificationDeliversSignedWebhookThroughTheDaemon(t *testin
 	assert.Equal(t, mcpevents.Payload{Recipient: "example-agent/worker"}, delivery.Data)
 	assert.Nil(t, delivery.Cursor)
 
-	status, listed := mcpRPC(t, endpoint, "events/list", map[string]any{})
-	require.Equal(t, http.StatusOK, status, "%v", listed)
-	assert.Equal(t, "complete", listed["result"].(map[string]any)["resultType"])
+	refreshParams := eventsSubscribeParams("example-agent/worker", []string{project.UID})
+	refreshParams["cursor"] = "opaque-client-cursor"
+	status, refreshed := mcpRPC(t, endpoint, "events/subscribe", refreshParams)
+	require.Equal(t, http.StatusOK, status, "%v", refreshed)
+	require.NotContains(t, refreshed, "error", "%v", refreshed)
+	assert.Equal(t, result["id"], refreshed["result"].(map[string]any)["id"])
+	assert.Nil(t, refreshed["result"].(map[string]any)["cursor"])
 	health := mcpTool(t, endpoint, "event_subscriptions", map[string]any{})
 	assert.Equal(t, true, health["enabled"])
 	subscriptions := health["subscriptions"].([]any)
