@@ -411,7 +411,7 @@ ended the subscription: an HTTP 4xx or 5xx status, a timeout, a TLS failure, or
 a refused connection. A redirect, a DNS failure, or any other network failure
 has no category the daemon can verify, so the notice uses `Unavailable` with
 `endpoint_dead` instead of guessing one.
-In every case the subscription's stored end reason is `endpoint_dead`.
+In every dead-endpoint case the subscription's stored end reason is `endpoint_dead`.
 
 Because the body carries no archive data, the daemon sends it even after the
 owner loses authority. Unsubscribing and expiry send no notice.

@@ -2,7 +2,6 @@ package mcpevents
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"net/netip"
 	"time"
@@ -17,6 +16,9 @@ var (
 	CanonicalArguments = canonicalArguments
 	TerminatedBody     = terminatedBody
 )
+
+// FixtureWebhookOptions lets a receiver wrap the fixture's network injection.
+var FixtureWebhookOptions = fixtureWebhookOptions
 
 // Sealed secret roles.
 const (
@@ -69,8 +71,4 @@ func (s *Service) Rematch(ctx context.Context) error { return s.rematch(ctx) }
 // SetResolverForTest installs a resolver before a fixture starts serving calls.
 func (w *WebhookClient) SetResolverForTest(resolve func(context.Context, string, string) ([]netip.Addr, error)) {
 	w.resolve = resolve
-}
-
-func (w *WebhookClient) WrapDialForTest(wrap func(func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error)) {
-	w.dial = wrap(w.dial)
 }

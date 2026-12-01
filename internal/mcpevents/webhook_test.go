@@ -78,6 +78,14 @@ func fixtureSecret(b byte, size int) string {
 // public-IP policy, TLS hostname checking and HTTP/signature serialization run.
 func fixtureWebhook(t *testing.T, handler http.HandlerFunc, entries ...config.MCPEventsTrustedCallback) (*WebhookClient, *httptest.Server) {
 	t.Helper()
+	options, server := fixtureWebhookOptions(t, handler, entries...)
+	return NewWebhookClient(options), server
+}
+
+// fixtureWebhookOptions returns the options fixtureWebhook builds its client
+// from, so a caller can wrap the fixture's DialContext.
+func fixtureWebhookOptions(t *testing.T, handler http.HandlerFunc, entries ...config.MCPEventsTrustedCallback) (WebhookOptions, *httptest.Server) {
+	t.Helper()
 	server := httptest.NewUnstartedServer(handler)
 	server.StartTLS()
 	t.Cleanup(server.Close)
@@ -101,7 +109,7 @@ func fixtureWebhook(t *testing.T, handler http.HandlerFunc, entries ...config.MC
 			}
 		}
 	}
-	w := NewWebhookClient(WebhookOptions{
+	options := WebhookOptions{
 		TrustedCallbacks: policy,
 		Resolve: func(context.Context, string, string) ([]netip.Addr, error) {
 			return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
@@ -113,9 +121,9 @@ func fixtureWebhook(t *testing.T, handler http.HandlerFunc, entries ...config.MC
 			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 		},
 		RootCAs: roots,
-	})
+	}
 	// httptest's certificate contains example.com; callback TLS must preserve it.
-	return w, server
+	return options, server
 }
 
 const fixtureTLSCallback = "https://example.com/events?route=inbox"

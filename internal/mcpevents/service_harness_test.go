@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json/v2"
 	"io"
+	"net"
 	"net/http"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -235,6 +237,8 @@ type receiver struct {
 	status     atomic.Int64 // challenge response status; 0 means 200
 	gate       chan struct{}
 	entered    chan struct{}
+	// refuseDial refuses the next callback connection as a closed port would.
+	refuseDial atomic.Bool
 	client     *mcpevents.WebhookClient
 	// deliver, when set before the first request, answers every request that
 	// is not a verification challenge.
@@ -244,7 +248,7 @@ type receiver struct {
 func newReceiver(t *testing.T) *receiver {
 	t.Helper()
 	r := &receiver{}
-	client, _ := mcpevents.FixtureWebhook(t, func(w http.ResponseWriter, req *http.Request) {
+	options, _ := mcpevents.FixtureWebhookOptions(t, func(w http.ResponseWriter, req *http.Request) {
 		var body struct {
 			Type      string `json:"type"`
 			Challenge string `json:"challenge"`
@@ -275,7 +279,14 @@ func newReceiver(t *testing.T) *receiver {
 		}
 		_ = json.MarshalWrite(w, map[string]string{"challenge": body.Challenge})
 	})
-	r.client = client
+	dial := options.DialContext
+	options.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if r.refuseDial.CompareAndSwap(true, false) {
+			return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
+		}
+		return dial(ctx, network, address)
+	}
+	r.client = mcpevents.NewWebhookClient(options)
 	return r
 }
 
