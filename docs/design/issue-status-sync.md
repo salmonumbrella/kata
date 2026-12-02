@@ -485,3 +485,14 @@ ordering, fair baselines, and retiring-request serialization. The lean review
 per-object delivery machinery with existing mapping and binding state. The
 user-approved four-column replacement makes that fixed persistence contract
 explicit; the implementation plan follows this design.
+
+## Existing-object status links
+
+A status-only mapping may point an existing Kata issue at an existing provider
+object without granting the provider ownership of title, body, comments, links,
+or dates. Linking verifies the selected source, canonical external identity,
+and current open or closed status before storing the mapping. Status polling and
+close/reopen delivery include these mappings. Content import skips them.
+
+Unlink removes only status-only mappings. Imported mappings and active external
+root bindings retain their existing ownership and conflict rules.
