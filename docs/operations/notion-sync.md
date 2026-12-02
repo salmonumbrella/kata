@@ -1,7 +1,7 @@
 ---
 title: Notion sync
 description: Mirror a Notion task data source into Kata with workflow groups, optional two-way status, and bounded polling.
-last_edited: 2026-11-20
+last_edited: 2026-12-01
 ---
 
 # Notion sync
@@ -99,8 +99,8 @@ UUIDs stays reliable if Notion changes its URL formats.
 
 ## Saved mappings and cutoffs
 
-A Kata project can have one binding per provider, so Notion and GitHub can sync
-the same project. Once bound, the Notion
+Notion and GitHub can sync the same project, and one project can sync more
+than one Notion data source; [add another source](../reference/cli.md#several-sources-of-one-provider) with `--add-source`. Once bound, the Notion
 source, title, status, and people property IDs, selected workflow group IDs, and
 legacy completed option IDs stay fixed, even after you disable the binding.
 Omitting selectors on re-enable keeps those saved IDs. Renaming a property or

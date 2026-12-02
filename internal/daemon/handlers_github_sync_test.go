@@ -462,6 +462,7 @@ type gitHubSyncHandlerHarness struct {
 	runnerFetcher githubsync.Fetcher
 	runnerResult  githubsync.RunResult
 	runnerErr     error
+	runnerIDs     []int64
 }
 
 type gitHubSyncHarnessOpts struct {
@@ -567,6 +568,12 @@ func (h *gitHubSyncHandlerHarness) wakeCount() int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.wakes
+}
+
+func (h *gitHubSyncHandlerHarness) runnerBindingIDs() []int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]int64(nil), h.runnerIDs...)
 }
 
 func (h *gitHubSyncHandlerHarness) runnerRunCount() int {
@@ -714,10 +721,11 @@ type fakeGitHubSyncRunner struct {
 	h *gitHubSyncHandlerHarness
 }
 
-func (r fakeGitHubSyncRunner) RunOnce(_ context.Context, _ int64) (githubsync.RunResult, error) {
+func (r fakeGitHubSyncRunner) RunOnce(_ context.Context, bindingID int64) (githubsync.RunResult, error) {
 	r.h.mu.Lock()
 	defer r.h.mu.Unlock()
 	r.h.runnerRuns++
+	r.h.runnerIDs = append(r.h.runnerIDs, bindingID)
 	if r.h.runnerErr == nil && r.h.runnerResult.Binding.ID == 0 {
 		return githubsync.RunResult{}, errors.New("fake runner should not run")
 	}

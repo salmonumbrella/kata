@@ -47,22 +47,42 @@ func (s *Store) UpsertIssueSyncBinding(
 			return err
 		}
 		existing, err := scanIssueSyncBinding(tx.QueryRowContext(ctx,
-			issueSyncBindingSelect+` WHERE b.project_id=$1 AND b.provider=$2 FOR UPDATE`, params.ProjectID, params.Provider))
-		if expected := params.ExpectedBinding; expected != nil && (err == nil || errors.Is(err, db.ErrNotFound)) {
-			matches := false
-			if err == nil && expected.ID != 0 {
-				var matchErr error
-				matches, matchErr = db.IssueSyncConfigMatches(existing.Config, expected.Config)
-				if matchErr != nil {
-					return matchErr
+			issueSyncBindingSelect+` WHERE b.project_id=$1 AND b.provider=$2 AND b.source_key=$3 FOR UPDATE`, params.ProjectID, params.Provider, params.SourceKey))
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
+			return err
+		}
+		if expected := params.ExpectedBinding; expected != nil {
+			// A precondition naming another source of this provider still
+			// guards it, so a stale read is reported before the source clash.
+			observed, observedErr := existing, err
+			if expected.ID != 0 && errors.Is(err, db.ErrNotFound) {
+				observed, observedErr = scanIssueSyncBinding(tx.QueryRowContext(ctx,
+					issueSyncBindingSelect+` WHERE b.id=$1 AND b.project_id=$2 AND b.provider=$3`, expected.ID, params.ProjectID, params.Provider))
+				if observedErr != nil && !errors.Is(observedErr, db.ErrNotFound) {
+					return observedErr
 				}
 			}
-			if (expected.ID == 0 && err == nil) || (expected.ID != 0 && (err != nil || existing.ID != expected.ID || !matches || existing.IntervalSeconds != expected.IntervalSeconds)) {
+			changed, matchErr := db.IssueSyncPreconditionChanged(expected, observed, observedErr == nil)
+			if matchErr != nil {
+				return matchErr
+			}
+			if changed {
 				return db.ErrIssueSyncBindingChanged
 			}
 		}
+		if errors.Is(err, db.ErrNotFound) && !params.AddSource {
+			// The project advisory lock serializes this check with every
+			// other enable for the project.
+			var other bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issue_sync_bindings WHERE project_id=$1 AND provider=$2)`, params.ProjectID, params.Provider).Scan(&other); err != nil {
+				return mapSQLError(err, nil)
+			}
+			if other {
+				return db.ErrIssueSyncProjectAlreadyBound
+			}
+		}
 		if err == nil {
-			if existing.SourceKey != params.SourceKey || existing.RemoteID != params.RemoteID {
+			if existing.RemoteID != params.RemoteID {
 				return db.ErrIssueSyncProjectAlreadyBound
 			}
 			oldMode, err := db.IssueStatusMode(existing.Config)
@@ -102,9 +122,6 @@ VALUES($1,$2) ON CONFLICT(binding_id) DO NOTHING`, existing.ID, existing.Project
 
 			binding, err = scanIssueSyncBinding(tx.QueryRowContext(ctx,
 				issueSyncBindingSelect+` WHERE b.id=$1`, existing.ID))
-			return err
-		}
-		if !errors.Is(err, db.ErrNotFound) {
 			return err
 		}
 

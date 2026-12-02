@@ -1,13 +1,22 @@
 ---
 title: Changelog
 description: Release history for kata
-last_edited: 2026-11-30
+last_edited: 2026-12-01
 ---
 
 All notable changes to kata, grouped by release. Versioned releases start with
 0.5.0; earlier entries are a retroactive project history grouped by ISO week.
 
 ## Unreleased
+
+- Sync more than one source of the same provider into one project, such as two
+  GitHub repositories. Add a source with
+  `kata sync <provider> enable --add-source`, and pick one with `--source-key`
+  on `status`, `disable`, `once`, and `enable`; `status` now prints each
+  source's key. With one source per provider nothing changes. The flags require
+  daemon API `0.80.0`, and the CLI refuses older daemons. Older CLIs get a
+  `409 issue_sync_source_ambiguous` error naming the sources once a project has
+  two. See [several sources of one provider](reference/cli.md#several-sources-of-one-provider).
 
 - Record structured cron run reasons, triggers, steps, usage and log references,
   inspect them in the TUI, and filter history by reason through the CLI, API

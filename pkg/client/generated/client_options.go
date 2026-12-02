@@ -4107,6 +4107,7 @@ func (o *ImportIssuesRequestOptions) GetHeader() (map[string]string, error) {
 // DisableIssueSyncRequestOptions is the options needed to make a request to DisableIssueSync.
 type DisableIssueSyncRequestOptions struct {
 	PathParams *DisableIssueSyncPath
+	Query      *DisableIssueSyncQuery
 	Body       *DisableIssueSyncBody
 }
 
@@ -4119,6 +4120,14 @@ func (o *DisableIssueSyncRequestOptions) Validate() error {
 		if v, ok := any(o.PathParams).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("PathParams", err)
+			}
+		}
+	}
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
 			}
 		}
 	}
@@ -4144,7 +4153,7 @@ func (o *DisableIssueSyncRequestOptions) GetPathParams() (map[string]any, error)
 
 // GetQuery returns the query params as a map.
 func (o *DisableIssueSyncRequestOptions) GetQuery() (map[string]any, error) {
-	return nil, nil
+	return runtime.AsMap[any](o.Query)
 }
 
 // GetBody returns the payload in any type that can be marshalled to JSON by the client.
@@ -4160,6 +4169,7 @@ func (o *DisableIssueSyncRequestOptions) GetHeader() (map[string]string, error) 
 // EnableIssueSyncRequestOptions is the options needed to make a request to EnableIssueSync.
 type EnableIssueSyncRequestOptions struct {
 	PathParams *EnableIssueSyncPath
+	Query      *EnableIssueSyncQuery
 	Body       *EnableIssueSyncBody
 }
 
@@ -4172,6 +4182,14 @@ func (o *EnableIssueSyncRequestOptions) Validate() error {
 		if v, ok := any(o.PathParams).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("PathParams", err)
+			}
+		}
+	}
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
 			}
 		}
 	}
@@ -4197,7 +4215,7 @@ func (o *EnableIssueSyncRequestOptions) GetPathParams() (map[string]any, error) 
 
 // GetQuery returns the query params as a map.
 func (o *EnableIssueSyncRequestOptions) GetQuery() (map[string]any, error) {
-	return nil, nil
+	return runtime.AsMap[any](o.Query)
 }
 
 // GetBody returns the payload in any type that can be marshalled to JSON by the client.
@@ -4213,6 +4231,7 @@ func (o *EnableIssueSyncRequestOptions) GetHeader() (map[string]string, error) {
 // RunIssueSyncOnceRequestOptions is the options needed to make a request to RunIssueSyncOnce.
 type RunIssueSyncOnceRequestOptions struct {
 	PathParams *RunIssueSyncOncePath
+	Query      *RunIssueSyncOnceQuery
 	Body       *RunIssueSyncOnceBody
 }
 
@@ -4225,6 +4244,14 @@ func (o *RunIssueSyncOnceRequestOptions) Validate() error {
 		if v, ok := any(o.PathParams).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("PathParams", err)
+			}
+		}
+	}
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
 			}
 		}
 	}
@@ -4250,7 +4277,7 @@ func (o *RunIssueSyncOnceRequestOptions) GetPathParams() (map[string]any, error)
 
 // GetQuery returns the query params as a map.
 func (o *RunIssueSyncOnceRequestOptions) GetQuery() (map[string]any, error) {
-	return nil, nil
+	return runtime.AsMap[any](o.Query)
 }
 
 // GetBody returns the payload in any type that can be marshalled to JSON by the client.
@@ -4266,6 +4293,7 @@ func (o *RunIssueSyncOnceRequestOptions) GetHeader() (map[string]string, error) 
 // GetIssueSyncStatusRequestOptions is the options needed to make a request to GetIssueSyncStatus.
 type GetIssueSyncStatusRequestOptions struct {
 	PathParams *GetIssueSyncStatusPath
+	Query      *GetIssueSyncStatusQuery
 }
 
 // Validate validates all the fields in the options.
@@ -4277,6 +4305,14 @@ func (o *GetIssueSyncStatusRequestOptions) Validate() error {
 		if v, ok := any(o.PathParams).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("PathParams", err)
+			}
+		}
+	}
+
+	if o.Query != nil {
+		if v, ok := any(o.Query).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Query", err)
 			}
 		}
 	}
@@ -4294,7 +4330,7 @@ func (o *GetIssueSyncStatusRequestOptions) GetPathParams() (map[string]any, erro
 
 // GetQuery returns the query params as a map.
 func (o *GetIssueSyncStatusRequestOptions) GetQuery() (map[string]any, error) {
-	return nil, nil
+	return runtime.AsMap[any](o.Query)
 }
 
 // GetBody returns the payload in any type that can be marshalled to JSON by the client.

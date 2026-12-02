@@ -879,6 +879,11 @@ var storageScenarios = []scenario{
 		run:     checkIssueSyncExpectedBinding,
 	},
 	{
+		name:    "issue_sync_add_source",
+		methods: []string{"CreateProject", "UpsertIssueSyncBinding", "IssueSyncBindingsByProjectProvider", "ClaimIssueSyncBinding", "RecordIssueSyncSuccess", "IssueSyncBindingByID", "IssueSyncStatusByBinding", "DisableIssueSyncBindingByID"},
+		run:     checkIssueSyncAddSource,
+	},
+	{
 		name:    "issue_status_content_warning",
 		methods: []string{"CreateProject", "UpsertIssueSyncBinding", "ClaimIssueSyncBinding", "RecordIssueSyncSuccess", "IssueSyncBindingByID", "IssueSyncStatusByBinding"},
 		run:     checkIssueStatusContentWarning,

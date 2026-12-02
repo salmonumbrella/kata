@@ -6432,11 +6432,16 @@ func (c *Client) ImportIssues(ctx context.Context, options *ImportIssuesRequestO
 
 func (c *Client) DisableIssueSync(ctx context.Context, options *DisableIssueSyncRequestOptions, reqEditors ...runtime.RequestEditorFn) (*DisableIssueSyncResponse, error) {
 	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"source_key": {Style: "form", Explode: &[]bool{false}[0]},
+	}
 	reqParams := runtime.RequestOptionsParameters{
-		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/disable",
-		Method:      "POST",
-		Options:     options,
-		ContentType: "application/json",
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/disable",
+		Method:        "POST",
+		Options:       options,
+		ContentType:   "application/json",
+		QueryEncoding: queryEncoding,
 	}
 
 	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
@@ -6495,11 +6500,17 @@ func (c *Client) DisableIssueSync(ctx context.Context, options *DisableIssueSync
 
 func (c *Client) EnableIssueSync(ctx context.Context, options *EnableIssueSyncRequestOptions, reqEditors ...runtime.RequestEditorFn) (*EnableIssueSyncResponse, error) {
 	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"add_source": {Style: "form", Explode: &[]bool{false}[0]},
+		"source_key": {Style: "form", Explode: &[]bool{false}[0]},
+	}
 	reqParams := runtime.RequestOptionsParameters{
-		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/enable",
-		Method:      "POST",
-		Options:     options,
-		ContentType: "application/json",
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/enable",
+		Method:        "POST",
+		Options:       options,
+		ContentType:   "application/json",
+		QueryEncoding: queryEncoding,
 	}
 
 	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
@@ -6558,11 +6569,16 @@ func (c *Client) EnableIssueSync(ctx context.Context, options *EnableIssueSyncRe
 
 func (c *Client) RunIssueSyncOnce(ctx context.Context, options *RunIssueSyncOnceRequestOptions, reqEditors ...runtime.RequestEditorFn) (*RunIssueSyncOnceResponse, error) {
 	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"source_key": {Style: "form", Explode: &[]bool{false}[0]},
+	}
 	reqParams := runtime.RequestOptionsParameters{
-		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/once",
-		Method:      "POST",
-		Options:     options,
-		ContentType: "application/json",
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/once",
+		Method:        "POST",
+		Options:       options,
+		ContentType:   "application/json",
+		QueryEncoding: queryEncoding,
 	}
 
 	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
@@ -6621,10 +6637,15 @@ func (c *Client) RunIssueSyncOnce(ctx context.Context, options *RunIssueSyncOnce
 
 func (c *Client) GetIssueSyncStatus(ctx context.Context, options *GetIssueSyncStatusRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetIssueSyncStatusResponse, error) {
 	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"source_key": {Style: "form", Explode: &[]bool{false}[0]},
+	}
 	reqParams := runtime.RequestOptionsParameters{
-		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/status",
-		Method:     "GET",
-		Options:    options,
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issue-sync/{provider}/status",
+		Method:        "GET",
+		Options:       options,
+		QueryEncoding: queryEncoding,
 	}
 
 	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)

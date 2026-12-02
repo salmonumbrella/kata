@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-11-30
+last_edited: 2026-12-01
 ---
 
 # CLI reference
@@ -1597,6 +1597,33 @@ detail and sections as `kata show`, pass `--full`. An empty `next --full` result
 uses the same successful empty output as compact mode.
 
 ## External sync
+
+### Several sources of one provider
+
+A project can sync more than one source of the same provider, such as two
+GitHub repositories. Each source has a source key, which `status` prints as
+`Source key:` (`source_key=` in agent output). Keys look like
+`github:<repository node ID>` and come from the provider, so you learn a key
+from `enable` or `status` output rather than writing it yourself.
+
+1. Enable the first source as usual: `kata sync github enable --repo example-org/api`.
+2. Add another with `--add-source`: `kata sync github enable --repo example-org/web --add-source`.
+   Without the flag, Kata refuses a second source, so a mistyped repository
+   cannot start importing.
+3. Pick one source with `--source-key` on `status`, `disable`, `once`, or a
+   settings change on `enable`:
+   `kata sync github status --source-key github:R_web`.
+
+With one source per provider, every command works as before and needs no flag.
+With two or more, a command without `--source-key` fails with
+`issue_sync_source_ambiguous` and lists each key and source name. A disabled
+source still counts. Every provider takes the same two flags.
+
+`--source-key` and `--add-source` require daemon API `0.80.0`. An older daemon
+would ignore them and act on its only source, so the CLI checks the daemon
+version first and stops with `daemon_api_too_old`. Commands without either flag
+skip that check. Older CLIs cannot select a source; when a project has two,
+their provider commands fail with the ambiguity error until you upgrade.
 
 ### Notion
 

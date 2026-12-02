@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-11-30
+last_edited: 2026-12-01
 ---
 
 # HTTP API schema
@@ -267,8 +267,9 @@ The first-party CLI checks `api_schema_version` before sending requests where an
 older daemon could ignore a filter and return unfiltered rows. Status-filtered
 `search` requires API `0.20.0`, label-filtered `search` and filtered
 `ready --all` require API `0.8.0`, filtered `list --all` requires API
-`0.9.0`, and reason-filtered `cron run list` and MCP `kata.cron_runs` require
-API `0.79.0`. If the daemon is too old, the CLI stops before running the
+`0.9.0`, reason-filtered `cron run list` and MCP `kata.cron_runs` require
+API `0.79.0`, and `kata sync <provider>` with `--source-key` or `--add-source`
+requires API `0.80.0`. If the daemon is too old, the CLI stops before running the
 filtered query and tells the operator to upgrade. `kata mcp serve` runs the
 same check once at startup and requires API `0.11.0`, because its relationship
 tools always send the pinned-target fields and its close-audit paging relies on
@@ -407,6 +408,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.80.0` | Issue-sync `enable`, `disable`, `status`, and `once` accept `source_key`; `enable` accepts `add_source`. Several sources of one provider return `409 issue_sync_source_ambiguous` without `source_key`. Older daemons ignore both parameters. |
 | `0.79.0` | Cron run summaries accept `reason`, `trigger`, `usage`, `steps` and `log_ref`. `GET /projects/{project_id}/cron/runs` accepts `reason`; older daemons ignore this query. |
 | `0.78.0` | Notification requests accept `replace: false`, which refuses with `409 notification_held` while the recipient holds a request. The check applies only on the daemon that handles the request; it does not coordinate writes on separate writable federation spokes before sync. |
 | `0.77.0` | `GET /api/v1/projects` accepts `include=aliases` (combinable with `stats` and `archived`) to return each active project's aliases in one request. |
@@ -1326,7 +1328,26 @@ discarding the reachable graph.
 Issue sync endpoints are project-scoped and provider-qualified, configuring
 one-way external issue sync into a Kata project. The `github` and `notion`
 providers back the `kata sync github ...` and `kata sync notion ...` commands.
-Each project can have one external issue-sync binding per provider.
+A project can have several sources of one provider, but at most one binding
+for each provider and source key. The `enable`, `disable`, `status`, and
+`once` routes accept an optional `source_key` query parameter, the
+`binding.source_key` value exactly as a response returned it. Without it, a
+route acts on the provider's only binding; with two or more bindings (disabled
+ones count) it returns `409 issue_sync_source_ambiguous`. The message lists each
+key and display name, and `error.data.source_keys` lists the keys. A
+`source_key` that matches no binding returns `404 issue_sync_not_found`, and
+`status` reports `not_enabled` only when no key was given and the provider has
+no binding.
+
+`enable` updates the selected or only binding. To bind another source of the
+same provider, pass `add_source=true`; the daemon validates the request with
+new-binding defaults and fails with `400 validation` if the resolved source is
+already bound. An `enable` without `add_source` whose settings resolve to a
+different source also fails with `400 validation`, as does an `enable` whose
+`source_key` differs from the source its settings resolve to, or one that
+combines `add_source` with `source_key`. These parameters require API `0.80.0`;
+older daemons ignore them. See
+[Several sources of one provider](cli.md#several-sources-of-one-provider).
 
 The daemon handles all GitHub access itself. For the `github` provider, v1
 accepts `github.com` and exact GitHub Enterprise hostnames listed in
