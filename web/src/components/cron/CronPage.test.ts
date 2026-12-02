@@ -105,6 +105,36 @@ function props(route: Partial<CronRoute>, projects: Project[]) {
 afterEach(cleanup)
 
 describe('CronPage', () => {
+  it('shows the Jobs health, schedule, last run and run strip columns', async () => {
+    const fetcher = serve((url) => {
+      if (url.pathname.endsWith('/cron/jobs'))
+        return Response.json({ jobs: [job(exampleProject, 'Daily review')] })
+      if (url.pathname.endsWith('/cron/runs')) {
+        return Response.json({
+          runs: [
+            run(exampleProject, runA, 1, {
+              started_at: '2026-10-01T09:01:00Z',
+              ended_at: '2026-10-01T09:01:12Z',
+            }),
+          ],
+        })
+      }
+      return emptyCatalog(url) ?? notFound()
+    })
+
+    render(CronPage, { props: props({}, [exampleProject]) })
+
+    await screen.findByText('Daily review')
+    expect(screen.getByRole('columnheader', { name: 'Health' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Schedule' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Last run' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Runs' })).toBeTruthy()
+    expect(screen.getByText('Every 1h')).toBeTruthy()
+    expect(screen.getByText(/12s/)).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Daily review runs' })).toBeTruthy()
+    expect(fetcher).toHaveBeenCalled()
+  })
+
   it('reads every readable project with at most four reads in flight and keeps readable projects beside failed ones', async () => {
     const projects = Array.from({ length: 6 }, (_, index) => ({
       id: index + 1,

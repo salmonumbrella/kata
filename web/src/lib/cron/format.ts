@@ -37,3 +37,12 @@ export function cronTokensLabel(run: CronRun): string | undefined {
   if (input === undefined && output === undefined) return undefined
   return `${input ?? 0} in · ${output ?? 0} out`
 }
+
+export function cronRunDuration(run: CronRun): string | undefined {
+  if (!run.started_at) return undefined
+  const end = run.ended_at ? Date.parse(run.ended_at) : Date.now()
+  const start = Date.parse(run.started_at)
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined
+  const seconds = Math.round((end - start) / 1000)
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}

@@ -9,11 +9,18 @@
     PageHeader,
     SegmentedControl,
     StatusDot,
+    StatusStrip,
     Table,
   } from '@kenn-io/kit-ui'
 
   import type { CronJob, CronRun, CronWorkflow } from '../../lib/api/generated'
-  import { cronRunDot, cronTriggerLabel, formatCronTime } from '../../lib/cron/format'
+  import {
+    cronRunDot,
+    cronRunDuration,
+    cronTriggerLabel,
+    formatCronTime,
+  } from '../../lib/cron/format'
+  import type { StatusStripCell } from '@kenn-io/kit-ui'
   import {
     compareRunsNewestFirst,
     cronReadConcurrency,
@@ -91,6 +98,25 @@
       .flatMap((entry) => entry.jobs.map((job) => ({ project: entry.project, job })))
       .sort((first, second) => first.job.name.localeCompare(second.job.name)),
   )
+  function jobRuns(projectUID: string, jobUID: string): CronRun[] {
+    return (
+      records
+        .find((entry) => entry.project.uid === projectUID)
+        ?.runs.filter((run) => run.job_uid === jobUID)
+        .sort(compareRunsNewestFirst) ?? []
+    )
+  }
+
+  function runCells(projectUID: string, jobUID: string): StatusStripCell[] {
+    return jobRuns(projectUID, jobUID)
+      .slice(0, 20)
+      .reverse()
+      .map((run) => ({
+        key: run.uid,
+        tone: run.status === 'succeeded' ? 'success' : run.status === 'failed' ? 'danger' : 'muted',
+        label: `${run.status} ${formatCronTime(run.created_at)}`,
+      }))
+  }
   let workflowRows = $derived(
     shown
       .flatMap((entry) => entry.workflows.map((workflow) => ({ project: entry.project, workflow })))
@@ -418,12 +444,17 @@
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Project</th>
-            <th scope="col">Trigger</th>
+            <th scope="col">Health</th>
+            <th scope="col">Schedule</th>
+            <th scope="col">Last run</th>
+            <th scope="col">Runs</th>
             <th scope="col">Enabled</th>
           </tr>
         </thead>
         <tbody>
           {#each jobRows as { project, job } (`${project.uid}:${job.uid}`)}
+            {@const runs = jobRuns(project.uid, job.uid)}
+            {@const latestRun = runs[0]}
             <tr>
               <td>
                 <button
@@ -435,7 +466,41 @@
                 </button>
               </td>
               <td>{projectName(project.uid)}</td>
+              <td><StatusDot status="stale" label="Health not evaluated" /></td>
               <td>{cronTriggerLabel(job)}</td>
+              <td>
+                {#if latestRun}
+                  <span>{latestRun.status}</span>
+                  {#if cronRunDuration(latestRun)}<small>
+                      · {cronRunDuration(latestRun)}</small
+                    >{/if}
+                {:else}
+                  <span>Never</span>
+                {/if}
+              </td>
+              <td>
+                {#if runs.length > 0}
+                  <StatusStrip
+                    variant="bars"
+                    cells={runs
+                      .slice(0, 20)
+                      .reverse()
+                      .map((run) => ({
+                        key: run.uid,
+                        tone:
+                          run.status === 'succeeded'
+                            ? 'success'
+                            : run.status === 'failed'
+                              ? 'danger'
+                              : 'muted',
+                        label: `${run.status} ${formatCronTime(run.created_at)}`,
+                      }))}
+                    ariaLabel={`${job.name} runs`}
+                  />
+                {:else}
+                  <span>—</span>
+                {/if}
+              </td>
               <td>{job.definition.enabled ? 'Yes' : 'No'}</td>
             </tr>
           {/each}
