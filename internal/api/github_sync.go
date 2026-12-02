@@ -157,3 +157,34 @@ type IssueSyncProgressOut struct {
 	StartedAt time.Time `json:"started_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
+
+// LinkIssueStatusRequest links an existing local issue to an existing remote object.
+type LinkIssueStatusRequest struct {
+	ProjectID int64  `path:"project_id"`
+	Provider  string `path:"provider"`
+	Ref       string `path:"ref"`
+	SourceKey string `query:"source_key"`
+	Body      LinkIssueStatusRequestBody
+}
+type LinkIssueStatusRequestBody struct {
+	RemoteID string `json:"remote_id"`
+}
+
+// UnlinkIssueStatusRequest removes a status-only mapping from a local issue.
+type UnlinkIssueStatusRequest struct {
+	ProjectID int64  `path:"project_id"`
+	Provider  string `path:"provider"`
+	Ref       string `path:"ref"`
+	SourceKey string `query:"source_key"`
+	Body      struct{}
+}
+type LinkIssueStatusResponse struct {
+	Mapping ImportMappingStatusOut `json:"mapping"`
+}
+type ImportMappingStatusOut struct {
+	ID         int64  `json:"id"`
+	Source     string `json:"source"`
+	ExternalID string `json:"external_id"`
+	Status     string `json:"status"`
+	Locator    string `json:"locator,omitempty"`
+}
