@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-11-30
+last_edited: 2026-12-01
 ---
 
 # Federation
@@ -2698,7 +2698,7 @@ Agent output adds `replay_horizon=<event-id>` and JSON adds
 `replay_horizon_event_id`. Both omit a zero horizon, which status prints as no
 line. Relay spokes sync from signed checkpoints rather than this boundary, so
 their entries omit it, as do provider entries without a binding and daemons
-older than API `0.79.0`. Disabled bindings keep it.
+older than API `0.80.0`. Disabled bindings keep it.
 
 Pass `--project <name>` to show only that project's status. If the project has
 no federation status entry, the command exits with a not-found error. This
@@ -3043,6 +3043,17 @@ so those spokes must rerun `kata federation join --actor <actor> --push` before
 local-origin work can sync to the hub again.
 
 If those trade-offs are unacceptable, use a shared daemon instead.
+
+## Local cron execution on replicas
+
+On unreleased main, spokes and relays default local adapter execution to
+`none`, including disabled bindings. Reading company definitions does not opt
+this daemon into running them. After upgrading the daemon, choose `owned` or
+`all` in its local `[cron]` configuration and restart it before resuming local
+adapter execution. `owned` runs only jobs and workflows whose stored creator is this replica's member actor; the creator is preserved across edits, so a colleague's edit on the hub does not change eligibility.
+See the [replica execution contract](../reference/cron.md#adapter-responsibilities)
+for ownership, admission, and project-name matching. Native notify delivery
+remains on the owning hub.
 
 ## Semantic search on direct spokes
 

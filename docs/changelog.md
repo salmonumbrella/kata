@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Release history for kata
-last_edited: 2026-11-30
+last_edited: 2026-12-01
 ---
 
 All notable changes to kata, grouped by release. Versioned releases start with
@@ -9,11 +9,21 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Members can now choose which company cron jobs their own adapters execute.
+  Spoke and relay daemons default to `none`; operators who execute jobs locally
+  must upgrade the daemon, set `[[cron.project]] execute = "owned"` or `"all"`,
+  and restart before resuming local adapter execution. Capabilities advertise
+  the local policy, and new excluded run observations return
+  `403 cron_execution_not_enabled`. Adapters must admit a
+  fresh run before launch; existing-run updates and replicated ingest continue.
+  `owned` runs only jobs and workflows whose stored creator is this replica's member actor; the creator is preserved across edits, so a colleague's edit on the hub does not change eligibility.
+  See the [adapter contract](reference/cron.md#adapter-responsibilities).
+
 - See each federated project's stored replay horizon in `kata federation
   status`. A direct spoke shows `replay horizon: hub event <id>; history before
   it may be missing on this spoke`, a hub shows `replay horizon: local event
   <id>`, agent output adds `replay_horizon` and JSON adds
-  `replay_horizon_event_id` on daemon API 0.79.0 or newer. Status reports the
+  `replay_horizon_event_id` on daemon API 0.80.0 or newer. Status reports the
   stored boundary only and does not count events. Relay spokes omit it. See
   [federation operator commands](operations/federation.md#operator-commands).
 
