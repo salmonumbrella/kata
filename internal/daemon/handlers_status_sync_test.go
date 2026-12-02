@@ -1,9 +1,13 @@
 package daemon_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -12,8 +16,51 @@ import (
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"go.kenn.io/kata/internal/githubsync"
+	"go.kenn.io/kata/internal/issuesync"
 	"go.kenn.io/kata/internal/notionsync"
 )
+
+func postStatusJSON(t *testing.T, ts *httptest.Server, path string, body any) (*http.Response, []byte) {
+	data, err := json.Marshal(body)
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+path, bytes.NewReader(data))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Kata-Actor", "worker")
+	resp, err := ts.Client().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp, raw
+}
+
+func TestIssueStatusLinkAndUnlinkRoutesUseInjectedResolver(t *testing.T) {
+	remoteID := "issue-42"
+	observedAt := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	h := newGitHubSyncHandlerHarnessWithOpts(t, gitHubSyncHarnessOpts{
+		statusLinkResolver: func(_ context.Context, binding db.IssueSyncBinding, _ db.IssueStatusMapping, gotRemoteID string) (issuesync.StatusLinkResolution, error) {
+			require.Equal(t, remoteID, gotRemoteID)
+			return issuesync.StatusLinkResolution{ExternalID: gotRemoteID, SourceKey: binding.SourceKey, Status: "open", Locator: "https://github.example/issues/42", ObservedAt: observedAt}, nil
+		},
+	})
+	binding := h.mustUpsertBinding(t, true)
+	issue, _, err := h.store.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: h.project.ID, Title: "Example task", Author: "worker"})
+	require.NoError(t, err)
+
+	endpoint := fmt.Sprintf("/api/v1/projects/%d/issue-sync/github/issues/%s/link", h.project.ID, issue.ShortID)
+	resp, raw := postStatusJSON(t, h.server, endpoint, map[string]any{"remote_id": remoteID})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	var linked map[string]any
+	decodeJSON(t, raw, &linked)
+	require.Equal(t, remoteID, linked["mapping"].(map[string]any)["external_id"])
+
+	unlink := fmt.Sprintf("/api/v1/projects/%d/issue-sync/github/issues/%s/unlink", h.project.ID, issue.ShortID)
+	resp, raw = postStatusJSON(t, h.server, unlink, map[string]any{})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	_, err = h.store.ImportMappingBySource(t.Context(), h.project.ID, binding.SourceKey, "issue", remoteID)
+	require.ErrorIs(t, err, db.ErrNotFound)
+}
 
 func TestGitHubStatusSyncEnablePreservesMode(t *testing.T) {
 	h := newGitHubSyncHandlerHarness(t)

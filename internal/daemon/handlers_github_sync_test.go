@@ -475,6 +475,7 @@ type gitHubSyncHarnessOpts struct {
 	omitFetcher        bool
 	syncConfig         config.GitHubSyncConfig
 	fetcherFactory     func(config.GitHubSyncConfig) githubsync.Fetcher
+	statusLinkResolver func(context.Context, db.IssueSyncBinding, db.IssueStatusMapping, string) (issuesync.StatusLinkResolution, error)
 }
 
 func newGitHubSyncHandlerHarness(t *testing.T) *gitHubSyncHandlerHarness {
@@ -513,6 +514,7 @@ func newGitHubSyncHandlerHarnessWithOpts(t *testing.T, opts gitHubSyncHarnessOpt
 		GitHubSyncWake:           h.wake,
 		GitHubSyncConfig:         opts.syncConfig,
 		GitHubSyncFetcherFactory: opts.fetcherFactory,
+		StatusLinkResolver:       opts.statusLinkResolver,
 		GitHubSyncRunnerFactory: func(cfg daemon.GitHubSyncRunnerConfig) daemon.GitHubSyncRunner {
 			h.mu.Lock()
 			h.runnerFetcher = cfg.Fetcher
