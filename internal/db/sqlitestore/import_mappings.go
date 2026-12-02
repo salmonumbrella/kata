@@ -283,6 +283,13 @@ func (d *Store) LinkIssueStatusMapping(ctx context.Context, p db.LinkIssueStatus
 		return db.ImportMapping{}, err
 	}
 	defer tx.Rollback()
+	var bindingCount int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM issue_sync_bindings WHERE id=? AND project_id=? AND source_key=?`, p.BindingID, p.ProjectID, p.Source).Scan(&bindingCount); err != nil {
+		return db.ImportMapping{}, err
+	}
+	if bindingCount != 1 {
+		return db.ImportMapping{}, db.ErrNotFound
+	}
 	var active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_root_bindings WHERE project_id=? AND issue_id=? AND active=1`, p.ProjectID, p.IssueID).Scan(&active); err != nil {
 		return db.ImportMapping{}, err

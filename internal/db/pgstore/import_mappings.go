@@ -316,6 +316,13 @@ func scanImportMapping(row rowScanner) (db.ImportMapping, error) {
 func (s *Store) LinkIssueStatusMapping(ctx context.Context, p db.LinkIssueStatusMappingParams) (db.ImportMapping, error) {
 	var out db.ImportMapping
 	err := s.withSerializableTx(ctx, func(tx *sql.Tx) error {
+		var bindingCount int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM issue_sync_bindings WHERE id=$1 AND project_id=$2 AND source_key=$3`, p.BindingID, p.ProjectID, p.Source).Scan(&bindingCount); err != nil {
+			return db.ImportMapping{}, err
+		}
+		if bindingCount != 1 {
+			return db.ImportMapping{}, db.ErrNotFound
+		}
 		var active int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_root_bindings WHERE project_id=$1 AND issue_id=$2 AND active=1`, p.ProjectID, p.IssueID).Scan(&active); err != nil {
 			return err
