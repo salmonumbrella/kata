@@ -385,7 +385,7 @@ func forwardTimedAssignmentClaim(
 	if err != nil {
 		return nil, true, err
 	}
-	defer finishTransport()
+	defer func() { finishTransport() }()
 
 	binding, err := cfg.DB.FederationBindingByProject(ctx, issue.ProjectID)
 	if errors.Is(err, db.ErrNotFound) {
@@ -445,8 +445,15 @@ func forwardTimedAssignmentClaim(
 	body := in.Body
 	body.Actor = actor
 	forwarded, err := remote.ClaimIssue(ctx, cred.HubProjectID, issue.UID, body)
+	if binding.RelayConfig != nil && cfg.FederationSyncOnce != nil && isClaimIssueNotFound(err) {
+		// The sync takes the transport gate itself, so release it first.
+		finishTransport()
+		finishTransport, forwarded, err = claimAfterRelaySync(ctx, cfg, binding, cred, issue.UID, body)
+	} else if err != nil {
+		err = assignmentClaimForwardError(err)
+	}
 	if err != nil {
-		return nil, true, assignmentClaimForwardError(err)
+		return nil, true, err
 	}
 	if forwarded.Issue.ProjectUID != "" && forwarded.Issue.ProjectUID != binding.HubProjectUID {
 		if err := syncForwardedAssignmentDestination(ctx, cfg, binding, issue.UID, forwarded.Issue.ProjectUID); err != nil {
@@ -458,6 +465,53 @@ func forwardTimedAssignmentClaim(
 		return nil, true, claimAPIError(err)
 	}
 	return response, true, nil
+}
+
+// claimAfterRelaySync exchanges a relay replica's pending deliveries after its
+// relay reports the issue missing, then retakes the transport gate on the same
+// route and retries the claim once. A relay forwarding that retry recovers its
+// own hop the same way. A sync error counts only when the retry still misses,
+// so a failure after the issue was delivered does not block the claim. The
+// returned function releases the retaken gate.
+func claimAfterRelaySync(
+	ctx context.Context,
+	cfg ServerConfig,
+	binding db.FederationBinding,
+	cred config.FederationCredential,
+	issueUID string,
+	body api.ClaimRequestBody,
+) (func(), api.ClaimResponseBody, error) {
+	noop := func() {}
+	syncCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	syncErr := cfg.FederationSyncOnce(syncCtx, binding, cred)
+	cancel()
+	if err := ctx.Err(); err != nil {
+		return noop, api.ClaimResponseBody{}, err
+	}
+	finish, err := beginDocbankForward(ctx, cfg, binding)
+	if err != nil {
+		return noop, api.ClaimResponseBody{}, err
+	}
+	remote, cred, err := claimForwardClient(ctx, cfg, binding)
+	if err != nil {
+		return finish, api.ClaimResponseBody{}, err
+	}
+	forwarded, err := remote.ClaimIssue(ctx, cred.HubProjectID, issueUID, body)
+	if syncErr != nil && isClaimIssueNotFound(err) {
+		if busy := syncHubBusy(syncErr, binding.HubURL); busy != nil {
+			return finish, api.ClaimResponseBody{}, busy
+		}
+		return finish, api.ClaimResponseBody{}, attachmentError(http.StatusServiceUnavailable, "federation_offline")
+	}
+	if err != nil {
+		return finish, api.ClaimResponseBody{}, assignmentClaimForwardError(err)
+	}
+	return finish, forwarded, nil
+}
+
+func isClaimIssueNotFound(err error) bool {
+	status, ok := errors.AsType[*claimHubStatusError](err)
+	return ok && status.StatusCode == http.StatusNotFound && hubStatusErrorCode(status) == "issue_not_found"
 }
 
 func syncForwardedAssignmentDestination(
