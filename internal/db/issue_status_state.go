@@ -160,3 +160,15 @@ type IssueStatusLocator struct {
 type IssueStatusLocatorStore interface {
 	SaveIssueStatusLocator(context.Context, IssueSyncImportGuard, IssueStatusLocator) (bool, error)
 }
+
+// LinkIssueStatusMappingParams describes an already verified remote object.
+type LinkIssueStatusMappingParams struct {
+	ProjectID      int64
+	IssueID        int64
+	BindingID      int64
+	Source         string
+	ExternalID     string
+	RemoteLocator  *string
+	ObservedStatus string
+	ObservedAt     time.Time
+}

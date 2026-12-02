@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.kenn.io/kata/internal/db"
 )
@@ -273,4 +274,70 @@ func scanImportMapping(r rowScanner) (db.ImportMapping, error) {
 		m.SourceUpdatedAt = &sourceUpdated.Time
 	}
 	return m, nil
+}
+
+// LinkIssueStatusMapping atomically creates an existing-object status mapping.
+func (d *Store) LinkIssueStatusMapping(ctx context.Context, p db.LinkIssueStatusMappingParams) (db.ImportMapping, error) {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return db.ImportMapping{}, err
+	}
+	defer tx.Rollback()
+	var active int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_root_bindings WHERE project_id=? AND issue_id=? AND active=1`, p.ProjectID, p.IssueID).Scan(&active); err != nil {
+		return db.ImportMapping{}, err
+	}
+	if active > 0 {
+		return db.ImportMapping{}, db.ErrExternalRootIssueAlreadyBound
+	}
+	var existing db.ImportMapping
+	_, err = scanImportMapping(tx.QueryRowContext(ctx, importMappingSelect+` WHERE project_id=? AND source=? AND object_type='issue' AND external_id=?`, p.ProjectID, p.Source, p.ExternalID))
+	if err == nil {
+		existing, _ = importMappingBySource(ctx, tx, p.ProjectID, p.Source, "issue", p.ExternalID)
+		if existing.IssueID != nil && *existing.IssueID == p.IssueID && existing.StatusOnly {
+			return existing, tx.Commit()
+		}
+		return db.ImportMapping{}, db.ErrProjectMergeImportMappingCollision
+	}
+	if !errors.Is(err, db.ErrNotFound) {
+		return db.ImportMapping{}, err
+	}
+	var issueMapping db.ImportMapping
+	rows, err := tx.QueryContext(ctx, importMappingSelect+` WHERE project_id=? AND source=? AND object_type='issue' AND issue_id=?`, p.ProjectID, p.Source, p.IssueID)
+	if err != nil {
+		return db.ImportMapping{}, err
+	}
+	defer rows.Close()
+	if rows.Next() {
+		issueMapping, err = scanImportMapping(rows)
+		if err != nil {
+			return db.ImportMapping{}, err
+		}
+		if issueMapping.StatusOnly {
+			return db.ImportMapping{}, db.ErrProjectMergeImportMappingCollision
+		}
+		return db.ImportMapping{}, db.ErrProjectMergeImportMappingCollision
+	}
+	var at any = nil
+	if !p.ObservedAt.IsZero() {
+		at = p.ObservedAt.UTC().Format(time.RFC3339Nano)
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,status_only,project_id,issue_id,remote_locator,observed_status,observed_status_at) VALUES(?,?, 'issue',1,?,?,?,?,?)`, p.Source, p.ExternalID, p.ProjectID, p.IssueID, p.RemoteLocator, p.ObservedStatus, at)
+	if err != nil {
+		return db.ImportMapping{}, err
+	}
+	_ = res
+	m, err := importMappingBySource(ctx, tx, p.ProjectID, p.Source, "issue", p.ExternalID)
+	if err != nil {
+		return db.ImportMapping{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return db.ImportMapping{}, err
+	}
+	return m, nil
+}
+
+func (d *Store) UnlinkIssueStatusMapping(ctx context.Context, projectID, issueID, bindingID int64) error {
+	_, err := d.ExecContext(ctx, `DELETE FROM import_mappings WHERE project_id=? AND issue_id=? AND object_type='issue' AND status_only=1`, projectID, issueID)
+	return err
 }

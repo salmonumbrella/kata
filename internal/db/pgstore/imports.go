@@ -320,6 +320,10 @@ func (s *Store) importIssue(
 	}
 	sourceCurrent := mapping.SourceUpdatedAt != nil &&
 		(db.SameImportTimestamp(*mapping.SourceUpdatedAt, item.UpdatedAt) || item.UpdatedAt.After(*mapping.SourceUpdatedAt))
+	if mapping.StatusOnly {
+		return &importIssueState{item: item, issue: existing, sourceCurrent: sourceCurrent}, nil, nil
+	}
+
 	// Keep older observations from gaining current-version label authority on
 	// their next replay. The source timestamp is independent of local edits.
 	sourceUpdatedAt := item.UpdatedAt

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.kenn.io/kata/internal/db"
 )
@@ -309,4 +310,40 @@ func scanImportMapping(row rowScanner) (db.ImportMapping, error) {
 		return db.ImportMapping{}, fmt.Errorf("parse import imported_at: %w", err)
 	}
 	return mapping, nil
+}
+
+// LinkIssueStatusMapping atomically creates an existing-object status mapping.
+func (s *Store) LinkIssueStatusMapping(ctx context.Context, p db.LinkIssueStatusMappingParams) (db.ImportMapping, error) {
+	var out db.ImportMapping
+	err := s.withSerializableTx(ctx, func(tx *sql.Tx) error {
+		var active int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_root_bindings WHERE project_id=$1 AND issue_id=$2 AND active=1`, p.ProjectID, p.IssueID).Scan(&active); err != nil {
+			return err
+		}
+		if active > 0 {
+			return db.ErrExternalRootIssueAlreadyBound
+		}
+		_, err := scanImportMapping(tx.QueryRowContext(ctx, importMappingSelect+` WHERE project_id=$1 AND source=$2 AND object_type='issue' AND external_id=$3`, p.ProjectID, p.Source, p.ExternalID))
+		if err == nil {
+			return db.ErrProjectMergeImportMappingCollision
+		}
+		if !errors.Is(err, db.ErrNotFound) {
+			return err
+		}
+		var at any
+		if !p.ObservedAt.IsZero() {
+			at = p.ObservedAt.UTC().Format(time.RFC3339Nano)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,status_only,project_id,issue_id,remote_locator,observed_status,observed_status_at) VALUES($1,$2,'issue',1,$3,$4,$5,$6,$7)`, p.Source, p.ExternalID, p.ProjectID, p.IssueID, p.RemoteLocator, p.ObservedStatus, at)
+		if err != nil {
+			return err
+		}
+		out, err = scanImportMapping(tx.QueryRowContext(ctx, importMappingSelect+` WHERE project_id=$1 AND source=$2 AND object_type='issue' AND external_id=$3`, p.ProjectID, p.Source, p.ExternalID))
+		return err
+	})
+	return out, err
+}
+func (s *Store) UnlinkIssueStatusMapping(ctx context.Context, projectID, issueID, bindingID int64) error {
+	_, err := s.ExecContext(ctx, `DELETE FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND object_type='issue' AND status_only=1`, projectID, issueID)
+	return err
 }

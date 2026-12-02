@@ -335,6 +335,8 @@ type Storage interface {
 	// import support
 	ImportBatch(ctx context.Context, p ImportBatchParams) (ImportBatchResult, []Event, error)
 	UpsertImportMapping(ctx context.Context, p ImportMappingParams) (ImportMapping, error)
+	LinkIssueStatusMapping(ctx context.Context, p LinkIssueStatusMappingParams) (ImportMapping, error)
+	UnlinkIssueStatusMapping(ctx context.Context, projectID, issueID, bindingID int64) error
 	ImportMappingBySource(ctx context.Context, projectID int64, source, objectType, externalID string) (ImportMapping, error)
 	ImportMappingsByProjectSource(ctx context.Context, projectID int64, source string) ([]ImportMapping, error)
 	ImportCommentMappingsByIssue(ctx context.Context, issueID int64) ([]ImportMapping, error)
