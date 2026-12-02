@@ -20,7 +20,6 @@
     cronTriggerLabel,
     formatCronTime,
   } from '../../lib/cron/format'
-  import type { StatusStripCell } from '@kenn-io/kit-ui'
   import {
     compareRunsNewestFirst,
     cronReadConcurrency,
@@ -107,16 +106,6 @@
     )
   }
 
-  function runCells(projectUID: string, jobUID: string): StatusStripCell[] {
-    return jobRuns(projectUID, jobUID)
-      .slice(0, 20)
-      .reverse()
-      .map((run) => ({
-        key: run.uid,
-        tone: run.status === 'succeeded' ? 'success' : run.status === 'failed' ? 'danger' : 'muted',
-        label: `${run.status} ${formatCronTime(run.created_at)}`,
-      }))
-  }
   let workflowRows = $derived(
     shown
       .flatMap((entry) => entry.workflows.map((workflow) => ({ project: entry.project, workflow })))
