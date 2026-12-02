@@ -1,0 +1,2 @@
+ALTER TABLE import_mappings
+  ADD COLUMN status_only INTEGER NOT NULL DEFAULT 0;

@@ -35,6 +35,7 @@ var inPlaceUpgrades = []struct {
 	{55, 56, nil, nil, nil},
 	{56, 57, nil, []string{"idx_events_cron_summary_v2", "idx_cron_runs_summary_v2"}, nil},
 	{57, 58, nil, nil, nil},
+	{58, 59, nil, nil, nil},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
@@ -87,6 +88,11 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 		retired := retiredIndexes(version)
 		skipped := map[string]bool{}
 		for _, step := range inPlaceUpgrades {
+			if step.From == 58 {
+				if _, err := tx.ExecContext(ctx, `ALTER TABLE import_mappings ADD COLUMN status_only INTEGER NOT NULL DEFAULT 0`); err != nil {
+					return fmt.Errorf("add import mapping status-only marker: %w", err)
+				}
+			}
 			if step.From < version {
 				continue
 			}

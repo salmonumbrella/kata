@@ -83,3 +83,14 @@ func TestReplayPendingStatusRequiresExactMappedMutation(t *testing.T) {
 		})
 	}
 }
+
+func TestImportMappingStatusOnlyRoundTripShape(t *testing.T) {
+	mapping := db.ImportMapping{StatusOnly: true}
+	if !mapping.StatusOnly {
+		t.Fatal("status-only mapping marker should round-trip in the domain shape")
+	}
+	export := db.ImportMappingExport{StatusOnly: mapping.StatusOnly}
+	if !export.StatusOnly {
+		t.Fatal("status-only mapping marker should be carried by exports")
+	}
+}

@@ -713,6 +713,7 @@ CREATE TABLE import_mappings (
   source            TEXT NOT NULL,
   external_id       TEXT NOT NULL,
   object_type       TEXT NOT NULL CHECK(object_type IN ('issue','comment','label','link')),
+  status_only       INTEGER NOT NULL DEFAULT 0,
   project_id        BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   issue_id          BIGINT REFERENCES issues(id) ON DELETE CASCADE,
   comment_id        BIGINT REFERENCES comments(id) ON DELETE CASCADE,

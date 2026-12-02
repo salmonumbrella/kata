@@ -9,7 +9,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
-const importMappingSelect = `SELECT id, source, external_id, object_type, project_id,
+const importMappingSelect = `SELECT id, source, external_id, object_type, status_only, project_id,
        issue_id, comment_id, link_id, label, source_updated_at, imported_at
   FROM import_mappings`
 
@@ -90,9 +90,9 @@ func upsertImportMappingTxWithExternalRootAccess(
 		sourceUpdatedAt = formatExternalObservationTime(*params.SourceUpdatedAt)
 	}
 	mapping, err := scanImportMapping(query.QueryRowContext(ctx, `INSERT INTO import_mappings(
-  source, external_id, object_type, project_id,
+  source, external_id, object_type, status_only, project_id,
   issue_id, comment_id, link_id, label, source_updated_at
-) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 ON CONFLICT(source, external_id, object_type, project_id) DO UPDATE SET
   observed_status=CASE WHEN import_mappings.issue_id IS NOT DISTINCT FROM excluded.issue_id AND import_mappings.comment_id IS NOT DISTINCT FROM excluded.comment_id AND import_mappings.link_id IS NOT DISTINCT FROM excluded.link_id AND import_mappings.label IS NOT DISTINCT FROM excluded.label THEN import_mappings.observed_status ELSE NULL END,
   observed_status_at=CASE WHEN import_mappings.issue_id IS NOT DISTINCT FROM excluded.issue_id AND import_mappings.comment_id IS NOT DISTINCT FROM excluded.comment_id AND import_mappings.link_id IS NOT DISTINCT FROM excluded.link_id AND import_mappings.label IS NOT DISTINCT FROM excluded.label THEN import_mappings.observed_status_at ELSE NULL END,
@@ -106,7 +106,7 @@ ON CONFLICT(source, external_id, object_type, project_id) DO UPDATE SET
   imported_at=to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 RETURNING id, source, external_id, object_type, project_id,
           issue_id, comment_id, link_id, label, source_updated_at, imported_at`,
-		params.Source, params.ExternalID, params.ObjectType, params.ProjectID,
+		params.Source, params.ExternalID, params.ObjectType, params.StatusOnly, params.ProjectID,
 		params.IssueID, params.CommentID, params.LinkID, params.Label, sourceUpdatedAt))
 	return mapping, mapSQLError(err, nil)
 }

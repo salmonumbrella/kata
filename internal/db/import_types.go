@@ -223,6 +223,7 @@ type ImportMapping struct {
 	Source          string     `json:"source"`
 	ExternalID      string     `json:"external_id"`
 	ObjectType      string     `json:"object_type"`
+	StatusOnly      bool       `json:"status_only,omitempty"`
 	ProjectID       int64      `json:"project_id"`
 	IssueID         *int64     `json:"issue_id,omitempty"`
 	CommentID       *int64     `json:"comment_id,omitempty"`
@@ -238,6 +239,7 @@ type ImportMappingParams struct {
 	Source          string
 	ExternalID      string
 	ObjectType      string
+	StatusOnly      bool
 	ProjectID       int64
 	IssueID         *int64
 	CommentID       *int64

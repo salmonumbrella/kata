@@ -101,6 +101,9 @@ var cronSummaryV2IndexesMigrationSQL string
 //go:embed migrations/000058_issue_sync_binding_identity.up.sql
 var issueSyncBindingIdentityMigrationSQL string
 
+//go:embed migrations/000059_status_only_import_mappings.up.sql
+var statusOnlyImportMappingsMigrationSQL string
+
 // Migration is one immutable Postgres schema transition. Assets form an exact
 // version chain; callers applying them externally must stamp ToVersion only
 // after SQL succeeds in the same transaction.
@@ -170,6 +173,7 @@ var migrationAssets = []Migration{
 	{FromVersion: 55, ToVersion: 56, Name: "000056_issue_metadata_index.up.sql", SQL: issueMetadataIndexMigrationSQL},
 	{FromVersion: 56, ToVersion: 57, Name: "000057_cron_summary_v2_indexes.up.sql", SQL: cronSummaryV2IndexesMigrationSQL},
 	{FromVersion: 57, ToVersion: 58, Name: "000058_issue_sync_binding_identity.up.sql", SQL: issueSyncBindingIdentityMigrationSQL},
+	{FromVersion: 58, ToVersion: 59, Name: "000059_status_only_import_mappings.up.sql", SQL: statusOnlyImportMappingsMigrationSQL},
 }
 
 // Migrations returns forward migrations from previously released Postgres

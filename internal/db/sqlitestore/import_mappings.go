@@ -82,8 +82,8 @@ func upsertImportMappingWithExternalRootAccess(
 		}
 	}
 	_, err := e.ExecContext(ctx, `INSERT INTO import_mappings(
-		source, external_id, object_type, project_id, issue_id, comment_id, link_id, label, source_updated_at
-	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
+		source, external_id, object_type, status_only, project_id, issue_id, comment_id, link_id, label, source_updated_at
+	) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(source, external_id, object_type, project_id) DO UPDATE SET
 		observed_status=CASE WHEN import_mappings.issue_id IS excluded.issue_id AND import_mappings.comment_id IS excluded.comment_id AND import_mappings.link_id IS excluded.link_id AND import_mappings.label IS excluded.label THEN import_mappings.observed_status ELSE NULL END,
 		observed_status_at=CASE WHEN import_mappings.issue_id IS excluded.issue_id AND import_mappings.comment_id IS excluded.comment_id AND import_mappings.link_id IS excluded.link_id AND import_mappings.label IS excluded.label THEN import_mappings.observed_status_at ELSE NULL END,
@@ -95,7 +95,7 @@ func upsertImportMappingWithExternalRootAccess(
 		label=excluded.label,
 		source_updated_at=excluded.source_updated_at,
 		imported_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-		p.Source, p.ExternalID, p.ObjectType, p.ProjectID, p.IssueID, p.CommentID, p.LinkID, p.Label, p.SourceUpdatedAt)
+		p.Source, p.ExternalID, p.ObjectType, p.StatusOnly, p.ProjectID, p.IssueID, p.CommentID, p.LinkID, p.Label, p.SourceUpdatedAt)
 	if err != nil {
 		return db.ImportMapping{}, fmt.Errorf("upsert import mapping: %w", err)
 	}
@@ -233,7 +233,7 @@ func (d *Store) ImportCommentMappingsByIssue(ctx context.Context, issueID int64)
 	return out, rows.Err()
 }
 
-const importMappingSelect = `SELECT id, source, external_id, object_type, project_id, issue_id, comment_id, link_id, label, source_updated_at, imported_at FROM import_mappings`
+const importMappingSelect = `SELECT id, source, external_id, object_type, status_only, project_id, issue_id, comment_id, link_id, label, source_updated_at, imported_at FROM import_mappings`
 
 type queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
@@ -249,7 +249,7 @@ func scanImportMapping(r rowScanner) (db.ImportMapping, error) {
 	var issueID, commentID, linkID sql.NullInt64
 	var label sql.NullString
 	var sourceUpdated sql.NullTime
-	err := r.Scan(&m.ID, &m.Source, &m.ExternalID, &m.ObjectType, &m.ProjectID,
+	err := r.Scan(&m.ID, &m.Source, &m.ExternalID, &m.ObjectType, &m.StatusOnly, &m.ProjectID,
 		&issueID, &commentID, &linkID, &label, &sourceUpdated, &m.ImportedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return db.ImportMapping{}, db.ErrNotFound
