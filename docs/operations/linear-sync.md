@@ -1,7 +1,7 @@
 ---
 title: Linear sync
 description: "Mirror one Linear team or project into Kata and optionally synchronize completion and reopen."
-last_edited: 2026-11-30
+last_edited: 2026-12-01
 ---
 
 # Linear sync
@@ -11,8 +11,8 @@ can narrow that team to a single Linear project. If you want to close or reopen
 those Linear issues from Kata, enable two-way status sync. The Kata daemon makes
 all API calls to Linear.
 
-A Kata project can have one Linear binding alongside bindings for other
-providers.
+A Kata project can sync Linear alongside other providers, and can sync more
+than one Linear source; [add another source](../reference/cli.md#several-sources-of-one-provider) with `--add-source`.
 
 ## Configure the daemon
 
