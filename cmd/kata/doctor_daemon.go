@@ -26,6 +26,8 @@ func (s *doctorState) daemonChecks(ctx context.Context) {
 	})
 	var health *generated.HealthResponse
 	var healthOK bool
+	var projectID int64
+	var projectResolved bool
 	s.add("daemon.health", "daemon", func() diagnostics.Check {
 		if apiClient == nil {
 			return skippedDoctorCheck("Daemon connection could not be verified")
@@ -65,6 +67,8 @@ func (s *doctorState) daemonChecks(ctx context.Context) {
 		}
 		for _, p := range catalog.JSON200.Projects {
 			if p.Name == s.project && p.DeletedAt == nil {
+				projectID = p.ID
+				projectResolved = true
 				return diagnostics.Check{Status: diagnostics.StatusOK, Summary: "Effective project name exists on the selected daemon"}
 			}
 		}
@@ -89,7 +93,11 @@ func (s *doctorState) daemonChecks(ctx context.Context) {
 		if !healthOK {
 			return skippedDoctorCheck("Daemon health is unavailable")
 		}
-		return doctorFederation(health.FederationConfig)
+		declarative := doctorFederation(health.FederationConfig)
+		if apiClient == nil || s.project == "" || !projectResolved {
+			return declarative
+		}
+		return doctorFederationStatus(ctx, apiClient, health, projectID, declarative)
 	})
 	s.hookChecks(ctx, apiClient)
 }
@@ -303,4 +311,40 @@ func doctorFederation(h *generated.FederationConfigHealth) diagnostics.Check {
 		return diagnostics.Check{Status: diagnostics.StatusWarn, Summary: "Declarative federation mappings are pending, conflicted or report an error", Details: []string{fmt.Sprintf("configured: %d; reconciled: %d; pending: %d; conflicted: %d", h.Configured, h.Reconciled, h.Pending, h.Conflicted)}, Fix: "Inspect federation configuration and kata daemon logs on the daemon host; verify mapping and credential origins."}
 	}
 	return diagnostics.Check{Status: diagnostics.StatusOK, Summary: "Declarative federation mappings report convergence; replication and hub connectivity are not probed"}
+}
+
+func doctorFederationStatus(ctx context.Context, apiClient *kataapi.Client, health *generated.HealthResponse, projectID int64, fallback diagnostics.Check) diagnostics.Check {
+	response, err := apiClient.GetProjectFederationStatusWithResponse(ctx, &generated.GetProjectFederationStatusRequestOptions{
+		PathParams: &generated.GetProjectFederationStatusPath{ProjectID: projectID},
+	})
+	if err != nil || response == nil || response.JSON200 == nil {
+		if response != nil && (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusForbidden) {
+			fallback.Details = append(fallback.Details, daemonAPITooOldMessage("project federation status", apiVersionFederationProjectLookup, reportedAPIVersion(health)))
+		}
+		return fallback
+	}
+	if len(response.JSON200.Statuses) == 0 {
+		return diagnostics.Check{Status: diagnostics.StatusInfo, Summary: "Selected daemon reports no federation status for the effective project"}
+	}
+	status := response.JSON200.Statuses[0]
+	var details []string
+	if status.PendingPushCount > 0 {
+		details = append(details, fmt.Sprintf("pending pushes: %d", status.PendingPushCount))
+		if status.PendingPushHighWaterEventID > 0 {
+			details = append(details, fmt.Sprintf("high-water event: %d", status.PendingPushHighWaterEventID))
+		}
+	}
+	if status.ActiveQuarantineCount > 0 {
+		details = append(details, fmt.Sprintf("active quarantines: %d", status.ActiveQuarantineCount))
+	}
+	if status.HasSyncError != nil && *status.HasSyncError {
+		details = append(details, "a federation sync error is recorded")
+	}
+	if status.LastError != nil && strings.TrimSpace(*status.LastError) != "" {
+		details = append(details, "the latest federation sync reported an error")
+	}
+	if len(details) > 0 {
+		return diagnostics.Check{Status: diagnostics.StatusWarn, Summary: "Federation push or sync is stalled", Details: details, Fix: "Run kata federation status --project to inspect the queue, then inspect daemon logs and resolve the hub or quarantine error."}
+	}
+	return diagnostics.Check{Status: diagnostics.StatusOK, Summary: "Federation status reports no pending pushes, quarantines or sync errors"}
 }

@@ -135,6 +135,22 @@ func TestDoctorDaemonAndProjectChecks(t *testing.T) {
 	}
 }
 
+func TestDoctorWarnsWhenFederationPushIsStalled(t *testing.T) {
+	_, workspace := doctorTestEnv(t)
+	flags = globalFlags{Workspace: workspace, Project: "example-project"}
+	ctx := doctorServerContext(t, map[string]string{
+		"/api/v1/projects/1/federation/status": `{"statuses":[{"project_id":1,"project_name":"example-project","project_uid":"01HZZZZZZZZZZZZZZZZZZZZZ02","role":"spoke","enabled":true,"push_enabled":true,"active_quarantines":[],"recent_violations":[],"pending_push_count":3,"pending_push_high_water_event_id":42,"has_sync_error":true,"last_error":"hub unavailable"}]}`,
+	}, nil)
+
+	report := collectDoctor(ctx)
+	finding := doctorFinding(t, report, "daemon.federation")
+	require.EqualValues(t, "warn", finding.Status)
+	require.Contains(t, finding.Summary, "Federation push")
+	require.Contains(t, finding.Details, "pending pushes: 3")
+	require.Contains(t, finding.Details, "high-water event: 42")
+	require.NotContains(t, fmt.Sprintf("%+v", finding), "hub unavailable")
+}
+
 func TestDoctorWarnsWhenScopedCatalogCannotConfirmProject(t *testing.T) {
 	_, workspace := doctorTestEnv(t)
 	server := doctorTestServer(t, map[string]string{
