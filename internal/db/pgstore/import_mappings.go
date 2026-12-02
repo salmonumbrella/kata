@@ -351,6 +351,6 @@ func (s *Store) LinkIssueStatusMapping(ctx context.Context, p db.LinkIssueStatus
 	return out, err
 }
 func (s *Store) UnlinkIssueStatusMapping(ctx context.Context, projectID, issueID, bindingID int64) error {
-	_, err := s.ExecContext(ctx, `DELETE FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND object_type='issue' AND status_only=1`, projectID, issueID)
+	_, err := s.ExecContext(ctx, `DELETE FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND source=(SELECT source_key FROM issue_sync_bindings WHERE id=$3 AND project_id=$1) AND object_type='issue' AND status_only=1`, projectID, issueID, bindingID)
 	return err
 }
