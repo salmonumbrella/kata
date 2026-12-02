@@ -319,7 +319,10 @@ func doctorFederationStatus(ctx context.Context, apiClient *kataapi.Client, heal
 	})
 	if err != nil || response == nil || response.JSON200 == nil {
 		if response != nil && (response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusForbidden) {
-			fallback.Details = append(fallback.Details, daemonAPITooOldMessage("project federation status", apiVersionFederationProjectLookup, reportedAPIVersion(health)))
+			current, _ := apiVersionAtLeast(reportedAPIVersion(health), apiVersionFederationProjectLookup)
+			if !current {
+				fallback.Details = append(fallback.Details, daemonAPITooOldMessage("project federation status", apiVersionFederationProjectLookup, reportedAPIVersion(health)))
+			}
 		}
 		return fallback
 	}
