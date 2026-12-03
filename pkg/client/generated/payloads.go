@@ -88,6 +88,10 @@ type DisableIssueSyncBody = DisableIssueSyncRequestBody
 
 type EnableIssueSyncBody = EnableIssueSyncRequestBody
 
+type LinkIssueStatusBody = LinkIssueStatusRequestBody
+
+type UnlinkIssueStatusBody = UnlinkIssueStatusRequestBody
+
 type RunIssueSyncOnceBody = RunIssueSyncOnceRequestBody
 
 type CreateIssueBody = CreateIssueRequestBody

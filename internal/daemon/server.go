@@ -123,16 +123,18 @@ type ServerConfig struct {
 	TwentySyncConfig         config.TwentySyncConfig
 	TwentySyncFetcher        twentysync.Fetcher
 	TwentySyncProgress       *issuesync.ProgressTracker
-	TwentySyncWake           func()
-	TodoistSyncConfig        config.TodoistSyncConfig
-	TodoistSyncFetcher       todoistsync.Fetcher
-	TodoistSyncProgress      *issuesync.ProgressTracker
-	TodoistSyncWake          func()
-	Hooks                    hooks.Sink
-	ExternalRootRegistry     *rootbridge.Registry
-	ExternalRootService      *rootbridge.Service
-	ExternalRootReconciler   *rootbridge.Reconciler
-	ExternalRootWake         func(int64)
+	// StatusLinkResolver verifies an existing remote object for a status-only link.
+	StatusLinkResolver     func(context.Context, db.IssueSyncBinding, db.IssueStatusMapping, string) (issuesync.StatusLinkResolution, error)
+	TwentySyncWake         func()
+	TodoistSyncConfig      config.TodoistSyncConfig
+	TodoistSyncFetcher     todoistsync.Fetcher
+	TodoistSyncProgress    *issuesync.ProgressTracker
+	TodoistSyncWake        func()
+	Hooks                  hooks.Sink
+	ExternalRootRegistry   *rootbridge.Registry
+	ExternalRootService    *rootbridge.Service
+	ExternalRootReconciler *rootbridge.Reconciler
+	ExternalRootWake       func(int64)
 	// CloseThrottle controls whether the opt-in sibling-burst and repeated-
 	// message guards run on close. Zero-value means "guards off".
 	CloseThrottle CloseThrottlePolicy

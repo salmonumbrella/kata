@@ -353,6 +353,14 @@ type EnableIssueSyncQuery struct {
 	AddSource *bool `json:"add_source,omitempty"`
 }
 
+type LinkIssueStatusQuery struct {
+	SourceKey *string `json:"source_key,omitempty"`
+}
+
+type UnlinkIssueStatusQuery struct {
+	SourceKey *string `json:"source_key,omitempty"`
+}
+
 type RunIssueSyncOnceQuery struct {
 	// SourceKey Select one source of this provider by its binding.source_key, exactly as returned. Required when the project has more than one source of the provider.
 	SourceKey *string `json:"source_key,omitempty"`

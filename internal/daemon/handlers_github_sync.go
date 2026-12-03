@@ -236,6 +236,60 @@ func registerIssueSyncHandlers(humaAPI huma.API, cfg ServerConfig) {
 			Import:        result.Import,
 		}}, nil
 	})
+	huma.Register(humaAPI, huma.Operation{OperationID: "linkIssueStatus", Method: http.MethodPost, Path: "/api/v1/projects/{project_id}/issue-sync/{provider}/issues/{ref}/link"}, func(ctx context.Context, in *api.LinkIssueStatusRequest) (*api.LinkIssueStatusResponse, error) {
+		if err := ensureAttributedWriteAllowed(ctx); err != nil {
+			return nil, err
+		}
+		provider, err := validateIssueSyncProvider(in.Provider)
+		if err != nil {
+			return nil, err
+		}
+		issue, err := activeIssueByRef(ctx, cfg.DB, in.ProjectID, in.Ref, db.IncludeDeletedNo)
+		if err != nil {
+			return nil, err
+		}
+		binding, err := resolveIssueSyncBinding(ctx, cfg.DB, in.ProjectID, provider, in.SourceKey)
+		if err != nil {
+			return nil, issueSyncStorageError(err, provider)
+		}
+		if cfg.StatusLinkResolver == nil {
+			return nil, api.NewError(http.StatusNotImplemented, "issue_sync_link_unavailable", "status linking is unavailable for this provider", "", nil)
+		}
+		resolved, err := cfg.StatusLinkResolver(ctx, binding, db.IssueStatusMapping{Mapping: db.ImportMapping{ProjectID: in.ProjectID, IssueID: &issue.ID, Source: binding.SourceKey, ExternalID: in.Body.RemoteID}}, in.Body.RemoteID)
+		if err != nil {
+			return nil, api.NewError(http.StatusBadGateway, "issue_sync_remote_unavailable", err.Error(), "", nil)
+		}
+		var locator *string
+		if resolved.Locator != "" {
+			locator = &resolved.Locator
+		}
+		mapping, err := cfg.DB.LinkIssueStatusMapping(ctx, db.LinkIssueStatusMappingParams{ProjectID: in.ProjectID, IssueID: issue.ID, BindingID: binding.ID, Source: resolved.SourceKey, ExternalID: resolved.ExternalID, RemoteLocator: locator, ObservedStatus: resolved.Status, ObservedAt: resolved.ObservedAt})
+		if err != nil {
+			return nil, issueSyncStorageError(err, provider)
+		}
+		return &api.LinkIssueStatusResponse{Mapping: api.ImportMappingStatusOut{ID: mapping.ID, Source: mapping.Source, ExternalID: mapping.ExternalID, Status: resolved.Status, Locator: resolved.Locator}}, nil
+	})
+	huma.Register(humaAPI, huma.Operation{OperationID: "unlinkIssueStatus", Method: http.MethodPost, Path: "/api/v1/projects/{project_id}/issue-sync/{provider}/issues/{ref}/unlink"}, func(ctx context.Context, in *api.UnlinkIssueStatusRequest) (*api.LinkIssueStatusResponse, error) {
+		if err := ensureAttributedWriteAllowed(ctx); err != nil {
+			return nil, err
+		}
+		provider, err := validateIssueSyncProvider(in.Provider)
+		if err != nil {
+			return nil, err
+		}
+		issue, err := activeIssueByRef(ctx, cfg.DB, in.ProjectID, in.Ref, db.IncludeDeletedNo)
+		if err != nil {
+			return nil, err
+		}
+		binding, err := resolveIssueSyncBinding(ctx, cfg.DB, in.ProjectID, provider, in.SourceKey)
+		if err != nil {
+			return nil, issueSyncStorageError(err, provider)
+		}
+		if err := cfg.DB.UnlinkIssueStatusMapping(ctx, in.ProjectID, issue.ID, binding.ID); err != nil {
+			return nil, issueSyncStorageError(err, provider)
+		}
+		return &api.LinkIssueStatusResponse{}, nil
+	})
 }
 
 func validateIssueSyncProvider(provider string) (string, error) {

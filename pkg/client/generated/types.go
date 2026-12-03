@@ -3715,6 +3715,18 @@ func (i ImportLinkInput) Validate() error {
 	return errors
 }
 
+type ImportMappingStatusOut struct {
+	ExternalID string  `json:"external_id" validate:"required"`
+	ID         int64   `json:"id"`
+	Locator    *string `json:"locator,omitempty"`
+	Source     string  `json:"source" validate:"required"`
+	Status     string  `json:"status" validate:"required"`
+}
+
+func (i ImportMappingStatusOut) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(i))
+}
+
 type ImportRequestBody struct {
 	Actor  string             `json:"actor" validate:"required"`
 	Items  []ImportIssueInput `json:"items" validate:"required"`
@@ -4466,6 +4478,14 @@ func (l LinkChanges) Validate() error {
 		return nil
 	}
 	return errors
+}
+
+type LinkIssueStatusRequestBody struct {
+	RemoteID string `json:"remote_id" validate:"required"`
+}
+
+func (l LinkIssueStatusRequestBody) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(l))
 }
 
 type LinkOut struct {
@@ -8314,6 +8334,8 @@ type UnassignRequestBody struct {
 	Actor         *string `json:"actor,omitempty"`
 	ExpectedOwner *string `json:"expected_owner,omitempty"`
 }
+
+type UnlinkIssueStatusRequestBody = map[string]any
 
 type UpdateLabelsRequestBody struct {
 	Actor *string `json:"actor,omitempty"`
