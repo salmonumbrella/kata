@@ -4488,6 +4488,23 @@ func (l LinkIssueStatusRequestBody) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(l))
 }
 
+type LinkIssueStatusResponseBody struct {
+	Mapping ImportMappingStatusOut `json:"mapping"`
+}
+
+func (l LinkIssueStatusResponseBody) Validate() error {
+	var errors runtime.ValidationErrors
+	if v, ok := any(l.Mapping).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Mapping", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type LinkOut struct {
 	Author    string    `json:"author" validate:"required"`
 	CreatedAt time.Time `json:"created_at" validate:"required"`

@@ -168,6 +168,7 @@ import type {
   LinkIssueStatusParams,
   LinkIssueStatusPathParameters,
   LinkIssueStatusRequestBody,
+  LinkIssueStatusResponseBody,
   ListAllIssuesParams,
   ListAllIssuesResponseBody,
   ListConnectorFieldsPathParameters,
@@ -4668,17 +4669,17 @@ export const enableIssueSync = async (
   )
 }
 
-export type linkIssueStatusResponse204 = {
-  data: void
-  status: 204
+export type linkIssueStatusResponse200 = {
+  data: LinkIssueStatusResponseBody
+  status: 200
 }
 
 export type linkIssueStatusResponseDefault = {
   data: ErrorEnvelope
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type linkIssueStatusResponseSuccess = linkIssueStatusResponse204 & {
+export type linkIssueStatusResponseSuccess = linkIssueStatusResponse200 & {
   headers: Headers
 }
 export type linkIssueStatusResponseError = linkIssueStatusResponseDefault & {
@@ -4731,17 +4732,17 @@ export const linkIssueStatus = async (
   )
 }
 
-export type unlinkIssueStatusResponse204 = {
-  data: void
-  status: 204
+export type unlinkIssueStatusResponse200 = {
+  data: LinkIssueStatusResponseBody
+  status: 200
 }
 
 export type unlinkIssueStatusResponseDefault = {
   data: ErrorEnvelope
-  status: Exclude<HTTPStatusCodes, 204>
+  status: Exclude<HTTPStatusCodes, 200>
 }
 
-export type unlinkIssueStatusResponseSuccess = unlinkIssueStatusResponse204 & {
+export type unlinkIssueStatusResponseSuccess = unlinkIssueStatusResponse200 & {
   headers: Headers
 }
 export type unlinkIssueStatusResponseError = unlinkIssueStatusResponseDefault & {

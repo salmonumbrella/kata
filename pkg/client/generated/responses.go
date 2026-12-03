@@ -387,7 +387,11 @@ type EnableIssueSyncResponse = IssueSyncBody
 
 type EnableIssueSyncErrorResponse = ErrorEnvelope
 
+type LinkIssueStatusResponse = LinkIssueStatusResponseBody
+
 type LinkIssueStatusErrorResponse = ErrorEnvelope
+
+type UnlinkIssueStatusResponse = LinkIssueStatusResponseBody
 
 type UnlinkIssueStatusErrorResponse = ErrorEnvelope
 
@@ -1490,27 +1494,19 @@ type EnableIssueSyncResp struct {
 	JSONDefault  *EnableIssueSyncErrorResponse
 }
 
-type LinkIssueStatusResp204Headers struct {
-	Mapping string `header:"Mapping"`
-}
-
 type LinkIssueStatusResp struct {
 	HTTPResponse *http.Response
 	Body         []byte
 	StatusCode   int
-	Headers204   *LinkIssueStatusResp204Headers
+	JSON200      *LinkIssueStatusResponse
 	JSONDefault  *LinkIssueStatusErrorResponse
-}
-
-type UnlinkIssueStatusResp204Headers struct {
-	Mapping string `header:"Mapping"`
 }
 
 type UnlinkIssueStatusResp struct {
 	HTTPResponse *http.Response
 	Body         []byte
 	StatusCode   int
-	Headers204   *UnlinkIssueStatusResp204Headers
+	JSON200      *UnlinkIssueStatusResponse
 	JSONDefault  *UnlinkIssueStatusErrorResponse
 }
 

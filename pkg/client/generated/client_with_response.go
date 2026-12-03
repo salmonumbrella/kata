@@ -5460,9 +5460,20 @@ func (c *Client) LinkIssueStatusWithResponse(ctx context.Context, options *LinkI
 	}
 
 	switch resp.StatusCode {
-	case 204:
-		out.Headers204 = &LinkIssueStatusResp204Headers{
-			Mapping: resp.Headers.Get("Mapping"),
+	case 200:
+		out.JSON200 = new(LinkIssueStatusResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON200); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "LinkIssueStatusResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
 		}
 		return out, nil
 	default:
@@ -5505,9 +5516,20 @@ func (c *Client) UnlinkIssueStatusWithResponse(ctx context.Context, options *Unl
 	}
 
 	switch resp.StatusCode {
-	case 204:
-		out.Headers204 = &UnlinkIssueStatusResp204Headers{
-			Mapping: resp.Headers.Get("Mapping"),
+	case 200:
+		out.JSON200 = new(UnlinkIssueStatusResponse)
+		bodyBytes := resp.Content
+		if len(bodyBytes) > 0 {
+			if err := json.Unmarshal(bodyBytes, out.JSON200); err != nil {
+				return out, &runtime.ResponseDecodeError{
+					StatusCode:    resp.StatusCode,
+					ContentType:   resp.Headers.Get("Content-Type"),
+					ContentLength: len(bodyBytes),
+					TargetType:    "UnlinkIssueStatusResponse",
+					Body:          bodyBytes,
+					Err:           err,
+				}
+			}
 		}
 		return out, nil
 	default:

@@ -78,6 +78,7 @@ func buildHostAccessRules() map[string]hostAccessRule {
 	registerHostAccessRules(rules, hostAccessRule{NoProjectData: true},
 		"ping", "health", "probeDocbank", "instance", "captureTelemetryEvent", "doctor",
 		"mcpEventsList", "mcpEventsUnsubscribe", "mcpEventSubscriptions")
+	registerHostAccessRules(rules, hostAccessRule{}, "linkIssueStatus", "unlinkIssueStatus")
 	return rules
 }
 

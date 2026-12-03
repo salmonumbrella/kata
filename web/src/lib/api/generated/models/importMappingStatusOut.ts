@@ -8,4 +8,5 @@ export interface ImportMappingStatusOut {
   locator?: string
   source: string
   status: string
+  [key: string]: unknown
 }

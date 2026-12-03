@@ -179,6 +179,9 @@ type UnlinkIssueStatusRequest struct {
 	Body      struct{}
 }
 type LinkIssueStatusResponse struct {
+	Body LinkIssueStatusResponseBody
+}
+type LinkIssueStatusResponseBody struct {
 	Mapping ImportMappingStatusOut `json:"mapping"`
 }
 type ImportMappingStatusOut struct {

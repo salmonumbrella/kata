@@ -236,7 +236,7 @@ func registerIssueSyncHandlers(humaAPI huma.API, cfg ServerConfig) {
 			Import:        result.Import,
 		}}, nil
 	})
-	huma.Register(humaAPI, huma.Operation{OperationID: "linkIssueStatus", Method: http.MethodPost, Path: "/api/v1/projects/{project_id}/issue-sync/{provider}/issues/{ref}/link"}, func(ctx context.Context, in *api.LinkIssueStatusRequest) (*api.LinkIssueStatusResponse, error) {
+	huma.Register(humaAPI, huma.Operation{OperationID: "linkIssueStatus", Method: http.MethodPost, DefaultStatus: http.StatusOK, Path: "/api/v1/projects/{project_id}/issue-sync/{provider}/issues/{ref}/link"}, func(ctx context.Context, in *api.LinkIssueStatusRequest) (*api.LinkIssueStatusResponse, error) {
 		if err := ensureAttributedWriteAllowed(ctx); err != nil {
 			return nil, err
 		}
@@ -267,9 +267,9 @@ func registerIssueSyncHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if err != nil {
 			return nil, issueSyncStorageError(err, provider)
 		}
-		return &api.LinkIssueStatusResponse{Mapping: api.ImportMappingStatusOut{ID: mapping.ID, Source: mapping.Source, ExternalID: mapping.ExternalID, Status: resolved.Status, Locator: resolved.Locator}}, nil
+		return &api.LinkIssueStatusResponse{Body: api.LinkIssueStatusResponseBody{Mapping: api.ImportMappingStatusOut{ID: mapping.ID, Source: mapping.Source, ExternalID: mapping.ExternalID, Status: resolved.Status, Locator: resolved.Locator}}}, nil
 	})
-	huma.Register(humaAPI, huma.Operation{OperationID: "unlinkIssueStatus", Method: http.MethodPost, Path: "/api/v1/projects/{project_id}/issue-sync/{provider}/issues/{ref}/unlink"}, func(ctx context.Context, in *api.UnlinkIssueStatusRequest) (*api.LinkIssueStatusResponse, error) {
+	huma.Register(humaAPI, huma.Operation{OperationID: "unlinkIssueStatus", Method: http.MethodPost, DefaultStatus: http.StatusOK, Path: "/api/v1/projects/{project_id}/issue-sync/{provider}/issues/{ref}/unlink"}, func(ctx context.Context, in *api.UnlinkIssueStatusRequest) (*api.LinkIssueStatusResponse, error) {
 		if err := ensureAttributedWriteAllowed(ctx); err != nil {
 			return nil, err
 		}
@@ -288,7 +288,7 @@ func registerIssueSyncHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if err := cfg.DB.UnlinkIssueStatusMapping(ctx, in.ProjectID, issue.ID, binding.ID); err != nil {
 			return nil, issueSyncStorageError(err, provider)
 		}
-		return &api.LinkIssueStatusResponse{}, nil
+		return &api.LinkIssueStatusResponse{Body: api.LinkIssueStatusResponseBody{}}, nil
 	})
 }
 

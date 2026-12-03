@@ -3478,7 +3478,6 @@ components:
         - target_external_id
       type: object
     ImportMappingStatusOut:
-      additionalProperties: false
       properties:
         external_id:
           type: string
@@ -4269,6 +4268,13 @@ components:
           type: string
       required:
         - remote_id
+      type: object
+    LinkIssueStatusResponseBody:
+      properties:
+        mapping:
+          $ref: "#/components/schemas/ImportMappingStatusOut"
+      required:
+        - mapping
       type: object
     LinkOut:
       properties:
@@ -10987,12 +10993,12 @@ paths:
               $ref: "#/components/schemas/LinkIssueStatusRequestBody"
         required: true
       responses:
-        "204":
-          description: No Content
-          headers:
-            Mapping:
+        "200":
+          content:
+            application/json:
               schema:
-                $ref: "#/components/schemas/ImportMappingStatusOut"
+                $ref: "#/components/schemas/LinkIssueStatusResponseBody"
+          description: OK
         default:
           content:
             application/json:
@@ -11031,12 +11037,12 @@ paths:
               $ref: "#/components/schemas/UnlinkIssueStatusRequestBody"
         required: true
       responses:
-        "204":
-          description: No Content
-          headers:
-            Mapping:
+        "200":
+          content:
+            application/json:
               schema:
-                $ref: "#/components/schemas/ImportMappingStatusOut"
+                $ref: "#/components/schemas/LinkIssueStatusResponseBody"
+          description: OK
         default:
           content:
             application/json:
