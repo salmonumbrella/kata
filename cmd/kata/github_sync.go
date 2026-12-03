@@ -95,7 +95,7 @@ func newGitHubSyncCmd() *cobra.Command {
 		newGitHubSyncEnableCmd(),
 		newIssueSyncDisableCmd("github"),
 		newIssueSyncStatusCmd("github"),
-		newIssueSyncOnceCmd("github"),
+		newIssueSyncOnceCmd("github"), newIssueSyncLinkCmd("github"), newIssueSyncUnlinkCmd("github"),
 	)
 	return cmd
 }

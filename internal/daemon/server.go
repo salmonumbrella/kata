@@ -363,6 +363,9 @@ func NewServer(cfg ServerConfig) *Server {
 	if cfg.GitHubSyncProgress == nil {
 		cfg.GitHubSyncProgress = githubsync.NewProgressTracker()
 	}
+	if cfg.GitHubSyncFetcher == nil {
+		cfg.GitHubSyncFetcher = githubSyncFetcher(cfg)
+	}
 	if cfg.Broadcaster == nil {
 		cfg.Broadcaster = NewEventBroadcaster()
 	}
@@ -376,6 +379,9 @@ func NewServer(cfg ServerConfig) *Server {
 	cfg.WebDaemons = append([]config.CatalogDaemonConfig(nil), cfg.WebDaemons...)
 	if cfg.UIStore == nil {
 		cfg.UIStore, _ = cfg.DB.(db.UIStore)
+	}
+	if cfg.StatusLinkResolver == nil {
+		cfg.StatusLinkResolver = defaultStatusLinkResolver(cfg)
 	}
 
 	mux := http.NewServeMux()

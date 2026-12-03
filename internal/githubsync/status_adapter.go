@@ -3,6 +3,7 @@ package githubsync
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -35,6 +36,46 @@ type githubStatusRun struct {
 	config     Config
 	locators   StatusLocatorSession
 	prefetched map[string]StatusResult
+}
+
+// ResolveStatusLink verifies one existing GitHub issue without entering the
+// content importer. GitHub's canonical external identity is numeric issue ID,
+// so a bounded locator page resolves the REST issue number used by status API.
+func ResolveStatusLink(ctx context.Context, fetcher Fetcher, binding db.IssueSyncBinding, externalID string) (issuesync.StatusLinkResolution, error) {
+	config, err := DecodeConfig(binding.Config)
+	if err != nil {
+		return issuesync.StatusLinkResolution{}, err
+	}
+	if binding.Provider != "github" {
+		return issuesync.StatusLinkResolution{}, fmt.Errorf("github status requires a GitHub binding")
+	}
+	session, err := (&adapter{config: RunnerConfig{Fetcher: fetcher}}).fetcherForBinding(ctx, config.Binding())
+	if err != nil {
+		return issuesync.StatusLinkResolution{}, err
+	}
+	status, ok := session.(StatusSession)
+	if !ok {
+		return issuesync.StatusLinkResolution{}, fmt.Errorf("GitHub session does not support status synchronization")
+	}
+	locatorSession, ok := session.(StatusLocatorSession)
+	if !ok {
+		return issuesync.StatusLinkResolution{}, fmt.Errorf("GitHub session does not support issue lookup")
+	}
+	for page := 1; page > 0; {
+		rows, next, err := locatorSession.StatusLocators(ctx, config, page)
+		if err != nil {
+			return issuesync.StatusLinkResolution{}, err
+		}
+		for _, row := range rows {
+			if row.ExternalID != externalID && !slices.Contains(row.LegacyExternalIDs, externalID) {
+				continue
+			}
+			mapping := db.IssueStatusMapping{Mapping: db.ImportMapping{ExternalID: externalID}, State: db.IssueStatusState{RemoteLocator: strconv.Itoa(row.Number)}}
+			return issuesync.ResolveExistingStatus(ctx, &githubStatusRun{session: status, config: config}, mapping, binding.SourceKey, externalID)
+		}
+		page = next
+	}
+	return issuesync.StatusLinkResolution{}, fmt.Errorf("GitHub issue %q was not found", externalID)
 }
 
 func statusMappingNumber(m db.IssueStatusMapping) (int, error) {
