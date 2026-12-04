@@ -100,7 +100,7 @@ func federationHistoryActionCmd(action, method string) *cobra.Command {
 		if err != nil {
 			return err
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		body, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode >= 300 {
 			return apiErrFromBody(resp.StatusCode, body)

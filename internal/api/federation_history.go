@@ -1,6 +1,6 @@
 package api
 
-// FederationAuditHistoryRecoverRequest starts or resumes a local issue-history
+// ProjectFederationHistoryRequest starts or resumes a local issue-history
 // audit transfer. The transfer is deliberately scoped to one issue.
 type ProjectFederationHistoryRequest struct {
 	ProjectID       int64  `path:"project_id"`
@@ -9,18 +9,21 @@ type ProjectFederationHistoryRequest struct {
 	Limit           int    `query:"limit,omitempty"`
 }
 
+// FederationAuditHistoryResponse returns a retained history page.
 type FederationAuditHistoryResponse struct {
 	Body struct {
 		Transfer FederationAuditHistoryTransfer `json:"transfer"`
 		Events   []FederationAuditHistoryEvent  `json:"events"`
-	} `json:"body"`
+	}
 }
 
+// FederationAuditHistoryClearRequest confirms a local history deletion.
 type FederationAuditHistoryClearRequest struct {
 	ProjectFederationHistoryRequest
 	Confirm string `header:"X-Kata-Confirm"`
 }
 
+// FederationAuditHistoryEvent is one retained hub event envelope.
 type FederationAuditHistoryEvent struct {
 	ProjectUID  string `json:"project_uid"`
 	IssueUID    string `json:"issue_uid"`
@@ -30,6 +33,7 @@ type FederationAuditHistoryEvent struct {
 	Envelope    []byte `json:"envelope"`
 }
 
+// FederationAuditHistoryTransfer reports the local transfer checkpoint.
 type FederationAuditHistoryTransfer struct {
 	TransferID                 int64                         `json:"transfer_id"`
 	ProjectUID                 string                        `json:"project_uid"`
@@ -42,6 +46,7 @@ type FederationAuditHistoryTransfer struct {
 	Events                     []FederationAuditHistoryEvent `json:"events,omitempty"`
 }
 
+// FederationAuditHistoryClearResponse reports deleted event rows.
 type FederationAuditHistoryClearResponse struct {
 	Cleared int64 `json:"cleared"`
 }
