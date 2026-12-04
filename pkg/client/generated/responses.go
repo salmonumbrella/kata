@@ -403,6 +403,16 @@ type CreateIssueResponse = MutationResponseBody
 
 type CreateIssueErrorResponse = ErrorEnvelope
 
+type ClearIssueFederationHistoryErrorResponse = ErrorEnvelope
+
+type GetIssueFederationHistoryResponse = FederationAuditHistoryResponseBody
+
+type GetIssueFederationHistoryErrorResponse = ErrorEnvelope
+
+type FetchIssueFederationHistoryResponse = FederationAuditHistoryResponseBody
+
+type FetchIssueFederationHistoryErrorResponse = ErrorEnvelope
+
 type ShowIssueResponse = ShowIssueResponseBody
 
 type ShowIssueErrorResponse = ErrorEnvelope
@@ -1521,6 +1531,34 @@ type CreateIssueResp struct {
 	JSON200      *CreateIssueResponse
 	Headers200   *CreateIssueResp200Headers
 	JSONDefault  *CreateIssueErrorResponse
+}
+
+type ClearIssueFederationHistoryResp204Headers struct {
+	Cleared string `header:"Cleared"`
+}
+
+type ClearIssueFederationHistoryResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	Headers204   *ClearIssueFederationHistoryResp204Headers
+	JSONDefault  *ClearIssueFederationHistoryErrorResponse
+}
+
+type GetIssueFederationHistoryResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetIssueFederationHistoryResponse
+	JSONDefault  *GetIssueFederationHistoryErrorResponse
+}
+
+type FetchIssueFederationHistoryResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *FetchIssueFederationHistoryResponse
+	JSONDefault  *FetchIssueFederationHistoryErrorResponse
 }
 
 type ShowIssueResp struct {

@@ -2431,6 +2431,80 @@ components:
         - reopen_requests
         - paused
       type: object
+    FederationAuditHistoryEvent:
+      additionalProperties: true
+      properties:
+        content_hash:
+          type: string
+        envelope:
+          contentEncoding: base64
+          type: string
+        event_uid:
+          type: string
+        hub_event_id:
+          format: int64
+          type: integer
+        issue_uid:
+          type: string
+        project_uid:
+          type: string
+      required:
+        - project_uid
+        - issue_uid
+        - event_uid
+        - hub_event_id
+        - content_hash
+        - envelope
+      type: object
+    FederationAuditHistoryResponseBody:
+      additionalProperties: true
+      properties:
+        events:
+          items:
+            $ref: "#/components/schemas/FederationAuditHistoryEvent"
+          type: array
+        transfer:
+          $ref: "#/components/schemas/FederationAuditHistoryTransfer"
+      required:
+        - transfer
+        - events
+      type: object
+    FederationAuditHistoryTransfer:
+      additionalProperties: true
+      properties:
+        acknowledged_through_event_id:
+          format: int64
+          type: integer
+        complete:
+          type: boolean
+        events:
+          items:
+            $ref: "#/components/schemas/FederationAuditHistoryEvent"
+          type: array
+        horizon_event_id:
+          format: int64
+          type: integer
+        hub_reset_after_event_id:
+          format: int64
+          type: integer
+        issue_uid:
+          type: string
+        project_uid:
+          type: string
+        state:
+          type: string
+        transfer_id:
+          format: int64
+          type: integer
+      required:
+        - transfer_id
+        - project_uid
+        - issue_uid
+        - horizon_event_id
+        - acknowledged_through_event_id
+        - complete
+        - state
+      type: object
     FederationBindingOut:
       additionalProperties: true
       properties:
@@ -11275,6 +11349,129 @@ paths:
               schema:
                 description: Canonical project name
                 type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/issues/{issue_uid}/federation/history:
+    delete:
+      operationId: clearIssueFederationHistory
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: issue_uid
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: after_hub_event_id
+          schema:
+            format: int64
+            type: integer
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+        - in: header
+          name: X-Kata-Confirm
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+          headers:
+            Cleared:
+              schema:
+                format: int64
+                type: integer
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+    get:
+      operationId: getIssueFederationHistory
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: issue_uid
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: after_hub_event_id
+          schema:
+            format: int64
+            type: integer
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FederationAuditHistoryResponseBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+    post:
+      operationId: fetchIssueFederationHistory
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: issue_uid
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: after_hub_event_id
+          schema:
+            format: int64
+            type: integer
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            format: int64
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FederationAuditHistoryResponseBody"
+          description: OK
         default:
           content:
             application/json:

@@ -387,6 +387,21 @@ func (l ListIssuesQuery) Validate() error {
 	return errors
 }
 
+type ClearIssueFederationHistoryQuery struct {
+	AfterHubEventID *int64 `json:"after_hub_event_id,omitempty"`
+	Limit           *int64 `json:"limit,omitempty"`
+}
+
+type GetIssueFederationHistoryQuery struct {
+	AfterHubEventID *int64 `json:"after_hub_event_id,omitempty"`
+	Limit           *int64 `json:"limit,omitempty"`
+}
+
+type FetchIssueFederationHistoryQuery struct {
+	AfterHubEventID *int64 `json:"after_hub_event_id,omitempty"`
+	Limit           *int64 `json:"limit,omitempty"`
+}
+
 type ShowIssueQuery struct {
 	Thread         *string             `json:"thread,omitempty"`
 	Inbound        *string             `json:"inbound,omitempty"`

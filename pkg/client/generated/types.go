@@ -2715,6 +2715,83 @@ func (e ExternalRootRunOut) Validate() error {
 	return errors
 }
 
+type FederationAuditHistoryEvent struct {
+	ContentHash string `json:"content_hash" validate:"required"`
+	Envelope    string `json:"envelope" validate:"required"`
+	EventUID    string `json:"event_uid" validate:"required"`
+	HubEventID  int64  `json:"hub_event_id"`
+	IssueUID    string `json:"issue_uid" validate:"required"`
+	ProjectUID  string `json:"project_uid" validate:"required"`
+}
+
+func (f FederationAuditHistoryEvent) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(f))
+}
+
+type FederationAuditHistoryResponseBody struct {
+	Events   []FederationAuditHistoryEvent  `json:"events" validate:"required"`
+	Transfer FederationAuditHistoryTransfer `json:"transfer"`
+}
+
+func (f FederationAuditHistoryResponseBody) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(f.Events, "required"); err != nil {
+		errors = errors.Append("Events", err)
+	}
+	for i, item := range f.Events {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Events[%d]", i), err)
+			}
+		}
+	}
+	if v, ok := any(f.Transfer).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Transfer", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type FederationAuditHistoryTransfer struct {
+	AcknowledgedThroughEventID int64                         `json:"acknowledged_through_event_id"`
+	Complete                   bool                          `json:"complete"`
+	Events                     []FederationAuditHistoryEvent `json:"events,omitempty"`
+	HorizonEventID             int64                         `json:"horizon_event_id"`
+	HubResetAfterEventID       *int64                        `json:"hub_reset_after_event_id,omitempty"`
+	IssueUID                   string                        `json:"issue_uid" validate:"required"`
+	ProjectUID                 string                        `json:"project_uid" validate:"required"`
+	State                      string                        `json:"state" validate:"required"`
+	TransferID                 int64                         `json:"transfer_id"`
+}
+
+func (f FederationAuditHistoryTransfer) Validate() error {
+	var errors runtime.ValidationErrors
+	for i, item := range f.Events {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Events[%d]", i), err)
+			}
+		}
+	}
+	if err := typesValidator.Var(f.IssueUID, "required"); err != nil {
+		errors = errors.Append("IssueUID", err)
+	}
+	if err := typesValidator.Var(f.ProjectUID, "required"); err != nil {
+		errors = errors.Append("ProjectUID", err)
+	}
+	if err := typesValidator.Var(f.State, "required"); err != nil {
+		errors = errors.Append("State", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type FederationBindingOut struct {
 	Actor                *string    `json:"actor,omitempty"`
 	CreatedAt            time.Time  `json:"created_at" validate:"required"`

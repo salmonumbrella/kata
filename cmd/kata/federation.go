@@ -9,7 +9,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -54,8 +56,69 @@ func newFederationCmd() *cobra.Command {
 		federationRootKeyCmd(),
 		federationStatusCmd(),
 		federationQuarantineCmd(),
+		federationHistoryCmd(),
 		newFederationLeaseCmd(),
 	)
+	return cmd
+}
+
+func federationHistoryCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "history", Short: "inspect retained issue federation history"}
+	cmd.AddCommand(federationHistoryActionCmd("fetch", http.MethodPost), federationHistoryActionCmd("show", http.MethodGet), federationHistoryActionCmd("clear", http.MethodDelete))
+	return cmd
+}
+
+func federationHistoryActionCmd(action, method string) *cobra.Command {
+	cmd := &cobra.Command{Use: action + " <issue-uid>", Args: cobra.ExactArgs(1), Short: action + " local federation issue history"}
+	var confirm string
+	if action == "clear" {
+		cmd.Flags().StringVar(&confirm, "confirm", "", "exact confirmation string")
+	}
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		a, err := dialDaemon(cmd.Context())
+		if err != nil {
+			return err
+		}
+		project, err := resolveFederationProject(a, nil, false, "")
+		if err != nil {
+			return err
+		}
+		path := fmt.Sprintf("/api/v1/projects/%d/issues/%s/federation/history", project.ID, url.PathEscape(args[0]))
+		req, err := http.NewRequestWithContext(a.ctx, method, strings.TrimRight(a.baseURL, "/")+path, nil)
+		if err != nil {
+			return err
+		}
+		if action == "clear" {
+			expected := "CLEAR FEDERATION AUDIT HISTORY"
+			confirm, err = resolveConfirm(cmd, confirm, expected, fmt.Sprintf("Type %q to clear this federation history: ", expected))
+			if err != nil {
+				return err
+			}
+			req.Header.Set("X-Kata-Confirm", confirm)
+		}
+		resp, err := a.client.Do(req)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode >= 300 {
+			return apiErrFromBody(resp.StatusCode, body)
+		}
+		if currentOutputMode() == outputJSON {
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), string(body))
+			return err
+		}
+		if currentOutputMode() == outputAgent {
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK federation-history-%s issue_uid=%s project_id=%d\n", action, args[0], project.ID)
+			return err
+		}
+		if flags.Quiet {
+			return nil
+		}
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s federation history for %s\n", action, textsafe.Line(args[0]))
+		return err
+	}
 	return cmd
 }
 

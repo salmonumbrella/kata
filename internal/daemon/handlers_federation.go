@@ -121,6 +121,7 @@ func rejectRelayCredentialOnLegacyEvents(principal federationPrincipal) error {
 }
 
 func registerFederationHandlers(humaAPI huma.API, cfg ServerConfig) {
+	registerFederationHistoryHandlers(humaAPI, cfg)
 	huma.Register(humaAPI, huma.Operation{OperationID: "searchFederationProject", Method: http.MethodGet, Path: "/api/v1/projects/{project_id}/federation/search"}, func(ctx context.Context, in *api.FederationSearchRequest) (*api.FederationSearchResponse, error) {
 		ctx, principal, err := authorizeFederationRequest(ctx, cfg, in.Authorization, in.ProjectID, "pull", federationTransportOperation("searchFederationProject"))
 		if err != nil {
