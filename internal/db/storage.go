@@ -537,6 +537,12 @@ type Storage interface {
 	ReplaceFederationBoundActorWhenSettled(ctx context.Context, projectID int64, originInstanceUID, fromActor, toActor string) (FederationBinding, error)
 	ResetFederatedProjectIfNoPendingPush(ctx context.Context, projectID, replayHorizonEventID, pullCursorEventID int64, originInstanceUID string, pushCursorEventID int64) error
 	IngestFederationEvents(ctx context.Context, p FederationIngestParams) (FederationIngestResult, error)
+	// Federation audit history is local inspection data. It never enters the
+	// events log or changes federation cursors.
+	FederationHistoryTransfer(ctx context.Context, projectUID, issueUID string) (FederationHistoryTransfer, error)
+	PutFederationHistoryPage(ctx context.Context, page FederationHistoryPage) error
+	FederationHistoryEvents(ctx context.Context, projectUID, issueUID string, afterHubEventID int64, limit int) ([]FederationHistoryEvent, error)
+	ClearFederationHistory(ctx context.Context, projectUID, issueUID string) (int64, error)
 }
 
 // ParentLinkReplacementStorage is implemented by native stores that can swap

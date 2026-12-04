@@ -33,6 +33,7 @@ var inPlaceUpgrades = []struct {
 	{53, 54, nil, nil, nil},
 	{54, 55, nil, nil, nil},
 	{55, 56, nil, nil, nil},
+	{56, 57, []string{"federation_history_transfers", "federation_history_events"}, nil, nil},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
