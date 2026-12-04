@@ -617,10 +617,10 @@ func (d *Store) resetFederatedProjectIfNoPendingPush(
 	if err := db.ClearFederatedProjectEvents(ctx, tx, projectID, d.instanceUID, false); err != nil {
 		return fmt.Errorf("clear federated events: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE project_uid = (SELECT uid FROM projects WHERE id = ?)` , projectID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE project_uid = (SELECT uid FROM projects WHERE id = ?)`, projectID); err != nil {
 		return fmt.Errorf("clear federation history events: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_transfers WHERE project_uid = (SELECT uid FROM projects WHERE id = ?)` , projectID); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_transfers WHERE project_uid = (SELECT uid FROM projects WHERE id = ?)`, projectID); err != nil {
 		return fmt.Errorf("clear federation history transfers: %w", err)
 	}
 	if err := clearFederatedProjection(ctx, tx, projectID); err != nil {

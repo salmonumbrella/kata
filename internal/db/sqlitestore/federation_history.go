@@ -9,6 +9,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+// FederationHistoryTransfer reads a local transfer checkpoint.
 func (d *Store) FederationHistoryTransfer(ctx context.Context, projectUID, issueUID string) (db.FederationHistoryTransfer, error) {
 	var out db.FederationHistoryTransfer
 	var started, updated string
@@ -28,6 +29,7 @@ func (d *Store) FederationHistoryTransfer(ctx context.Context, projectUID, issue
 	return out, err
 }
 
+// PutFederationHistoryPage atomically stores a history page and checkpoint.
 func (d *Store) PutFederationHistoryPage(ctx context.Context, page db.FederationHistoryPage) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
@@ -89,6 +91,7 @@ func (d *Store) PutFederationHistoryPage(ctx context.Context, page db.Federation
 	return tx.Commit()
 }
 
+// FederationHistoryEvents reads retained events after a hub cursor.
 func (d *Store) FederationHistoryEvents(ctx context.Context, projectUID, issueUID string, afterHubEventID int64, limit int) ([]db.FederationHistoryEvent, error) {
 	if limit <= 0 || limit > 1000 {
 		return nil, fmt.Errorf("invalid federation history page limit")
@@ -97,7 +100,7 @@ func (d *Store) FederationHistoryEvents(ctx context.Context, projectUID, issueUI
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []db.FederationHistoryEvent
 	for rows.Next() {
 		var e db.FederationHistoryEvent
@@ -111,6 +114,7 @@ func (d *Store) FederationHistoryEvents(ctx context.Context, projectUID, issueUI
 	return out, rows.Err()
 }
 
+// ClearFederationHistory deletes one local issue transfer.
 func (d *Store) ClearFederationHistory(ctx context.Context, projectUID, issueUID string) (int64, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
