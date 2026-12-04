@@ -231,7 +231,7 @@ func doctorDocbank(ctx context.Context, apiClient *kataapi.Client, health *gener
 		}
 		return diagnostics.Check{Status: diagnostics.StatusInfo, Summary: "Selected daemon has no Docbank key source to check: Docbank is not configured, or it uses the Docbank on this machine"}
 	}
-	if h.Credential == "ok" {
+	if h.Credential != nil && *h.Credential == "ok" {
 		return doctorDocbankProbe(ctx, apiClient, health)
 	}
 	var details []string
