@@ -26,6 +26,12 @@ func (s *Store) ResetFederatedProject(
 		if err := clearFederatedProjectTx(ctx, tx, projectID, s.InstanceUID()); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE project_uid = (SELECT uid FROM projects WHERE id = $1)`, projectID); err != nil {
+			return mapSQLError(err, nil)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_transfers WHERE project_uid = (SELECT uid FROM projects WHERE id = $1)`, projectID); err != nil {
+			return mapSQLError(err, nil)
+		}
 		if err := s.restoreRetainedFederationProjection(ctx, tx, projectID); err != nil {
 			return err
 		}
@@ -84,6 +90,12 @@ WHERE project_id=$3`, replayHorizonEventID, pullCursorEventID, projectID); err !
 		}
 		if err := clearFederatedProjectTx(ctx, tx, projectID, s.InstanceUID()); err != nil {
 			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE project_uid = (SELECT uid FROM projects WHERE id = $1)`, projectID); err != nil {
+			return mapSQLError(err, nil)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_transfers WHERE project_uid = (SELECT uid FROM projects WHERE id = $1)`, projectID); err != nil {
+			return mapSQLError(err, nil)
 		}
 		return s.restoreRetainedFederationProjection(ctx, tx, projectID)
 	})
