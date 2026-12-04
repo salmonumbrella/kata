@@ -329,21 +329,35 @@ func doctorFederationStatus(ctx context.Context, apiClient *kataapi.Client, heal
 	if len(response.JSON200.Statuses) == 0 {
 		return diagnostics.Check{Status: diagnostics.StatusInfo, Summary: "Selected daemon reports no federation status for the effective project"}
 	}
-	status := response.JSON200.Statuses[0]
 	var details []string
-	if status.PendingPushCount > 0 {
-		details = append(details, fmt.Sprintf("pending pushes: %d", status.PendingPushCount))
-		if status.PendingPushHighWaterEventID > 0 {
-			details = append(details, fmt.Sprintf("high-water event: %d", status.PendingPushHighWaterEventID))
+	var pendingPushes, activeQuarantines, highWater int64
+	var syncError, lastError bool
+	for _, status := range response.JSON200.Statuses {
+		pendingPushes += status.PendingPushCount
+		activeQuarantines += status.ActiveQuarantineCount
+		if status.PendingPushHighWaterEventID > highWater {
+			highWater = status.PendingPushHighWaterEventID
+		}
+		if status.HasSyncError != nil && *status.HasSyncError {
+			syncError = true
+		}
+		if status.LastError != nil && strings.TrimSpace(*status.LastError) != "" {
+			lastError = true
 		}
 	}
-	if status.ActiveQuarantineCount > 0 {
-		details = append(details, fmt.Sprintf("active quarantines: %d", status.ActiveQuarantineCount))
+	if pendingPushes > 0 {
+		details = append(details, fmt.Sprintf("pending pushes: %d", pendingPushes))
+		if highWater > 0 {
+			details = append(details, fmt.Sprintf("high-water event: %d", highWater))
+		}
 	}
-	if status.HasSyncError != nil && *status.HasSyncError {
+	if activeQuarantines > 0 {
+		details = append(details, fmt.Sprintf("active quarantines: %d", activeQuarantines))
+	}
+	if syncError {
 		details = append(details, "a federation sync error is recorded")
 	}
-	if status.LastError != nil && strings.TrimSpace(*status.LastError) != "" {
+	if lastError {
 		details = append(details, "the latest federation sync reported an error")
 	}
 	if len(details) > 0 {
