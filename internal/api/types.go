@@ -97,12 +97,15 @@ type UISessionResponse struct {
 	TokenAuditRead        bool           `json:"token_audit_read,omitempty,omitzero"`
 }
 
-// DocbankHealth reports whether the daemon can resolve its Docbank API key.
-// It is present only when [docbank] is configured, and it never contacts Docbank.
+// DocbankHealth reports sanitized Docbank configuration and key state.
+// It is present for diagnostic callers even when unconfigured, and it never
+// contacts Docbank.
 type DocbankHealth struct {
+	Configured bool   `json:"configured" doc:"Whether a Docbank integration is configured for this daemon."`
+	State      string `json:"state" enum:"unconfigured,local,remote" doc:"Configured Docbank mode; unconfigured, local runtime, or remote endpoint."`
 	// Not an enum: a generated DocbankHealthCredential would take the Missing/Ok
 	// constant names from EmbeddingsHealthCredential in pkg/client.
-	Credential       string `json:"credential" doc:"Docbank API key state, ok or missing; an advisory warning that does not change health.ok."`
+	Credential       string `json:"credential,omitempty" doc:"Docbank API key state, ok or missing; an advisory warning that does not change health.ok."`
 	CredentialSource string `json:"credential_source,omitempty" doc:"Key source that failed: file:<path> or env:<NAME>; never the key value."`
 	CredentialReason string `json:"credential_reason,omitempty" doc:"Why the key source cannot supply a key."`
 }

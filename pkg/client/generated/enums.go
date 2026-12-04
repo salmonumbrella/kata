@@ -211,6 +211,25 @@ func (c CreateLinkRequestBodyType) Validate() error {
 	}
 }
 
+// DocbankHealthState Configured Docbank mode; unconfigured, local runtime, or remote endpoint.
+type DocbankHealthState string
+
+const (
+	Local        DocbankHealthState = "local"
+	Remote       DocbankHealthState = "remote"
+	Unconfigured DocbankHealthState = "unconfigured"
+)
+
+// Validate checks if the DocbankHealthState value is valid
+func (d DocbankHealthState) Validate() error {
+	switch d {
+	case Local, Remote, Unconfigured:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid DocbankHealthState value, got: %v", d))
+	}
+}
+
 // EmbeddingsHealthCredential Embedding credential state; an advisory warning that does not change health.ok.
 type EmbeddingsHealthCredential string
 

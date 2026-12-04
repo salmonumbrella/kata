@@ -81,9 +81,19 @@ func registerHealthHandlers(humaAPI huma.API, cfg ServerConfig) {
 				}
 			}
 		}
-		if diagnostics && cfg.Docbank != nil {
-			if checked, err := cfg.Docbank.CheckKey(); checked {
-				out.Body.Docbank = docbankHealth(err)
+		if diagnostics {
+			switch {
+			case cfg.Docbank == nil:
+				out.Body.Docbank = &api.DocbankHealth{State: "unconfigured"}
+			default:
+				checked, err := cfg.Docbank.CheckKey()
+				if !checked {
+					out.Body.Docbank = &api.DocbankHealth{Configured: true, State: "local"}
+				} else {
+					out.Body.Docbank = docbankHealth(err)
+					out.Body.Docbank.Configured = true
+					out.Body.Docbank.State = "remote"
+				}
 			}
 		}
 		if diagnostics && cfg.FederationConfigHealth != nil {

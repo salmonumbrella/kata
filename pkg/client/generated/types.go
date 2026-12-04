@@ -2108,18 +2108,33 @@ func (d DocbankDescriptor) Validate() error {
 }
 
 type DocbankHealth struct {
+	// Configured Whether a Docbank integration is configured for this daemon.
+	Configured bool `json:"configured"`
+
 	// Credential Docbank API key state, ok or missing; an advisory warning that does not change health.ok.
-	Credential string `json:"credential" validate:"required"`
+	Credential *string `json:"credential,omitempty"`
 
 	// CredentialReason Why the key source cannot supply a key.
 	CredentialReason *string `json:"credential_reason,omitempty"`
 
 	// CredentialSource Key source that failed: file:<path> or env:<NAME>; never the key value.
 	CredentialSource *string `json:"credential_source,omitempty"`
+
+	// State Configured Docbank mode; unconfigured, local runtime, or remote endpoint.
+	State DocbankHealthState `json:"state" validate:"required"`
 }
 
 func (d DocbankHealth) Validate() error {
-	return runtime.ConvertValidatorError(typesValidator.Struct(d))
+	var errors runtime.ValidationErrors
+	if v, ok := any(d.State).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("State", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type DocbankProbe struct {

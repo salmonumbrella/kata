@@ -1698,6 +1698,9 @@ components:
       type: object
     DocbankHealth:
       properties:
+        configured:
+          description: Whether a Docbank integration is configured for this daemon.
+          type: boolean
         credential:
           description: Docbank API key state, ok or missing; an advisory warning that does not change health.ok.
           type: string
@@ -1707,8 +1710,16 @@ components:
         credential_source:
           description: "Key source that failed: file:<path> or env:<NAME>; never the key value."
           type: string
+        state:
+          description: Configured Docbank mode; unconfigured, local runtime, or remote endpoint.
+          enum:
+            - unconfigured
+            - local
+            - remote
+          type: string
       required:
-        - credential
+        - configured
+        - state
       type: object
     DocbankProbe:
       properties:

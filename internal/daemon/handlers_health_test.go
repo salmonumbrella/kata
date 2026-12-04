@@ -339,7 +339,11 @@ func TestHealthReportsDocbankKeySource(t *testing.T) {
 			getAndUnmarshal(t, ts, "/api/v1/health", http.StatusOK, &body)
 			require.True(t, body.OK, "a Docbank key problem is advisory")
 			require.NotNil(t, body.Docbank)
-			assert.Equal(t, tc.want, *body.Docbank)
+			assert.True(t, body.Docbank.Configured)
+			assert.Equal(t, "remote", body.Docbank.State)
+			assert.Equal(t, tc.want.Credential, body.Docbank.Credential)
+			assert.Equal(t, tc.want.CredentialSource, body.Docbank.CredentialSource)
+			assert.Equal(t, tc.want.CredentialReason, body.Docbank.CredentialReason)
 		})
 	}
 }
@@ -347,9 +351,25 @@ func TestHealthReportsDocbankKeySource(t *testing.T) {
 func TestHealthOmitsDocbankKeyStateForLocalDocbank(t *testing.T) {
 	d := openTestDB(t)
 	ts := startTestServer(t, daemon.ServerConfig{DB: d.db, StartedAt: d.now, Docbank: docbank.NewLocalClient(docbank.Local{})})
-	var body map[string]jsontext.Value
+	var body struct {
+		Docbank *api.DocbankHealth `json:"docbank"`
+	}
 	getAndUnmarshal(t, ts, "/api/v1/health", http.StatusOK, &body)
-	assert.NotContains(t, body, "docbank", "the local Docbank's key comes from its runtime record, not a key source")
+	require.NotNil(t, body.Docbank)
+	assert.True(t, body.Docbank.Configured)
+	assert.Equal(t, "local", body.Docbank.State)
+	assert.Empty(t, body.Docbank.Credential)
+}
+
+func TestHealthReportsUnconfiguredDocbank(t *testing.T) {
+	ts, _ := startDefaultTestServer(t)
+	var body struct {
+		Docbank *api.DocbankHealth `json:"docbank"`
+	}
+	getAndUnmarshal(t, ts, "/api/v1/health", http.StatusOK, &body)
+	require.NotNil(t, body.Docbank)
+	assert.False(t, body.Docbank.Configured)
+	assert.Equal(t, "unconfigured", body.Docbank.State)
 }
 
 func TestHealthSerializesSanitizedEmbeddingRejection(t *testing.T) {
