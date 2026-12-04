@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	jsonv1 "encoding/json"
 	"encoding/json/v2"
 	"errors"
 	"io"
@@ -101,7 +102,7 @@ func registerFederationHistoryHandlers(humaAPI huma.API, cfg ServerConfig) {
 				if event.EventID > maxID {
 					maxID = event.EventID
 				}
-				envelope, _ := json.Marshal(event)
+				envelope, _ := jsonv1.Marshal(event)
 				page.Events = append(page.Events, db.FederationHistoryEvent{ProjectUID: project.UID, IssueUID: issue.UID, EventUID: event.EventUID, HubEventID: event.EventID, ContentHash: event.ContentHash, Envelope: envelope})
 			}
 			page.Transfer.AcknowledgedThroughEventID = maxID
