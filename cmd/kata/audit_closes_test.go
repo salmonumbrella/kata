@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -653,4 +656,40 @@ func TestAuditCloses_FilterByCrossProjectParent(t *testing.T) {
 		assert.NotContains(t, outGhost, `"issue":"`+hubChild2+`"`,
 			"unresolved foreign suffix must not match the audited project's rows")
 	}
+}
+
+func TestVerifyGitCommitEvidence(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	run := func(args ...string) {
+		require.NoError(t, exec.CommandContext(t.Context(), "git", append([]string{"-C", workspace}, args...)...).Run())
+	}
+	run("init", "-q")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "Test")
+	file := filepath.Join(workspace, "file")
+	require.NoError(t, os.WriteFile(file, []byte("one"), 0o600))
+	run("add", "file")
+	run("commit", "-qm", "first")
+	reachable := strings.TrimSpace(string(mustCommand(t, workspace, "rev-parse", "HEAD")))
+	result := verifyGitCommitEvidence(t.Context(), workspace, "HEAD", reachable)
+	assert.Equal(t, "reachable", result.Status)
+	run("checkout", "--orphan", "other")
+	require.NoError(t, os.WriteFile(file, []byte("two"), 0o600))
+	run("add", "file")
+	run("commit", "-qm", "other root")
+	other := strings.TrimSpace(string(mustCommand(t, workspace, "rev-parse", "HEAD")))
+	result = verifyGitCommitEvidence(t.Context(), workspace, other, reachable)
+	assert.Equal(t, "unreachable", result.Status)
+	unknown := verifyGitCommitEvidence(t.Context(), workspace, "HEAD", strings.Repeat("0", 40))
+	assert.Equal(t, "unknown commit", unknown.Status)
+	result = verifyGitCommitEvidence(t.Context(), workspace, "HEAD", "deadbeef")
+	assert.Equal(t, "unknown commit", result.Status)
+}
+
+func mustCommand(t *testing.T, dir string, args ...string) []byte {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).Output()
+	require.NoError(t, err)
+	return out
 }

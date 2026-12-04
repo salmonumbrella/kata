@@ -1893,10 +1893,16 @@ kata events [--after N] [--limit N] [--project-id N | --all]
 kata events --tail [--last-event-id N] [--project-id N | --all]
 kata digest --since 24h [--until ...] [--project-id N | --all] [--actor NAME ...]
 kata audit closes [--actor NAME] [--reason done|wontfix|duplicate|superseded|audit-no-change]
+kata audit closes --verify-git [--base REF]
 ```
 
 `kata digest` groups recent activity by actor. Use `kata audit closes` to review
 close discipline and find lazy or duplicate closes.
+
+Pass `--verify-git` from a checkout to check each close's `commit:` evidence
+against the selected Git base. The default base is `origin/HEAD`, falling back
+to `HEAD`. The command prints only commits that are unknown or unreachable and
+returns exit code 1 when drift is found.
 
 In `--agent` output, pass an `actor_filter` from an audit row to `--actor`.
 Digest rows contain `actor_filters` as a JSON array encoded as an agent field;

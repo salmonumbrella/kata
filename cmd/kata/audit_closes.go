@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"os/exec"
+	"slices"
 	"strings"
 
 	kataclient "go.kenn.io/kata/pkg/client"
@@ -24,6 +27,8 @@ func newAuditClosesCmd() *cobra.Command {
 		parent     string
 		reason     string
 		noEvidence bool
+		verifyGit  bool
+		gitBase    string
 	)
 	cmd := &cobra.Command{
 		Use:   "closes",
@@ -66,6 +71,19 @@ analysis. The text output is a wide table; pass --json for tooling.`,
 				return err
 			}
 			bs := response.Body
+			if verifyGit {
+				drift, err := verifyAuditGit(ctx, apiClient, pid, start, gitBase, bs)
+				if err != nil {
+					return err
+				}
+				if len(drift) > 0 {
+					if err := printAuditDrift(cmd, currentOutputMode(), drift); err != nil {
+						return err
+					}
+					return &cliError{Kind: kindChecksFailed, ExitCode: 1, Message: "audit drift detected"}
+				}
+				return printAuditDrift(cmd, currentOutputMode(), nil)
+			}
 			mode := currentOutputMode()
 			if mode == outputJSON {
 				var buf bytes.Buffer
@@ -92,7 +110,131 @@ analysis. The text output is a wide table; pass --json for tooling.`,
 		"filter by close reason (done|wontfix|duplicate|superseded|audit-no-change)")
 	cmd.Flags().BoolVar(&noEvidence, "no-evidence", false,
 		"only closes flagged no-evidence (zero evidence items, non-wontfix)")
+	cmd.Flags().BoolVar(&verifyGit, "verify-git", false,
+		"verify commit evidence against the repository")
+	cmd.Flags().StringVar(&gitBase, "base", "",
+		"Git base ref for --verify-git (default: origin/HEAD or HEAD)")
 	return cmd
+}
+
+type auditGitDrift struct {
+	Issue    string `json:"issue"`
+	Evidence string `json:"evidence"`
+	Status   string `json:"status"`
+}
+
+type auditCloseEvidencePayload struct {
+	Evidence []struct {
+		Type string `json:"type"`
+		SHA  string `json:"sha"`
+	} `json:"evidence"`
+}
+
+type gitEvidenceResult struct{ Status string }
+
+func verifyGitCommitEvidence(ctx context.Context, workspace, base, sha string) gitEvidenceResult {
+	if err := exec.CommandContext(ctx, "git", "-C", workspace, "cat-file", "-e", sha+"^{commit}").Run(); err != nil {
+		return gitEvidenceResult{Status: "unknown commit"}
+	}
+	if err := exec.CommandContext(ctx, "git", "-C", workspace, "merge-base", "--is-ancestor", sha, base).Run(); err != nil {
+		if exit, ok := err.(*exec.ExitError); ok && exit.ExitCode() == 1 {
+			return gitEvidenceResult{Status: "unreachable"}
+		}
+		return gitEvidenceResult{Status: "unknown base"}
+	}
+	return gitEvidenceResult{Status: "reachable"}
+}
+
+func resolveAuditGitBase(ctx context.Context, workspace, requested string) (string, error) {
+	if requested != "" {
+		return requested, nil
+	}
+	out, err := exec.CommandContext(ctx, "git", "-C", workspace, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD").Output()
+	if err == nil {
+		return strings.TrimSpace(string(out)), nil
+	}
+	return "HEAD", nil
+}
+
+func verifyAuditGit(ctx context.Context, client *kataclient.Client, projectID int64, workspace, requestedBase string, bs []byte) ([]auditGitDrift, error) {
+	base, err := resolveAuditGitBase(ctx, workspace, requestedBase)
+	if err != nil {
+		return nil, err
+	}
+	var response struct {
+		Rows []api.AuditCloseRow `json:"rows"`
+	}
+	if err := json.Unmarshal(bs, &response); err != nil {
+		return nil, err
+	}
+	var drift []auditGitDrift
+	for _, row := range response.Rows {
+		if !slices.Contains(row.EvidenceTypes, "commit") {
+			continue
+		}
+		after := row.EventID - 1
+		if after < 0 {
+			after = 0
+		}
+		limit := int64(100)
+		events, err := client.PollProjectEvents(ctx, &generated.PollProjectEventsRequestOptions{
+			PathParams: &generated.PollProjectEventsPath{ProjectID: projectID},
+			Query:      &generated.PollProjectEventsQuery{AfterID: &after, Limit: &limit},
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, event := range events.Events {
+			if event.EventID != row.EventID {
+				continue
+			}
+			var payload auditCloseEvidencePayload
+			if err := json.Unmarshal(event.Payload, &payload); err != nil {
+				return nil, err
+			}
+			for _, evidence := range payload.Evidence {
+				if evidence.Type != "commit" || evidence.SHA == "" {
+					continue
+				}
+				result := verifyGitCommitEvidence(ctx, workspace, base, evidence.SHA)
+				if result.Status != "reachable" {
+					drift = append(drift, auditGitDrift{Issue: row.Issue, Evidence: evidence.SHA, Status: result.Status})
+				}
+			}
+		}
+	}
+	return drift, nil
+}
+
+func printAuditDrift(cmd *cobra.Command, mode outputMode, drift []auditGitDrift) error {
+	if mode == outputJSON {
+		return emitJSON(cmd.OutOrStdout(), driftJSON{Drift: drift})
+	}
+	if mode == outputAgent {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "OK audit_drift count=%d\n", len(drift)); err != nil {
+			return err
+		}
+		for _, item := range drift {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "issue=%s evidence=%s status=%s\n", item.Issue, item.Evidence, item.Status); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(drift) == 0 {
+		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No drift detected")
+		return err
+	}
+	for _, item := range drift {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n  commit %s: %s\n", item.Issue, item.Evidence, item.Status); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type driftJSON struct {
+	Drift []auditGitDrift `json:"drift"`
 }
 
 func printAuditClosesTable(cmd *cobra.Command, bs []byte) error {
