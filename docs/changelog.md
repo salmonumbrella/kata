@@ -9,6 +9,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Preview a saved job’s next times with `kata cron job next`. See [Cron](reference/cron.md#preview-saved-jobs).
+
 - Choose common cron schedules from the `kata tui` job form's Preset field.
   The Jobs list shows readable schedule labels, and the detail keeps the raw
   expression. Custom drafts survive cycling through presets; the time zone
