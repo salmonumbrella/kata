@@ -33,7 +33,10 @@ var inPlaceUpgrades = []struct {
 	{53, 54, nil, nil, nil},
 	{54, 55, nil, nil, nil},
 	{55, 56, nil, nil, nil},
-	{56, 57, []string{"federation_history_transfers", "federation_history_events"}, nil, nil},
+	{56, 57, nil, nil, nil},
+	{57, 58, nil, nil, nil},
+	{58, 59, nil, nil, nil},
+	{59, 60, []string{"federation_history_transfers", "federation_history_events"}, nil, nil},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
@@ -111,6 +114,13 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 				ddl, ok := tables[name]
 				if !ok {
 					return fmt.Errorf("canonical table %s is missing", name)
+				}
+				var exists int
+				if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, name).Scan(&exists); err != nil {
+					return fmt.Errorf("inspect table %s: %w", name, err)
+				}
+				if exists != 0 {
+					continue
 				}
 				if _, err := tx.ExecContext(ctx, ddl); err != nil {
 					return fmt.Errorf("add table %s: %w", name, err)

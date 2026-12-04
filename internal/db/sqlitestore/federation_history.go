@@ -35,13 +35,27 @@ func (d *Store) PutFederationHistoryPage(ctx context.Context, page db.Federation
 	}
 	defer func() { _ = tx.Rollback() }()
 	t := page.Transfer
+	for _, event := range page.Events {
+		if event.ProjectUID != t.ProjectUID || event.IssueUID != t.IssueUID {
+			return fmt.Errorf("federation history event identity does not match transfer")
+		}
+	}
 	if t.StartedAt.IsZero() {
 		t.StartedAt = time.Now().UTC()
 	}
 	if t.UpdatedAt.IsZero() {
 		t.UpdatedAt = time.Now().UTC()
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO federation_history_transfers(project_uid,issue_uid,horizon_event_id,acknowledged_through_event_id,hub_reset_after_event_id,complete,started_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project_uid,issue_uid) DO UPDATE SET horizon_event_id=excluded.horizon_event_id,acknowledged_through_event_id=excluded.acknowledged_through_event_id,hub_reset_after_event_id=excluded.hub_reset_after_event_id,complete=excluded.complete,updated_at=excluded.updated_at`, t.ProjectUID, t.IssueUID, t.HorizonEventID, t.AcknowledgedThroughEventID, t.HubResetAfterEventID, t.Complete, t.StartedAt.UTC().Format(time.RFC3339Nano), t.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	var oldHorizon, oldAck int64
+	var oldComplete bool
+	err = tx.QueryRowContext(ctx, `SELECT horizon_event_id,acknowledged_through_event_id,complete FROM federation_history_transfers WHERE project_uid=? AND issue_uid=?`, t.ProjectUID, t.IssueUID).Scan(&oldHorizon, &oldAck, &oldComplete)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err == nil && (oldHorizon != t.HorizonEventID || t.AcknowledgedThroughEventID < oldAck || oldComplete && !t.Complete) {
+		return fmt.Errorf("%w: federation history checkpoint regressed", db.ErrRemoteEventConflict)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO federation_history_transfers(project_uid,issue_uid,horizon_event_id,acknowledged_through_event_id,hub_reset_after_event_id,complete,started_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(project_uid,issue_uid) DO UPDATE SET acknowledged_through_event_id=excluded.acknowledged_through_event_id,hub_reset_after_event_id=excluded.hub_reset_after_event_id,complete=excluded.complete,updated_at=excluded.updated_at`, t.ProjectUID, t.IssueUID, t.HorizonEventID, t.AcknowledgedThroughEventID, t.HubResetAfterEventID, t.Complete, t.StartedAt.UTC().Format(time.RFC3339Nano), t.UpdatedAt.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return fmt.Errorf("write federation history transfer: %w", err)
 	}
@@ -50,7 +64,7 @@ func (d *Store) PutFederationHistoryPage(ctx context.Context, page db.Federation
 		err = tx.QueryRowContext(ctx, `SELECT content_hash FROM federation_history_events WHERE project_uid=? AND event_uid=?`, event.ProjectUID, event.EventUID).Scan(&existingHash)
 		if err == nil {
 			if existingHash != event.ContentHash {
-				return fmt.Errorf("federation history event %s content hash conflict", event.EventUID)
+				return fmt.Errorf("%w: federation history event %s", db.ErrRemoteEventConflict, event.EventUID)
 			}
 			continue
 		}
@@ -61,9 +75,8 @@ func (d *Store) PutFederationHistoryPage(ctx context.Context, page db.Federation
 		err = tx.QueryRowContext(ctx, `SELECT content_hash FROM events WHERE uid=?`, event.EventUID).Scan(&liveHash)
 		if err == nil {
 			if liveHash != event.ContentHash {
-				return fmt.Errorf("federation event %s content hash conflict", event.EventUID)
+				return fmt.Errorf("%w: federation event %s", db.ErrRemoteEventConflict, event.EventUID)
 			}
-			continue
 		}
 		if err != sql.ErrNoRows {
 			return err

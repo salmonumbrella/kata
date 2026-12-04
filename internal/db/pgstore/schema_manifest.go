@@ -29,6 +29,8 @@ var canonicalTableColumns = map[string]string{
 	"cron_workflows":                 "id,uid,project_id,name,definition_json,definition_event_uid,definition_hlc_json,author,revision,created_at,updated_at,deleted_at",
 	"cron_jobs":                      "id,uid,project_id,name,definition_json,definition_event_uid,definition_hlc_json,author,revision,created_at,updated_at,deleted_at",
 	"federation_embedding_artifacts": "project_uid,digest,issue_uid,input_hash,recipe_fingerprint,vector_byte_size,manifest,artifact,staging_expires_at",
+	"federation_history_transfers":   "project_uid,issue_uid,horizon_event_id,acknowledged_through_event_id,hub_reset_after_event_id,complete,started_at,updated_at",
+	"federation_history_events":      "project_uid,issue_uid,event_uid,hub_event_id,content_hash,envelope",
 	"federation_relay_outbox":        "id,project_uid,binding_uid,stream,reset_epoch,source_uid,source_hash,envelope,emitted,acknowledged",
 	"federation_relay_inbox":         "project_uid,binding_uid,stream,reset_epoch,sequence,source_uid,source_hash,envelope_digest,envelope,accepted",
 	"federation_relay_cursors":       "project_uid,binding_uid,stream,reset_epoch,offered_through,accepted_through,emitted_through,acknowledged_through",
@@ -77,6 +79,7 @@ var canonicalIndexes = strings.Fields(`
 idx_mcp_event_subscriptions_due idx_mcp_event_subscriptions_principal_callback idx_mcp_event_subscriptions_ended
 idx_cron_jobs_project_name idx_cron_workflows_project_name idx_cron_runs_project_time idx_cron_runs_job_time idx_events_project_cron idx_events_cron_run_uid
 idx_embedding_artifacts_input idx_embedding_artifacts_staging
+idx_federation_history_events_issue
 idx_relay_outbox_pending idx_relay_inbox_prefix
 uniq_federation_root_active
 idx_team_memberships_actor idx_project_access_teams_team
