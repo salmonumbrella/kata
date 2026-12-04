@@ -687,6 +687,23 @@ func TestVerifyGitCommitEvidence(t *testing.T) {
 	assert.Equal(t, "unknown commit", result.Status)
 }
 
+func TestVerifyGitPathEvidence(t *testing.T) {
+	t.Parallel()
+	workspace := t.TempDir()
+	run := func(args ...string) {
+		require.NoError(t, exec.CommandContext(t.Context(), "git", append([]string{"-C", workspace}, args...)...).Run())
+	}
+	run("init", "-q")
+	run("config", "user.email", "test@example.com")
+	run("config", "user.name", "Test")
+	file := filepath.Join(workspace, "review.md")
+	require.NoError(t, os.WriteFile(file, []byte("review"), 0o600))
+	run("add", "review.md")
+	run("commit", "-qm", "review")
+	assert.Equal(t, "reachable", verifyGitPathEvidence(t.Context(), workspace, "HEAD", "review.md").Status)
+	assert.Equal(t, "missing path", verifyGitPathEvidence(t.Context(), workspace, "HEAD", "gone.md").Status)
+}
+
 func mustCommand(t *testing.T, dir string, args ...string) []byte {
 	t.Helper()
 	out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir}, args...)...).Output()

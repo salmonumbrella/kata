@@ -125,8 +125,9 @@ type auditGitDrift struct {
 
 type auditCloseEvidencePayload struct {
 	Evidence []struct {
-		Type string `json:"type"`
-		SHA  string `json:"sha"`
+		Type  string   `json:"type"`
+		SHA   string   `json:"sha"`
+		Paths []string `json:"paths"`
 	} `json:"evidence"`
 }
 
@@ -141,6 +142,13 @@ func verifyGitCommitEvidence(ctx context.Context, workspace, base, sha string) g
 			return gitEvidenceResult{Status: "unreachable"}
 		}
 		return gitEvidenceResult{Status: "unknown base"}
+	}
+	return gitEvidenceResult{Status: "reachable"}
+}
+
+func verifyGitPathEvidence(ctx context.Context, workspace, base, path string) gitEvidenceResult {
+	if err := exec.CommandContext(ctx, "git", "-C", workspace, "cat-file", "-e", base+":"+path).Run(); err != nil {
+		return gitEvidenceResult{Status: "missing path"}
 	}
 	return gitEvidenceResult{Status: "reachable"}
 }
@@ -169,7 +177,7 @@ func verifyAuditGit(ctx context.Context, client *kataclient.Client, projectID in
 	}
 	var drift []auditGitDrift
 	for _, row := range response.Rows {
-		if !slices.Contains(row.EvidenceTypes, "commit") {
+		if !slices.Contains(row.EvidenceTypes, "commit") && !slices.Contains(row.EvidenceTypes, "reviewed-paths") {
 			continue
 		}
 		after := row.EventID - 1
@@ -184,39 +192,57 @@ func verifyAuditGit(ctx context.Context, client *kataclient.Client, projectID in
 		if err != nil {
 			return nil, err
 		}
+		matched := false
 		for _, event := range events.Events {
 			if event.EventID != row.EventID {
 				continue
 			}
+			matched = true
 			var payload auditCloseEvidencePayload
 			if err := json.Unmarshal(event.Payload, &payload); err != nil {
 				return nil, err
 			}
 			for _, evidence := range payload.Evidence {
-				if evidence.Type != "commit" || evidence.SHA == "" {
-					continue
-				}
-				result := verifyGitCommitEvidence(ctx, workspace, base, evidence.SHA)
-				if result.Status != "reachable" {
-					drift = append(drift, auditGitDrift{Issue: row.Issue, Evidence: evidence.SHA, Status: result.Status})
+				switch evidence.Type {
+				case "commit":
+					if evidence.SHA == "" {
+						continue
+					}
+					result := verifyGitCommitEvidence(ctx, workspace, base, evidence.SHA)
+					if result.Status != "reachable" {
+						drift = append(drift, auditGitDrift{Issue: row.Issue, Evidence: evidence.SHA, Status: result.Status})
+					}
+				case "reviewed-paths":
+					for _, path := range evidence.Paths {
+						result := verifyGitPathEvidence(ctx, workspace, base, path)
+						if result.Status != "reachable" {
+							drift = append(drift, auditGitDrift{Issue: row.Issue, Evidence: path, Status: result.Status})
+						}
+					}
 				}
 			}
+		}
+		if !matched || events.ResetRequired {
+			drift = append(drift, auditGitDrift{Issue: row.Issue, Evidence: "close event", Status: "history unavailable"})
 		}
 	}
 	return drift, nil
 }
 
 func printAuditDrift(cmd *cobra.Command, mode outputMode, drift []auditGitDrift) error {
+	grouped := groupAuditDrift(drift)
 	if mode == outputJSON {
-		return emitJSON(cmd.OutOrStdout(), driftJSON{Drift: drift})
+		return emitJSON(cmd.OutOrStdout(), driftJSON{Drift: grouped})
 	}
 	if mode == outputAgent {
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "OK audit_drift count=%d\n", len(drift)); err != nil {
 			return err
 		}
-		for _, item := range drift {
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "issue=%s evidence=%s status=%s\n", item.Issue, item.Evidence, item.Status); err != nil {
-				return err
+		for _, issue := range grouped {
+			for _, item := range issue.Items {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "issue=%s evidence=%s status=%s\n", issue.Issue, item.Evidence, item.Status); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -225,16 +251,41 @@ func printAuditDrift(cmd *cobra.Command, mode outputMode, drift []auditGitDrift)
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No drift detected")
 		return err
 	}
-	for _, item := range drift {
-		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n  commit %s: %s\n", item.Issue, item.Evidence, item.Status); err != nil {
+	for _, issue := range grouped {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\n", issue.Issue); err != nil {
 			return err
+		}
+		for _, item := range issue.Items {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  evidence %s: %s\n", item.Evidence, item.Status); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
+type auditGitDriftGroup struct {
+	Issue string          `json:"issue"`
+	Items []auditGitDrift `json:"items"`
+}
+
+func groupAuditDrift(drift []auditGitDrift) []auditGitDriftGroup {
+	groups := make([]auditGitDriftGroup, 0, len(drift))
+	indexes := make(map[string]int, len(drift))
+	for _, item := range drift {
+		index, ok := indexes[item.Issue]
+		if !ok {
+			index = len(groups)
+			indexes[item.Issue] = index
+			groups = append(groups, auditGitDriftGroup{Issue: item.Issue})
+		}
+		groups[index].Items = append(groups[index].Items, item)
+	}
+	return groups
+}
+
 type driftJSON struct {
-	Drift []auditGitDrift `json:"drift"`
+	Drift []auditGitDriftGroup `json:"drift"`
 }
 
 func printAuditClosesTable(cmd *cobra.Command, bs []byte) error {
