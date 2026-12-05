@@ -102,6 +102,18 @@ func TestCronHistoryFencesAndSingleFlight(t *testing.T) {
 	}
 }
 
+func TestCronHistoryResetSingleFlightForSameEmptyCursor(t *testing.T) {
+	m := cronFixture(t)
+	job := m.cron.data.jobs[0].UID
+	a := &cronPagingAPI{cronReadTestAPI: &cronReadTestAPI{data: *m.cron.data}, page: cronHistoryRows(m.cron.data.runs[0], 20)}
+	m.api = a
+
+	m, first := m.cronRequestPage(job, true)
+	require.NotNil(t, first)
+	_, duplicate := m.cronRequestPage(job, true)
+	require.Nil(t, duplicate, "reopening the same job while its empty-cursor reset is outstanding must not issue a second read")
+}
+
 func TestCronHistoryFailureRetryAndForeignJob(t *testing.T) {
 	m := cronFixture(t)
 	j := m.cron.data.jobs[0].UID

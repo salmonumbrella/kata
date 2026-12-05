@@ -51,6 +51,11 @@ func (m Model) cronRequestPage(job string, reset bool) (Model, tea.Cmd) {
 		page = &m.cron.jobPage
 		limit = 20
 	}
+	// A reset for the same empty-cursor page is already in flight. Reusing its
+	// generation keeps repeated navigation from issuing a duplicate refresh.
+	if reset && page.out && page.job == job && page.cursor == "" {
+		return m, nil
+	}
 	if !reset && (page.out || page.next == "") {
 		return m, nil
 	}
