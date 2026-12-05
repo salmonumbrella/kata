@@ -271,6 +271,18 @@ func TestShow_AgentOutputIncludesRevision(t *testing.T) {
 	assert.Contains(t, out, "Revision: 2\n")
 }
 
+func TestBriefReusesShowAgentPacket(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "brief task")
+	runCLI(t, env, dir, "meta", "set", ref, "work.attention", "needs-human")
+
+	out := runCLI(t, env, dir, "--agent", "brief", ref)
+
+	assert.Contains(t, out, "OK brief "+ref+"\n")
+	assert.Contains(t, out, "Issue: "+ref+" \"brief task\"\n")
+	assert.Contains(t, out, "work.attention")
+}
+
 func TestShowDisplaysTimedAssignmentExpiry(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	ref := createIssue(t, env, pid, "timed assignment")

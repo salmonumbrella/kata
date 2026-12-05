@@ -51,6 +51,20 @@ Redirects and pipelines, including "| less -R", keep plain output.`,
 	return cmd
 }
 
+func newBriefCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "brief <issue-ref>",
+		Short: "print a fresh-context issue packet",
+		Long:  "Print a read-only issue packet using the same fields as kata show.",
+		Example: `  kata brief abc4 --agent
+  kata brief example-project#abc4 --json`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runShow(cmd, args[0], "brief", showRunOptions{})
+		},
+	}
+}
+
 type showRunOptions struct {
 	Render        bool
 	PlanningDates bool
