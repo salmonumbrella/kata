@@ -525,6 +525,14 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 	return result, output, nil
 }
 
+func (h toolHandlers) briefTool(ctx context.Context, req *sdkmcp.CallToolRequest, input BriefInput) (*sdkmcp.CallToolResult, map[string]any, error) {
+	result, output, err := h.brief(ctx, req, input)
+	if err != nil {
+		return nil, nil, err
+	}
+	return result, map[string]any{"project": output.Project, "issue": output.Issue, "comments_truncated": output.CommentsTruncated, "brief": true, "guidance": output.Guidance, "context": output.Context}, nil
+}
+
 func (h toolHandlers) create(ctx context.Context, _ *sdkmcp.CallToolRequest, input CreateInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
 	handle, err := teammate.Resolve(input.Teammate, h.options.Teammate)
 	if err != nil {
