@@ -559,7 +559,7 @@ func (h toolHandlers) briefTool(ctx context.Context, req *sdkmcp.CallToolRequest
 	if err != nil {
 		return nil, BriefOutput{}, err
 	}
-	return result, BriefOutput{Project: map[string]any{"id": output.Project.ID, "name": output.Project.Name, "uid": output.Project.UID}, Issue: map[string]any{"title": output.Issue.Title, "body": output.Issue.Body, "status": output.Issue.Status, "metadata": output.Issue.Metadata, "links": output.Issue.Links, "comments": output.Issue.Comments}, CommentsTruncated: output.CommentsTruncated, Brief: true, Guidance: output.Guidance, Context: map[string]any{"metadata": output.Context.Metadata, "links": output.Context.Links, "comments": output.Context.Comments, "issues": output.Context.Issues, "findings": output.Context.Findings, "paths": output.Context.Paths, "urls": output.Context.URLs, "guidance": output.Context.Guidance}}, nil
+	return result, BriefOutput{Project: map[string]any{"id": output.Project.ID, "name": output.Project.Name, "uid": output.Project.UID}, Issue: output.Issue, CommentsTruncated: output.CommentsTruncated, Brief: true, Guidance: output.Guidance, Context: map[string]any{"metadata": output.Context.Metadata, "links": output.Context.Links, "comments": output.Context.Comments, "issues": output.Context.Issues, "findings": output.Context.Findings, "paths": output.Context.Paths, "urls": output.Context.URLs, "guidance": output.Context.Guidance}}, nil
 }
 
 func (h toolHandlers) create(ctx context.Context, _ *sdkmcp.CallToolRequest, input CreateInput) (*sdkmcp.CallToolResult, MutationOutput, error) {

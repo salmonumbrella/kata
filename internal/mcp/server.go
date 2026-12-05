@@ -998,7 +998,7 @@ type ShowOutput struct {
 
 type BriefOutput struct {
 	Project           map[string]any `json:"project"`
-	Issue             map[string]any `json:"issue"`
+	Issue             IssueDetail    `json:"issue"`
 	CommentsTruncated bool           `json:"comments_truncated"`
 	Brief             bool           `json:"brief"`
 	Guidance          string         `json:"guidance"`

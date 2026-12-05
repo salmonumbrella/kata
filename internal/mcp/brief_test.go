@@ -28,12 +28,21 @@ func TestBriefHasNamedOutputSchema(t *testing.T) {
 }
 
 func TestBriefOutputSerializesFlat(t *testing.T) {
-	raw, err := json.Marshal(BriefOutput{Project: map[string]any{"name": "demo"}, Guidance: "guide"})
+	raw, err := json.Marshal(BriefOutput{Issue: IssueDetail{IssueSummary: IssueSummary{UID: "u", Ref: "r", QualifiedRef: "p#r", Owner: stringPtr("owner"), Priority: int64Ptr(2), Title: "title"}, Labels: []string{"label"}}, Guidance: "guide"})
 	require.NoError(t, err)
 	require.Contains(t, string(raw), `"project"`)
 	require.Contains(t, string(raw), `"guidance"`)
 	require.NotContains(t, string(raw), `"packet"`)
+	require.Contains(t, string(raw), `"uid":"u"`)
+	require.Contains(t, string(raw), `"qualified_ref":"p#r"`)
+	require.Contains(t, string(raw), `"owner":"owner"`)
+	require.Contains(t, string(raw), `"priority":2`)
+	require.Contains(t, string(raw), `"labels":["label"]`)
 }
+
+func stringPtr(v string) *string { return &v }
+
+func int64Ptr(v int64) *int64 { return &v }
 
 func TestBriefPathWithoutWorkspaceIsUnknown(t *testing.T) {
 	entry := briefPathEntry("relative.txt", "")
