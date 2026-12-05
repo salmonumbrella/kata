@@ -231,7 +231,7 @@ func registerIssueDiscoveryTools(server *sdkmcp.Server, handlers toolHandlers) {
 	addTool(server, "kata.ready", "List ready issues", "List open issues with no open blocking predecessor in the selected project scope.", read, handlers.ready)
 	addTool(server, "kata.search", "Search issues", "Search titles, bodies, and comments before creating duplicate work. Lexical results contain every query word, so use one or two distinctive words.", searchRead, handlers.search)
 	addTool(server, "kata.show", "Show issue", "Read one issue with its body, metadata, relationships, and a bounded comment history.", read, handlers.show)
-	addTool(server, "kata.brief", "Brief issue", "Read a fresh-context issue packet with its body, metadata, relationships, and bounded comments.", read, handlers.show)
+	addTool(server, "kata.brief", "Brief issue", "Read a fresh-context issue packet with its body, metadata, relationships, and bounded comments.", read, handlers.brief)
 }
 
 func registerIssueMutationTools(server *sdkmcp.Server, handlers toolHandlers) {
@@ -986,6 +986,8 @@ type ShowOutput struct {
 	Project           ProjectIdentity `json:"project"`
 	Issue             IssueDetail     `json:"issue"`
 	CommentsTruncated bool            `json:"comments_truncated"`
+	Brief             bool            `json:"brief,omitempty"`
+	Guidance          string          `json:"guidance,omitempty"`
 }
 
 // EventSummary records the actual attributed event produced by a mutation.

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -25,6 +26,12 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 	"go.kenn.io/kata/internal/textsafe"
 )
+
+func TestBriefMetadataUsesJSONFieldTags(t *testing.T) {
+	typeOf := reflect.TypeOf(briefMetadata{})
+	assert.Equal(t, "key", typeOf.Field(0).Tag.Get("json"))
+	assert.Equal(t, "value", typeOf.Field(1).Tag.Get("json"))
+}
 
 type recordedMarkdownField struct {
 	kind  markdownFieldKind

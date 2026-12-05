@@ -478,6 +478,16 @@ func (h toolHandlers) show(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 	}, nil
 }
 
+func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, input ShowInput) (*sdkmcp.CallToolResult, ShowOutput, error) {
+	result, output, err := h.show(ctx, req, input)
+	if err != nil {
+		return nil, ShowOutput{}, err
+	}
+	output.Brief = true
+	output.Guidance = "Close only with substantive evidence. Leave unfinished work open and update work.attention and work.attention_msg."
+	return result, output, nil
+}
+
 func (h toolHandlers) create(ctx context.Context, _ *sdkmcp.CallToolRequest, input CreateInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
 	handle, err := teammate.Resolve(input.Teammate, h.options.Teammate)
 	if err != nil {

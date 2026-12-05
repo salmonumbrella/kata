@@ -152,7 +152,11 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		return err
 	}
 	if agentOperation == "brief" {
-		if err := enrichBrief(ctx, client, baseURL, pid, ref.RefForAPI, &b); err != nil {
+		root, err := resolveStartPath(flags.Workspace)
+		if err != nil {
+			return err
+		}
+		if err := enrichBrief(ctx, client, baseURL, pid, ref.RefForAPI, root, &b); err != nil {
 			return err
 		}
 	}
@@ -189,9 +193,13 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	)
 }
 
-func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid int64, issueRef string, b *showResponseForCLI) error {
+func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid int64, issueRef, workspaceRoot string, b *showResponseForCLI) error {
 	if b.Parent != nil {
-		_, linked, err := fetchMetaIssue(ctx, client, baseURL, pid, b.Parent.ShortID, commentref.Options{})
+		parentRef := b.Parent.QualifiedID
+		if parentRef == "" {
+			parentRef = b.Parent.ShortID
+		}
+		_, linked, err := fetchMetaIssue(ctx, client, baseURL, pid, parentRef, commentref.Options{})
 		if err != nil {
 			return err
 		}
@@ -228,7 +236,7 @@ func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid i
 			var paths []string
 			if json.Unmarshal([]byte(raw), &paths) == nil {
 				for _, path := range paths {
-					_, statErr := os.Stat(filepath.Clean(path))
+					_, statErr := os.Stat(filepath.Join(workspaceRoot, filepath.Clean(path)))
 					b.BriefPaths = append(b.BriefPaths, briefPath{Path: path, Exists: statErr == nil})
 				}
 			}
@@ -454,7 +462,10 @@ type briefIssue struct {
 	Owner  *string `json:"owner,omitempty"`
 	Body   string  `json:"body,omitempty"`
 }
-type briefMetadata struct{ Key, Value string }
+type briefMetadata struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
 
 type briefPath struct {
 	Path   string `json:"path"`
