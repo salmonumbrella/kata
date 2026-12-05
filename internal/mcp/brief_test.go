@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -20,7 +21,18 @@ func TestBriefFindingPredicateRequiresRootAndUnresolvedBacklinks(t *testing.T) {
 
 func TestBriefHasNamedOutputSchema(t *testing.T) {
 	var output BriefOutput
-	require.Equal(t, "packet", reflect.TypeOf(output).Field(0).Tag.Get("json"))
+	typeOf := reflect.TypeOf(output)
+	require.Equal(t, "project", typeOf.Field(0).Tag.Get("json"))
+	require.Equal(t, "issue", typeOf.Field(1).Tag.Get("json"))
+	require.Equal(t, "context", typeOf.Field(5).Tag.Get("json"))
+}
+
+func TestBriefOutputSerializesFlat(t *testing.T) {
+	raw, err := json.Marshal(BriefOutput{Project: map[string]any{"name": "demo"}, Guidance: "guide"})
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `"project"`)
+	require.Contains(t, string(raw), `"guidance"`)
+	require.NotContains(t, string(raw), `"packet"`)
 }
 
 func TestBriefPathWithoutWorkspaceIsUnknown(t *testing.T) {

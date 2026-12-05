@@ -997,7 +997,12 @@ type ShowOutput struct {
 }
 
 type BriefOutput struct {
-	Packet map[string]any `json:"packet"`
+	Project           map[string]any `json:"project"`
+	Issue             map[string]any `json:"issue"`
+	CommentsTruncated bool           `json:"comments_truncated"`
+	Brief             bool           `json:"brief"`
+	Guidance          string         `json:"guidance"`
+	Context           map[string]any `json:"context"`
 }
 
 type BriefContext struct {
