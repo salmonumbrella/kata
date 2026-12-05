@@ -529,7 +529,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 }
 
 func isBriefOpenFinding(comment CommentSummary) bool {
-	if comment.Reply != nil || len(comment.Backlinks) == 0 {
+	if comment.Reply != nil {
 		return false
 	}
 	for _, backlink := range comment.Backlinks {

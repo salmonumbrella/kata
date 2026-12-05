@@ -15,7 +15,7 @@ func TestBriefFindingPredicateRequiresRootAndUnresolvedBacklinks(t *testing.T) {
 	require.True(t, isBriefOpenFinding(root))
 	require.False(t, isBriefOpenFinding(reply))
 	require.False(t, isBriefOpenFinding(resolved))
-	require.False(t, isBriefOpenFinding(CommentSummary{}))
+	require.True(t, isBriefOpenFinding(CommentSummary{}))
 }
 
 func TestBriefHasNamedOutputSchema(t *testing.T) {
