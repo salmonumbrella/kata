@@ -733,7 +733,8 @@ type ShowInput struct {
 }
 
 type BriefInput struct {
-	Ref string `json:"ref" jsonschema:"Bare short ID, qualified reference, or full issue UID"`
+	Ref           string `json:"ref" jsonschema:"Bare short ID, qualified reference, or full issue UID"`
+	WorkspaceRoot string `json:"workspace_root,omitempty" jsonschema:"Workspace root for resolving relative context.paths; omit to leave existence unknown"`
 }
 
 // CreateInput creates one issue and its initial relationships.
@@ -1008,7 +1009,7 @@ type BriefContext struct {
 
 type BriefPathEntry struct {
 	Path   string `json:"path"`
-	Exists bool   `json:"exists"`
+	Exists *bool  `json:"exists,omitempty"`
 }
 
 // EventSummary records the actual attributed event produced by a mutation.

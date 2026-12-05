@@ -505,12 +505,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 			if values, ok := value.([]any); ok {
 				for _, item := range values {
 					if path, ok := item.(string); ok {
-						candidate := path
-						if !filepath.IsAbs(candidate) {
-							candidate = filepath.Join(".", candidate)
-						}
-						_, statErr := os.Stat(candidate)
-						context.Paths = append(context.Paths, BriefPathEntry{Path: path, Exists: statErr == nil})
+						context.Paths = append(context.Paths, briefPathEntry(path, input.WorkspaceRoot))
 					}
 				}
 			}
@@ -525,12 +520,38 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 		}
 	}
 	for _, comment := range output.Issue.Comments {
-		if comment.Reply == nil && len(comment.Backlinks) == 0 {
+		if isBriefOpenFinding(comment) {
 			context.Findings = append(context.Findings, comment)
 		}
 	}
 	output.Context = context
 	return result, output, nil
+}
+
+func isBriefOpenFinding(comment CommentSummary) bool {
+	if comment.Reply != nil {
+		return false
+	}
+	for _, backlink := range comment.Backlinks {
+		switch backlink.Kind {
+		case "confirm", "refute", "supersede":
+			return false
+		}
+	}
+	return true
+}
+
+func briefPathEntry(path, workspaceRoot string) BriefPathEntry {
+	if workspaceRoot == "" {
+		return BriefPathEntry{Path: path}
+	}
+	candidate := path
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(workspaceRoot, candidate)
+	}
+	_, err := os.Stat(filepath.Clean(candidate))
+	exists := err == nil
+	return BriefPathEntry{Path: path, Exists: &exists}
 }
 
 func (h toolHandlers) briefTool(ctx context.Context, req *sdkmcp.CallToolRequest, input BriefInput) (*sdkmcp.CallToolResult, map[string]any, error) {
