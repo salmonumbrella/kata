@@ -145,7 +145,7 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		if err := enrichBrief(ctx, client, baseURL, pid, ref.RefForAPI, root, &briefResponse); err != nil {
 			return err
 		}
-		bs, err = json.Marshal(briefResponse)
+		bs, err = mergeBriefJSON(bs, briefResponse)
 		if err != nil {
 			return err
 		}
@@ -254,6 +254,7 @@ func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid i
 			}
 		}
 	}
+	sort.Slice(b.BriefMetadata, func(i, j int) bool { return b.BriefMetadata[i].Key < b.BriefMetadata[j].Key })
 	return nil
 }
 
@@ -814,7 +815,7 @@ func printShowAgent(w io.Writer, b showResponseForCLI, subjectProject, operation
 		}
 	}
 	for _, c := range b.Comments {
-		if !hasFindingResolution(c) {
+		if isRootFinding(c) && !hasFindingResolution(c) {
 			if _, err := fmt.Fprintln(w, "Open finding:"); err != nil {
 				return err
 			}
@@ -837,6 +838,28 @@ func hasFindingResolution(c cliShowComment) bool {
 		}
 	}
 	return false
+}
+
+func isRootFinding(c cliShowComment) bool { return c.Reply == nil }
+
+func mergeBriefJSON(raw []byte, b showResponseForCLI) ([]byte, error) {
+	var original, enriched map[string]any
+	if err := json.Unmarshal(raw, &original); err != nil {
+		return nil, err
+	}
+	encoded, err := json.Marshal(b)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(encoded, &enriched); err != nil {
+		return nil, err
+	}
+	for _, key := range []string{"brief_issues", "brief_metadata", "brief_paths"} {
+		if value, ok := enriched[key]; ok {
+			original[key] = value
+		}
+	}
+	return json.Marshal(original)
 }
 
 func assignmentExpiryTimeSuffix(expiresOn *time.Time) string {

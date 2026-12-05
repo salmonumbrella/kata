@@ -478,14 +478,50 @@ func (h toolHandlers) show(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 	}, nil
 }
 
-func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, input ShowInput) (*sdkmcp.CallToolResult, ShowOutput, error) {
-	result, output, err := h.show(ctx, req, input)
+func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, input BriefInput) (*sdkmcp.CallToolResult, ShowOutput, error) {
+	result, output, err := h.show(ctx, req, ShowInput{Ref: input.Ref})
 	if err != nil {
 		return nil, ShowOutput{}, err
 	}
 	output.Brief = true
 	output.Guidance = "Close only with substantive evidence. Leave unfinished work open and update work.attention and work.attention_msg."
-	output.Context = &BriefContext{Metadata: output.Issue.Metadata, Links: output.Issue.Links, Comments: output.Issue.Comments}
+	context := &BriefContext{Metadata: output.Issue.Metadata, Links: output.Issue.Links, Comments: output.Issue.Comments, Issues: map[string]IssueDetail{}, Guidance: output.Guidance}
+	for _, link := range output.Issue.Links {
+		if link.Type != "parent" && link.Type != "blocked-by" && link.Type != "related" {
+			continue
+		}
+		_, hydrated, hydrateErr := h.show(ctx, req, ShowInput{Ref: link.QualifiedRef})
+		if hydrateErr != nil {
+			return nil, ShowOutput{}, hydrateErr
+		}
+		context.Issues[link.QualifiedRef] = hydrated.Issue
+	}
+	for key, value := range output.Issue.Metadata {
+		switch key {
+		case "context.paths":
+			if values, ok := value.([]any); ok {
+				for _, item := range values {
+					if path, ok := item.(string); ok {
+						context.Paths = append(context.Paths, path)
+					}
+				}
+			}
+		case "context.urls":
+			if values, ok := value.([]any); ok {
+				for _, item := range values {
+					if url, ok := item.(string); ok {
+						context.URLs = append(context.URLs, url)
+					}
+				}
+			}
+		}
+	}
+	for _, comment := range output.Issue.Comments {
+		if comment.Reply == nil {
+			context.Findings = append(context.Findings, comment)
+		}
+	}
+	output.Context = context
 	return result, output, nil
 }
 

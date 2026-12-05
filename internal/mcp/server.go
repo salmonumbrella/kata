@@ -732,6 +732,10 @@ type ShowInput struct {
 	CommentLimit int    `json:"comment_limit,omitempty" jsonschema:"Maximum newest comments from 1 through 100; omit for 20"`
 }
 
+type BriefInput struct {
+	Ref string `json:"ref" jsonschema:"Bare short ID, qualified reference, or full issue UID"`
+}
+
 // CreateInput creates one issue and its initial relationships.
 type CreateInput struct {
 	Teammate       *string        `json:"teammate,omitempty" jsonschema:"Teammate handle; empty suppresses the startup default"`
@@ -992,9 +996,14 @@ type ShowOutput struct {
 }
 
 type BriefContext struct {
-	Metadata map[string]any   `json:"metadata"`
-	Links    []LinkSummary    `json:"links"`
-	Comments []CommentSummary `json:"comments"`
+	Metadata map[string]any         `json:"metadata"`
+	Links    []LinkSummary          `json:"links"`
+	Comments []CommentSummary       `json:"comments"`
+	Issues   map[string]IssueDetail `json:"issues"`
+	Findings []CommentSummary       `json:"findings"`
+	Paths    []string               `json:"paths,omitempty"`
+	URLs     []string               `json:"urls,omitempty"`
+	Guidance string                 `json:"guidance"`
 }
 
 // EventSummary records the actual attributed event produced by a mutation.

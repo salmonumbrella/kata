@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/db/sqlitestore"
 	"go.kenn.io/kata/internal/testenv"
@@ -31,6 +32,23 @@ func TestBriefMetadataUsesJSONFieldTags(t *testing.T) {
 	typeOf := reflect.TypeOf(briefMetadata{})
 	assert.Equal(t, "key", typeOf.Field(0).Tag.Get("json"))
 	assert.Equal(t, "value", typeOf.Field(1).Tag.Get("json"))
+}
+
+func TestMergeBriefJSONPreservesUnknownShowFields(t *testing.T) {
+	raw := []byte(`{"issue":{"title":"x"},"future_field":{"keep":true}}`)
+	b := showResponseForCLI{}
+	b.BriefMetadata = []briefMetadata{{Key: "context.urls", Value: "[]"}}
+	out, err := mergeBriefJSON(raw, b)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"future_field":{"keep":true}`)
+	assert.Contains(t, string(out), `"brief_metadata"`)
+}
+
+func TestOpenFindingRequiresRootComment(t *testing.T) {
+	root := cliShowComment{UID: "root"}
+	reply := cliShowComment{UID: "reply", Reply: &commentref.Link{Kind: "reply"}}
+	assert.False(t, hasFindingResolution(root))
+	assert.False(t, isRootFinding(reply))
 }
 
 type recordedMarkdownField struct {
