@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -503,7 +505,12 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 			if values, ok := value.([]any); ok {
 				for _, item := range values {
 					if path, ok := item.(string); ok {
-						context.Paths = append(context.Paths, path)
+						candidate := path
+						if !filepath.IsAbs(candidate) {
+							candidate = filepath.Join(".", candidate)
+						}
+						_, statErr := os.Stat(candidate)
+						context.Paths = append(context.Paths, BriefPathEntry{Path: path, Exists: statErr == nil})
 					}
 				}
 			}
@@ -518,7 +525,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 		}
 	}
 	for _, comment := range output.Issue.Comments {
-		if comment.Reply == nil {
+		if comment.Reply == nil && len(comment.Backlinks) == 0 {
 			context.Findings = append(context.Findings, comment)
 		}
 	}

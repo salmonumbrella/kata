@@ -1001,9 +1001,14 @@ type BriefContext struct {
 	Comments []CommentSummary       `json:"comments"`
 	Issues   map[string]IssueDetail `json:"issues"`
 	Findings []CommentSummary       `json:"findings"`
-	Paths    []string               `json:"paths,omitempty"`
+	Paths    []BriefPathEntry       `json:"paths,omitempty"`
 	URLs     []string               `json:"urls,omitempty"`
 	Guidance string                 `json:"guidance"`
+}
+
+type BriefPathEntry struct {
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
 }
 
 // EventSummary records the actual attributed event produced by a mutation.
