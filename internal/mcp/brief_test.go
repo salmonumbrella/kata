@@ -28,7 +28,7 @@ func TestBriefHasNamedOutputSchema(t *testing.T) {
 }
 
 func TestBriefOutputSerializesFlat(t *testing.T) {
-	raw, err := json.Marshal(BriefOutput{Issue: IssueDetail{IssueSummary: IssueSummary{UID: "u", Ref: "r", QualifiedRef: "p#r", Owner: stringPtr("owner"), Priority: int64Ptr(2), Title: "title"}, Labels: []string{"label"}}, Guidance: "guide"})
+	raw, err := json.Marshal(BriefOutput{Project: ProjectIdentity{Name: "demo"}, Issue: IssueDetail{IssueSummary: IssueSummary{UID: "u", Ref: "r", QualifiedRef: "p#r", Owner: stringPtr("owner"), Priority: int64Ptr(2), Title: "title"}, Labels: []string{"label"}}, Guidance: "guide"})
 	require.NoError(t, err)
 	require.Contains(t, string(raw), `"project"`)
 	require.Contains(t, string(raw), `"guidance"`)

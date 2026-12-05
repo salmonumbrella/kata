@@ -487,17 +487,21 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 	}
 	output.Brief = true
 	output.Guidance = "Close only with substantive evidence. Leave unfinished work open and update work.attention and work.attention_msg."
-	context := &BriefContext{Metadata: output.Issue.Metadata, Links: output.Issue.Links, Comments: output.Issue.Comments, Issues: map[string]IssueDetail{}, Guidance: output.Guidance}
+	issues := map[string]IssueDetail{}
+	paths := []BriefPathEntry{}
+	urls := []string{}
+	findings := []CommentSummary{}
+	context := &BriefContext{Metadata: output.Issue.Metadata, Links: output.Issue.Links, Comments: output.Issue.Comments, Issues: issues, Paths: paths, URLs: urls, Findings: findings, Guidance: output.Guidance}
 	for _, link := range output.Issue.Links {
 		if link.Type != "parent" && link.Type != "blocked-by" && link.Type != "related" {
 			continue
 		}
 		_, hydrated, hydrateErr := h.show(ctx, req, ShowInput{Ref: link.QualifiedRef})
 		if hydrateErr != nil {
-			context.Issues[link.QualifiedRef] = IssueDetail{IssueSummary: IssueSummary{QualifiedRef: link.QualifiedRef, Status: "unavailable"}}
+			issues[link.QualifiedRef] = IssueDetail{IssueSummary: IssueSummary{QualifiedRef: link.QualifiedRef, Status: "unavailable"}}
 			continue
 		}
-		context.Issues[link.QualifiedRef] = hydrated.Issue
+		issues[link.QualifiedRef] = hydrated.Issue
 	}
 	for key, value := range output.Issue.Metadata {
 		switch key {
@@ -505,7 +509,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 			if values, ok := value.([]any); ok {
 				for _, item := range values {
 					if path, ok := item.(string); ok {
-						context.Paths = append(context.Paths, briefPathEntry(path, input.WorkspaceRoot))
+						paths = append(paths, briefPathEntry(path, input.WorkspaceRoot))
 					}
 				}
 			}
@@ -513,7 +517,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 			if values, ok := value.([]any); ok {
 				for _, item := range values {
 					if url, ok := item.(string); ok {
-						context.URLs = append(context.URLs, url)
+						urls = append(urls, url)
 					}
 				}
 			}
@@ -521,7 +525,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 	}
 	for _, comment := range output.Issue.Comments {
 		if isBriefOpenFinding(comment) {
-			context.Findings = append(context.Findings, comment)
+			findings = append(findings, comment)
 		}
 	}
 	output.Context = context
@@ -559,7 +563,7 @@ func (h toolHandlers) briefTool(ctx context.Context, req *sdkmcp.CallToolRequest
 	if err != nil {
 		return nil, BriefOutput{}, err
 	}
-	return result, BriefOutput{Project: map[string]any{"id": output.Project.ID, "name": output.Project.Name, "uid": output.Project.UID}, Issue: output.Issue, CommentsTruncated: output.CommentsTruncated, Brief: true, Guidance: output.Guidance, Context: map[string]any{"metadata": output.Context.Metadata, "links": output.Context.Links, "comments": output.Context.Comments, "issues": output.Context.Issues, "findings": output.Context.Findings, "paths": output.Context.Paths, "urls": output.Context.URLs, "guidance": output.Context.Guidance}}, nil
+	return result, BriefOutput{Project: output.Project, Issue: output.Issue, CommentsTruncated: output.CommentsTruncated, Brief: true, Guidance: output.Guidance, Context: output.Context}, nil
 }
 
 func (h toolHandlers) create(ctx context.Context, _ *sdkmcp.CallToolRequest, input CreateInput) (*sdkmcp.CallToolResult, MutationOutput, error) {

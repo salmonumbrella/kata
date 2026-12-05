@@ -989,7 +989,7 @@ type IssueDetail struct {
 // ShowOutput wraps one issue with its project identity.
 type ShowOutput struct {
 	Project           ProjectIdentity `json:"project"`
-	Issue             IssueDetail     `json:"issue"`
+	Issue             IssueDetail     `json:"issue" jsonschema:"-"`
 	CommentsTruncated bool            `json:"comments_truncated"`
 	Brief             bool            `json:"brief,omitempty"`
 	Guidance          string          `json:"guidance,omitempty"`
@@ -997,12 +997,12 @@ type ShowOutput struct {
 }
 
 type BriefOutput struct {
-	Project           map[string]any `json:"project"`
-	Issue             IssueDetail    `json:"issue"`
-	CommentsTruncated bool           `json:"comments_truncated"`
-	Brief             bool           `json:"brief"`
-	Guidance          string         `json:"guidance"`
-	Context           map[string]any `json:"context"`
+	Project           ProjectIdentity `json:"project"`
+	Issue             IssueDetail     `json:"issue"`
+	CommentsTruncated bool            `json:"comments_truncated"`
+	Brief             bool            `json:"brief"`
+	Guidance          string          `json:"guidance"`
+	Context           *BriefContext   `json:"context" jsonschema:"-"`
 }
 
 type BriefContext struct {
