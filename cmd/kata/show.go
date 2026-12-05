@@ -202,20 +202,40 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 }
 
 func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid int64, issueRef, workspaceRoot string, b *showResponseForCLI) error {
+	peerPID := func(peer linkPeerForCLI) int64 {
+		if peer.Project == "" {
+			return pid
+		}
+		apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
+		if err != nil {
+			return pid
+		}
+		projects, err := apiClient.ListProjectsWithResponse(ctx, &generated.ListProjectsRequestOptions{})
+		if err != nil || projects.JSON200 == nil {
+			return pid
+		}
+		for _, project := range projects.JSON200.Projects {
+			if project.Name == peer.Project {
+				return project.ID
+			}
+		}
+		return pid
+	}
 	if b.Parent != nil {
 		parentRef := b.Parent.QualifiedID
 		if parentRef == "" {
 			parentRef = b.Parent.ShortID
 		}
-		_, linked, err := fetchMetaIssue(ctx, client, baseURL, pid, parentRef, commentref.Options{})
+		_, linked, err := fetchMetaIssue(ctx, client, baseURL, peerPID(*b.Parent), parentRef, commentref.Options{})
 		if err != nil {
-			return err
+			b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: "parent", Ref: parentRef, Unavailable: true})
+		} else {
+			var peer showResponseForCLI
+			if err := json.Unmarshal(linked, &peer); err != nil {
+				return err
+			}
+			b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: "parent", Ref: peer.Issue.ShortID, Title: peer.Issue.Title, Status: peer.Issue.Status, Owner: peer.Issue.Owner, Body: peer.Issue.Body})
 		}
-		var peer showResponseForCLI
-		if err := json.Unmarshal(linked, &peer); err != nil {
-			return err
-		}
-		b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: "parent", Ref: peer.Issue.ShortID, Title: peer.Issue.Title, Status: peer.Issue.Status, Owner: peer.Issue.Owner, Body: peer.Issue.Body})
 	}
 	for _, link := range b.Links {
 		label, other := linkLabelFromPOV(link.Type, b.Issue.UID, "", link.From, link.To)
@@ -225,15 +245,20 @@ func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid i
 		if label != "parent" && label != "blocked-by" && label != "related" {
 			continue
 		}
-		_, linked, err := fetchMetaIssue(ctx, client, baseURL, pid, other, commentref.Options{})
+		peer := link.To
+		if peer.UID == b.Issue.UID {
+			peer = link.From
+		}
+		_, linked, err := fetchMetaIssue(ctx, client, baseURL, peerPID(peer), other, commentref.Options{})
 		if err != nil {
+			b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: label, Ref: other, Unavailable: true})
+			continue
+		}
+		var hydrated showResponseForCLI
+		if err := json.Unmarshal(linked, &hydrated); err != nil {
 			return err
 		}
-		var peer showResponseForCLI
-		if err := json.Unmarshal(linked, &peer); err != nil {
-			return err
-		}
-		b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: label, Ref: peer.Issue.ShortID, Title: peer.Issue.Title, Status: peer.Issue.Status, Owner: peer.Issue.Owner, Body: peer.Issue.Body})
+		b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: label, Ref: hydrated.Issue.ShortID, Title: hydrated.Issue.Title, Status: hydrated.Issue.Status, Owner: hydrated.Issue.Owner, Body: hydrated.Issue.Body})
 	}
 	for key, raw := range b.Issue.Metadata {
 		if key != "context.paths" && key != "context.urls" {
@@ -468,12 +493,13 @@ type showResponseForCLI struct {
 }
 
 type briefIssue struct {
-	Kind   string  `json:"kind"`
-	Ref    string  `json:"ref"`
-	Title  string  `json:"title"`
-	Status string  `json:"status"`
-	Owner  *string `json:"owner,omitempty"`
-	Body   string  `json:"body,omitempty"`
+	Kind        string  `json:"kind"`
+	Ref         string  `json:"ref"`
+	Title       string  `json:"title"`
+	Status      string  `json:"status"`
+	Owner       *string `json:"owner,omitempty"`
+	Body        string  `json:"body,omitempty"`
+	Unavailable bool    `json:"unavailable,omitempty"`
 }
 type briefMetadata struct {
 	Key   string `json:"key"`

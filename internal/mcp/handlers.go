@@ -492,7 +492,8 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 		}
 		_, hydrated, hydrateErr := h.show(ctx, req, ShowInput{Ref: link.QualifiedRef})
 		if hydrateErr != nil {
-			return nil, ShowOutput{}, hydrateErr
+			context.Issues[link.QualifiedRef] = IssueDetail{IssueSummary: IssueSummary{QualifiedRef: link.QualifiedRef, Status: "unavailable"}}
+			continue
 		}
 		context.Issues[link.QualifiedRef] = hydrated.Issue
 	}
