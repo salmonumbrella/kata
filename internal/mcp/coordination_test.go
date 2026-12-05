@@ -22,7 +22,7 @@ func TestNewSectionLoadersRegisterOnlyTheirTools(t *testing.T) {
 		loader, section string
 		tools           []string
 	}{
-		{"kata_load_coordination", "coordination", []string{"kata_assign", "kata_inbox", "kata_status", "kata_unassign"}},
+		{"kata_load_coordination", "coordination", []string{"kata_assign", "kata_inbox", "kata_notify", "kata_status", "kata_unassign"}},
 		{"kata_load_docs", "docs", []string{"kata_read_doc", "kata_search_docs"}},
 	} {
 		t.Run(test.section, func(t *testing.T) {
@@ -111,6 +111,21 @@ func TestAssignStatusAndUnassignRoundTripAgainstDaemon(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, outside.IsError)
 	require.Contains(t, string(mustJSON(t, outside)), "outside the MCP startup scope")
+}
+
+func TestNotifySendsAttentionRequestThroughDaemon(t *testing.T) {
+	session, _ := newCoordinationSession(t)
+	created := callAdministrationTool(t, session, "kata_create", map[string]any{
+		"title": "Review notification", "idempotency_key": "notify-1",
+	})
+	ref := created["issue"].(map[string]any)["ref"].(string)
+
+	notified := callAdministrationTool(t, session, "kata_notify", map[string]any{
+		"ref": ref, "to": " reviewer-agent ", "message": "Please review this change",
+	})
+	require.Equal(t, true, notified["changed"])
+	require.Equal(t, []any{"reviewer-agent"}, notified["recipients"])
+	require.Equal(t, "Review notification", notified["issue"].(map[string]any)["title"])
 }
 
 func TestInboxReadsAttentionRequestsAgainstDaemon(t *testing.T) {

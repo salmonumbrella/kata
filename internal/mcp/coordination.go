@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -56,6 +57,24 @@ type InboxOutput struct {
 	Truncated  bool           `json:"truncated" jsonschema:"More candidate issues remain; follow next_cursor until absent, including empty filtered pages"`
 }
 
+// NotifyInput asks one recipient to inspect an issue.
+type NotifyInput struct {
+	Ref       string `json:"ref"`
+	To        string `json:"to" jsonschema:"Recipient actor, or actor/teammate"`
+	Message   string `json:"message" jsonschema:"Why the recipient's attention is needed"`
+	Re        string `json:"re,omitempty" jsonschema:"Comment reference the recipient should answer"`
+	NoReplace bool   `json:"no_replace,omitempty" jsonschema:"Fail if the recipient already has an unanswered request"`
+}
+
+// NotifyOutput reports the daemon's committed attention mutation.
+type NotifyOutput struct {
+	Project    ProjectIdentity `json:"project"`
+	Issue      IssueSummary    `json:"issue"`
+	Changed    bool            `json:"changed"`
+	Event      *EventSummary   `json:"event,omitempty"`
+	Recipients []string        `json:"recipients"`
+}
+
 // StatusInput selects one issue.
 type StatusInput struct {
 	Ref string `json:"ref"`
@@ -87,8 +106,36 @@ func registerCoordinationTools(server *sdkmcp.Server, handlers toolHandlers) {
 	mutating := toolHints(false, true, false)
 	addTool(server, "kata.assign", "Assign issue", "Make another actor the owner of an issue.", mutating, handlers.assign)
 	addTool(server, "kata.inbox", "Read inbox", "List open issues that ask an exact recipient for attention. Follow next_cursor until absent, including empty pages. Reading does not clear them. Native Events can signal changes.", read, handlers.inbox)
+	addTool(server, "kata.notify", "Notify recipient", "Ask one actor or teammate to inspect an issue through the daemon notification contract.", mutating, handlers.notify)
 	addTool(server, "kata.status", "Issue status", "Show who owns or holds an issue and which actor this server writes as.", read, handlers.status)
 	addTool(server, "kata.unassign", "Unassign issue", "Clear an issue's owner, optionally only while an expected owner still holds it.", mutating, handlers.unassign)
+}
+
+func (h toolHandlers) notify(ctx context.Context, _ *sdkmcp.CallToolRequest, input NotifyInput) (*sdkmcp.CallToolResult, NotifyOutput, error) {
+	recipient, err := notification.NormalizeRecipient(input.To)
+	if err != nil {
+		return nil, NotifyOutput{}, err
+	}
+	if strings.TrimSpace(input.Message) == "" {
+		return nil, NotifyOutput{}, errors.New("message must not be blank")
+	}
+	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
+	if err != nil {
+		return nil, NotifyOutput{}, err
+	}
+	replace := !input.NoReplace
+	response, err := h.options.Client.NotifyIssue(ctx, &generated.NotifyIssueRequestOptions{
+		PathParams: &generated.NotifyIssuePath{ProjectID: fmt.Sprint(project.ID), Ref: ref},
+		Body: &generated.NotifyIssueBody{
+			Actor: &h.options.Actor, Teammate: optionalString(h.options.Teammate), To: &recipient,
+			Re: optionalString(strings.TrimSpace(input.Re)), Message: input.Message, Replace: &replace,
+		},
+	})
+	if err != nil {
+		return nil, NotifyOutput{}, err
+	}
+	mutation := h.mutation(project, response.Issue, response.Changed, nil, response.Event)
+	return successResult(), NotifyOutput{Project: mutation.Project, Issue: mutation.Issue, Changed: mutation.Changed, Event: mutation.Event, Recipients: response.Recipients}, nil
 }
 
 func (h toolHandlers) assign(ctx context.Context, _ *sdkmcp.CallToolRequest, input AssignInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
