@@ -999,7 +999,7 @@ the [federation procedure](operations/federation.md#compatibility-and-rolling-up
 - Manage cron jobs, workflows, and recorded run evidence from MCP with
   `kata.load_cron`. Execution jobs and workflows still need an external adapter.
   Read Kata's agent workflow guides through `kata.skills`. See
-  [Native cron through MCP](reference/mcp.md#native-cron-through-mcp) and
+  [Cron through MCP](reference/mcp.md#cron-through-mcp) and
   [Agent guides](reference/mcp.md#agent-guides-kata_skills).
 - Name federation spokes on the hub with `kata federation enroll --spoke-name`
   or later with `kata federation enrollments name`. Names appear beside
@@ -1373,7 +1373,7 @@ procedure. This release also requires these changes:
   [Federation request signing](operations/federation-signing.md).
 - Share cron job definitions, workflows, and attributed run history across
   devices with `kata cron`. External schedulers run the jobs. See
-  [Native cron](reference/cron.md).
+  [Cron](reference/cron.md).
 - Create recurring child issues and inbox requests from the owning hub. Each
   occurrence is an independent issue, and you choose how missed occurrences are
   handled. The hub daemon must keep running.

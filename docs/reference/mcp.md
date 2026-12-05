@@ -512,7 +512,7 @@ the default loader-only initial catalog, omit the setting or set
 `startup_sections = []`. These settings apply only to the daemon mount;
 `kata mcp serve` always uses progressive loading.
 
-## Native cron through MCP
+## Cron through MCP
 
 Load `kata_load_cron` for job and workflow lifecycle tools, live capability
 discovery, and attributed run evidence. These tools manage cron job
@@ -561,7 +561,7 @@ Enabled native `notify` jobs activate the existing daemon delivery, while
 execution jobs and workflows require an installed external adapter. Call
 `kata_cron_capabilities` to see what the selected daemon actually advertises;
 permission denial, unsupported capability, and temporary unavailability stay
-distinct errors. See [Native cron](cron.md) for job definitions and adapters,
+distinct errors. See [Cron](cron.md) for job definitions and adapters,
 its [MCP recurring inbox example](cron.md#mcp-recurring-inbox-example), and
 [MCP Events](../operations/mcp-events.md) for signed webhook pings.
 
