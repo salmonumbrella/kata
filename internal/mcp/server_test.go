@@ -190,7 +190,7 @@ func TestSectionLoaderActivatesOnlyItsTypedToolsAndIsIdempotent(t *testing.T) {
 			require.NoError(t, json.Unmarshal(mustJSON(t, result.StructuredContent), &output))
 			require.Equal(t, ToolSectionOutput{
 				Section: "issue_discovery", Available: true, Loaded: true,
-				Tools: []string{"kata_graph", "kata_labels", "kata_list", "kata_next", "kata_ready", "kata_search", "kata_show"},
+				Tools: []string{"kata_brief", "kata_graph", "kata_labels", "kata_list", "kata_next", "kata_ready", "kata_search", "kata_show"},
 			}, output)
 		}
 		after, err := session.ListTools(t.Context(), nil)
@@ -359,6 +359,7 @@ func TestServerPublishesCurrentToolsOnly(t *testing.T) {
 		"kata_purge",
 		"kata_read_doc",
 		"kata_ready",
+		"kata_brief",
 		"kata_recurrence_delete",
 		"kata_recurrence_update",
 		"kata_recurrences",
@@ -477,6 +478,7 @@ func TestServerToolAnnotationsMatchMutationRisk(t *testing.T) {
 		"kata_digest":            true,
 		"kata_events":            true,
 		"kata_federation_status": true,
+		"kata_brief":             true,
 		"kata_graph":             true,
 		"kata_inbox":             true,
 		"kata_labels":            true,

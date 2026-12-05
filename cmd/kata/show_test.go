@@ -283,6 +283,27 @@ func TestBriefReusesShowAgentPacket(t *testing.T) {
 	assert.Contains(t, out, "work.attention")
 }
 
+func TestBriefIncludesParentBodyAndBlockerState(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	created := postJSON[struct {
+		Issue struct {
+			ShortID string `json:"short_id"`
+		} `json:"issue"`
+	}](t, env.URL+"/api/v1/projects/"+itoa(pid)+"/issues", map[string]any{"actor": "tester", "title": "parent task", "body": "parent specification"})
+	parent := created.Issue.ShortID
+	child := createIssue(t, env, pid, "child task")
+	blocker := createIssue(t, env, pid, "blocking task")
+	createLinkViaHTTP(t, env, pid, parent, "parent", child)
+	createLinkViaHTTP(t, env, pid, blocker, "blocks", child)
+
+	out := runCLI(t, env, dir, "--agent", "brief", child)
+
+	assert.Contains(t, out, "Parent body:")
+	assert.Contains(t, out, "parent specification")
+	assert.Contains(t, out, "kind=blocked-by")
+	assert.Contains(t, out, "status=open")
+}
+
 func TestShowDisplaysTimedAssignmentExpiry(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	ref := createIssue(t, env, pid, "timed assignment")

@@ -7,6 +7,9 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -148,6 +151,11 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	if err := json.Unmarshal(bs, &b); err != nil {
 		return err
 	}
+	if agentOperation == "brief" {
+		if err := enrichBrief(ctx, client, baseURL, pid, ref.RefForAPI, &b); err != nil {
+			return err
+		}
+	}
 	if b.Issue.Status == "closed" {
 		b.CloseEvidence, err = optionalCloseEvidenceForShow(ctx, client, baseURL, pid, b.Issue.UID)
 		if err != nil {
@@ -179,6 +187,54 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	return renderAndPrintShowHuman(
 		cmd.Context(), rows.downsample(out), b, ref.ProjectName, renderer, width,
 	)
+}
+
+func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid int64, issueRef string, b *showResponseForCLI) error {
+	if b.Parent != nil {
+		_, linked, err := fetchMetaIssue(ctx, client, baseURL, pid, b.Parent.ShortID, commentref.Options{})
+		if err != nil {
+			return err
+		}
+		var peer showResponseForCLI
+		if err := json.Unmarshal(linked, &peer); err != nil {
+			return err
+		}
+		b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: "parent", Ref: peer.Issue.ShortID, Title: peer.Issue.Title, Status: peer.Issue.Status, Owner: peer.Issue.Owner, Body: peer.Issue.Body})
+	}
+	for _, link := range b.Links {
+		label, other := linkLabelFromPOV(link.Type, b.Issue.UID, "", link.From, link.To)
+		if label == "child" {
+			label = "parent"
+		}
+		if label != "parent" && label != "blocked-by" && label != "related" {
+			continue
+		}
+		_, linked, err := fetchMetaIssue(ctx, client, baseURL, pid, other, commentref.Options{})
+		if err != nil {
+			return err
+		}
+		var peer showResponseForCLI
+		if err := json.Unmarshal(linked, &peer); err != nil {
+			return err
+		}
+		b.BriefIssues = append(b.BriefIssues, briefIssue{Kind: label, Ref: peer.Issue.ShortID, Title: peer.Issue.Title, Status: peer.Issue.Status, Owner: peer.Issue.Owner, Body: peer.Issue.Body})
+	}
+	for key, raw := range b.Issue.Metadata {
+		if key != "context.paths" && key != "context.urls" {
+			continue
+		}
+		b.BriefMetadata = append(b.BriefMetadata, briefMetadata{Key: key, Value: compactJSON(raw)})
+		if key == "context.paths" {
+			var paths []string
+			if json.Unmarshal([]byte(raw), &paths) == nil {
+				for _, path := range paths {
+					_, statErr := os.Stat(filepath.Clean(path))
+					b.BriefPaths = append(b.BriefPaths, briefPath{Path: path, Exists: statErr == nil})
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func printShowHuman(
@@ -379,11 +435,30 @@ type showResponseForCLI struct {
 		From linkPeerForCLI `json:"from"`
 		To   linkPeerForCLI `json:"to"`
 	} `json:"links"`
+	Parent          *linkPeerForCLI        `json:"parent,omitempty"`
 	Lease           *claimForShowCLI       `json:"lease"`
 	PendingLeases   []pendingClaimForCLI   `json:"pending_leases"`
 	LeaseHubNow     *time.Time             `json:"lease_hub_now"`
 	LeaseViolations []claimViolationForCLI `json:"lease_violations"`
 	Recurrence      *recurrenceView        `json:"-"`
+	BriefIssues     []briefIssue           `json:"brief_issues,omitempty"`
+	BriefMetadata   []briefMetadata        `json:"brief_metadata,omitempty"`
+	BriefPaths      []briefPath            `json:"brief_paths,omitempty"`
+}
+
+type briefIssue struct {
+	Kind   string  `json:"kind"`
+	Ref    string  `json:"ref"`
+	Title  string  `json:"title"`
+	Status string  `json:"status"`
+	Owner  *string `json:"owner,omitempty"`
+	Body   string  `json:"body,omitempty"`
+}
+type briefMetadata struct{ Key, Value string }
+
+type briefPath struct {
+	Path   string `json:"path"`
+	Exists bool   `json:"exists"`
 }
 
 type cliShowComment struct {
@@ -684,6 +759,49 @@ func printShowAgent(w io.Writer, b showResponseForCLI, subjectProject, operation
 				return err
 			}
 		}
+	}
+	if len(b.BriefIssues) > 0 {
+		if _, err := fmt.Fprintln(w, "Brief context:"); err != nil {
+			return err
+		}
+		for _, issue := range b.BriefIssues {
+			if err := writeAgentKVRow(w, agentRowField("kind", issue.Kind), agentRowField("ref", issue.Ref), agentRowField("title", issue.Title), agentRowField("status", issue.Status)); err != nil {
+				return err
+			}
+			if issue.Body != "" && issue.Kind == "parent" {
+				if _, err := fmt.Fprint(w, "Parent body:\n", agentFencedText(issue.Body)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if len(b.BriefMetadata) > 0 {
+		if _, err := fmt.Fprintln(w, "Reading list:"); err != nil {
+			return err
+		}
+		for _, item := range b.BriefMetadata {
+			if err := writeAgentKVRow(w, agentRowField("key", item.Key), agentRowField("value", item.Value)); err != nil {
+				return err
+			}
+		}
+	}
+	for _, path := range b.BriefPaths {
+		if err := writeAgentKVRow(w, agentRowField("reading_path", path.Path), agentRowField("exists", fmt.Sprint(path.Exists))); err != nil {
+			return err
+		}
+	}
+	for _, c := range b.Comments {
+		if c.Reply == nil {
+			if _, err := fmt.Fprintln(w, "Open finding:"); err != nil {
+				return err
+			}
+			if err := writeAgentKVRow(w, agentRowField("uid", c.UID), agentRowField("author", c.Author)); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := fmt.Fprintln(w, "Close rules: use evidence and a substantive message; leave unfinished work open and update work.attention and work.attention_msg."); err != nil {
+		return err
 	}
 	return nil
 }
