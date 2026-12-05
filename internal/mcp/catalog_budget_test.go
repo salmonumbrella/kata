@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
@@ -61,6 +62,23 @@ func TestToolCatalogStaysWithinBudget(t *testing.T) {
 			result, err := session.ListTools(t.Context(), nil)
 			require.NoError(t, err)
 			require.Empty(t, catalogOverBudget(result, test.budget))
+		})
+	}
+}
+
+func TestShowAndBriefOutputSchemasRepresentWireFields(t *testing.T) {
+	for _, typ := range []struct {
+		name   string
+		schema *jsonschema.Schema
+	}{
+		{"show", outputSchemaFor[ShowOutput]()},
+		{"brief", outputSchemaFor[BriefOutput]()},
+	} {
+		t.Run(typ.name, func(t *testing.T) {
+			require.Contains(t, typ.schema.Properties, "issue")
+			if typ.name == "brief" {
+				require.Contains(t, typ.schema.Properties, "context")
+			}
 		})
 	}
 }

@@ -276,17 +276,52 @@ func addTool[In, Out any](
 		Description:  description,
 		Annotations:  annotations,
 		InputSchema:  inputSchemaFor[In](name),
-		OutputSchema: schemaFor[Out](),
+		OutputSchema: outputSchemaFor[Out](),
 	}, handler)
 }
 
 func schemaFor[T any]() *jsonschema.Schema {
-	schema, err := jsonschema.ForType(reflect.TypeFor[T](), &jsonschema.ForOptions{})
+	return schemaForType(reflect.TypeFor[T]())
+}
+
+func outputSchemaFor[T any]() *jsonschema.Schema {
+	return schemaForType(reflect.TypeFor[T]())
+}
+
+func schemaForType(typ reflect.Type) *jsonschema.Schema {
+	if typ == reflect.TypeFor[ShowOutput]() {
+		return compactShowOutputSchema(false)
+	}
+	if typ == reflect.TypeFor[BriefOutput]() {
+		return compactShowOutputSchema(true)
+	}
+	schema, err := jsonschema.ForType(typ, &jsonschema.ForOptions{})
 	if err != nil {
-		panic(fmt.Errorf("infer MCP schema for %T: %w", *new(T), err))
+		panic(fmt.Errorf("infer MCP schema for %v: %w", typ, err))
 	}
 	schema.Schema = "https://json-schema.org/draft/2020-12/schema"
 	return schema
+}
+
+func compactShowOutputSchema(brief bool) *jsonschema.Schema {
+	object := func() *jsonschema.Schema {
+		return &jsonschema.Schema{Type: "object", AdditionalProperties: &jsonschema.Schema{}}
+	}
+	properties := map[string]*jsonschema.Schema{
+		"project":            object(),
+		"issue":              object(),
+		"comments_truncated": {Type: "boolean"},
+	}
+	if brief {
+		properties["brief"] = &jsonschema.Schema{Type: "boolean"}
+		properties["guidance"] = &jsonschema.Schema{Type: "string"}
+		properties["context"] = object()
+	}
+	return &jsonschema.Schema{
+		Schema:     "https://json-schema.org/draft/2020-12/schema",
+		Type:       "object",
+		Properties: properties,
+	}
 }
 
 func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
@@ -989,7 +1024,7 @@ type IssueDetail struct {
 // ShowOutput wraps one issue with its project identity.
 type ShowOutput struct {
 	Project           ProjectIdentity `json:"project"`
-	Issue             IssueDetail     `json:"issue" jsonschema:"-"`
+	Issue             IssueDetail     `json:"issue"`
 	CommentsTruncated bool            `json:"comments_truncated"`
 	Brief             bool            `json:"brief,omitempty"`
 	Guidance          string          `json:"guidance,omitempty"`
@@ -1002,7 +1037,7 @@ type BriefOutput struct {
 	CommentsTruncated bool            `json:"comments_truncated"`
 	Brief             bool            `json:"brief"`
 	Guidance          string          `json:"guidance"`
-	Context           *BriefContext   `json:"context" jsonschema:"-"`
+	Context           *BriefContext   `json:"context"`
 }
 
 type BriefContext struct {
