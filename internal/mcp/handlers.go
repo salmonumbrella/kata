@@ -529,7 +529,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 }
 
 func isBriefOpenFinding(comment CommentSummary) bool {
-	if comment.Reply != nil {
+	if comment.Reply != nil || len(comment.Backlinks) == 0 {
 		return false
 	}
 	for _, backlink := range comment.Backlinks {
@@ -554,12 +554,12 @@ func briefPathEntry(path, workspaceRoot string) BriefPathEntry {
 	return BriefPathEntry{Path: path, Exists: &exists}
 }
 
-func (h toolHandlers) briefTool(ctx context.Context, req *sdkmcp.CallToolRequest, input BriefInput) (*sdkmcp.CallToolResult, map[string]any, error) {
+func (h toolHandlers) briefTool(ctx context.Context, req *sdkmcp.CallToolRequest, input BriefInput) (*sdkmcp.CallToolResult, BriefOutput, error) {
 	result, output, err := h.brief(ctx, req, input)
 	if err != nil {
-		return nil, nil, err
+		return nil, BriefOutput{}, err
 	}
-	return result, map[string]any{"project": output.Project, "issue": output.Issue, "comments_truncated": output.CommentsTruncated, "brief": true, "guidance": output.Guidance, "context": output.Context}, nil
+	return result, BriefOutput{Packet: map[string]any{"project": output.Project, "issue": output.Issue, "comments_truncated": output.CommentsTruncated, "brief": true, "guidance": output.Guidance, "context": output.Context}}, nil
 }
 
 func (h toolHandlers) create(ctx context.Context, _ *sdkmcp.CallToolRequest, input CreateInput) (*sdkmcp.CallToolResult, MutationOutput, error) {

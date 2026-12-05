@@ -51,6 +51,11 @@ func TestOpenFindingRequiresRootComment(t *testing.T) {
 	assert.False(t, isRootFinding(reply))
 }
 
+func TestBriefParentQualifiedProjectRoute(t *testing.T) {
+	peer := linkPeerForCLI{QualifiedID: "foreign#abc1", ShortID: "abc1"}
+	assert.Equal(t, "foreign", briefPeerProject(peer))
+}
+
 type recordedMarkdownField struct {
 	kind  markdownFieldKind
 	body  string

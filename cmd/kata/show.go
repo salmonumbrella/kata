@@ -203,7 +203,8 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 
 func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid int64, issueRef, workspaceRoot string, b *showResponseForCLI) error {
 	peerPID := func(peer linkPeerForCLI) (int64, bool) {
-		if peer.Project == "" {
+		projectName := briefPeerProject(peer)
+		if projectName == "" {
 			return pid, true
 		}
 		apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
@@ -215,7 +216,7 @@ func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid i
 			return 0, false
 		}
 		for _, project := range projects.JSON200.Projects {
-			if project.Name == peer.Project {
+			if project.Name == projectName {
 				return project.ID, true
 			}
 		}
@@ -295,6 +296,16 @@ func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid i
 	}
 	sort.Slice(b.BriefMetadata, func(i, j int) bool { return b.BriefMetadata[i].Key < b.BriefMetadata[j].Key })
 	return nil
+}
+
+func briefPeerProject(peer linkPeerForCLI) string {
+	if peer.Project != "" {
+		return peer.Project
+	}
+	if i := strings.IndexByte(peer.QualifiedID, '#'); i > 0 {
+		return peer.QualifiedID[:i]
+	}
+	return ""
 }
 
 func appendBriefIssue(b *showResponseForCLI, item briefIssue) {

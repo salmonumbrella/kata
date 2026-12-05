@@ -996,6 +996,10 @@ type ShowOutput struct {
 	Context           *BriefContext   `json:"context,omitempty"`
 }
 
+type BriefOutput struct {
+	Packet map[string]any `json:"packet"`
+}
+
 type BriefContext struct {
 	Metadata map[string]any         `json:"metadata"`
 	Links    []LinkSummary          `json:"links"`
