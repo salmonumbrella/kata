@@ -132,6 +132,8 @@ type RestoreIssueBody = RestoreRequestBody
 
 type UnassignIssueBody = UnassignRequestBody
 
+type ApproveIssueBody = ApproveIssueRequestBody
+
 type AddAttachmentBody = runtime.File
 
 type LinkAttachmentBody = LinkAttachmentInput

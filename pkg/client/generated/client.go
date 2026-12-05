@@ -530,6 +530,9 @@ type ClientInterface interface {
 	UnassignIssue(ctx context.Context, options *UnassignIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*UnassignIssueResponse, error)
 	UnassignIssueWithResponse(ctx context.Context, options *UnassignIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*UnassignIssueResp, error)
 
+	ApproveIssue(ctx context.Context, options *ApproveIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ApproveIssueResponse, error)
+	ApproveIssueWithResponse(ctx context.Context, options *ApproveIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ApproveIssueResp, error)
+
 	AddAttachment(ctx context.Context, options *AddAttachmentRequestOptions, reqEditors ...runtime.RequestEditorFn) (*AddAttachmentResponse, error)
 	AddAttachmentWithResponse(ctx context.Context, options *AddAttachmentRequestOptions, reqEditors ...runtime.RequestEditorFn) (*AddAttachmentResp, error)
 
@@ -8550,6 +8553,69 @@ func (c *Client) UnassignIssue(ctx context.Context, options *UnassignIssueReques
 	return responseParser(ctx, resp)
 }
 
+func (c *Client) ApproveIssue(ctx context.Context, options *ApproveIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ApproveIssueResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issues/{ref}/approval",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(ctx context.Context, resp *runtime.Response) (*ApproveIssueResponse, error) {
+		bodyBytes := resp.Content
+		if resp.StatusCode != 200 {
+			target := new(ApproveIssueErrorResponse)
+			// Handle empty error response body gracefully - skip unmarshal if no content
+			if len(bodyBytes) > 0 {
+				if err = json.Unmarshal(bodyBytes, target); err != nil {
+					return nil, &runtime.ResponseDecodeError{
+						StatusCode:    resp.StatusCode,
+						ContentType:   resp.Headers.Get("Content-Type"),
+						ContentLength: len(bodyBytes),
+						TargetType:    "ApproveIssueErrorResponse",
+						Body:          bodyBytes,
+						Err:           err,
+					}
+				}
+			}
+			// Return error with (possibly empty) target
+			if errTarget, ok := any(*target).(error); ok {
+				return nil, runtime.NewClientAPIError(errTarget, runtime.WithStatusCode(resp.StatusCode))
+			}
+			return nil, runtime.NewClientAPIError(fmt.Errorf("API error (status %d): %v", resp.StatusCode, *target),
+				runtime.WithStatusCode(resp.StatusCode))
+		}
+		target := new(ApproveIssueResponse)
+		// Handle empty response body gracefully
+		if len(bodyBytes) == 0 {
+			return target, nil
+		}
+		if err = json.Unmarshal(bodyBytes, target); err != nil {
+			return nil, &runtime.ResponseDecodeError{
+				StatusCode:    resp.StatusCode,
+				ContentType:   resp.Headers.Get("Content-Type"),
+				ContentLength: len(bodyBytes),
+				TargetType:    "ApproveIssueResponse",
+				Body:          bodyBytes,
+				Err:           err,
+			}
+		}
+		return target, nil
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/issues/{ref}/approval")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	return responseParser(ctx, resp)
+}
+
 func (c *Client) AddAttachment(ctx context.Context, options *AddAttachmentRequestOptions, reqEditors ...runtime.RequestEditorFn) (*AddAttachmentResponse, error) {
 	var err error
 
@@ -10610,10 +10676,11 @@ func (c *Client) ReadyIssues(ctx context.Context, options *ReadyIssuesRequestOpt
 	var err error
 
 	queryEncoding := map[string]runtime.QueryEncoding{
-		"limit":   {Style: "form", Explode: &[]bool{false}[0]},
-		"owner":   {Style: "form", Explode: &[]bool{false}[0]},
-		"sort":    {Style: "form", Explode: &[]bool{false}[0]},
-		"unowned": {Style: "form", Explode: &[]bool{false}[0]},
+		"approved": {Style: "form", Explode: &[]bool{false}[0]},
+		"limit":    {Style: "form", Explode: &[]bool{false}[0]},
+		"owner":    {Style: "form", Explode: &[]bool{false}[0]},
+		"sort":     {Style: "form", Explode: &[]bool{false}[0]},
+		"unowned":  {Style: "form", Explode: &[]bool{false}[0]},
 	}
 	reqParams := runtime.RequestOptionsParameters{
 		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/ready",
@@ -11122,10 +11189,11 @@ func (c *Client) ReadyIssuesGlobal(ctx context.Context, options *ReadyIssuesGlob
 	var err error
 
 	queryEncoding := map[string]runtime.QueryEncoding{
-		"limit":   {Style: "form", Explode: &[]bool{false}[0]},
-		"owner":   {Style: "form", Explode: &[]bool{false}[0]},
-		"sort":    {Style: "form", Explode: &[]bool{false}[0]},
-		"unowned": {Style: "form", Explode: &[]bool{false}[0]},
+		"approved": {Style: "form", Explode: &[]bool{false}[0]},
+		"limit":    {Style: "form", Explode: &[]bool{false}[0]},
+		"owner":    {Style: "form", Explode: &[]bool{false}[0]},
+		"sort":     {Style: "form", Explode: &[]bool{false}[0]},
+		"unowned":  {Style: "form", Explode: &[]bool{false}[0]},
 	}
 	reqParams := runtime.RequestOptionsParameters{
 		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/ready",

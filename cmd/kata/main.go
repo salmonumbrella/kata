@@ -149,6 +149,7 @@ func newRootCmd() *cobra.Command {
 		newAttentionHookCmd(),
 		newAgentContractHookCmd(),
 		newReadyCmd(),
+		newApproveCmd(),
 		newNextCmd(),
 		newWaitCmd(),
 		newSyncCmd(),

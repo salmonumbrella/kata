@@ -55,6 +55,8 @@ func Validate(registry map[string]Entry, key string, raw jsontext.Value) error {
 		return validateDate(raw)
 	case TypeBool:
 		return validateBool(raw)
+	case TypeInteger:
+		return validateInteger(raw)
 	case TypeString:
 		return validateString(raw)
 	case TypeChecklist:
@@ -107,6 +109,14 @@ func validateBool(raw jsontext.Value) error {
 	var b bool
 	if err := json.Unmarshal(raw, &b); err != nil {
 		return fmt.Errorf("%w: value must be a JSON boolean: %v", ErrInvalidValue, err)
+	}
+	return nil
+}
+
+func validateInteger(raw jsontext.Value) error {
+	var n int64
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return fmt.Errorf("%w: value must be a JSON integer: %v", ErrInvalidValue, err)
 	}
 	return nil
 }

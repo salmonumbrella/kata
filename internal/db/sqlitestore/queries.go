@@ -2525,6 +2525,9 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, filter.IssueScope)
+	if filter.Approved {
+		q.WriteString(` AND CAST(json_extract(i.metadata, '$.approval.revision') AS INTEGER) = i.revision AND COALESCE(json_extract(i.metadata, '$.approval.stale'), 0) != 1`)
+	}
 
 	// Apply owner filters
 	if filter.Unowned {
@@ -2623,6 +2626,9 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, filter.IssueScope)
+	if filter.Approved {
+		q.WriteString(` AND CAST(json_extract(i.metadata, '$.approval.revision') AS INTEGER) = i.revision AND COALESCE(json_extract(i.metadata, '$.approval.stale'), 0) != 1`)
+	}
 
 	// Apply owner filters (same semantics as ReadyIssues)
 	if filter.Unowned {

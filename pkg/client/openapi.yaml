@@ -117,6 +117,24 @@ components:
         - identity
         - kind
       type: object
+    ApproveIssueRequestBody:
+      additionalProperties: false
+      properties:
+        actor:
+          type: string
+        message:
+          type: string
+      type: object
+    ApproveIssueResponseBody:
+      properties:
+        event:
+          $ref: "#/components/schemas/Event"
+        issue:
+          $ref: "#/components/schemas/Issue"
+      required:
+        - issue
+        - event
+      type: object
     ArtifactIdentity:
       properties:
         dimensions:
@@ -12787,6 +12805,48 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
           description: Error
+  /api/v1/projects/{project_id}/issues/{ref}/approval:
+    post:
+      operationId: approveIssue
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: ref
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: If-Match
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveIssueRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApproveIssueResponseBody"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
   /api/v1/projects/{project_id}/issues/{ref}/attachments:
     post:
       operationId: addAttachment
@@ -14091,6 +14151,11 @@ paths:
             items:
               type: string
             type: array
+        - explode: false
+          in: query
+          name: approved
+          schema:
+            type: boolean
       responses:
         "200":
           content:
@@ -14473,6 +14538,11 @@ paths:
             items:
               type: string
             type: array
+        - explode: false
+          in: query
+          name: approved
+          schema:
+            type: boolean
       responses:
         "200":
           content:

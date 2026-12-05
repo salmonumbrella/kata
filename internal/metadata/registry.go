@@ -20,6 +20,7 @@ const (
 	TypeUnknown      Type = iota // zero value — no key should carry this
 	TypeDate                     // "YYYY-MM-DD"
 	TypeBool                     // true / false
+	TypeInteger                  // JSON integer
 	TypeString                   // free-form string
 	TypeChecklist                // array of {id: ULID, text: string, done: bool}
 	TypeTimezoneIANA             // IANA timezone string
@@ -35,12 +36,16 @@ type Entry struct {
 // IssueRegistry is the set of server-reserved keys for issues.metadata.
 // Keys outside this set are accepted opaquely by Validate.
 var IssueRegistry = map[string]Entry{
-	"scheduled_on":   {Type: TypeSchedule},
-	"deadline_on":    {Type: TypeSchedule},
-	"someday":        {Type: TypeBool},
-	"checklist":      {Type: TypeChecklist},
-	"timezone":       {Type: TypeTimezoneIANA},
-	"work.attention": {Type: TypeAttention},
+	"scheduled_on":      {Type: TypeSchedule},
+	"deadline_on":       {Type: TypeSchedule},
+	"someday":           {Type: TypeBool},
+	"checklist":         {Type: TypeChecklist},
+	"timezone":          {Type: TypeTimezoneIANA},
+	"work.attention":    {Type: TypeAttention},
+	"approval.by":       {Type: TypeString},
+	"approval.revision": {Type: TypeInteger},
+	"approval.at":       {Type: TypeString},
+	"approval.stale":    {Type: TypeBool},
 }
 
 // ProjectRegistry is the set of server-reserved keys for projects.metadata.

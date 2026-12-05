@@ -290,6 +290,7 @@ type ExpireAssignmentsParams struct {
 
 // ReadyIssuesFilter holds optional filters for the ready query.
 type ReadyIssuesFilter struct {
+	Approved      bool     // only issues with a fresh revision-pinned approval
 	PriorityFirst bool     // priority ascending, unprioritized last, then ready order
 	Unowned       bool     // only issues effectively unassigned at At
 	Owner         string   // only active assignments to this owner (empty = no filter)
@@ -301,6 +302,17 @@ type ReadyIssuesFilter struct {
 	DefaultTimezone string
 	AllowedIssueIDs []int64
 	IssueScope      *APITokenScope
+}
+
+type ApproveIssueParams struct {
+	IssueID    int64
+	Actor      string
+	Message    string
+	IfMatchRev *int64
+}
+type ApproveIssueResult struct {
+	Issue Issue
+	Event Event
 }
 
 // SearchFTSParams parameterizes full-text search candidate retrieval. The

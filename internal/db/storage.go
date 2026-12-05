@@ -220,6 +220,7 @@ type Storage interface {
 	OpenChildrenOf(ctx context.Context, parentIssueID int64, limit int) ([]Issue, int, error)
 	EditIssue(ctx context.Context, p EditIssueParams) (Issue, *Event, bool, error)
 	EditIssueAtomic(ctx context.Context, p EditIssueAtomicParams) (EditIssueAtomicResult, error)
+	ApproveIssue(ctx context.Context, p ApproveIssueParams) (ApproveIssueResult, error)
 	CloseIssue(ctx context.Context, issueID int64, reason, actor, message string, evidence []Evidence) (Issue, *Event, bool, error)
 	CloseIssueWithEvents(ctx context.Context, issueID int64, reason, actor, message string, evidence []Evidence) (Issue, []Event, bool, error)
 	// CloseIssueGuarded preserves its attempted issue, event batch, and changed

@@ -533,6 +533,10 @@ type UnassignIssueResponse = MutationResponseBody
 
 type UnassignIssueErrorResponse = ErrorEnvelope
 
+type ApproveIssueResponse = ApproveIssueResponseBody
+
+type ApproveIssueErrorResponse = ErrorEnvelope
+
 type AddAttachmentResponse = AddAttachmentResponseBody
 
 type AddAttachmentErrorResponse = ErrorEnvelope
@@ -1877,6 +1881,19 @@ type UnassignIssueResp struct {
 	JSON200      *UnassignIssueResponse
 	Headers200   *UnassignIssueResp200Headers
 	JSONDefault  *UnassignIssueErrorResponse
+}
+
+type ApproveIssueResp200Headers struct {
+	ETag string `header:"ETag"`
+}
+
+type ApproveIssueResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ApproveIssueResponse
+	Headers200   *ApproveIssueResp200Headers
+	JSONDefault  *ApproveIssueErrorResponse
 }
 
 type AddAttachmentResp struct {

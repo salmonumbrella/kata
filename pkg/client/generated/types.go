@@ -167,6 +167,34 @@ func (a AliasInput) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(a))
 }
 
+type ApproveIssueRequestBody struct {
+	Actor   *string `json:"actor,omitempty"`
+	Message *string `json:"message,omitempty"`
+}
+
+type ApproveIssueResponseBody struct {
+	Event Event `json:"event"`
+	Issue Issue `json:"issue"`
+}
+
+func (a ApproveIssueResponseBody) Validate() error {
+	var errors runtime.ValidationErrors
+	if v, ok := any(a.Event).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Event", err)
+		}
+	}
+	if v, ok := any(a.Issue).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Issue", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type ArtifactIdentity struct {
 	Dimensions          int64   `json:"dimensions"`
 	Encoding            string  `json:"encoding" validate:"required"`

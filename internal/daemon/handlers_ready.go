@@ -29,6 +29,7 @@ func registerReadyHandlers(humaAPI huma.API, cfg ServerConfig) {
 			Owner:           in.Owner,
 			Labels:          in.Labels,
 			ExcludeLabels:   in.ExcludeLabels,
+			Approved:        in.Approved,
 			DefaultTimezone: cfg.defaultTimezone(),
 			IssueScope:      issueScopeFromContext(ctx),
 		}
@@ -62,6 +63,7 @@ func registerReadyHandlers(humaAPI huma.API, cfg ServerConfig) {
 			Owner:           in.Owner,
 			Labels:          in.Labels,
 			ExcludeLabels:   in.ExcludeLabels,
+			Approved:        in.Approved,
 			DefaultTimezone: cfg.defaultTimezone(),
 			IssueScope:      issueScopeFromContext(ctx),
 		}

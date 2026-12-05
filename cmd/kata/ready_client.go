@@ -29,6 +29,7 @@ type readyOptions struct {
 	Owner    string
 	Labels   []string
 	NoLabels []string
+	Approved bool
 
 	PriorityFirst bool
 }
@@ -92,6 +93,9 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 		return readyResultForCLI{}, err
 	}
 	params := &generated.ReadyIssuesQuery{Label: o.Labels, ExcludeLabel: o.NoLabels}
+	if o.Approved {
+		params.Approved = &o.Approved
+	}
 	if o.PriorityFirst {
 		params.Sort = new(generated.Priority)
 	}
@@ -109,6 +113,7 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 			Query: &generated.ReadyIssuesGlobalQuery{
 				Sort: (*generated.ReadyIssuesGlobalQuerySort)(params.Sort), Limit: params.Limit,
 				Unowned: params.Unowned, Owner: params.Owner, Label: params.Label, ExcludeLabel: params.ExcludeLabel,
+				Approved: params.Approved,
 			},
 		})
 		if response == nil {

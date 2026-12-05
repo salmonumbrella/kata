@@ -569,6 +569,7 @@ type ReadyIssuesQuery struct {
 	Owner        *string               `json:"owner,omitempty"`
 	Label        []string              `json:"label,omitempty"`
 	ExcludeLabel []string              `json:"exclude_label,omitempty"`
+	Approved     *bool                 `json:"approved,omitempty"`
 }
 
 func (r ReadyIssuesQuery) Validate() error {
@@ -655,6 +656,7 @@ type ReadyIssuesGlobalQuery struct {
 	Owner        *string                     `json:"owner,omitempty"`
 	Label        []string                    `json:"label,omitempty"`
 	ExcludeLabel []string                    `json:"exclude_label,omitempty"`
+	Approved     *bool                       `json:"approved,omitempty"`
 }
 
 func (r ReadyIssuesGlobalQuery) Validate() error {

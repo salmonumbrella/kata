@@ -3,6 +3,8 @@ package pgstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -96,6 +98,15 @@ func (s *Store) EditIssueAtomic(ctx context.Context, params db.EditIssueAtomicPa
 			}
 			result.Events = append(result.Events, event)
 			result.AnyChange = true
+			if fieldPlan.ContentChanged() {
+				e, err := s.staleApprovalTx(ctx, tx, current, project, params.Actor)
+				if err != nil {
+					return err
+				}
+				if e != nil {
+					result.Events = append(result.Events, *e)
+				}
+			}
 		}
 
 		if params.SetPriority != nil || params.ClearPriority {
@@ -162,6 +173,30 @@ func (s *Store) EditIssueAtomic(ctx context.Context, params db.EditIssueAtomicPa
 		return err
 	})
 	return result, err
+}
+
+func (s *Store) staleApprovalTx(ctx context.Context, tx *sql.Tx, issue db.Issue, project db.Project, actor string) (*db.Event, error) {
+	md := map[string]jsontext.Value{}
+	if len(issue.Metadata) == 0 {
+		return nil, nil
+	}
+	if e := json.Unmarshal([]byte(issue.Metadata), &md); e != nil {
+		return nil, e
+	}
+	if _, ok := md["approval.revision"]; !ok || string(md["approval.stale"]) == "true" {
+		return nil, nil
+	}
+	md["approval.stale"] = jsontext.Value("true")
+	raw, e := json.Marshal(md, json.Deterministic(true))
+	if e != nil {
+		return nil, e
+	}
+	if _, e = tx.ExecContext(ctx, `UPDATE issues SET metadata=$1 WHERE id=$2`, string(raw), issue.ID); e != nil {
+		return nil, mapSQLError(e, nil)
+	}
+	payload, _ := json.Marshal(map[string]any{"revision": issue.Revision})
+	ev, e := s.insertEventTx(ctx, tx, issueEventInput(issue, project, "issue.approval_stale", actor, string(payload)))
+	return &ev, e
 }
 
 func issueProjectUIDTx(ctx context.Context, tx *sql.Tx, issueID int64) (string, error) {

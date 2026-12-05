@@ -181,6 +181,10 @@ type UnassignIssueHeaders struct {
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
+type ApproveIssueHeaders struct {
+	IfMatch *string `json:"If-Match,omitempty"`
+}
+
 type CreateCommentHeaders struct {
 	// XKataProjectAlias Workspace alias identity; requires a name: selector
 	XKataProjectAlias *string `json:"X-Kata-Project-Alias,omitempty"`

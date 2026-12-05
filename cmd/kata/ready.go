@@ -15,6 +15,7 @@ func newReadyCmd() *cobra.Command {
 		owner    string
 		labels   []string
 		noLabels []string
+		approved bool
 	)
 	cmd := &cobra.Command{
 		Use:   "ready",
@@ -31,6 +32,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 			options := readyOptions{
 				Limit: limit, All: all, Unowned: unowned, Owner: owner,
 				Labels: labels, NoLabels: noLabels,
+				Approved: approved,
 			}
 			result, err := options.fetch(cmd)
 			if err != nil {
@@ -153,5 +155,6 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 	cmd.Flags().StringVar(&owner, "owner", "", "only issues owned by this actor")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
+	cmd.Flags().BoolVar(&approved, "approved", false, "only issues with a fresh revision-pinned approval")
 	return cmd
 }

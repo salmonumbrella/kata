@@ -127,6 +127,33 @@ func validateIssueTitle(title string) error {
 // carries an event for the CLI to render.
 func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 	registerIssuePlanningDateHandlers(humaAPI, cfg)
+	huma.Register(humaAPI, huma.Operation{OperationID: "approveIssue", Method: http.MethodPost, Path: "/api/v1/projects/{project_id}/issues/{ref}/approval"}, func(ctx context.Context, in *api.ApproveIssueRequest) (*api.ApproveIssueResponse, error) {
+		actor, err := attributedActor(ctx, in.Body.Actor)
+		if err != nil {
+			return nil, err
+		}
+		rev, err := parseOptionalIfMatchRevision(in.IfMatch)
+		if err != nil {
+			return nil, err
+		}
+		issue, err := activeIssueByRef(ctx, cfg.DB, in.ProjectID, in.Ref, db.IncludeDeletedNo)
+		if err != nil {
+			return nil, err
+		}
+		res, err := cfg.DB.ApproveIssue(ctx, db.ApproveIssueParams{IssueID: issue.ID, Actor: actor, Message: in.Body.Message, IfMatchRev: rev})
+		if conflict, ok := errors.AsType[*db.RevisionConflictError](err); ok {
+			return nil, issueRevisionConflictError(conflict.CurrentRevision)
+		}
+		if err != nil {
+			return nil, internalAPIError(err)
+		}
+		cfg.Publish().EventsByProject([]db.Event{res.Event})
+		out := &api.ApproveIssueResponse{}
+		out.Body.Issue = res.Issue
+		out.Body.Event = res.Event
+		out.ETag = fmt.Sprintf(`"rev-%d"`, res.Issue.Revision)
+		return out, nil
+	})
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "createIssue",
 		Method:      "POST",

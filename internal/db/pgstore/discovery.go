@@ -40,6 +40,9 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 	query.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
+	if filter.Approved {
+		query.WriteString(` AND (i.metadata::jsonb ->> 'approval.revision')::bigint = i.revision AND COALESCE((i.metadata::jsonb ->> 'approval.stale')::boolean, false) = false`)
+	}
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)
 	} else if filter.Owner != "" {
@@ -131,6 +134,9 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 	query.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
+	if filter.Approved {
+		query.WriteString(` AND (i.metadata::jsonb ->> 'approval.revision')::bigint = i.revision AND COALESCE((i.metadata::jsonb ->> 'approval.stale')::boolean, false) = false`)
+	}
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)
 	} else if filter.Owner != "" {

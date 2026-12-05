@@ -3,6 +3,8 @@ package sqlitestore
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -111,6 +113,13 @@ func (d *Store) editIssueAtomic(ctx context.Context, p db.EditIssueAtomicParams)
 		}
 		events = append(events, evt)
 		anyChange = true
+		if contentFieldsChanged(issue, p.Title, p.Body) {
+			if e, err := d.staleApprovalTx(ctx, tx, issue, projectName, p.Actor); err != nil {
+				return db.EditIssueAtomicResult{}, err
+			} else if e != nil {
+				events = append(events, *e)
+			}
+		}
 	}
 
 	// 2. Priority. Same shape as the standalone UpdatePriority but inline so
@@ -206,6 +215,30 @@ func (d *Store) editIssueAtomic(ctx context.Context, p db.EditIssueAtomicParams)
 		Changes:   changes,
 		AnyChange: anyChange,
 	}, nil
+}
+
+func (d *Store) staleApprovalTx(ctx context.Context, tx *sql.Tx, issue db.Issue, projectName, actor string) (*db.Event, error) {
+	md := map[string]jsontext.Value{}
+	if len(issue.Metadata) == 0 {
+		return nil, nil
+	}
+	if e := json.Unmarshal([]byte(issue.Metadata), &md); e != nil {
+		return nil, e
+	}
+	if _, ok := md["approval.revision"]; !ok || string(md["approval.stale"]) == "true" {
+		return nil, nil
+	}
+	md["approval.stale"] = jsontext.Value("true")
+	raw, e := json.Marshal(md, json.Deterministic(true))
+	if e != nil {
+		return nil, e
+	}
+	if _, e = tx.ExecContext(ctx, `UPDATE issues SET metadata=? WHERE id=?`, string(raw), issue.ID); e != nil {
+		return nil, e
+	}
+	payload, _ := json.Marshal(map[string]any{"revision": issue.Revision})
+	ev, e := d.insertEventTx(ctx, tx, eventInsert{ProjectID: issue.ProjectID, ProjectName: projectName, IssueID: &issue.ID, Type: "issue.approval_stale", Actor: actor, Payload: string(payload)})
+	return &ev, e
 }
 
 func validateExpectedLinkProjectUIDsTx(ctx context.Context, tx *sql.Tx, expected map[int64]string) error {

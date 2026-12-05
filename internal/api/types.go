@@ -1351,6 +1351,7 @@ type ReadyRequest struct {
 	Owner         string   `query:"owner,omitempty"`
 	Labels        []string `query:"label,explode"`
 	ExcludeLabels []string `query:"exclude_label,explode"`
+	Approved      bool     `query:"approved,omitempty"`
 }
 
 // ReadyResponse is the ready-issue list. Rows are hydrated IssueOuts so
@@ -1371,6 +1372,24 @@ type ReadyGlobalRequest struct {
 	Owner         string   `query:"owner,omitempty"`
 	Labels        []string `query:"label,explode"`
 	ExcludeLabels []string `query:"exclude_label,explode"`
+	Approved      bool     `query:"approved,omitempty"`
+}
+
+type ApproveIssueRequest struct {
+	ProjectID int64  `path:"project_id" required:"true"`
+	Ref       string `path:"ref" required:"true"`
+	IfMatch   string `header:"If-Match"`
+	Body      struct {
+		Actor   string `json:"actor,omitempty"`
+		Message string `json:"message,omitempty"`
+	}
+}
+type ApproveIssueResponse struct {
+	ETag string `header:"ETag"`
+	Body struct {
+		Issue db.Issue `json:"issue"`
+		Event db.Event `json:"event"`
+	}
 }
 
 // ReadyGlobalIssueOut is one cross-project ready row: a hydrated IssueOut
