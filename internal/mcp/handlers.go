@@ -485,6 +485,7 @@ func (h toolHandlers) brief(ctx context.Context, req *sdkmcp.CallToolRequest, in
 	}
 	output.Brief = true
 	output.Guidance = "Close only with substantive evidence. Leave unfinished work open and update work.attention and work.attention_msg."
+	output.Context = &BriefContext{Metadata: output.Issue.Metadata, Links: output.Issue.Links, Comments: output.Issue.Comments}
 	return result, output, nil
 }
 

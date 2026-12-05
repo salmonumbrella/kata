@@ -133,6 +133,23 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		return err
 	}
 	recurrence := showRecurrenceFor(ctx, apiClient, bs)
+	var briefResponse showResponseForCLI
+	if agentOperation == "brief" {
+		if err := json.Unmarshal(bs, &briefResponse); err != nil {
+			return err
+		}
+		root, err := resolveStartPath(flags.Workspace)
+		if err != nil {
+			return err
+		}
+		if err := enrichBrief(ctx, client, baseURL, pid, ref.RefForAPI, root, &briefResponse); err != nil {
+			return err
+		}
+		bs, err = json.Marshal(briefResponse)
+		if err != nil {
+			return err
+		}
+	}
 	mode := currentOutputMode()
 	if mode == outputJSON {
 		if recurrence != nil {
@@ -150,15 +167,6 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	var b showResponseForCLI
 	if err := json.Unmarshal(bs, &b); err != nil {
 		return err
-	}
-	if agentOperation == "brief" {
-		root, err := resolveStartPath(flags.Workspace)
-		if err != nil {
-			return err
-		}
-		if err := enrichBrief(ctx, client, baseURL, pid, ref.RefForAPI, root, &b); err != nil {
-			return err
-		}
 	}
 	if b.Issue.Status == "closed" {
 		b.CloseEvidence, err = optionalCloseEvidenceForShow(ctx, client, baseURL, pid, b.Issue.UID)
@@ -236,7 +244,11 @@ func enrichBrief(ctx context.Context, client *http.Client, baseURL string, pid i
 			var paths []string
 			if json.Unmarshal([]byte(raw), &paths) == nil {
 				for _, path := range paths {
-					_, statErr := os.Stat(filepath.Join(workspaceRoot, filepath.Clean(path)))
+					candidate := filepath.Clean(path)
+					if !filepath.IsAbs(candidate) {
+						candidate = filepath.Join(workspaceRoot, candidate)
+					}
+					_, statErr := os.Stat(candidate)
 					b.BriefPaths = append(b.BriefPaths, briefPath{Path: path, Exists: statErr == nil})
 				}
 			}
@@ -802,7 +814,7 @@ func printShowAgent(w io.Writer, b showResponseForCLI, subjectProject, operation
 		}
 	}
 	for _, c := range b.Comments {
-		if c.Reply == nil {
+		if !hasFindingResolution(c) {
 			if _, err := fmt.Fprintln(w, "Open finding:"); err != nil {
 				return err
 			}
@@ -815,6 +827,16 @@ func printShowAgent(w io.Writer, b showResponseForCLI, subjectProject, operation
 		return err
 	}
 	return nil
+}
+
+func hasFindingResolution(c cliShowComment) bool {
+	for _, link := range c.Backlinks {
+		switch link.Kind {
+		case "confirm", "refute", "supersede":
+			return true
+		}
+	}
+	return false
 }
 
 func assignmentExpiryTimeSuffix(expiresOn *time.Time) string {

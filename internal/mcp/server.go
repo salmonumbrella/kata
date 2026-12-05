@@ -988,6 +988,13 @@ type ShowOutput struct {
 	CommentsTruncated bool            `json:"comments_truncated"`
 	Brief             bool            `json:"brief,omitempty"`
 	Guidance          string          `json:"guidance,omitempty"`
+	Context           *BriefContext   `json:"context,omitempty"`
+}
+
+type BriefContext struct {
+	Metadata map[string]any   `json:"metadata"`
+	Links    []LinkSummary    `json:"links"`
+	Comments []CommentSummary `json:"comments"`
 }
 
 // EventSummary records the actual attributed event produced by a mutation.
