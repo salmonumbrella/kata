@@ -7,11 +7,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"go.kenn.io/kata/internal/db"
 	"strings"
 	"time"
+
+	"go.kenn.io/kata/internal/db"
 )
 
+// ApproveIssue records approval metadata for the current issue revision.
 func (s *Store) ApproveIssue(ctx context.Context, p db.ApproveIssueParams) (db.ApproveIssueResult, error) {
 	if strings.TrimSpace(p.Actor) == "" {
 		return db.ApproveIssueResult{}, errors.New("approval actor is required")
@@ -51,7 +53,7 @@ func (s *Store) ApproveIssue(ctx context.Context, p db.ApproveIssueParams) (db.A
 		if e != nil {
 			return e
 		}
-		out.Issue, e = scanIssue(ctx, tx.QueryRow(issueSelect+` WHERE i.id=$1`, cur.ID))
+		out.Issue, e = scanIssue(ctx, tx.QueryRowContext(ctx, issueSelect+` WHERE i.id=$1`, cur.ID))
 		return e
 	})
 	return out, e

@@ -1375,6 +1375,7 @@ type ReadyGlobalRequest struct {
 	Approved      bool     `query:"approved,omitempty"`
 }
 
+// ApproveIssueRequest approves an issue's current specification revision.
 type ApproveIssueRequest struct {
 	ProjectID int64  `path:"project_id" required:"true"`
 	Ref       string `path:"ref" required:"true"`
@@ -1384,6 +1385,8 @@ type ApproveIssueRequest struct {
 		Message string `json:"message,omitempty"`
 	}
 }
+
+// ApproveIssueResponse contains the approved issue and its audit event.
 type ApproveIssueResponse struct {
 	ETag string `header:"ETag"`
 	Body struct {

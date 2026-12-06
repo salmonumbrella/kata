@@ -24,8 +24,7 @@ func checkIssueApproval(t *testing.T, store db.Storage) error {
 	originalRevision := issue.Revision
 	wrong := originalRevision - 1
 	_, err = store.ApproveIssue(ctx, db.ApproveIssueParams{IssueID: issue.ID, Actor: "reviewer", IfMatchRev: &wrong})
-	var conflict *db.RevisionConflictError
-	if !errors.As(err, &conflict) {
+	if _, ok := errors.AsType[*db.RevisionConflictError](err); !ok {
 		t.Fatalf("stale approval revision error = %v, want RevisionConflictError", err)
 	}
 	if _, err = store.ApproveIssue(ctx, db.ApproveIssueParams{IssueID: issue.ID, Actor: "reviewer", IfMatchRev: &originalRevision}); err != nil {

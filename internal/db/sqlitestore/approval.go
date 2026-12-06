@@ -6,11 +6,13 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"go.kenn.io/kata/internal/db"
 	"strings"
 	"time"
+
+	"go.kenn.io/kata/internal/db"
 )
 
+// ApproveIssue records approval metadata for the current issue revision.
 func (d *Store) ApproveIssue(ctx context.Context, p db.ApproveIssueParams) (db.ApproveIssueResult, error) {
 	return retryWrite1(ctx, d, func() (db.ApproveIssueResult, error) { return d.approveIssue(ctx, p) })
 }
@@ -22,7 +24,7 @@ func (d *Store) approveIssue(ctx context.Context, p db.ApproveIssueParams) (db.A
 	if e != nil {
 		return db.ApproveIssueResult{}, e
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	issue, project, e := lookupIssueForEvent(ctx, tx, p.IssueID)
 	if e != nil {
 		return db.ApproveIssueResult{}, e

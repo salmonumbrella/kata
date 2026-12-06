@@ -304,12 +304,15 @@ type ReadyIssuesFilter struct {
 	IssueScope      *APITokenScope
 }
 
+// ApproveIssueParams identifies the issue revision to approve.
 type ApproveIssueParams struct {
 	IssueID    int64
 	Actor      string
 	Message    string
 	IfMatchRev *int64
 }
+
+// ApproveIssueResult contains the updated issue and approval event.
 type ApproveIssueResult struct {
 	Issue Issue
 	Event Event
