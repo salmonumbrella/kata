@@ -302,6 +302,17 @@ func TestPatchMetadata_InvalidValueOnKnownKey_400(t *testing.T) {
 	}
 }
 
+func TestPatchIssueMetadata_ApprovalFieldsAreReadOnly(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("tok"))
+	p, iss := seedProjectAndIssue(t, env)
+
+	url := fmt.Sprintf("%s/api/v1/projects/%d/issues/%s/metadata", env.URL, p.ID, iss.ShortID)
+	ifMatch := fmt.Sprintf(`"rev-%d"`, iss.Revision)
+	resp := doPostWithIfMatch(t, env, url, `{"actor":"tester","patch":{"approval.stale":false}}`, ifMatch)
+	defer func() { _ = resp.Body.Close() }()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
 // TestPatchIssueMetadata_UnknownKey_Accepted: the daemon doesn't enforce a
 // closed metadata schema. Unknown keys are written through as opaque values
 // so consumers can carry their own UI hints without daemon releases.

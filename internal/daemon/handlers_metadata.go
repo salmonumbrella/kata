@@ -92,6 +92,11 @@ func patchIssueMetadataHandler(cfg ServerConfig) func(context.Context, *api.Patc
 		if err := requireFederatedIssueClaim(ctx, cfg, in.ProjectID, iss, actor); err != nil {
 			return nil, err
 		}
+		for key := range in.Body.Patch {
+			if strings.HasPrefix(key, "approval.") {
+				return nil, api.NewError(400, "invalid_metadata_value", "approval metadata is managed by the approval API", "", nil)
+			}
+		}
 		guard, err := parseMetadataPatchGuard(in.Body.Patch, in.Body.Guard)
 		if err != nil {
 			return nil, err
