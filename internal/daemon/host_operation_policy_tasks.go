@@ -29,6 +29,7 @@ func registerTaskOperationPolicies(policies map[string]HostOperationPolicy) {
 	}, "notifyIssue", "createIssue", "editIssue", "createComment", "editComment", "addLabel", "removeLabel", "updateLabels",
 		"createLink", "deleteLink", "assignIssue", "unassignIssue", "claimIssue",
 		"setIssuePriority", "closeIssue", "reopenIssue", "deleteIssue", "restoreIssue",
+		"approveIssue",
 		"createRecurrence", "patchRecurrence", "deleteRecurrence", "patchIssueMetadata", "addAttachment", "linkAttachment",
 		"moveIssue", "importIssues", "acquireIssueLease", "renewIssueLease", "releaseIssueLease")
 
