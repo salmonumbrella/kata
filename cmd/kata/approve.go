@@ -23,11 +23,25 @@ func newApproveCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		showResp, showErr := apiClient.ShowIssueWithResponse(ctx, &generated.ShowIssueRequestOptions{
+			PathParams: &generated.ShowIssuePath{ProjectID: pid, Ref: issue.RefForAPI},
+		})
+		if err := externalCLITransportError(showResp, showErr); err != nil {
+			return err
+		}
+		if err := externalCLIResponseError(showResp.StatusCode, showResp.Body, showErr); err != nil {
+			return err
+		}
 		body := &generated.ApproveIssueBody{Actor: &actor}
 		if message != "" {
 			body.Message = &message
 		}
-		resp, callErr := apiClient.ApproveIssueWithResponse(ctx, &generated.ApproveIssueRequestOptions{PathParams: &generated.ApproveIssuePath{ProjectID: pid, Ref: issue.RefForAPI}, Body: body})
+		ifMatch := fmt.Sprintf(`"rev-%d"`, showResp.JSON200.Issue.Revision)
+		resp, callErr := apiClient.ApproveIssueWithResponse(ctx, &generated.ApproveIssueRequestOptions{
+			PathParams: &generated.ApproveIssuePath{ProjectID: pid, Ref: issue.RefForAPI},
+			Body:       body,
+			Header:     &generated.ApproveIssueHeaders{IfMatch: &ifMatch},
+		})
 		if err := externalCLITransportError(resp, callErr); err != nil {
 			return err
 		}
