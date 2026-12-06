@@ -41,7 +41,7 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
 	if filter.Approved {
-		query.WriteString(` AND (i.metadata::jsonb ->> 'approval.revision')::bigint = i.revision AND COALESCE((i.metadata::jsonb ->> 'approval.stale')::boolean, false) = false`)
+		query.WriteString(` AND jsonb_typeof(i.metadata::jsonb -> 'approval.revision') = 'number' AND (i.metadata::jsonb ->> 'approval.revision') ~ '^[0-9]+$' AND (i.metadata::jsonb ->> 'approval.revision')::bigint = i.revision AND (jsonb_typeof(i.metadata::jsonb -> 'approval.stale') IS NULL OR (jsonb_typeof(i.metadata::jsonb -> 'approval.stale') = 'boolean' AND COALESCE((i.metadata::jsonb ->> 'approval.stale')::boolean, false) = false))`)
 	}
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)
@@ -135,7 +135,7 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
 	if filter.Approved {
-		query.WriteString(` AND (i.metadata::jsonb ->> 'approval.revision')::bigint = i.revision AND COALESCE((i.metadata::jsonb ->> 'approval.stale')::boolean, false) = false`)
+		query.WriteString(` AND jsonb_typeof(i.metadata::jsonb -> 'approval.revision') = 'number' AND (i.metadata::jsonb ->> 'approval.revision') ~ '^[0-9]+$' AND (i.metadata::jsonb ->> 'approval.revision')::bigint = i.revision AND (jsonb_typeof(i.metadata::jsonb -> 'approval.stale') IS NULL OR (jsonb_typeof(i.metadata::jsonb -> 'approval.stale') = 'boolean' AND COALESCE((i.metadata::jsonb ->> 'approval.stale')::boolean, false) = false))`)
 	}
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)

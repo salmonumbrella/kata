@@ -140,6 +140,9 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if err != nil {
 			return nil, err
 		}
+		if err := requireFederatedIssueClaim(ctx, cfg, in.ProjectID, issue, actor); err != nil {
+			return nil, err
+		}
 		res, err := cfg.DB.ApproveIssue(ctx, db.ApproveIssueParams{IssueID: issue.ID, Actor: actor, Message: in.Body.Message, IfMatchRev: rev})
 		if conflict, ok := errors.AsType[*db.RevisionConflictError](err); ok {
 			return nil, issueRevisionConflictError(conflict.CurrentRevision)
