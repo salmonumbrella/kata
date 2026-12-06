@@ -2090,6 +2090,11 @@ func (d *Store) editIssue(ctx context.Context, p db.EditIssueParams) (db.Issue, 
 	if err != nil {
 		return db.Issue{}, nil, false, err
 	}
+	if contentFieldsChanged(issue, p.Title, p.Body) {
+		if _, err := d.staleApprovalTx(ctx, tx, issue, projectName, p.Actor); err != nil {
+			return db.Issue{}, nil, false, err
+		}
+	}
 	updated, err := issueByIDTx(ctx, tx, p.IssueID)
 	if err != nil {
 		return db.Issue{}, nil, false, err

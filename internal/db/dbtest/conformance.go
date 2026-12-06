@@ -56,7 +56,7 @@ type scenario struct {
 }
 
 var storageScenarios = []scenario{
-	{name: "issue approval", methods: []string{"ApproveIssue", "CreateIssue", "CreateProject", "EditIssueAtomic", "IssueByID", "ReadyIssues"}, run: checkIssueApproval},
+	{name: "issue approval", methods: []string{"ApproveIssue", "CreateIssue", "CreateProject", "EditIssue", "EditIssueAtomic", "IssueByID", "ReadyIssues"}, run: checkIssueApproval},
 	{name: "former instance identities", methods: []string{"ImportReplay", "FormerInstanceUIDs", "ExportMeta", "ExportEvents"}, runWithBackend: checkFormerInstanceIdentities},
 	{name: "argv compatibility stored reads", methods: []string{"CreateProject", "PutCronWorkflow", "CronWorkflow", "CronWorkflowMetadata", "ListCronWorkflows", "PutCronJob", "ObserveCronRun"}, runWithBackend: checkArgvCompatStoredReads},
 	{name: "argv retained materialization", methods: []string{"CreateProject"}, runWithBackend: checkArgvCompatRetainedMaterialization},

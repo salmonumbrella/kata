@@ -62,5 +62,21 @@ func checkIssueApproval(t *testing.T, store db.Storage) error {
 	metadata = map[string]jsontext.Value{}
 	require.NoError(t, json.Unmarshal([]byte(updated.Metadata), &metadata))
 	require.Equal(t, jsontext.Value("true"), metadata["approval.stale"])
+	currentRevision := updated.Revision
+	if _, err = store.ApproveIssue(ctx, db.ApproveIssueParams{IssueID: issue.ID, Actor: "reviewer", IfMatchRev: &currentRevision}); err != nil {
+		return err
+	}
+	legacyTitle := "legacy edit"
+	_, staleEvent, changed, err := store.EditIssue(ctx, db.EditIssueParams{IssueID: issue.ID, Actor: "author", Title: &legacyTitle})
+	if err != nil {
+		return err
+	}
+	require.True(t, changed)
+	require.NotNil(t, staleEvent)
+	rows, err = store.ReadyIssues(ctx, project.ID, 0, db.ReadyIssuesFilter{Approved: true})
+	if err != nil {
+		return err
+	}
+	require.Empty(t, rows)
 	return nil
 }

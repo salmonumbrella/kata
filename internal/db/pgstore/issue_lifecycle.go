@@ -97,6 +97,11 @@ func (s *Store) EditIssue(ctx context.Context, params db.EditIssueParams) (db.Is
 			return err
 		}
 		event, changed = &created, true
+		if contentChanged {
+			if _, err := s.staleApprovalTx(ctx, tx, current, project, params.Actor); err != nil {
+				return err
+			}
+		}
 		issue, err = scanIssue(ctx, tx.QueryRowContext(ctx, issueSelect+` WHERE i.id = $1`, current.ID))
 		return err
 	})
