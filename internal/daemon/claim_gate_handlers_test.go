@@ -37,6 +37,17 @@ func TestClaimGateCloseBusyHub(t *testing.T) {
 	require.Equal(t, issue.Status, updated.Status)
 }
 
+func TestClaimGateApprovalDeniesOtherFederatedHolder(t *testing.T) {
+	env, project, issue := setupClaimGateIssue(t, true)
+	acquireClaimGateIssue(t, env, project, issue, "other")
+
+	resp, raw := envDoRaw(t, env, http.MethodPost,
+		issuePathRef(project.ID, issue.ShortID, "approval"),
+		map[string]any{"actor": "agent", "message": "approved"}, nil)
+
+	assertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "claim_denied")
+}
+
 func TestClaimGateEditCloseReopenPriorityAllowsUnclaimedFederatedHubIssueMutations(t *testing.T) {
 	for _, tc := range []claimGateHTTPCase{
 		{name: "EditTitle", build: claimGateEditTitleRequest},
