@@ -772,7 +772,7 @@ components:
           maxLength: 256
           type: string
         finding_scope:
-          description: Path, path:LINE, path:START-END, or section the finding covers
+          description: Path, path:L10-L20, or section the finding covers
           maxLength: 512
           type: string
         finding_severity:

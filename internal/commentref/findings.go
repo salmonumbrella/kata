@@ -20,12 +20,19 @@ const (
 	FindingStatusResolved = "resolved"
 )
 
-// resolvedFindings collects the UIDs that a resolving reply targets. Callers
-// pass a graph holding every visible reply to the findings they show.
+// resolvedFindings collects the UIDs that a resolving reply targets. A reply
+// that a refute targets no longer resolves; a new reply to the finding does.
+// Callers pass a graph holding every visible reply to the findings they show.
 func resolvedFindings(records []Record) map[string]bool {
+	refuted := map[string]bool{}
+	for _, r := range records {
+		if r.ReplyToUID != "" && r.ReplyKind == "refute" {
+			refuted[r.ReplyToUID] = true
+		}
+	}
 	resolved := map[string]bool{}
 	for _, r := range records {
-		if r.ReplyToUID != "" && db.ResolvesFinding(r.ReplyKind, r.FindingDisposition) {
+		if r.ReplyToUID != "" && !refuted[r.UID] && db.ResolvesFinding(r.ReplyKind, r.FindingDisposition) {
 			resolved[r.ReplyToUID] = true
 		}
 	}

@@ -97,7 +97,7 @@ func checkCommentFindingPersistence(t *testing.T, store db.Storage) error {
 	for _, bad := range []db.CreateCommentParams{
 		{IssueID: issue.ID, Author: "reviewer", Body: "Bad severity", FindingSeverity: "critical"},
 		{IssueID: issue.ID, Author: "reviewer", Body: "Reply finding", ReplyToUID: plain.UID, ReplyKind: "reply", FindingSeverity: "nit"},
-		{IssueID: issue.ID, Author: "reviewer", Body: "Reversed scope", FindingSeverity: "nit", FindingScope: "a.go:9-3"},
+		{IssueID: issue.ID, Author: "reviewer", Body: "Multiline scope", FindingSeverity: "nit", FindingScope: "a.go\nb.go"},
 	} {
 		_, _, err = store.CreateComment(ctx, bad)
 		require.ErrorIs(t, err, db.ErrCommentReplyInvalid, bad.Body)

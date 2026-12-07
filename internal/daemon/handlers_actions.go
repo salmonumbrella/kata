@@ -159,7 +159,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 			return nil, api.NewError(409, "parent_has_open_children",
 				scopedCloseRefusal(ctx, err.Error(), "issue has open children; close them before closing the parent"), "", nil)
 		}
-		openBlockers, err := checkOpenBlockerFindings(ctx, cfg, issue)
+		openBlockers, err := checkOpenBlockerFindings(ctx, cfg, issue, in.Body.Reason)
 		if err != nil {
 			return nil, err
 		}

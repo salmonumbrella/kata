@@ -296,7 +296,7 @@ before the request is sent. `kata_show` accepts `findings: "open"` or
 `finding_status` on each; `comment_limit` then keeps the most severe ones.
 `kata_close` returns `open_blocker_findings` when it closes an issue with
 unresolved blocker findings under the default `warn` policy. See the
-[CLI reference](cli.md#issue-lifecycle) for scope syntax and resolution rules.
+[CLI reference](cli.md#issue-lifecycle) for scope and resolution rules.
 
 When a lexical multi-word `kata_search` returns an empty first page, it
 includes

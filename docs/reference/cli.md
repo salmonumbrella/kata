@@ -1169,10 +1169,9 @@ spellings share a receipt.
 
 Review findings require daemon API `0.103.0` or newer. `--finding` marks a new
 root comment as a finding with severity `blocker`, `major`, or `nit`; it cannot
-be combined with a reply flag. `--scope` names what the finding covers: a path,
-`path:LINE`, `path:START-END` (an `L` prefix such as `path:L10-L20` is
-accepted), or a section such as `docs/design.md#Storage`. Line numbers start at
-1 and a range cannot run backwards. `--finding-key` is a stable key without
+be combined with a reply flag. `--scope` names what the finding covers, such as a
+path, `path:L10-L20`, or a section such as `docs/design.md#Storage`; Kata stores
+it as text of at most 512 characters. `--finding-key` is a stable key without
 whitespace, such as `reviewer-r1-3`; when the issue already holds a finding with
 that key, Kata returns the existing finding instead of adding a second one, and
 prints `finding already recorded with this key`. `--scope` and `--finding-key`
@@ -1186,7 +1185,9 @@ that you reproduced a finding, use `--reply`, which leaves it open.
 decision to keep the risk without a fix; its body is the rationale and needs at
 least 40 Unicode characters after whitespace normalization. Editing a confirm,
 refute, or accepted-risk reply keeps the same minimum. Other replies leave the
-finding open. Like any reply, a resolving reply must come from an open issue;
+finding open. A `--refute` aimed at a resolving reply withdraws it, so a fix that
+does not hold reopens the finding until a new resolving reply targets the
+finding. To refine a finding, post a new finding and `--supersede` the old one. Like any reply, a resolving reply must come from an open issue;
 reopen a closed issue, or answer from another open issue in the project.
 
 `KATA_TEAMMATE` sets an optional default for comment creation. `--teammate`
@@ -1295,8 +1296,8 @@ JSON output includes a `parent_ready` entry in `hints`; `--quiet` hides the
 stderr hint. Kata leaves the parent open. The web UI, TUI, and MCP do not
 display this hint.
 
-Closing an issue that still has unresolved `blocker` review findings follows the
-daemon's [`[close.verification]`](configuration.md#close-verification) policy.
+Closing an issue as `done` or `audit-no-change` while it still has unresolved
+`blocker` review findings follows the daemon's [`[close.verification]`](configuration.md#close-verification) policy.
 By default the close succeeds and prints a hint on stderr naming each open
 blocker's handle; JSON output adds an `open_blocker_findings` entry to `hints`,
 and `--quiet` hides the stderr hint. In `block` mode the close fails with

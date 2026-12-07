@@ -950,7 +950,7 @@ type CommentRequestBody struct {
 	// FindingKey Caller key; a finding with this key on the issue is returned instead of a new one
 	FindingKey *string `json:"finding_key,omitempty" validate:"omitempty,max=256"`
 
-	// FindingScope Path, path:LINE, path:START-END, or section the finding covers
+	// FindingScope Path, path:L10-L20, or section the finding covers
 	FindingScope *string `json:"finding_scope,omitempty" validate:"omitempty,max=512"`
 
 	// FindingSeverity Marks a root comment as a review finding

@@ -16,7 +16,7 @@ export interface CommentRequestBody {
    */
   finding_key?: string
   /**
-   * Path, path:LINE, path:START-END, or section the finding covers
+   * Path, path:L10-L20, or section the finding covers
    * @maxLength 512
    */
   finding_scope?: string

@@ -271,3 +271,32 @@ func assertScopedCommentEventReplyRedacted(
 		})
 	}
 }
+
+// A scoped reader sees a finding's severity, scope and key; the disposition
+// stays stripped with the other reply fields.
+func TestIssueScopedFindingEventKeepsFindingFields(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"), testenv.WithRequireTokenIdentity())
+	project, err := env.DB.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	root := createScopedHTTPTestIssue(t, env, project.ID, "Allowed root", nil)
+	source := createScopedHTTPTestIssue(t, env, project.ID, "Reviewed work", &root)
+	newScopedTokens(t, env, project, root)
+	afterID, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	_, _, err = env.DB.CreateComment(t.Context(), db.CreateCommentParams{
+		IssueID: source.ID, Author: "reviewer", Body: "Parser drops the last value.",
+		CommentFinding: db.CommentFinding{FindingSeverity: db.FindingSeverityBlocker, FindingScope: "internal/example.go:L3-L9", FindingKey: "r1-3"},
+	})
+	require.NoError(t, err)
+	resp, body := envDoRaw(t, env, http.MethodGet, "/api/v1/events?after_id="+strconv.FormatInt(afterID, 10), nil,
+		map[string]string{"Authorization": "Bearer worker-token"})
+	require.Equalf(t, http.StatusOK, resp.StatusCode, "body: %s", body)
+	var polled api.PollEventsResponse
+	require.NoError(t, json.Unmarshal(body, &polled.Body))
+	require.Len(t, polled.Body.Events, 1)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal([]byte(polled.Body.Events[0].Payload), &payload))
+	require.Equal(t, "blocker", payload["finding_severity"])
+	require.Equal(t, "internal/example.go:L3-L9", payload["finding_scope"])
+	require.Equal(t, "r1-3", payload["finding_key"])
+}

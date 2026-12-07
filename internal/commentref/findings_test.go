@@ -85,3 +85,23 @@ func uids(records []Record) []string {
 	}
 	return out
 }
+
+func TestRefutedResolutionReopensFinding(t *testing.T) {
+	finding := findingRecord(1, "ab12", db.FindingSeverityBlocker)
+	confirm := graphRecord(2, "ab12", finding.UID, "confirm")
+	records := []Record{finding, confirm}
+	require.Empty(t, OpenFindings(records, "ab12", db.FindingSeverityBlocker), "a confirm resolves")
+
+	records = append(records, graphRecord(3, "ab12", confirm.UID, "refute"))
+	require.Equal(t, []string{finding.UID}, OpenFindings(records, "ab12", db.FindingSeverityBlocker), "a refuted confirm no longer resolves")
+
+	records = append(records, graphRecord(4, "ab12", finding.UID, "confirm"))
+	require.Empty(t, OpenFindings(records, "ab12", db.FindingSeverityBlocker), "a new confirm resolves again")
+
+	contested := findingRecord(5, "ab12", db.FindingSeverityMajor)
+	contest := graphRecord(6, "ab12", contested.UID, "refute")
+	reopened := []Record{contested, contest, graphRecord(7, "ab12", contest.UID, "refute")}
+	all, err := Select(reopened, "ab12", Options{Findings: FindingsAll})
+	require.NoError(t, err)
+	require.Equal(t, FindingStatusOpen, all.Comments[0].FindingStatus, "a refuted contest leaves the finding open")
+}

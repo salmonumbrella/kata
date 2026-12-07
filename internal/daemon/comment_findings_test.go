@@ -2,13 +2,17 @@ package daemon_test
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/testenv"
 )
 
 func TestCommentFindingWriteAndKeyReuse(t *testing.T) {
@@ -145,4 +149,61 @@ func TestShowFindingsAndOpenBlockerCloseGuard(t *testing.T) {
 			}
 		})
 	}
+}
+
+func blockOpenBlockers(cfg *daemon.ServerConfig) {
+	cfg.CloseVerification.OpenBlockers = daemon.OpenBlockersBlock
+}
+
+var doneClose = map[string]any{"actor": "worker", "reason": "done", "message": "Implemented the example behavior and ran the focused tests.", "evidence": []map[string]any{{"type": "test", "command": "go test ./internal/example"}}}
+
+func TestRefutedFixReopensBlocker(t *testing.T) {
+	h, pid := bootstrapProject(t, blockOpenBlockers)
+	ts := h.ts.(*httptest.Server)
+	ctx := t.Context()
+	issue, _, err := h.DB().CreateIssue(ctx, db.CreateIssueParams{ProjectID: pid, Author: "x", Title: "Reviewed"})
+	require.NoError(t, err)
+	fixer, _, err := h.DB().CreateIssue(ctx, db.CreateIssueParams{ProjectID: pid, Author: "x", Title: "Fix"})
+	require.NoError(t, err)
+	blocker, _, err := h.DB().CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "reviewer", Body: "Parser drops the last value.", CommentFinding: db.CommentFinding{FindingSeverity: db.FindingSeverityBlocker}})
+	require.NoError(t, err)
+	confirm, _, err := h.DB().CreateComment(ctx, db.CreateCommentParams{IssueID: fixer.ID, Author: "worker", Body: "Fixed in abc1234 and verified with the parser regression test.", ReplyToUID: blocker.UID, ReplyKind: "confirm"})
+	require.NoError(t, err)
+	_, _, err = h.DB().CreateComment(ctx, db.CreateCommentParams{IssueID: fixer.ID, Author: "reviewer", Body: "The fix fails for trailing commas; the regression test never covers that input.", ReplyToUID: confirm.UID, ReplyKind: "refute"})
+	require.NoError(t, err)
+
+	var open struct {
+		Comments []struct{ UID string } `json:"comments"`
+	}
+	getAndUnmarshal(t, ts, issuePathRef(pid, issue.ShortID, "")+"?findings=open", 200, &open)
+	require.Len(t, open.Comments, 1, "a refuted fix leaves the blocker open")
+	closed := postWithHeader(t, ts, issuePathRef(pid, issue.ShortID, "actions/close"), nil, doneClose)
+	require.Equal(t, 409, closed.status, string(closed.body))
+
+	wontfix := map[string]any{"actor": "worker", "reason": "wontfix", "message": "We are retiring the parser this quarter, so this work will not happen."}
+	requireOK(t, postWithHeader(t, ts, issuePathRef(pid, issue.ShortID, "actions/close"), nil, wontfix))
+}
+
+func TestOpenBlockerGuardCountsResolutionsOutsideTokenScope(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"), testenv.WithRequireTokenIdentity(), blockOpenBlockers)
+	ctx := t.Context()
+	project, err := env.DB.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	root := createScopedHTTPTestIssue(t, env, project.ID, "Allowed root", nil)
+	inside := createScopedHTTPTestIssue(t, env, project.ID, "Reviewed work", &root)
+	outside := createScopedHTTPTestIssue(t, env, project.ID, "Outside fix", nil)
+	blocker, _, err := env.DB.CreateComment(ctx, db.CreateCommentParams{IssueID: inside.ID, Author: "reviewer", Body: "Parser drops the last value.", CommentFinding: db.CommentFinding{FindingSeverity: db.FindingSeverityBlocker}})
+	require.NoError(t, err)
+	_, _, err = env.DB.CreateComment(ctx, db.CreateCommentParams{IssueID: outside.ID, Author: "coordinator", Body: "Fixed in abc1234 and verified with the parser regression test.", ReplyToUID: blocker.UID, ReplyKind: "confirm"})
+	require.NoError(t, err)
+	_, _, err = env.DB.CreateAPIToken(ctx, db.CreateAPITokenParams{
+		PlaintextToken: "worker-token", Actor: "worker", AdminActor: db.BootstrapActor,
+		Scope:     &db.APITokenScope{Kind: db.APITokenScopeIssueSubtree, ProjectUID: project.UID, RootIssueUID: root.UID},
+		ExpiresAt: new(time.Now().UTC().Add(time.Hour)),
+	})
+	require.NoError(t, err)
+	path := "/api/v1/projects/" + strconv.FormatInt(project.ID, 10) + "/issues/" + inside.ShortID + "/actions/close"
+	resp, body := envDoRaw(t, env, http.MethodPost, path, doneClose, map[string]string{"Authorization": "Bearer worker-token"})
+	require.Equal(t, http.StatusOK, resp.StatusCode, "a blocker resolved outside the token scope is resolved: %s", body)
+	require.NotContains(t, string(body), "open_blocker_findings")
 }

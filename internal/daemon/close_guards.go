@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -306,15 +307,28 @@ type CloseVerificationPolicy struct {
 	OpenBlockers string
 }
 
-// checkOpenBlockerFindings reads the unresolved blocker findings on issue as
-// the caller can see them, the same set show lists with findings=open. Block
-// mode refuses the close; warn mode returns their handles for the response.
-func checkOpenBlockerFindings(ctx context.Context, cfg ServerConfig, issue db.Issue) ([]string, error) {
+// checkOpenBlockerFindings reads the unresolved blocker findings on issue for
+// done and audit-no-change closes. Block mode refuses the close; warn mode
+// returns their handles for the response. Resolutions count wherever they were
+// posted, so a caller limited to part of the project gets the same answer as
+// one who can read it all; only handles on issue itself are returned.
+func checkOpenBlockerFindings(ctx context.Context, cfg ServerConfig, issue db.Issue, reason string) ([]string, error) {
 	mode := cfg.CloseVerification.OpenBlockers
-	if mode == OpenBlockersOff {
+	if mode == OpenBlockersOff || (reason != "done" && reason != "audit-no-change") {
 		return nil, nil
 	}
-	records, err := readCommentRecords(ctx, cfg.DB, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID})
+	comments, err := cfg.DB.CommentsByIssue(ctx, issue.ID)
+	if err != nil {
+		return nil, internalAPIError(err)
+	}
+	if !slices.ContainsFunc(comments, func(c db.Comment) bool { return c.FindingSeverity == db.FindingSeverityBlocker }) {
+		return nil, nil
+	}
+	data, err := cfg.DB.ReadCommentGraph(ctx, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID})
+	if err != nil {
+		return nil, internalAPIError(err)
+	}
+	records, err := projectCommentGraph(ctx, data)
 	if err != nil {
 		return nil, err
 	}

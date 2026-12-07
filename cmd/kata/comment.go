@@ -44,7 +44,7 @@ work.attention_msg, and add the needs-review label.`,
 		Args: cobra.ExactArgs(1),
 	}
 	cmd.Flags().StringVar(&reply, "reply", "", "reply to a comment reference")
-	cmd.Flags().StringVar(&confirm, "confirm", "", "verify or reproduce a comment with at least 40 characters of evidence; on a finding, confirms its fix")
+	cmd.Flags().StringVar(&confirm, "confirm", "", "verify or reproduce a comment with at least 40 characters of evidence; on a finding, asserts a verified fix (report a reproduction with --reply)")
 	cmd.Flags().StringVar(&refute, "refute", "", "refute a comment with at least 40 characters of evidence")
 	cmd.Flags().StringVar(&supersede, "supersede", "", "supersede a comment reference")
 	cmd.Flags().StringVar(&acceptRisk, "accept-risk", "", "accept a finding's risk without a fix, with at least 40 characters of rationale")

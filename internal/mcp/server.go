@@ -798,7 +798,7 @@ type EditInput struct {
 // CommentInput appends an idempotent comment.
 type CommentInput struct {
 	ReplyTo string `json:"reply_to,omitempty" jsonschema:"Comment reference to reply to, confirm, refute, or supersede"`
-	Kind    string `json:"kind,omitempty" jsonschema:"reply, confirm, refute, or supersede; confirm asserts verification/reproduction (on a finding, a verified fix that resolves it); confirm/refute need 40 evidence characters"`
+	Kind    string `json:"kind,omitempty" jsonschema:"reply, confirm, refute, or supersede; confirm asserts verification/reproduction (on a finding, a verified fix that resolves it; report a reproduction with reply); confirm/refute need 40 evidence characters"`
 	Force   bool   `json:"force,omitempty" jsonschema:"Allow another same-kind reply by this actor and teammate"`
 	// Finding fields record a review finding or accept one's risk.
 	FindingSeverity    string  `json:"finding_severity,omitempty" jsonschema:"Record a root review finding: blocker, major, or nit"`

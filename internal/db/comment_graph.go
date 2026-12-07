@@ -20,7 +20,9 @@ type CommentGraphQuery struct {
 	IssueScope                  *APITokenScope
 	IncludeDeletedSourceIssueID int64
 	// SelectedIssueID limits bodies and endpoint evidence to one issue and its
-	// direct neighbors. Zero retains the project graph used by selectors.
+	// direct neighbors, plus refutes of direct replies so a refuted resolution
+	// of a finding reads as withdrawn. Zero retains the project graph used by
+	// selectors.
 	SelectedIssueID int64
 	// Reference reads at most two matching identities, without graph hydration.
 	Reference *CommentGraphReference
@@ -146,12 +148,14 @@ func ReadCommentGraphTx(
 	if query.SelectedIssueID > 0 {
 		statementArgs = append(slices.Clone(args), query.SelectedIssueID)
 		// #nosec G202 -- Only backend placeholders and static predicates are concatenated.
-		statement = `WITH visible AS (SELECT c.uid,c.issue_id,c.reply_to_uid` + commentGraphFrom + where + `),
+		statement = `WITH visible AS (SELECT c.uid,c.issue_id,c.reply_to_uid,c.reply_kind` + commentGraphFrom + where + `),
 selected AS (SELECT uid,reply_to_uid FROM visible WHERE issue_id=` + bind(len(statementArgs)) + `)
 ` + commentGraphSelect + ` WHERE c.uid IN (
  SELECT uid FROM selected
  UNION SELECT v.uid FROM selected s CROSS JOIN visible v WHERE v.reply_to_uid=s.uid
  UNION SELECT v.uid FROM visible v JOIN selected s ON v.uid=s.reply_to_uid
+ UNION SELECT r.uid FROM selected s JOIN visible v ON v.reply_to_uid=s.uid
+  JOIN visible r ON r.reply_to_uid=v.uid AND r.reply_kind='refute'
 )`
 	}
 	rows, err := tx.QueryContext(ctx, statement, statementArgs...)

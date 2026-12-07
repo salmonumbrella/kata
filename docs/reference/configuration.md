@@ -1146,7 +1146,8 @@ widen authority. Structural guards still apply to every transport.
 `[close.verification]` sets what close does while the issue still has
 unresolved `blocker` review findings, the ones `kata show --findings open`
 lists. A finding is resolved once a confirm, refute, or supersede reply, or an
-accepted-risk reply, targets it.
+accepted-risk reply, targets it and no refute targets that reply. The check
+applies to `done` and `audit-no-change` closes; other close reasons skip it.
 
 ```toml
 [close.verification]
@@ -1161,8 +1162,10 @@ open_blockers = "warn"
 - `off` skips the check.
 
 The policy is daemon-wide and is read at startup; another value stops the
-daemon from starting. Kata counts only the findings and replies the closing
-caller can read. Major and nit findings never affect close.
+daemon from starting. Resolving replies count wherever they were posted in the
+project, including issues outside the closing caller's token scope, so every
+caller gets the same answer; the response names only findings on the closed
+issue. Major and nit findings never affect close.
 
 ## MCP Events
 

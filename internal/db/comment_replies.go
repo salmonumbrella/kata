@@ -4,7 +4,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -91,44 +90,14 @@ func ValidateCommentFinding(replyTo, replyKind string, f CommentFinding) error {
 	return nil
 }
 
-// validateFindingScope accepts a path or section, optionally followed by a
-// line range such as path:12, path:L12-L20 or path:12-20.
+// validateFindingScope accepts the scope as opaque text: a path, a path with a
+// line range, or a section. Nothing parses it later.
 func validateFindingScope(scope string) error {
-	if scope == "" {
-		return nil
-	}
 	if strings.TrimSpace(scope) != scope || utf8.RuneCountInString(scope) > maxFindingScopeRunes ||
 		strings.IndexFunc(scope, unicode.IsControl) >= 0 {
 		return fmt.Errorf("invalid finding_scope: use a trimmed path or section of at most %d characters", maxFindingScopeRunes)
 	}
-	colon := strings.LastIndexByte(scope, ':')
-	if colon < 0 {
-		return nil
-	}
-	start, end, ranged := strings.Cut(scope[colon+1:], "-")
-	first, isLine := findingLine(start)
-	if !isLine {
-		// Not a line suffix, so the whole value names a section.
-		return nil
-	}
-	last := first
-	if ranged {
-		last, isLine = findingLine(end)
-	}
-	if colon == 0 || !isLine || first < 1 || last < first {
-		return fmt.Errorf("invalid finding_scope %q: use path:LINE or path:START-END with 1 <= START <= END", scope)
-	}
 	return nil
-}
-
-// findingLine parses one line number with an optional L prefix.
-func findingLine(value string) (int, bool) {
-	value = strings.TrimPrefix(value, "L")
-	if value == "" || strings.TrimLeft(value, "0123456789") != "" {
-		return 0, false
-	}
-	line, err := strconv.Atoi(value)
-	return line, err == nil
 }
 
 func findingKeyInvalidRune(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
