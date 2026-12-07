@@ -54,6 +54,14 @@ func TestReplayPendingStatusRequiresExactMappedMutation(t *testing.T) {
 			require.NoError(t, db.ValidateImportRecords([]db.ImportRecord{issue, &mapping, &portable}))
 		}
 	})
+	t.Run("status arriving from another source", func(t *testing.T) {
+		inbound := event
+		inbound.Type = "issue.updated"
+		inbound.Payload = []byte(`{"source":"github:example","external_id":"1","status":"closed"}`)
+		require.NoError(t, db.ValidateImportRecords([]db.ImportRecord{issue, &mapping, &inbound}))
+		inbound.Payload = []byte(`{"source":"github:example","external_id":"1","title":"Retitled"}`)
+		require.Error(t, db.ValidateImportRecords([]db.ImportRecord{issue, &mapping, &inbound}))
+	})
 	for _, name := range []string{"missing", "wrong issue", "wrong local ID", "payload-only issue identity", "missing issue identity", "wrong project", "wrong mutation", "non-issue mapping"} {
 		t.Run(name, func(t *testing.T) {
 			invalidEvent, invalidMapping := event, mapping

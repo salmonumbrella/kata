@@ -462,7 +462,7 @@ func (s *Store) closeIssueWithEvents(
 		if err != nil {
 			return err
 		}
-		if err := enqueueIssueStatusIntentTx(ctx, tx, created); err != nil {
+		if err := enqueueIssueStatusIntentTx(ctx, tx, created, ""); err != nil {
 			return err
 		}
 
@@ -617,7 +617,7 @@ func (s *Store) transitionIssue(ctx context.Context, issueID int64, actor, delet
 			return err
 		}
 		if eventType == "issue.reopened" {
-			if err := enqueueIssueStatusIntentTx(ctx, tx, created); err != nil {
+			if err := enqueueIssueStatusIntentTx(ctx, tx, created, ""); err != nil {
 				return err
 			}
 		}

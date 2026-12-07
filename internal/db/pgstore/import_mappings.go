@@ -113,7 +113,29 @@ func validateImportMappingAccessTx(ctx context.Context, query rowQueryer, params
 			if !errors.Is(err, sql.ErrNoRows) {
 				return mapSQLError(err, nil)
 			}
+			if err := rejectSecondIssueMappingTx(ctx, query, params); err != nil {
+				return err
+			}
 		}
+	}
+	return nil
+}
+
+// rejectSecondIssueMappingTx keeps one mapping per source for an issue: a new
+// issue mapping is refused when the issue already has one from the same source
+// under another external ID. Re-saving a mapping the issue already has is
+// allowed, so an install holding legacy duplicates keeps importing.
+func rejectSecondIssueMappingTx(ctx context.Context, query rowQueryer, params db.ImportMappingParams) error {
+	var existing string
+	err := query.QueryRowContext(ctx, `SELECT external_id FROM import_mappings
+ WHERE project_id = $1 AND source = $2 AND object_type = 'issue' AND issue_id = $3 AND external_id <> $4
+   AND NOT EXISTS (SELECT 1 FROM import_mappings WHERE project_id = $1 AND source = $2 AND object_type = 'issue' AND external_id = $4 AND issue_id = $3)
+ LIMIT 1`, params.ProjectID, params.Source, *params.IssueID, params.ExternalID).Scan(&existing)
+	if err == nil {
+		return fmt.Errorf("%w: issue already has a %s mapping under external ID %q", db.ErrImportValidation, params.Source, existing)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return mapSQLError(err, nil)
 	}
 	return nil
 }

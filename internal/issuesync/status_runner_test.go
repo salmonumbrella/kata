@@ -109,6 +109,41 @@ func TestStatusRunnerDeliveryPrecedesBrokenContentAndAcknowledgesExactEvent(t *t
 	require.Equal(t, "closed", issue.Status)
 }
 
+// A close imported through another binding is delivered as that binding's
+// pending status write, and the acknowledgement emits no further event.
+func TestStatusRunnerDeliversStatusImportedFromAnotherBinding(t *testing.T) {
+	s, b, ms, at := statusFixture(t, 1)
+	origin, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: "github", SourceKey: "github:example-origin", RemoteID: "example-origin", DisplayName: "Example origin", Config: []byte(`{}`), IntervalSeconds: 300})
+	require.NoError(t, err)
+	issue, err := s.IssueByID(t.Context(), *ms[0].Mapping.IssueID)
+	require.NoError(t, err)
+	_, err = s.UpsertImportMapping(t.Context(), db.ImportMappingParams{ProjectID: b.ProjectID, Source: origin.SourceKey, ExternalID: "origin-1", ObjectType: "issue", IssueID: &issue.ID})
+	require.NoError(t, err)
+	closedAt := issue.UpdatedAt.Add(time.Second)
+	_, events, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: origin.SourceKey, Actor: "github-sync", Items: []db.ImportItem{{ExternalID: "origin-1", Title: issue.Title, Author: "worker", Status: "closed", CreatedAt: issue.CreatedAt, UpdatedAt: closedAt, ClosedAt: &closedAt}}})
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	calls := 0
+	run := &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
+		return observed("open", at), nil
+	}, write: func(_ context.Context, m db.IssueStatusMapping, desired string, admit func() error) (StatusObservation, error) {
+		require.Equal(t, events[0].UID, m.State.PendingEventUID)
+		require.Equal(t, "closed", desired)
+		require.NoError(t, admit())
+		calls++
+		return observed("closed", at), nil
+	}}
+	maxEvent, err := s.MaxEventID(t.Context())
+	require.NoError(t, err)
+	_, err = NewRunner(RunnerConfig{Store: s, Adapter: statusAdapter(b, run), Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, calls)
+	require.Nil(t, privateMapping(t, s, ms[0]).PendingEventUID)
+	after, err := s.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, maxEvent, after, "the acknowledgement emits no event")
+}
+
 func TestStatusRunnerReadSweepEmitsCommittedEventWithoutContent(t *testing.T) {
 	s, b, ms, at := statusFixture(t, 1)
 	sink := []db.Event{}

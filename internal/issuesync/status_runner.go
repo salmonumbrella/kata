@@ -300,9 +300,9 @@ func (p *statusPass) service(m db.IssueStatusMapping, pending bool) error {
 	if m.PendingEvent == nil {
 		return fmt.Errorf("pending issue status event is unavailable")
 	}
-	desired := "open"
-	if m.PendingEvent.Type == "issue.closed" {
-		desired = "closed"
+	desired, ok := db.IssueStatusEventDesired(m.PendingEvent.Type, []byte(m.PendingEvent.Payload))
+	if !ok {
+		return fmt.Errorf("pending issue status event sets no status")
 	}
 	obs, err := p.run.WriteStatus(p.statusCtx, m, desired, p.admission(m))
 	if err != nil {
