@@ -36,7 +36,6 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	origin := bind("notion", "two-way")
 	sibling := bind("github", "two-way")
 	undelivered := bind("linear", "two-way")
-	oneWay := bind("todoist", "one-way")
 	pending := func(tg target) string {
 		var uid *string
 		require.NoError(t, sqlStore.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, tg.mapping.ID).Scan(&uid))
@@ -93,14 +92,16 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.True(t, changed)
 
-	// Content imported through the one-way binding closes the issue; the two-way
-	// mappings receive that change and the one-way origin does not.
+	// Content imported through another two-way binding closes the issue; the
+	// other mappings receive that change and the importer's own does not. Its
+	// mapping is added after the reopen so only the import can fill it.
+	importer := bind("todoist", "two-way")
 	reopenedIssue, err := store.IssueByID(ctx, issue.ID)
 	require.NoError(t, err)
-	oneWayGuard := claim(oneWay, base)
+	importerGuard := claim(importer, base)
 	closedAt := reopenedIssue.UpdatedAt.Add(time.Minute).UTC()
-	item := db.ImportItem{ExternalID: oneWay.mapping.ExternalID, Title: issue.Title, Body: issue.Body, Author: "todoist-sync", CreatedAt: issue.CreatedAt, UpdatedAt: closedAt, Status: "closed", ClosedReason: &done, ClosedAt: &closedAt}
-	_, imported, err := store.ImportBatch(ctx, db.ImportBatchParams{ProjectID: fixture.Project.ID, Source: oneWay.binding.SourceKey, Actor: "todoist-sync", IssueSyncGuard: &oneWayGuard, Items: []db.ImportItem{item}})
+	item := db.ImportItem{ExternalID: importer.mapping.ExternalID, Title: issue.Title, Body: issue.Body, Author: "todoist-sync", CreatedAt: issue.CreatedAt, UpdatedAt: closedAt, Status: "closed", ClosedReason: &done, ClosedAt: &closedAt}
+	_, imported, err := store.ImportBatch(ctx, db.ImportBatchParams{ProjectID: fixture.Project.ID, Source: importer.binding.SourceKey, Actor: "todoist-sync", IssueSyncGuard: &importerGuard, Items: []db.ImportItem{item}})
 	require.NoError(t, err)
 	require.Len(t, imported, 1)
 	closedIssue, err := store.IssueByID(ctx, issue.ID)
@@ -109,7 +110,7 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Equal(t, imported[0].UID, pending(origin))
 	require.Equal(t, imported[0].UID, pending(sibling))
 	require.Equal(t, imported[0].UID, pending(undelivered))
-	require.Empty(t, pending(oneWay))
+	require.Empty(t, pending(importer), "the importing mapping gets no intent, so there is no echo")
 	return nil
 }
 
