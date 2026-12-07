@@ -341,14 +341,14 @@ func (s *Store) importIssue(
 		return err
 	}
 	if newStatusObservation && !item.UpdatedAt.After(existing.UpdatedAt) && db.ImportedWorkflowStatusDiffers(existing, item) {
-		updated, event, err := s.updateImportedIssue(ctx, tx, params, db.ImportedStatusOnlyItem(existing, item), existing, project, true)
+		updated, event, err := s.updateImportedIssue(ctx, tx, params, db.ImportedStatusOnlyItem(existing, item), existing, project)
 		if err != nil {
 			return nil, nil, err
 		}
 		return &importIssueState{item: item, issue: updated, presentationUpdated: true, sourceCurrent: sourceCurrent, revisionBumped: updated.Revision != existing.Revision}, &event, nil
 	}
 	if item.UpdatedAt.After(existing.UpdatedAt) {
-		updated, event, err := s.updateImportedIssue(ctx, tx, params, item, existing, project, true)
+		updated, event, err := s.updateImportedIssue(ctx, tx, params, item, existing, project)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -358,7 +358,7 @@ func (s *Store) importIssue(
 		return &importIssueState{item: item, issue: updated, sourceNewer: true, revisionBumped: updated.Revision != existing.Revision}, &event, nil
 	}
 	if db.ImportOwnsNewerSourceVersionOwner(params, mapping, existing, item) {
-		updated, event, err := s.updateImportedIssue(ctx, tx, params, db.ImportedOwnerOnlyItem(existing, item), existing, project, false)
+		updated, event, err := s.updateImportedIssue(ctx, tx, params, db.ImportedOwnerOnlyItem(existing, item), existing, project)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -371,7 +371,7 @@ func (s *Store) importIssue(
 		return &importIssueState{item: item, issue: updated, presentationUpdated: true, sourceCurrent: sourceCurrent, revisionBumped: updated.Revision != existing.Revision}, &event, nil
 	}
 	if db.ImportOwnsSameSourceVersionStatus(params, mapping, existing, item) {
-		updated, event, err := s.updateImportedIssue(ctx, tx, params, db.ImportedStatusOnlyItem(existing, item), existing, project, false)
+		updated, event, err := s.updateImportedIssue(ctx, tx, params, db.ImportedStatusOnlyItem(existing, item), existing, project)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -459,9 +459,6 @@ created_at,updated_at,closed_at,priority
 	return issue, event, err
 }
 
-// updateImportedIssue applies item to existing. fanOut says the source moved
-// forward (a newer version or a new status read), so a status change it brings
-// is written to the issue's other two-way trackers.
 func (s *Store) updateImportedIssue(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -469,7 +466,6 @@ func (s *Store) updateImportedIssue(
 	item db.ImportItem,
 	existing db.Issue,
 	project db.Project,
-	fanOut bool,
 ) (db.Issue, db.Event, error) {
 	if err := rejectExternalRootContentMutationTx(ctx, tx, existing.ID, item.Title != existing.Title || item.Body != existing.Body); err != nil {
 		return db.Issue{}, db.Event{}, err
@@ -517,7 +513,7 @@ updated_at=$7,closed_at=$8,priority=$9`+bump+` WHERE id=$10`,
 	}
 	// A status change arriving from this source queues a write on the issue's
 	// other two-way mappings.
-	if fanOut && item.Status != existing.Status {
+	if item.Status != existing.Status {
 		if err := enqueueIssueStatusIntentTx(ctx, tx, event, params.Source); err != nil {
 			return db.Issue{}, db.Event{}, err
 		}

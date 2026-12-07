@@ -302,10 +302,10 @@ the same issue can be linked to a GitHub issue and a Todoist task at once. A
 status change arriving from one binding, through a two-way observation or a
 one-way content import, records its `issue.updated` event as pending on the
 issue's other two-way mappings, paused ones included, in the same
-transaction. An import delivers only when its source moved forward, with a
-newer version or a new status read; a source repeating a version it already
-sent can take the status back in Kata but writes to no other tracker. The
-mapping it came from gets none, so there is no echo. That
+transaction. That includes a one-way source taking back a status it already
+sent after a two-way link changed it, so the trackers agree instead of trading
+the status on every sweep. The mapping it came from gets none, so there is no
+echo. That
 event's payload names its `source` and the `status` it set, which is what makes
 it a status write; an update without both is not one. A later local close or
 reopen replaces it as usual. Read back, such an event never asks the mapping

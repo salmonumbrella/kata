@@ -1735,9 +1735,10 @@ unknown.
 Notion completion maps to closed/done, and other statuses map to open. Local
 changes update Notion status only through explicit close and reopen events, and
 status changes arriving from another synced tracker, accepted while
-`--status-sync=two-way` is configured; other local fields stay in Kata. Equal or older source observations preserve local scalar edits, while
-newer Notion imports can overwrite those fields and clear local priority because
-Notion supplies nil priority. Deletion and archive reconciliation, dates,
+`--status-sync=two-way` is configured; other local fields stay in Kata. Equal
+or older source observations preserve local scalar edits, while newer Notion
+imports can overwrite those fields and clear local priority because Notion
+supplies nil priority. Deletion and archive reconciliation, dates,
 comments, relations, and outbound fields other than status are outside v1. For
 setup, limits, and recovery, see the
 [Notion sync operating guide](../operations/notion-sync.md).
@@ -1907,9 +1908,9 @@ outcome; see [Run and inspect](../operations/github-sync.md#run-and-inspect).
 binding.
 
 Two-way mode writes only close and reopen status changes, explicit or arriving
-from another synced tracker, to existing GitHub issues. Kata does not create GitHub issues, import timeline events or
-pull requests, propagate deleted or transferred issues, or propagate edited or
-deleted GitHub comments.
+from another synced tracker, to existing GitHub issues. Kata does not create
+GitHub issues, import timeline events or pull requests, propagate deleted or
+transferred issues, or propagate edited or deleted GitHub comments.
 
 ## External root bridges
 
