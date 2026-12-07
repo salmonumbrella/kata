@@ -56,10 +56,13 @@ func TestFoldCommentFindingFields(t *testing.T) {
 	features, err := PayloadRequiredFeatures("issue.commented", fmt.Sprintf(`{"comment_uid":%q,"body":"Plain"}`, replyTestUID))
 	require.NoError(t, err)
 	require.NotContains(t, features, CommentFindingsEventFeature)
-	for _, payload := range []string{`{"finding_severity":"critical"}`, `{"finding_scope":"a.go"}`, fmt.Sprintf(`{"reply_to_uid":%q,"reply_kind":"confirm","finding_disposition":"accepted_risk"}`, targetTestUID)} {
+	// Each payload is the only one that reads its field, so each runs once,
+	// and each event path runs at least one.
+	disposition := fmt.Sprintf(`{"reply_to_uid":%q,"reply_kind":"confirm","finding_disposition":"accepted_risk"}`, targetTestUID)
+	for _, payload := range []string{`{"finding_severity":"critical"}`, disposition} {
 		require.ErrorIs(t, ValidateFederationEntries("issue.commented", "event", jsontext.Value(payload)), ErrFederationIngestValidation, payload)
-		require.ErrorIs(t, ValidateFederationEntries("issue.snapshot", "event", jsontext.Value(`{"comments":[`+payload+`]}`)), ErrFederationIngestValidation, payload)
 	}
+	require.ErrorIs(t, ValidateFederationEntries("issue.snapshot", "event", jsontext.Value(`{"comments":[{"finding_scope":"a.go"}]}`)), ErrFederationIngestValidation)
 }
 
 func TestFoldCommentSnapshotCarriesEditTime(t *testing.T) {

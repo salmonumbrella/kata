@@ -283,9 +283,14 @@ func TestIssueScopedFindingEventKeepsFindingFields(t *testing.T) {
 	newScopedTokens(t, env, project, root)
 	afterID, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
-	_, _, err = env.DB.CreateComment(t.Context(), db.CreateCommentParams{
+	finding, _, err := env.DB.CreateComment(t.Context(), db.CreateCommentParams{
 		IssueID: source.ID, Author: "reviewer", Body: "Parser drops the last value.",
 		CommentFinding: db.CommentFinding{FindingSeverity: db.FindingSeverityBlocker, FindingScope: "internal/example.go:L3-L9", FindingKey: "r1-3"},
+	})
+	require.NoError(t, err)
+	accepted, _, err := env.DB.CreateComment(t.Context(), db.CreateCommentParams{
+		IssueID: source.ID, Author: "owner", Body: "Only the retired importer reaches this parser path; we keep the risk.",
+		ReplyToUID: finding.UID, ReplyKind: "reply", CommentFinding: db.CommentFinding{FindingDisposition: db.FindingDispositionAcceptedRisk},
 	})
 	require.NoError(t, err)
 	resp, body := envDoRaw(t, env, http.MethodGet, "/api/v1/events?after_id="+strconv.FormatInt(afterID, 10), nil,
@@ -293,10 +298,18 @@ func TestIssueScopedFindingEventKeepsFindingFields(t *testing.T) {
 	require.Equalf(t, http.StatusOK, resp.StatusCode, "body: %s", body)
 	var polled api.PollEventsResponse
 	require.NoError(t, json.Unmarshal(body, &polled.Body))
-	require.Len(t, polled.Body.Events, 1)
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal([]byte(polled.Body.Events[0].Payload), &payload))
-	require.Equal(t, "blocker", payload["finding_severity"])
-	require.Equal(t, "internal/example.go:L3-L9", payload["finding_scope"])
-	require.Equal(t, "r1-3", payload["finding_key"])
+	payloads := map[string]map[string]any{}
+	for _, event := range polled.Body.Events {
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal([]byte(event.Payload), &payload))
+		if uid, ok := payload["comment_uid"].(string); ok && event.Type == "issue.commented" {
+			payloads[uid] = payload
+		}
+	}
+	require.Contains(t, payloads, finding.UID)
+	require.Equal(t, "blocker", payloads[finding.UID]["finding_severity"])
+	require.Equal(t, "internal/example.go:L3-L9", payloads[finding.UID]["finding_scope"])
+	require.Equal(t, "r1-3", payloads[finding.UID]["finding_key"])
+	require.Contains(t, payloads, accepted.UID)
+	require.NotContains(t, payloads[accepted.UID], "finding_disposition")
 }

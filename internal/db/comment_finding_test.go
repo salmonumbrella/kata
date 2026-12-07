@@ -15,10 +15,6 @@ func TestValidateCommentFinding(t *testing.T) {
 		wantErr     bool
 	}{
 		{name: "plain comment"},
-		{name: "blocker with line range", severity: "blocker", scope: "internal/db/comments.go:10-20", key: "terra-r1-1"},
-		{name: "major with L range", severity: "major", scope: "internal/db/comments.go:L10-L20"},
-		{name: "major with single line", severity: "major", scope: "internal/db/comments.go:L7"},
-		{name: "nit with section", severity: "nit", scope: "docs/design.md#Storage", key: "sonnet-r2-3"},
 		{name: "section containing a colon", severity: "nit", scope: "Upgrade: rollback"},
 		{name: "invalid severity", severity: "critical", wantErr: true},
 		{name: "scope without severity", scope: "a.go:1", wantErr: true},

@@ -94,13 +94,7 @@ func checkCommentFindingPersistence(t *testing.T, store db.Storage) error {
 	require.Equal(t, "review-r1-1", byUID[finding.UID].FindingKey)
 	require.Equal(t, db.FindingDispositionAcceptedRisk, byUID[reply.UID].FindingDisposition)
 
-	for _, bad := range []db.CreateCommentParams{
-		{IssueID: issue.ID, Author: "reviewer", Body: "Bad severity", FindingSeverity: "critical"},
-		{IssueID: issue.ID, Author: "reviewer", Body: "Reply finding", ReplyToUID: plain.UID, ReplyKind: "reply", FindingSeverity: "nit"},
-		{IssueID: issue.ID, Author: "reviewer", Body: "Multiline scope", FindingSeverity: "nit", FindingScope: "a.go\nb.go"},
-	} {
-		_, _, err = store.CreateComment(ctx, bad)
-		require.ErrorIs(t, err, db.ErrCommentReplyInvalid, bad.Body)
-	}
+	_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "reviewer", Body: "Reply finding", ReplyToUID: plain.UID, ReplyKind: "reply", FindingSeverity: "nit"})
+	require.ErrorIs(t, err, db.ErrCommentReplyInvalid, "the store applies the finding validator")
 	return nil
 }

@@ -58,14 +58,14 @@ func TestSelectFindingsOrdersAndResolves(t *testing.T) {
 
 	plainView, err := Select(records, "ab12", Options{})
 	require.NoError(t, err)
+	plainStatus := map[string]string{}
 	for _, r := range plainView.Comments {
-		if r.UID == blockerConfirmed.UID {
-			require.Equal(t, FindingStatusResolved, r.FindingStatus, "the default view annotates findings too")
-		}
-		if r.UID == plain.UID {
-			require.Empty(t, r.FindingStatus)
-		}
+		plainStatus[r.UID] = r.FindingStatus
 	}
+	require.Contains(t, plainStatus, blockerConfirmed.UID)
+	require.Contains(t, plainStatus, plain.UID)
+	require.Equal(t, FindingStatusResolved, plainStatus[blockerConfirmed.UID], "the default view annotates findings too")
+	require.Empty(t, plainStatus[plain.UID])
 
 	for _, bad := range []Options{
 		{Findings: "closed"},
