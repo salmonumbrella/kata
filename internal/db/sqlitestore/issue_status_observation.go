@@ -116,7 +116,7 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 	if err != nil {
 		return false, nil, err
 	}
-	if err := enqueueIssueStatusIntentTx(ctx, tx, event, binding.SourceKey); err != nil {
+	if err := enqueueIssueStatusIntentTx(ctx, tx, event, binding.SourceKey, p.ExternalID); err != nil {
 		return false, nil, err
 	}
 	return true, []db.Event{event}, nil

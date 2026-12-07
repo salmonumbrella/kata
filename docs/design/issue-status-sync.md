@@ -297,20 +297,20 @@ pending UID. No-op mutations, JSONL replay, same-state observations, and
 acknowledgements create no outbound intent. Do not infer provenance from actor
 names. Missed wakes recover through polling and restart scans.
 
-An issue can carry one mapping per binding, under any number of bindings, so
-the same issue can be linked to a GitHub issue and a Todoist task at once. A
-status change arriving from one binding, through a two-way observation or a
-one-way content import, records its `issue.updated` event as pending on the
-issue's other two-way mappings, paused ones included, in the same
-transaction. That includes a one-way source taking back a status it already
-sent after a two-way link changed it, so the trackers agree instead of trading
-the status on every sweep. The mapping it came from gets none, so there is no
-echo. That
-event's payload names its `source` and the `status` it set, which is what makes
-it a status write; an update without both is not one. A later local close or
-reopen replaces it as usual. Read back, such an event never asks the mapping
-whose source it names for a write, and a binary that predates this delivery
-refuses a pending `issue.updated` as invalid state rather than guessing.
+An issue can carry mappings under any number of bindings, so the same issue
+can be linked to a GitHub issue and a Todoist task at once. A status change
+arriving through one mapping, by a two-way observation or a one-way content
+import, records its `issue.updated` event as pending on the issue's other
+two-way mappings, paused ones included, in the same transaction. That includes
+a one-way source taking back a status it already sent after a two-way link
+changed it, so the trackers agree instead of trading the status on every
+sweep. The mapping it came from gets none, so there is no echo; another item
+from the same tracker is told like any other mapping. The event's payload names
+its `source`, `external_id` and the `status` it set, which is what makes it a
+status write; an update without a source and status is not one. A later local
+close or reopen replaces it as usual. Read back, such an event never asks the
+item it names for a write, and a binary that predates this delivery refuses a
+pending `issue.updated` as invalid state rather than guessing.
 
 Federation ingestion records only newly accepted user intent that survives
 the existing deterministic HLC fold and outranks the previous projection's

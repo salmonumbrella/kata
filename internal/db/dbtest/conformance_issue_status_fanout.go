@@ -42,6 +42,11 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	undelivered := bind("linear", "two-way", true)
 	paused := bind("plane", "two-way", false)
 	oneWay := bind("todoist", "one-way", true)
+	// A second item from the origin's own tracker is a different task, so it is
+	// told like any other two-way mapping.
+	originTwin, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: origin.binding.SourceKey, ExternalID: "notion-item-2", ObjectType: "issue", IssueID: &issue.ID})
+	require.NoError(t, err)
+	twin := target{binding: origin.binding, mapping: originTwin}
 	pending := func(tg target) string {
 		var uid *string
 		require.NoError(t, sqlStore.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, tg.mapping.ID).Scan(&uid))
@@ -74,12 +79,13 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Empty(t, pending(origin), "the originating mapping gets no intent, so there is no echo")
 	require.Equal(t, inbound.UID, pending(sibling), "a two-way sibling receives the inbound close")
 	require.Equal(t, inbound.UID, pending(undelivered))
+	require.Equal(t, inbound.UID, pending(twin), "another item from the origin's tracker receives the inbound close")
 	require.Equal(t, inbound.UID, pending(paused), "a paused two-way sibling keeps the intent")
 	require.Empty(t, pending(oneWay), "a one-way sibling receives no intent")
-	desired, ok := db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload), sibling.binding.SourceKey)
+	desired, ok := db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload), sibling.mapping.Source, sibling.mapping.ExternalID)
 	require.True(t, ok)
 	require.Equal(t, "closed", desired)
-	_, ok = db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload), origin.binding.SourceKey)
+	_, ok = db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload), origin.mapping.Source, origin.mapping.ExternalID)
 	require.False(t, ok, "the inbound change asks nothing of its origin")
 
 	changed, _ = observe(base.Add(time.Minute), "closed", "")
@@ -114,6 +120,7 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Equal(t, reopened.UID, pending(origin))
 	require.Equal(t, reopened.UID, pending(sibling))
 	require.Equal(t, reopened.UID, pending(undelivered))
+	require.Equal(t, reopened.UID, pending(twin))
 	require.Equal(t, reopened.UID, pending(paused))
 	require.Empty(t, pending(oneWay))
 
@@ -133,6 +140,7 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Equal(t, imported[0].UID, pending(origin))
 	require.Equal(t, imported[0].UID, pending(sibling))
 	require.Equal(t, imported[0].UID, pending(undelivered))
+	require.Equal(t, imported[0].UID, pending(twin))
 	require.Equal(t, imported[0].UID, pending(paused))
 	require.Empty(t, pending(oneWay))
 	return nil

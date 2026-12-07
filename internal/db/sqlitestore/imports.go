@@ -535,7 +535,7 @@ func (d *Store) updateImportedIssue(ctx context.Context, tx *sql.Tx, p db.Import
 	// A status change arriving from this source queues a write on the issue's
 	// other two-way mappings.
 	if item.Status != existing.Status {
-		if err := enqueueIssueStatusIntentTx(ctx, tx, evt, p.Source); err != nil {
+		if err := enqueueIssueStatusIntentTx(ctx, tx, evt, p.Source, item.ExternalID); err != nil {
 			return db.Issue{}, db.Event{}, err
 		}
 	}

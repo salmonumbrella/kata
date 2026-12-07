@@ -301,7 +301,7 @@ func (p *statusPass) service(m db.IssueStatusMapping, pending bool) error {
 		return fmt.Errorf("pending issue status event is unavailable")
 	}
 	// Loading already refused a pending event that sets no status.
-	desired, _ := db.IssueStatusEventDesired(m.PendingEvent.Type, []byte(m.PendingEvent.Payload), m.Mapping.Source)
+	desired, _ := db.IssueStatusEventDesired(m.PendingEvent.Type, []byte(m.PendingEvent.Payload), m.Mapping.Source, m.Mapping.ExternalID)
 	obs, err := p.run.WriteStatus(p.statusCtx, m, desired, p.admission(m))
 	if err != nil {
 		return err

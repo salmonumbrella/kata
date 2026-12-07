@@ -63,8 +63,8 @@ func TestReplayPendingStatusRequiresExactMappedMutation(t *testing.T) {
 		require.Error(t, db.ValidateImportRecords([]db.ImportRecord{issue, &mapping, &inbound}))
 		inbound.Payload = []byte(`{"source":"github:example","external_id":"1","status":"closed"}`)
 		origin := mapping
-		origin.Source = "github:example"
-		require.Error(t, db.ValidateImportRecords([]db.ImportRecord{issue, &origin, &inbound}), "a change never becomes pending on its own source")
+		origin.Source, origin.ExternalID = "github:example", "1"
+		require.Error(t, db.ValidateImportRecords([]db.ImportRecord{issue, &origin, &inbound}), "a change never becomes pending on the item it came from")
 	})
 	for _, name := range []string{"missing", "wrong issue", "wrong local ID", "payload-only issue identity", "missing issue identity", "wrong project", "wrong mutation", "non-issue mapping"} {
 		t.Run(name, func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestReplayPendingStatusRequiresExactMappedMutation(t *testing.T) {
 }
 
 func TestIssueStatusEventDesired(t *testing.T) {
-	const mappingSource = "todoist:example"
+	const mappingSource, mappingExternalID = "todoist:example", "task-1"
 	for _, tc := range []struct {
 		name, eventType, payload, want string
 		ok                             bool
@@ -106,14 +106,15 @@ func TestIssueStatusEventDesired(t *testing.T) {
 		{"reopen", "issue.reopened", `{}`, "open", true},
 		{"close from another source", "issue.updated", `{"source":"github:example","status":"closed"}`, "closed", true},
 		{"reopen from another source", "issue.updated", `{"source":"github:example","status":"open"}`, "open", true},
-		{"own source", "issue.updated", `{"source":"todoist:example","status":"closed"}`, "", false},
+		{"own mapping", "issue.updated", `{"source":"todoist:example","external_id":"task-1","status":"closed"}`, "", false},
+		{"another item from the same source", "issue.updated", `{"source":"todoist:example","external_id":"task-2","status":"closed"}`, "closed", true},
 		{"no source", "issue.updated", `{"status":"closed"}`, "", false},
 		{"no status", "issue.updated", `{"source":"github:example","title":"Retitled"}`, "", false},
 		{"unknown status", "issue.updated", `{"source":"github:example","status":"done"}`, "", false},
 		{"other event", "issue.commented", `{"source":"github:example","status":"closed"}`, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := db.IssueStatusEventDesired(tc.eventType, []byte(tc.payload), mappingSource)
+			got, ok := db.IssueStatusEventDesired(tc.eventType, []byte(tc.payload), mappingSource, mappingExternalID)
 			require.Equal(t, tc.ok, ok)
 			require.Equal(t, tc.want, got)
 		})
