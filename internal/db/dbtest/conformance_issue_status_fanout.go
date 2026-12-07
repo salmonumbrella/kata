@@ -137,3 +137,56 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Empty(t, pending(oneWay))
 	return nil
 }
+
+// checkIssueStatusFanOutNeedsNewSourceVersion covers a one-way source repeating
+// the status of a version it already sent: Kata takes the status back, as the
+// import rules say, but the source changed nothing, so no other tracker is
+// written.
+func checkIssueStatusFanOutNeedsNewSourceVersion(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	bind := func(provider, mode string) db.IssueSyncBinding {
+		binding, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: provider, SourceKey: provider + ":example-source", RemoteID: "example-source", DisplayName: "Example tasks", Config: jsontext.Value(`{"status_sync":"` + mode + `"}`), IntervalSeconds: 60})
+		require.NoError(t, err)
+		return binding
+	}
+	owner := bind("linear", "one-way")
+	link := bind("github", "two-way")
+	version := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	claim := func(binding db.IssueSyncBinding) db.IssueSyncImportGuard {
+		_, claimed, err := store.ClaimIssueSyncBinding(ctx, binding.ID, binding.Provider, version.Add(time.Hour), version)
+		require.NoError(t, err)
+		require.True(t, claimed)
+		return db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: version.Add(time.Hour)}
+	}
+	ownerGuard := claim(owner)
+	item := db.ImportItem{ExternalID: "linear-item", Title: "Mapped task", Author: "linear-sync", CreatedAt: version, UpdatedAt: version, Status: "open"}
+	importOwner := func() {
+		_, _, err := store.ImportBatch(ctx, db.ImportBatchParams{ProjectID: project.ID, Source: owner.SourceKey, Actor: "linear-sync", IssueSyncGuard: &ownerGuard, ReconcileStatusForUnchanged: true, Items: []db.ImportItem{item}})
+		require.NoError(t, err)
+	}
+	importOwner()
+	ownerMapping, err := store.ImportMappingBySource(ctx, project.ID, owner.SourceKey, "issue", item.ExternalID)
+	require.NoError(t, err)
+	require.NotNil(t, ownerMapping.IssueID)
+	issue, err := store.IssueByID(ctx, *ownerMapping.IssueID)
+	require.NoError(t, err)
+	linkMapping, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: project.ID, Source: link.SourceKey, ExternalID: "github-item", ObjectType: "issue", IssueID: &issue.ID})
+	require.NoError(t, err)
+
+	// The user closes the linked GitHub issue and Kata reads that close.
+	done := "closed"
+	_, _, err = store.(db.IssueStatusWriter).ObserveIssueStatus(ctx, db.IssueStatusObservationParams{Guard: claim(link), MappingID: linkMapping.ID, ExternalID: linkMapping.ExternalID, IssueUID: issue.UID, Observation: db.IssueStatusObservation{Raw: &done, Version: version.Add(time.Minute)}, Status: "closed"})
+	require.NoError(t, err)
+
+	// Linear sends the same version again, still open.
+	importOwner()
+	sqlStore := store.(interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	})
+	var pendingUID *string
+	require.NoError(t, sqlStore.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, linkMapping.ID).Scan(&pendingUID))
+	require.Nil(t, pendingUID, "a source repeating a version it already sent writes nothing to another tracker")
+	return nil
+}
