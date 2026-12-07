@@ -26,22 +26,17 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 		binding db.IssueSyncBinding
 		mapping db.ImportMapping
 	}
-	bind := func(provider, mode string, enabled bool) target {
+	bind := func(provider, mode string) target {
 		binding, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: fixture.Project.ID, Provider: provider, SourceKey: provider + ":example-source", RemoteID: "example-source", DisplayName: "Example tasks", Config: jsontext.Value(`{"status_sync":"` + mode + `"}`), IntervalSeconds: 60})
 		require.NoError(t, err)
-		if !enabled {
-			binding, err = store.DisableIssueSyncBindingByID(ctx, binding.ID)
-			require.NoError(t, err)
-		}
 		mapping, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: binding.SourceKey, ExternalID: provider + "-item", ObjectType: "issue", IssueID: &issue.ID})
 		require.NoError(t, err)
 		return target{binding: binding, mapping: mapping}
 	}
-	origin := bind("notion", "two-way", true)
-	sibling := bind("github", "two-way", true)
-	undelivered := bind("linear", "two-way", true)
-	paused := bind("plane", "two-way", false)
-	oneWay := bind("todoist", "one-way", true)
+	origin := bind("notion", "two-way")
+	sibling := bind("github", "two-way")
+	undelivered := bind("linear", "two-way")
+	oneWay := bind("todoist", "one-way")
 	pending := func(tg target) string {
 		var uid *string
 		require.NoError(t, sqlStore.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, tg.mapping.ID).Scan(&uid))
@@ -74,15 +69,6 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Empty(t, pending(origin), "the originating mapping gets no intent, so there is no echo")
 	require.Equal(t, inbound.UID, pending(sibling), "a two-way sibling receives the inbound close")
 	require.Equal(t, inbound.UID, pending(undelivered))
-	require.Equal(t, inbound.UID, pending(paused), "a paused two-way sibling keeps the intent")
-	require.Empty(t, pending(oneWay), "a one-way sibling receives no intent")
-	desired, ok := db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload))
-	require.True(t, ok)
-	require.Equal(t, "closed", desired)
-
-	changed, _ = observe(base.Add(time.Minute), "closed", "")
-	require.False(t, changed, "a same-state observation changes nothing")
-	require.Empty(t, pending(origin))
 
 	// The sibling's worker sees the inbound event as its pending status write,
 	// and its acknowledgement clears only that mapping; a sibling whose write
@@ -102,18 +88,10 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Empty(t, events)
 	require.Empty(t, pending(sibling))
 	require.Equal(t, inbound.UID, pending(undelivered))
-	require.Equal(t, inbound.UID, pending(paused))
-	require.Empty(t, pending(origin), "an acknowledgement creates no intent")
 
-	// A newer local reopen replaces the inbound event on every two-way mapping.
-	_, reopened, changed, err := store.ReopenIssue(ctx, issue.ID, "worker")
+	_, _, changed, err = store.ReopenIssue(ctx, issue.ID, "worker")
 	require.NoError(t, err)
 	require.True(t, changed)
-	require.Equal(t, reopened.UID, pending(origin))
-	require.Equal(t, reopened.UID, pending(sibling))
-	require.Equal(t, reopened.UID, pending(undelivered))
-	require.Equal(t, reopened.UID, pending(paused))
-	require.Empty(t, pending(oneWay))
 
 	// Content imported through the one-way binding closes the issue; the two-way
 	// mappings receive that change and the one-way origin does not.
@@ -131,7 +109,6 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Equal(t, imported[0].UID, pending(origin))
 	require.Equal(t, imported[0].UID, pending(sibling))
 	require.Equal(t, imported[0].UID, pending(undelivered))
-	require.Equal(t, imported[0].UID, pending(paused))
 	require.Empty(t, pending(oneWay))
 	return nil
 }

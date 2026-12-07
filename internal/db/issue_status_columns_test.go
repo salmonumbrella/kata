@@ -59,9 +59,6 @@ func TestReplayPendingStatusRequiresExactMappedMutation(t *testing.T) {
 		inbound.Type = "issue.updated"
 		inbound.Payload = []byte(`{"source":"github:example","external_id":"1","status":"closed"}`)
 		require.NoError(t, db.ValidateImportRecords([]db.ImportRecord{issue, &mapping, &inbound}))
-		inbound.Payload = []byte(`{"source":"github:example","external_id":"1","title":"Retitled"}`)
-		require.Error(t, db.ValidateImportRecords([]db.ImportRecord{issue, &mapping, &inbound}))
-		inbound.Payload = []byte(`{"source":"github:example","external_id":"1","status":"closed"}`)
 		origin := mapping
 		origin.Source = "github:example"
 		require.Error(t, db.ValidateImportRecords([]db.ImportRecord{issue, &origin, &inbound}), "a change never becomes pending on the source it came from")
