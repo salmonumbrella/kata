@@ -171,7 +171,7 @@ work.attention_msg, and add the needs-review label.`,
 			return err
 		case outputAgent:
 			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, m agentIssueMutation) error {
-				if !m.Changed {
+				if !m.Changed && findingKey != "" {
 					return writeAgentField(w, "Comment", recordedFindingMessage(bs))
 				}
 				return writeAgentField(w, "Comment", "appended")
@@ -182,7 +182,7 @@ work.attention_msg, and add the needs-review label.`,
 			var result struct {
 				Changed bool `json:"changed"`
 			}
-			if json.Unmarshal(bs, &result) == nil && !result.Changed {
+			if findingKey != "" && json.Unmarshal(bs, &result) == nil && !result.Changed {
 				message = recordedFindingMessage(bs)
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), message)

@@ -957,7 +957,7 @@ type CommentRequestBody struct {
 	FindingSeverity *CommentRequestBodyFindingSeverity `json:"finding_severity,omitempty"`
 	Force           *bool                              `json:"force,omitempty"`
 
-	// Kind reply is a general response; confirm asserts verification or reproduction
+	// Kind reply is a general response; confirm asserts verification or reproduction, and on a review finding a verified fix that resolves it (report a reproduction with reply)
 	Kind     *CommentRequestBodyKind `json:"kind,omitempty"`
 	ReplyTo  *string                 `json:"reply_to,omitempty"`
 	Teammate *string                 `json:"teammate,omitempty"`

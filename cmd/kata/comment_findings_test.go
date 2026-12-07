@@ -116,3 +116,15 @@ func TestShowFindingsAndCloseWarningCLI(t *testing.T) {
 	closedAgain := runCLI(t, env, dir, "--json", "close", ref, "--done", "--message", "Implemented the example behavior and ran the focused tests.", "--test", "go test ./internal/example")
 	require.NotContains(t, closedAgain, "open_blocker_findings")
 }
+
+func TestPlainCommentReplayKeepsAppendedMessage(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	issue, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: pid, Title: "Notes", Author: "tester"})
+	require.NoError(t, err)
+	first := runCLI(t, env, dir, "comment", issue.ShortID, "--idempotency-key", "note-1", "-m", "A plain note.")
+	require.Contains(t, first, "comment appended")
+	replayed := runCLI(t, env, dir, "comment", issue.ShortID, "--idempotency-key", "note-1", "-m", "A plain note.")
+	require.NotContains(t, replayed, "finding", "a replayed plain comment is not a finding")
+	agent := runCLI(t, env, dir, "--agent", "comment", issue.ShortID, "--idempotency-key", "note-1", "-m", "A plain note.")
+	require.NotContains(t, agent, "finding")
+}

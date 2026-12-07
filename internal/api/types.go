@@ -997,7 +997,7 @@ type CommentRequest struct {
 		Actor    string  `json:"actor,omitempty"`
 		Body     string  `json:"body" required:"true"`
 		ReplyTo  string  `json:"reply_to,omitempty"`
-		Kind     string  `json:"kind,omitempty" enum:"reply,confirm,refute,supersede" doc:"reply is a general response; confirm asserts verification or reproduction"`
+		Kind     string  `json:"kind,omitempty" enum:"reply,confirm,refute,supersede" doc:"reply is a general response; confirm asserts verification or reproduction, and on a review finding a verified fix that resolves it (report a reproduction with reply)"`
 		Force    bool    `json:"force,omitempty"`
 
 		FindingSeverity    string `json:"finding_severity,omitempty" enum:"blocker,major,nit" doc:"Marks a root comment as a review finding"`

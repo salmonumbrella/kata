@@ -1160,7 +1160,8 @@ open_blockers = "warn"
   hint. A typed reply needs an open issue, so answer them after `kata reopen`
   or from another open issue.
 - `block` refuses the close with `409 open_blocker_findings`, naming each open
-  blocker. No per-close override exists; answer or accept each blocker first.
+  blocker. No per-close override exists; answer or accept each blocker first,
+  or close with a reason other than `done` or `audit-no-change`.
 - `off` skips the check.
 
 The policy is daemon-wide and is read at startup; another value stops the

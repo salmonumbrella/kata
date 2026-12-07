@@ -23,7 +23,7 @@ export interface CommentRequestBody {
   /** Marks a root comment as a review finding */
   finding_severity?: CommentRequestBodyFindingSeverity
   force?: boolean
-  /** reply is a general response; confirm asserts verification or reproduction */
+  /** reply is a general response; confirm asserts verification or reproduction, and on a review finding a verified fix that resolves it (report a reproduction with reply) */
   kind?: CommentRequestBodyKind
   reply_to?: string
   teammate?: string

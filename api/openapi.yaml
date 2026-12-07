@@ -785,7 +785,7 @@ components:
         force:
           type: boolean
         kind:
-          description: reply is a general response; confirm asserts verification or reproduction
+          description: reply is a general response; confirm asserts verification or reproduction, and on a review finding a verified fix that resolves it (report a reproduction with reply)
           enum:
             - reply
             - confirm

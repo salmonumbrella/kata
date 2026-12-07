@@ -209,7 +209,7 @@ func (c CommentRequestBodyFindingSeverity) Validate() error {
 	}
 }
 
-// CommentRequestBodyKind reply is a general response; confirm asserts verification or reproduction
+// CommentRequestBodyKind reply is a general response; confirm asserts verification or reproduction, and on a review finding a verified fix that resolves it (report a reproduction with reply)
 type CommentRequestBodyKind string
 
 const (
