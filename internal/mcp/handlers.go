@@ -16,6 +16,7 @@ import (
 	"golang.org/x/mod/semver"
 	"golang.org/x/sync/errgroup"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/authorname"
 	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/metadata"
@@ -650,7 +651,11 @@ func (h toolHandlers) edit(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 }
 
 func (h toolHandlers) comment(ctx context.Context, _ *sdkmcp.CallToolRequest, input CommentInput) (*sdkmcp.CallToolResult, CommentOutput, error) {
-	if input.ReplyTo != "" || input.Kind != "" || input.Force {
+	if input.FindingSeverity != "" || input.FindingDisposition != "" {
+		if err := h.requireDaemonAPI(ctx, api.CommentFindingsAPIVersion, "review findings"); err != nil {
+			return nil, CommentOutput{}, err
+		}
+	} else if input.ReplyTo != "" || input.Kind != "" || input.Force {
 		if err := h.requireCommentLinksAPI(ctx); err != nil {
 			return nil, CommentOutput{}, err
 		}
@@ -687,6 +692,10 @@ func (h toolHandlers) comment(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 	if input.Force {
 		body.Force = &input.Force
 	}
+	body.FindingSeverity = optionalCommentEnum[generated.CommentRequestBodyFindingSeverity](input.FindingSeverity)
+	body.FindingScope = optionalString(input.FindingScope)
+	body.FindingKey = optionalString(input.FindingKey)
+	body.FindingDisposition = optionalCommentEnum[generated.CommentRequestBodyFindingDisposition](input.FindingDisposition)
 	response, err := h.options.Client.CreateComment(ctx, &generated.CreateCommentRequestOptions{
 		PathParams: &generated.CreateCommentPath{ProjectID: strconv.FormatInt(project.ID, 10), Ref: ref},
 		Body:       body,
@@ -1421,16 +1430,20 @@ func commentSummary(comment generated.Comment) CommentSummary {
 		handle = *comment.Teammate
 	}
 	return CommentSummary{
-		AccountableActor: displayActor(comment.AccountableActor),
-		SourceActor:      displayActor(comment.SourceActor),
-		AuthorityUID:     comment.AuthorityUID,
-		Verification:     (*string)(comment.Verification),
-		Teammate:         handle,
-		UID:              comment.UID,
-		Author:           authorname.Display(comment.Author),
-		AuthorFilter:     comment.Author,
-		Body:             comment.Body,
-		CreatedAt:        formatTime(comment.CreatedAt),
+		AccountableActor:   displayActor(comment.AccountableActor),
+		SourceActor:        displayActor(comment.SourceActor),
+		AuthorityUID:       comment.AuthorityUID,
+		Verification:       (*string)(comment.Verification),
+		Teammate:           handle,
+		FindingSeverity:    commentValue(comment.FindingSeverity),
+		FindingScope:       commentValue(comment.FindingScope),
+		FindingKey:         commentValue(comment.FindingKey),
+		FindingDisposition: commentValue(comment.FindingDisposition),
+		UID:                comment.UID,
+		Author:             authorname.Display(comment.Author),
+		AuthorFilter:       comment.Author,
+		Body:               comment.Body,
+		CreatedAt:          formatTime(comment.CreatedAt),
 	}
 }
 
@@ -1762,6 +1775,10 @@ func commentReadSummary(c generated.CommentOut) CommentSummary {
 		BacklinksTruncated: commentValue(c.BacklinksTruncated),
 		UID:                c.UID,
 		Handle:             commentValue(c.Handle),
+		FindingSeverity:    commentValue(c.FindingSeverity),
+		FindingScope:       commentValue(c.FindingScope),
+		FindingKey:         commentValue(c.FindingKey),
+		FindingDisposition: commentValue(c.FindingDisposition),
 		Author:             authorname.Display(c.Author),
 		AuthorFilter:       c.Author,
 		Teammate:           commentValue(c.Teammate),

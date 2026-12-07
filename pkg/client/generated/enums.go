@@ -155,6 +155,42 @@ func (c CommentOutVerification) Validate() error {
 	}
 }
 
+// CommentRequestBodyFindingDisposition With kind reply, accepts the target finding's risk without a fix; needs 40 characters of rationale
+type CommentRequestBodyFindingDisposition string
+
+const (
+	AcceptedRisk CommentRequestBodyFindingDisposition = "accepted_risk"
+)
+
+// Validate checks if the CommentRequestBodyFindingDisposition value is valid
+func (c CommentRequestBodyFindingDisposition) Validate() error {
+	switch c {
+	case AcceptedRisk:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CommentRequestBodyFindingDisposition value, got: %v", c))
+	}
+}
+
+// CommentRequestBodyFindingSeverity Marks a root comment as a review finding
+type CommentRequestBodyFindingSeverity string
+
+const (
+	Blocker CommentRequestBodyFindingSeverity = "blocker"
+	Major   CommentRequestBodyFindingSeverity = "major"
+	Nit     CommentRequestBodyFindingSeverity = "nit"
+)
+
+// Validate checks if the CommentRequestBodyFindingSeverity value is valid
+func (c CommentRequestBodyFindingSeverity) Validate() error {
+	switch c {
+	case Blocker, Major, Nit:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CommentRequestBodyFindingSeverity value, got: %v", c))
+	}
+}
+
 // CommentRequestBodyKind reply is a general response; confirm asserts verification or reproduction
 type CommentRequestBodyKind string
 

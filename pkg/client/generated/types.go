@@ -933,7 +933,19 @@ func (c CommentOut) Validate() error {
 type CommentRequestBody struct {
 	Actor *string `json:"actor,omitempty"`
 	Body  string  `json:"body" validate:"required"`
-	Force *bool   `json:"force,omitempty"`
+
+	// FindingDisposition With kind reply, accepts the target finding's risk without a fix; needs 40 characters of rationale
+	FindingDisposition *CommentRequestBodyFindingDisposition `json:"finding_disposition,omitempty"`
+
+	// FindingKey Caller key; a finding with this key on the issue is returned instead of a new one
+	FindingKey *string `json:"finding_key,omitempty" validate:"omitempty,max=256"`
+
+	// FindingScope Path, path:LINE, path:START-END, or section the finding covers
+	FindingScope *string `json:"finding_scope,omitempty" validate:"omitempty,max=512"`
+
+	// FindingSeverity Marks a root comment as a review finding
+	FindingSeverity *CommentRequestBodyFindingSeverity `json:"finding_severity,omitempty"`
+	Force           *bool                              `json:"force,omitempty"`
 
 	// Kind reply is a general response; confirm asserts verification or reproduction
 	Kind     *CommentRequestBodyKind `json:"kind,omitempty"`
@@ -945,6 +957,30 @@ func (c CommentRequestBody) Validate() error {
 	var errors runtime.ValidationErrors
 	if err := typesValidator.Var(c.Body, "required"); err != nil {
 		errors = errors.Append("Body", err)
+	}
+	if c.FindingDisposition != nil {
+		if v, ok := any(c.FindingDisposition).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("FindingDisposition", err)
+			}
+		}
+	}
+	if c.FindingKey != nil {
+		if err := typesValidator.Var(c.FindingKey, "omitempty,max=256"); err != nil {
+			errors = errors.Append("FindingKey", err)
+		}
+	}
+	if c.FindingScope != nil {
+		if err := typesValidator.Var(c.FindingScope, "omitempty,max=512"); err != nil {
+			errors = errors.Append("FindingScope", err)
+		}
+	}
+	if c.FindingSeverity != nil {
+		if v, ok := any(c.FindingSeverity).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("FindingSeverity", err)
+			}
+		}
 	}
 	if c.Kind != nil {
 		if v, ok := any(c.Kind).(runtime.Validator); ok {

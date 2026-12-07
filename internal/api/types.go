@@ -995,6 +995,11 @@ type CommentRequest struct {
 		ReplyTo  string  `json:"reply_to,omitempty"`
 		Kind     string  `json:"kind,omitempty" enum:"reply,confirm,refute,supersede" doc:"reply is a general response; confirm asserts verification or reproduction"`
 		Force    bool    `json:"force,omitempty"`
+
+		FindingSeverity    string `json:"finding_severity,omitempty" enum:"blocker,major,nit" doc:"Marks a root comment as a review finding"`
+		FindingScope       string `json:"finding_scope,omitempty" maxLength:"512" doc:"Path, path:LINE, path:START-END, or section the finding covers"`
+		FindingKey         string `json:"finding_key,omitempty" maxLength:"256" doc:"Caller key; a finding with this key on the issue is returned instead of a new one"`
+		FindingDisposition string `json:"finding_disposition,omitempty" enum:"accepted_risk" doc:"With kind reply, accepts the target finding's risk without a fix; needs 40 characters of rationale"`
 	}
 }
 

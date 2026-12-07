@@ -3,19 +3,22 @@ package main
 import (
 	"bytes"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+	"go.kenn.io/kata/internal/db"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
 func newCommentCmd() *cobra.Command {
 	var src BodySources
-	var reply, confirm, refute, supersede, idempotencyKey string
+	var reply, confirm, refute, supersede, acceptRisk, idempotencyKey string
+	var finding, findingScope, findingKey string
 	var force bool
 	var unsupportedRelationships commentRelationshipFlags
 	cmd := &cobra.Command{
@@ -32,14 +35,26 @@ work.attention_msg, and add the needs-review label.`,
 	Safari 18 fires the callback twice; ` + "`retry()`" + ` runs on both.
 	EOF
 
-  kata comment abc4 --body-file notes.md --agent`,
+  kata comment abc4 --body-file notes.md --agent
+
+  kata comment abc4 --finding blocker --scope internal/parser.go:L10-L20 \
+    --finding-key review-r1-1 -m "The parser drops the last value."
+
+  kata comment abc4 --accept-risk c:7k2q -m "Only the offline importer reaches this path, and nobody runs it."`,
 		Args: cobra.ExactArgs(1),
 	}
 	cmd.Flags().StringVar(&reply, "reply", "", "reply to a comment reference")
 	cmd.Flags().StringVar(&confirm, "confirm", "", "verify or reproduce a comment with at least 40 characters of evidence")
 	cmd.Flags().StringVar(&refute, "refute", "", "refute a comment with at least 40 characters of evidence")
 	cmd.Flags().StringVar(&supersede, "supersede", "", "supersede a comment reference")
-	cmd.MarkFlagsMutuallyExclusive("reply", "confirm", "refute", "supersede")
+	cmd.Flags().StringVar(&acceptRisk, "accept-risk", "", "accept a finding's risk without a fix, with at least 40 characters of rationale")
+	cmd.MarkFlagsMutuallyExclusive("reply", "confirm", "refute", "supersede", "accept-risk")
+	cmd.Flags().StringVar(&finding, "finding", "", "record a review finding with severity blocker, major or nit")
+	cmd.Flags().StringVar(&findingScope, "scope", "", "finding scope: path, path:LINE, path:START-END or a section")
+	cmd.Flags().StringVar(&findingKey, "finding-key", "", "stable finding key; a finding with this key on the issue is returned instead of a new one")
+	for _, link := range []string{"reply", "confirm", "refute", "supersede", "accept-risk"} {
+		cmd.MarkFlagsMutuallyExclusive("finding", link)
+	}
 	cmd.Flags().BoolVar(&force, "force", false, "allow another reply of the same kind by this author and teammate")
 	cmd.Flags().StringVarP(&src.Body, "body", "m", "", "comment body")
 	cmd.Flags().StringVar(&src.File, "body-file", "", "read body from file")
@@ -61,15 +76,26 @@ work.attention_msg, and add the needs-review label.`,
 			return err
 		}
 		replyTo, kind := "", ""
-		for _, link := range []struct{ ref, kind string }{{reply, "reply"}, {confirm, "confirm"}, {refute, "refute"}, {supersede, "supersede"}} {
-			if cmd.Flags().Changed(link.kind) {
+		for _, link := range []struct{ ref, kind, flag string }{{reply, "reply", "reply"}, {confirm, "confirm", "confirm"}, {refute, "refute", "refute"}, {supersede, "supersede", "supersede"}, {acceptRisk, "reply", "accept-risk"}} {
+			if cmd.Flags().Changed(link.flag) {
 				if strings.TrimSpace(link.ref) == "" {
-					return fmt.Errorf("--%s requires a comment reference", link.kind)
+					return fmt.Errorf("--%s requires a comment reference", link.flag)
 				}
 				replyTo, kind = link.ref, link.kind
 			}
 		}
-		if replyTo != "" || force {
+		if (findingScope != "" || findingKey != "") && finding == "" {
+			return &cliError{Message: "--scope and --finding-key require --finding", Kind: kindUsage, ExitCode: ExitUsage}
+		}
+		if finding != "" || acceptRisk != "" {
+			a, err := dialDaemon(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := requireDaemonAPIVersion(a.ctx, a.client, a.baseURL, apiVersionCommentFindings, "review findings"); err != nil {
+				return err
+			}
+		} else if replyTo != "" || force {
 			a, err := dialDaemon(cmd.Context())
 			if err != nil {
 				return err
@@ -106,6 +132,16 @@ work.attention_msg, and add the needs-review label.`,
 		if force {
 			payload.Force = &force
 		}
+		if finding != "" {
+			severity := generated.CommentRequestBodyFindingSeverity(finding)
+			payload.FindingSeverity = &severity
+			payload.FindingScope = optionalString(findingScope)
+			payload.FindingKey = optionalString(findingKey)
+		}
+		if acceptRisk != "" {
+			disposition := generated.CommentRequestBodyFindingDisposition(db.FindingDispositionAcceptedRisk)
+			payload.FindingDisposition = &disposition
+		}
 		if handle != "" {
 			payload.Teammate = &handle
 		}
@@ -134,12 +170,22 @@ work.attention_msg, and add the needs-review label.`,
 			_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 			return err
 		case outputAgent:
-			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, _ agentIssueMutation) error {
+			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, m agentIssueMutation) error {
+				if !m.Changed {
+					return writeAgentField(w, "Comment", "finding already recorded with this key")
+				}
 				return writeAgentField(w, "Comment", "appended")
 			})
 		}
 		if !flags.Quiet {
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), "comment appended")
+			message := "comment appended"
+			var result struct {
+				Changed bool `json:"changed"`
+			}
+			if json.Unmarshal(bs, &result) == nil && !result.Changed {
+				message = "finding already recorded with this key"
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), message)
 			return err
 		}
 		return nil

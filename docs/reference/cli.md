@@ -1116,6 +1116,9 @@ kata comment <ref> --reply COMMENT [--idempotency-key KEY] [--force] --body TEXT
 kata comment <ref> --confirm COMMENT --body TEXT
 kata comment <ref> --refute COMMENT --body TEXT
 kata comment <ref> --supersede COMMENT --body TEXT
+kata comment <ref> --finding blocker|major|nit [--scope SCOPE] \
+  [--finding-key KEY] --body TEXT
+kata comment <ref> --accept-risk COMMENT --body TEXT
 kata comment edit <ref> <comment-uid-or-handle> \
   [--body TEXT | --body-file PATH | --body-stdin]
 ```
@@ -1150,6 +1153,23 @@ Pass `--force` to post another. Pass `--idempotency-key` for a retryable write:
 identical requests return the original result, while changing the body,
 participant, target, or kind with that key returns a conflict. Equivalent target
 spellings share a receipt.
+
+Review findings require daemon API `0.103.0` or newer. `--finding` marks a new
+root comment as a finding with severity `blocker`, `major`, or `nit`; it cannot
+be combined with a reply flag. `--scope` names what the finding covers: a path,
+`path:LINE`, `path:START-END` (an `L` prefix such as `path:L10-L20` is
+accepted), or a section such as `docs/design.md#Storage`. Line numbers start at
+1 and a range cannot run backwards. `--finding-key` is a stable key without
+whitespace, such as `reviewer-r1-3`; when the issue already holds a finding with
+that key, Kata returns the existing finding instead of adding a second one, and
+prints `finding already recorded with this key`. `--scope` and `--finding-key`
+require `--finding`.
+
+A finding stays open until a `--confirm`, `--refute`, or `--supersede` reply
+targets it, or until someone accepts its risk. `--accept-risk COMMENT` posts a
+plain reply to the finding that records the decision to keep the risk without a
+fix; its body is the rationale and needs at least 40 Unicode characters after
+whitespace normalization. Other replies leave the finding open.
 
 `KATA_TEAMMATE` sets an optional default for comment creation. `--teammate`
 overrides it, and `--teammate=''` suppresses it for one command. A nonempty

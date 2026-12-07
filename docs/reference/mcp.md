@@ -285,6 +285,15 @@ backlinks stay inside the server's fixed startup project UID scope, even after
 project moves or renames. See the [CLI reference](cli.md#issue-lifecycle) for
 selector behavior, reply validation, and handle syntax.
 
+With daemon API `0.103.0` or newer, `kata_comment` also accepts
+`finding_severity` (`blocker`, `major`, or `nit`), `finding_scope`, and
+`finding_key` to record a root review finding, and `finding_disposition:
+"accepted_risk"` with `kind: "reply"` to accept the `reply_to` finding's risk
+with at least 40 characters of rationale. A finding key the issue already holds
+returns that finding with `changed: false`. Older daemons produce a tool error
+before the request is sent. See the
+[CLI reference](cli.md#issue-lifecycle) for scope syntax and resolution rules.
+
 When a lexical multi-word `kata_search` returns an empty first page, it
 includes
 `hints: [{"code": "every_word_required", "message": "no issue contains every word; search again with fewer words"}]`,

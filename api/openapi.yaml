@@ -756,6 +756,26 @@ components:
           type: string
         body:
           type: string
+        finding_disposition:
+          description: With kind reply, accepts the target finding's risk without a fix; needs 40 characters of rationale
+          enum:
+            - accepted_risk
+          type: string
+        finding_key:
+          description: Caller key; a finding with this key on the issue is returned instead of a new one
+          maxLength: 256
+          type: string
+        finding_scope:
+          description: Path, path:LINE, path:START-END, or section the finding covers
+          maxLength: 512
+          type: string
+        finding_severity:
+          description: Marks a root comment as a review finding
+          enum:
+            - blocker
+            - major
+            - nit
+          type: string
         force:
           type: boolean
         kind:
