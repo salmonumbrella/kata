@@ -196,7 +196,8 @@ existing lifecycle's unconditional claim clearing.
 
 Initial opt-in sends no bulk writes for pre-existing local differences.
 Establish upstream observations and reconcile them inward; only explicit
-status mutations accepted while configured for two-way create outbound intent.
+status mutations, and status changes arriving from another binding, accepted
+while configured for two-way create outbound intent.
 Concurrent enable and issue mutation are ordered by their storage transactions.
 
 ## Status behavior
@@ -304,9 +305,9 @@ issue's other two-way mappings, paused ones included, in the same
 transaction. The mapping it came from gets none, so there is no echo. That
 event's payload names its `source` and the `status` it set, which is what makes
 it a status write; an update without both is not one. A later local close or
-reopen replaces it as usual. Saving a second issue mapping from one source for
-an issue that already has one under another external ID is refused; re-saving
-the existing mapping is not.
+reopen replaces it as usual. Read back, such an event never asks the mapping
+whose source it names for a write, and a binary that predates this delivery
+refuses a pending `issue.updated` as invalid state rather than guessing.
 
 Federation ingestion records only newly accepted user intent that survives
 the existing deterministic HLC fold and outranks the previous projection's

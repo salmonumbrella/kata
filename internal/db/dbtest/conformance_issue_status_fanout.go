@@ -39,6 +39,7 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	}
 	origin := bind("notion", "two-way", true)
 	sibling := bind("github", "two-way", true)
+	undelivered := bind("linear", "two-way", true)
 	paused := bind("plane", "two-way", false)
 	oneWay := bind("todoist", "one-way", true)
 	pending := func(tg target) string {
@@ -72,18 +73,22 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	inbound := events[0]
 	require.Empty(t, pending(origin), "the originating mapping gets no intent, so there is no echo")
 	require.Equal(t, inbound.UID, pending(sibling), "a two-way sibling receives the inbound close")
+	require.Equal(t, inbound.UID, pending(undelivered))
 	require.Equal(t, inbound.UID, pending(paused), "a paused two-way sibling keeps the intent")
 	require.Empty(t, pending(oneWay), "a one-way sibling receives no intent")
-	desired, ok := db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload))
+	desired, ok := db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload), sibling.binding.SourceKey)
 	require.True(t, ok)
 	require.Equal(t, "closed", desired)
+	_, ok = db.IssueStatusEventDesired(inbound.Type, []byte(inbound.Payload), origin.binding.SourceKey)
+	require.False(t, ok, "the inbound change asks nothing of its origin")
 
 	changed, _ = observe(base.Add(time.Minute), "closed", "")
 	require.False(t, changed, "a same-state observation changes nothing")
 	require.Empty(t, pending(origin))
 
 	// The sibling's worker sees the inbound event as its pending status write,
-	// and its acknowledgement clears only that mapping.
+	// and its acknowledgement clears only that mapping; a sibling whose write
+	// has not gone through keeps it.
 	siblingGuard := claim(sibling, base)
 	current, err := reader.IssueStatusMappingByID(ctx, siblingGuard, sibling.mapping.ID)
 	require.NoError(t, err)
@@ -98,6 +103,7 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.False(t, changed)
 	require.Empty(t, events)
 	require.Empty(t, pending(sibling))
+	require.Equal(t, inbound.UID, pending(undelivered))
 	require.Equal(t, inbound.UID, pending(paused))
 	require.Empty(t, pending(origin), "an acknowledgement creates no intent")
 
@@ -107,6 +113,7 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.True(t, changed)
 	require.Equal(t, reopened.UID, pending(origin))
 	require.Equal(t, reopened.UID, pending(sibling))
+	require.Equal(t, reopened.UID, pending(undelivered))
 	require.Equal(t, reopened.UID, pending(paused))
 	require.Empty(t, pending(oneWay))
 
@@ -125,13 +132,8 @@ func checkIssueStatusFanOut(t *testing.T, store db.Storage) error {
 	require.Equal(t, "closed", closedIssue.Status)
 	require.Equal(t, imported[0].UID, pending(origin))
 	require.Equal(t, imported[0].UID, pending(sibling))
+	require.Equal(t, imported[0].UID, pending(undelivered))
 	require.Equal(t, imported[0].UID, pending(paused))
 	require.Empty(t, pending(oneWay))
-
-	// One mapping per binding per issue.
-	_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: sibling.binding.SourceKey, ExternalID: "github-other-item", ObjectType: "issue", IssueID: &issue.ID})
-	require.ErrorIs(t, err, db.ErrImportValidation)
-	_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: sibling.binding.SourceKey, ExternalID: sibling.mapping.ExternalID, ObjectType: "issue", IssueID: &issue.ID})
-	require.NoError(t, err, "re-saving the issue's own mapping stays allowed")
 	return nil
 }

@@ -126,11 +126,12 @@ type IssueStatusWriter interface {
 }
 
 // IssueStatusEventDesired returns the provider status a pending status event
-// asks for. A local close or reopen asks for its own state. An issue.updated
-// event asks for one when its payload names the source the change arrived from
-// and the open or closed status it set there, which is how a status change from
-// one binding reaches the issue's other bindings.
-func IssueStatusEventDesired(eventType string, payload []byte) (string, bool) {
+// asks a mapping from mappingSource to write. A local close or reopen asks for
+// its own state. An issue.updated event asks for one when its payload names the
+// source the change arrived from and the open or closed status it set there,
+// which is how a status change from one binding reaches the issue's other
+// bindings; it never asks the source it came from, so nothing echoes.
+func IssueStatusEventDesired(eventType string, payload []byte, mappingSource string) (string, bool) {
 	switch eventType {
 	case "issue.closed":
 		return "closed", true
@@ -141,7 +142,7 @@ func IssueStatusEventDesired(eventType string, payload []byte) (string, bool) {
 			Source string `json:"source"`
 			Status string `json:"status"`
 		}
-		if json.Unmarshal(payload, &change) != nil || change.Source == "" || (change.Status != "open" && change.Status != "closed") {
+		if json.Unmarshal(payload, &change) != nil || change.Source == "" || change.Source == mappingSource || (change.Status != "open" && change.Status != "closed") {
 			return "", false
 		}
 		return change.Status, true
@@ -163,7 +164,7 @@ func PlanIssueStatusObservation(current IssueStatusMapping, p IssueStatusObserva
 		if current.PendingEvent == nil {
 			return false, false, invalidIssueStatusState()
 		}
-		if desired, ok := IssueStatusEventDesired(current.PendingEvent.Type, []byte(current.PendingEvent.Payload)); !ok || desired != p.Status {
+		if desired, ok := IssueStatusEventDesired(current.PendingEvent.Type, []byte(current.PendingEvent.Payload), current.Mapping.Source); !ok || desired != p.Status {
 			return false, false, invalidIssueStatusState()
 		}
 	}

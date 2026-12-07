@@ -160,7 +160,7 @@ func validateReplayStatusIntent(records []ImportRecord) error {
 			EventIssueUID(event.IssueUID) != issue.UID {
 			return invalidIssueStatusState()
 		}
-		if _, ok := IssueStatusEventDesired(event.Type, event.Payload); !ok {
+		if _, ok := IssueStatusEventDesired(event.Type, event.Payload, mapping.Source); !ok {
 			return invalidIssueStatusState()
 		}
 	}
