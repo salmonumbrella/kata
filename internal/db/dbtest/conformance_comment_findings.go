@@ -72,6 +72,16 @@ func checkCommentFindingPersistence(t *testing.T, store db.Storage) error {
 	reply, _, err := store.CreateComment(ctx, accepted)
 	require.NoError(t, err, "a plain reply by the same author must not block accepting the risk")
 	require.Equal(t, db.FindingDispositionAcceptedRisk, reply.FindingDisposition)
+	edit := db.EditCommentParams{IssueID: issue.ID, CommentUID: reply.UID, Actor: "owner", Body: "ok", ValidateEvidence: true}
+	_, _, _, err = store.EditComment(ctx, edit)
+	require.ErrorIs(t, err, db.ErrCommentReplyInvalid, "a local edit must keep the accepted-risk rationale")
+	edit.Body = "Only the offline importer reaches the parser path, and it is retired."
+	_, _, changed, err := store.EditComment(ctx, edit)
+	require.NoError(t, err)
+	require.True(t, changed)
+	_, _, changed, err = store.EditComment(ctx, db.EditCommentParams{IssueID: issue.ID, CommentUID: finding.UID, Actor: "reviewer", Body: "ok", ValidateEvidence: true})
+	require.NoError(t, err, "a finding root has no rationale minimum")
+	require.True(t, changed)
 
 	exported, err := collectExport(store.ExportComments(ctx, db.ExportFilter{ProjectID: &project.ID}))
 	require.NoError(t, err)

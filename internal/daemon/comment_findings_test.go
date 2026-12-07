@@ -57,6 +57,16 @@ func TestCommentFindingWriteAndKeyReuse(t *testing.T) {
 	accepted := postWithHeader(t, ts, path, nil, accept)
 	requireOK(t, accepted)
 	require.Contains(t, string(accepted.body), `"finding_disposition":"accepted_risk"`)
+
+	var acceptedOut struct{ Comment db.Comment }
+	require.NoError(t, json.Unmarshal(accepted.body, &acceptedOut))
+	editPath := path + "/" + acceptedOut.Comment.UID
+	resp, bs := patchJSON(t, ts, editPath, map[string]any{"actor": "owner", "body": "ok"})
+	require.Equal(t, 400, resp.StatusCode, "an edit must keep the accepted-risk rationale: %s", bs)
+	resp, bs = patchJSON(t, ts, editPath, map[string]any{"actor": "owner", "body": "The offline importer is the only caller of this parser path, and it is retired."})
+	require.Equal(t, 200, resp.StatusCode, string(bs))
+	resp, bs = patchJSON(t, ts, path+"/"+created.Comment.UID, map[string]any{"actor": "reviewer", "body": "Short."})
+	require.Equal(t, 200, resp.StatusCode, "a finding root has no rationale minimum: %s", bs)
 }
 
 func withOpenBlockers(mode string) serverOption {

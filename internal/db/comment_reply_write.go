@@ -46,8 +46,8 @@ func ValidateLocalCommentReply(commentUID string, p CreateCommentParams, source 
 	if target == nil || target.ProjectID != source.ProjectID || target.DeletedAt != nil {
 		return ErrCommentReplyTarget
 	}
-	if (p.ReplyKind == "confirm" || p.ReplyKind == "refute") && evidenceRunes(p.Body) < 40 {
-		return fmt.Errorf("%w: %s body needs at least 40 characters after whitespace normalization", ErrCommentReplyInvalid, p.ReplyKind)
+	if err := validateEvidenceBody(p.ReplyKind, "", p.Body); err != nil {
+		return err
 	}
 	if duplicate != nil && !p.Force {
 		return &DuplicateCommentReplyError{Comment: *duplicate}
@@ -74,14 +74,35 @@ func ValidateLocalCommentFinding(p CreateCommentParams, targetSeverity string, e
 		if targetSeverity == "" {
 			return fmt.Errorf("%w: accepted risk must reply to a finding", ErrCommentReplyInvalid)
 		}
-		if evidenceRunes(p.Body) < 40 {
-			return fmt.Errorf("%w: accepted risk needs at least 40 characters of rationale after whitespace normalization", ErrCommentReplyInvalid)
+		if err := validateEvidenceBody("", p.FindingDisposition, p.Body); err != nil {
+			return err
 		}
 	}
 	if existing != nil {
 		return &DuplicateFindingError{Comment: *existing}
 	}
 	return nil
+}
+
+// ValidateCommentEditBody keeps the evidence minimum a comment was created
+// under: a confirm or refute body, or an accepted-risk rationale, cannot be
+// edited below 40 characters.
+func ValidateCommentEditBody(existing Comment, body string) error {
+	return validateEvidenceBody(existing.ReplyKind, existing.FindingDisposition, body)
+}
+
+func validateEvidenceBody(replyKind, disposition, body string) error {
+	if evidenceRunes(body) >= 40 {
+		return nil
+	}
+	switch {
+	case disposition == FindingDispositionAcceptedRisk:
+		return fmt.Errorf("%w: accepted risk needs at least 40 characters of rationale after whitespace normalization", ErrCommentReplyInvalid)
+	case replyKind == "confirm" || replyKind == "refute":
+		return fmt.Errorf("%w: %s body needs at least 40 characters after whitespace normalization", ErrCommentReplyInvalid, replyKind)
+	default:
+		return nil
+	}
 }
 
 func evidenceRunes(body string) int {

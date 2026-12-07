@@ -1157,7 +1157,7 @@ open_blockers = "warn"
   in the close response's `open_blocker_findings`; the CLI prints them as a
   hint.
 - `block` refuses the close with `409 open_blocker_findings`, naming each open
-  blocker.
+  blocker. No per-close override exists; answer or accept each blocker first.
 - `off` skips the check.
 
 The policy is daemon-wide and is read at startup; another value stops the

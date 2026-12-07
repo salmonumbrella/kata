@@ -195,6 +195,9 @@ type EditCommentParams struct {
 	CommentUID string
 	Actor      string
 	Body       string
+	// ValidateEvidence keeps a local edit to the evidence minimum the
+	// comment's reply kind or accepted-risk disposition was created under.
+	ValidateEvidence bool
 }
 
 // RewriteAuthorIdentityParams carries a scoped project identity rewrite.

@@ -1178,10 +1178,15 @@ prints `finding already recorded with this key`. `--scope` and `--finding-key`
 require `--finding`.
 
 A finding stays open until a `--confirm`, `--refute`, or `--supersede` reply
-targets it, or until someone accepts its risk. `--accept-risk COMMENT` posts a
-plain reply to the finding that records the decision to keep the risk without a
-fix; its body is the rationale and needs at least 40 Unicode characters after
-whitespace normalization. Other replies leave the finding open.
+targets it, or until someone accepts its risk. On a finding, `--confirm`
+asserts that its fix is verified, so name the fix commit in the body; to say
+that you reproduced a finding, use `--reply`, which leaves it open.
+`--accept-risk COMMENT` posts a plain reply to the finding that records the
+decision to keep the risk without a fix; its body is the rationale and needs at
+least 40 Unicode characters after whitespace normalization. Editing a confirm,
+refute, or accepted-risk reply keeps the same minimum. Other replies leave the
+finding open. Like any reply, a resolving reply must come from an open issue;
+reopen a closed issue, or answer from another open issue in the project.
 
 `KATA_TEAMMATE` sets an optional default for comment creation. `--teammate`
 overrides it, and `--teammate=''` suppresses it for one command. A nonempty

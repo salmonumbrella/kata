@@ -1536,6 +1536,11 @@ func (d *Store) editComment(ctx context.Context, p db.EditCommentParams) (db.Com
 		}
 		return comment, nil, false, nil
 	}
+	if p.ValidateEvidence {
+		if err := db.ValidateCommentEditBody(comment, p.Body); err != nil {
+			return db.Comment{}, nil, false, err
+		}
+	}
 	var externalOwners int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*)
 		FROM import_mappings m

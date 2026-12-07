@@ -185,6 +185,11 @@ func (s *Store) editComment(
 		if comment.Body == params.Body {
 			return nil
 		}
+		if params.ValidateEvidence {
+			if err := db.ValidateCommentEditBody(comment, params.Body); err != nil {
+				return err
+			}
+		}
 		var externallyOwned bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1

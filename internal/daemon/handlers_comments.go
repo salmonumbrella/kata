@@ -226,7 +226,12 @@ func registerCommentsHandlers(humaAPI huma.API, cfg ServerConfig) {
 			CommentUID: resolved.UID,
 			Actor:      actor,
 			Body:       in.Body.Body,
+
+			ValidateEvidence: true,
 		})
+		if errors.Is(err, db.ErrCommentReplyInvalid) {
+			return nil, api.NewError(400, "validation", err.Error(), "", nil)
+		}
 		if errors.Is(err, db.ErrNotFound) {
 			return nil, api.NewError(404, "comment_not_found", "comment not found", "", nil)
 		}
