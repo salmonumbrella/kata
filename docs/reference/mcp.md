@@ -285,7 +285,7 @@ backlinks stay inside the server's fixed startup project UID scope, even after
 project moves or renames. See the [CLI reference](cli.md#issue-lifecycle) for
 selector behavior, reply validation, and handle syntax.
 
-With daemon API `0.103.0` or newer, `kata_comment` also accepts
+With daemon API `0.113.0` or newer, `kata_comment` also accepts
 `finding_severity` (`blocker`, `major`, or `nit`), `finding_scope`, and
 `finding_key` to record a root review finding, and `finding_disposition:
 "accepted_risk"` with `kind: "reply"` to accept the `reply_to` finding's risk
