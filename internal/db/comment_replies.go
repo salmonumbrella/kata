@@ -8,6 +8,23 @@ import (
 	"unicode/utf8"
 )
 
+// ValidateFindingMetadata validates the optional metadata carried by a root
+// review finding.
+func ValidateFindingMetadata(severity, scope, key string) error {
+	switch severity {
+	case "blocker", "major", "nit":
+	default:
+		return fmt.Errorf("invalid finding severity %q", severity)
+	}
+	if utf8.RuneCountInString(scope) > 512 {
+		return fmt.Errorf("finding scope is too long")
+	}
+	if utf8.RuneCountInString(key) > 256 {
+		return fmt.Errorf("finding key is too long")
+	}
+	return nil
+}
+
 // ValidateCommentReply checks the persisted link shape without resolving its
 // target. Federation and restores may deliver the target later.
 func ValidateCommentReply(uid, target, kind string) error {
