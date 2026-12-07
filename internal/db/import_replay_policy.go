@@ -127,11 +127,6 @@ func validateCronImportEvents(records []ImportRecord) error {
 	return nil
 }
 
-func issueStatusEventValid(event *EventExport) bool {
-	_, ok := IssueStatusEventDesired(event.Type, event.Payload)
-	return ok
-}
-
 func validateReplayStatusIntent(records []ImportRecord) error {
 	issues := make(map[int64]*IssueExport)
 	events := make(map[string]*EventExport)
@@ -162,8 +157,10 @@ func validateReplayStatusIntent(records []ImportRecord) error {
 		event := events[*normalized.PendingEventUID]
 		if issue == nil || event == nil || issue.ProjectID != mapping.ProjectID || event.ProjectID != mapping.ProjectID ||
 			(event.IssueID != nil && *event.IssueID != issue.ID) ||
-			EventIssueUID(event.IssueUID) != issue.UID ||
-			!issueStatusEventValid(event) {
+			EventIssueUID(event.IssueUID) != issue.UID {
+			return invalidIssueStatusState()
+		}
+		if _, ok := IssueStatusEventDesired(event.Type, event.Payload); !ok {
 			return invalidIssueStatusState()
 		}
 	}

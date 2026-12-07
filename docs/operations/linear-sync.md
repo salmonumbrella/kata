@@ -1,7 +1,7 @@
 ---
 title: Linear sync
 description: "Mirror one Linear team or project into Kata and optionally synchronize completion and reopen."
-last_edited: 2026-11-30
+last_edited: 2026-12-07
 ---
 
 # Linear sync
@@ -133,7 +133,7 @@ Kata never creates native issues in Linear when they have no Linear mapping, and
 it never uploads native comments or evidence. When you close or reopen an issue
 in Kata, the newest pending local change wins delivery. When there is no pending
 local change, verified Linear status applies locally. Status updates read from
-Linear do not trigger outbound echoes back to Linear. Local edits to imported
+Linear do not trigger outbound echoes back to Linear. A close or reopen that reaches the issue from another tracker it syncs with is sent too, never back to the tracker it came from. Local edits to imported
 content follow Kata's existing
 [import conflict rules](../reference/cli.md#backup-and-import). The assignee is
 the exception: a Linear version that Kata has not seen yet sets the owner even

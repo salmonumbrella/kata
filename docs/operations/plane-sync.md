@@ -1,7 +1,7 @@
 ---
 title: Plane sync
 description: Mirror a Plane project into native Kata issues with daemon-owned API credentials and optional two-way status sync.
-last_edited: 2026-11-20
+last_edited: 2026-12-07
 ---
 
 # Plane sync
@@ -9,7 +9,7 @@ last_edited: 2026-11-20
 Plane sync mirrors one Plane project into one Kata project. By default, the
 daemon reads Plane and imports native issues every five minutes, while local
 issue edits stay in Kata. To send explicit Kata close and reopen actions back to
-Plane, enable `--status-sync=two-way`; other fields remain incoming-only.
+Plane, enable `--status-sync=two-way`; other fields remain incoming-only. A close or reopen that reaches the issue from another tracker it syncs with is sent too, never back to the tracker it came from.
 
 ## Configure the daemon
 
@@ -158,8 +158,8 @@ closed state, Kata leaves the current Plane substate intact, including `started`
 and `cancelled`. Renaming or reordering workflows needs no mapping rebuild,
 while missing or moved overrides block writes until you correct them.
 
-Only explicit close and reopen events accepted while two-way mode is configured
-queue outbound writes; initial opt-in sends no bulk changes. Pending local
+Only explicit close and reopen events, and status changes arriving from another
+synced tracker, accepted while two-way mode is configured queue outbound writes; initial opt-in sends no bulk changes. Pending local
 intent wins until verified readback acknowledges that exact event. In two-way
 mode, status polling checks existing mappings independently of `--since` and
 content conversion, so a content failure cannot suppress a status transition.

@@ -1,7 +1,7 @@
 ---
 title: TickTick sync
 description: Import a scoped TickTick task project into Kata and send ordinary task completion back through the public API.
-last_edited: 2026-11-20
+last_edited: 2026-12-07
 ---
 
 # TickTick sync
@@ -101,8 +101,9 @@ version. In one-way mode, Kata records the current TickTick status on every run.
 Seeing the same status again changes nothing, so a local close or reopen stays
 in place until TickTick's status changes.
 
-Only explicit local close and reopen events accepted while two-way mode is
-active queue outbound writes; opting in does not send existing local states in
+Only explicit local close and reopen events, and status changes arriving from
+another synced tracker, accepted while two-way mode is active queue outbound
+writes; opting in does not send existing local states in
 bulk. Pending local intent wins until a fresh readback acknowledges its exact
 event. For an ordinary close, Kata rechecks the project and task, calls the
 public completion endpoint, and verifies the resulting status. Tasks that are
