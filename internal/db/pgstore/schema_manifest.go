@@ -12,8 +12,8 @@ import (
 
 const (
 	canonicalColumnFingerprint     = "53ce24528206f78bd1d2fc9381fe0fbe4e4431bf941c51b44583d5930c3a1467"
-	canonicalConstraintFingerprint = "48e44e50b048a99e105d6fa1724eb3d7cce06278e1f4ffc46cf4f7de5da82f04"
-	canonicalIndexFingerprint      = "9fff67de4d0d70ef34e939eb01985ca0bc2004988634dceda5ee5e62e4306a04"
+	canonicalConstraintFingerprint = "d7c1992128b0daedd913873dfcdb603ca46094e94c5e21dcb9d66342374d5d84"
+	canonicalIndexFingerprint      = "781459356c99c3518265bb945693009f69e83f32800b979523568966a9611921"
 	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
 	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
 	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"
