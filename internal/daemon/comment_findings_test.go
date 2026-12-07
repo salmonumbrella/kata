@@ -45,7 +45,7 @@ func TestCommentFindingWriteAndKeyReuse(t *testing.T) {
 
 	for _, bad := range []map[string]any{
 		{"actor": "reviewer", "body": "Bad", "finding_severity": "critical"},
-		{"actor": "reviewer", "body": "Bad", "finding_severity": "nit", "finding_scope": "a.go:9-3"},
+		{"actor": "reviewer", "body": "Bad", "finding_severity": "nit", "finding_scope": "a.go\nb.go"},
 		{"actor": "reviewer", "body": "Bad", "finding_scope": "a.go"},
 	} {
 		require.Equal(t, 400, postWithHeader(t, ts, path, nil, bad).status, bad)
@@ -202,8 +202,16 @@ func TestOpenBlockerGuardCountsResolutionsOutsideTokenScope(t *testing.T) {
 		ExpiresAt: new(time.Now().UTC().Add(time.Hour)),
 	})
 	require.NoError(t, err)
-	path := "/api/v1/projects/" + strconv.FormatInt(project.ID, 10) + "/issues/" + inside.ShortID + "/actions/close"
-	resp, body := envDoRaw(t, env, http.MethodPost, path, doneClose, map[string]string{"Authorization": "Bearer worker-token"})
+	base := "/api/v1/projects/" + strconv.FormatInt(project.ID, 10) + "/issues/" + inside.ShortID
+	worker := map[string]string{"Authorization": "Bearer worker-token"}
+	resp, body := envDoRaw(t, env, http.MethodGet, base+"?findings=all", nil, worker)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.Contains(t, string(body), `"finding_status":"resolved"`, "show agrees with the close guard")
+	require.NotContains(t, string(body), "abc1234", "the outside resolution stays hidden")
+	resp, body = envDoRaw(t, env, http.MethodGet, base+"?findings=open", nil, worker)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NotContains(t, string(body), blocker.UID)
+	resp, body = envDoRaw(t, env, http.MethodPost, base+"/actions/close", doneClose, worker)
 	require.Equal(t, http.StatusOK, resp.StatusCode, "a blocker resolved outside the token scope is resolved: %s", body)
 	require.NotContains(t, string(body), "open_blocker_findings")
 }

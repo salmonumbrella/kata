@@ -215,8 +215,18 @@ type Selection struct {
 
 // Select filters an authorized graph and makes its handles usable from issueUID.
 func Select(records []Record, issueUID string, opts Options) (Selection, error) {
+	return SelectResolved(records, issueUID, opts, nil)
+}
+
+// SelectResolved is Select with finding resolutions the caller computed, so a
+// caller who sees part of the project gets the status the close guard uses
+// without seeing the replies behind it. A nil resolved reads them from records.
+func SelectResolved(records []Record, issueUID string, opts Options, resolved map[string]bool) (Selection, error) {
+	if resolved == nil {
+		resolved = ResolvedFindings(records)
+	}
 	if opts.Findings != "" {
-		return selectFindings(records, issueUID, opts)
+		return selectFindings(records, issueUID, opts, resolved)
 	}
 	if opts.Thread != "" && opts.Inbound != "" {
 		return Selection{}, fmt.Errorf("thread and inbound are mutually exclusive")
@@ -294,7 +304,6 @@ func Select(records []Record, issueUID string, opts Options) (Selection, error) 
 			}
 		}
 	}
-	resolved := resolvedFindings(records)
 	result := Selection{Comments: []Record{}}
 	for _, r := range records {
 		if !selected[r.UID] || (opts.Kind != "" && r.UID != rootUID && r.ReplyKind != opts.Kind) {

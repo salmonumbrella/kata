@@ -95,6 +95,10 @@ func TestRefutedResolutionReopensFinding(t *testing.T) {
 	records = append(records, graphRecord(3, "ab12", confirm.UID, "refute"))
 	require.Equal(t, []string{finding.UID}, OpenFindings(records, "ab12", db.FindingSeverityBlocker), "a refuted confirm no longer resolves")
 
+	withdrawal := records[2]
+	refutedWithdrawal := append(records[:3:3], graphRecord(8, "ab12", withdrawal.UID, "refute"))
+	require.Empty(t, OpenFindings(refutedWithdrawal, "ab12", db.FindingSeverityBlocker), "a refuted withdrawal restores the confirm")
+
 	records = append(records, graphRecord(4, "ab12", finding.UID, "confirm"))
 	require.Empty(t, OpenFindings(records, "ab12", db.FindingSeverityBlocker), "a new confirm resolves again")
 

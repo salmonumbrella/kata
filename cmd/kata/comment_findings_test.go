@@ -19,8 +19,8 @@ func TestCommentFindingFlagsCLI(t *testing.T) {
 	ref := issue.ShortID
 	first := runCLI(t, env, dir, "comment", ref, "--finding", "major", "--scope", "internal/parser.go:L10-L20", "--finding-key", "review-r1-1", "-m", "The parser drops the last value.")
 	require.Contains(t, first, "comment appended")
-	again := runCLI(t, env, dir, "comment", ref, "--finding", "major", "--finding-key", "review-r1-1", "-m", "Same finding, later round.")
-	require.Contains(t, again, "finding already recorded with this key")
+	again := runCLI(t, env, dir, "comment", ref, "--finding", "blocker", "--finding-key", "review-r1-1", "-m", "Same finding, later round.")
+	require.Contains(t, again, "finding already recorded with this key as major", "a reused key names the stored severity")
 	comments, err := env.DB.CommentsByIssue(t.Context(), issue.ID)
 	require.NoError(t, err)
 	require.Len(t, comments, 1)

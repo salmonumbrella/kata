@@ -172,7 +172,7 @@ work.attention_msg, and add the needs-review label.`,
 		case outputAgent:
 			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, m agentIssueMutation) error {
 				if !m.Changed {
-					return writeAgentField(w, "Comment", "finding already recorded with this key")
+					return writeAgentField(w, "Comment", recordedFindingMessage(bs))
 				}
 				return writeAgentField(w, "Comment", "appended")
 			})
@@ -183,7 +183,7 @@ work.attention_msg, and add the needs-review label.`,
 				Changed bool `json:"changed"`
 			}
 			if json.Unmarshal(bs, &result) == nil && !result.Changed {
-				message = "finding already recorded with this key"
+				message = recordedFindingMessage(bs)
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), message)
 			return err
@@ -322,4 +322,18 @@ func (f commentRelationshipFlags) err(cmd *cobra.Command, issueRef string) error
 		}
 	}
 	return nil
+}
+
+// recordedFindingMessage reports a reused finding key with the stored
+// severity, since the request's own severity, scope and body were not kept.
+func recordedFindingMessage(body []byte) string {
+	var result struct {
+		Comment struct {
+			FindingSeverity string `json:"finding_severity"`
+		} `json:"comment"`
+	}
+	if json.Unmarshal(body, &result) != nil || result.Comment.FindingSeverity == "" {
+		return "finding already recorded with this key"
+	}
+	return "finding already recorded with this key as " + result.Comment.FindingSeverity
 }

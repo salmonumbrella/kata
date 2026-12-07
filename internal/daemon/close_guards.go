@@ -307,6 +307,17 @@ type CloseVerificationPolicy struct {
 	OpenBlockers string
 }
 
+// findingResolutionRecords reads issue's comment graph without the caller's
+// token scope, so finding status is the same for every caller. Only status and
+// handles on issue derived from it leave the daemon.
+func findingResolutionRecords(ctx context.Context, cfg ServerConfig, issue db.Issue) ([]commentref.Record, error) {
+	data, err := cfg.DB.ReadCommentGraph(ctx, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID})
+	if err != nil {
+		return nil, internalAPIError(err)
+	}
+	return projectCommentGraph(ctx, data)
+}
+
 // checkOpenBlockerFindings reads the unresolved blocker findings on issue for
 // done and audit-no-change closes. Block mode refuses the close; warn mode
 // returns their handles for the response. Resolutions count wherever they were
@@ -324,11 +335,7 @@ func checkOpenBlockerFindings(ctx context.Context, cfg ServerConfig, issue db.Is
 	if !slices.ContainsFunc(comments, func(c db.Comment) bool { return c.FindingSeverity == db.FindingSeverityBlocker }) {
 		return nil, nil
 	}
-	data, err := cfg.DB.ReadCommentGraph(ctx, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID})
-	if err != nil {
-		return nil, internalAPIError(err)
-	}
-	records, err := projectCommentGraph(ctx, data)
+	records, err := findingResolutionRecords(ctx, cfg, issue)
 	if err != nil {
 		return nil, err
 	}

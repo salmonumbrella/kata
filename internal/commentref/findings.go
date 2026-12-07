@@ -20,19 +20,37 @@ const (
 	FindingStatusResolved = "resolved"
 )
 
-// resolvedFindings collects the UIDs that a resolving reply targets. A reply
-// that a refute targets no longer resolves; a new reply to the finding does.
-// Callers pass a graph holding every visible reply to the findings they show.
-func resolvedFindings(records []Record) map[string]bool {
-	refuted := map[string]bool{}
+// ResolvedFindings collects the UIDs that a standing resolving reply targets.
+// A refute withdraws the reply it targets unless that refute is itself
+// withdrawn, so a refuted fix reopens its finding and a refuted withdrawal
+// restores the fix. Callers pass a graph holding every reply to the findings
+// they show and the refute chains under those replies.
+func ResolvedFindings(records []Record) map[string]bool {
+	refutes := map[string][]string{}
 	for _, r := range records {
 		if r.ReplyToUID != "" && r.ReplyKind == "refute" {
-			refuted[r.ReplyToUID] = true
+			refutes[r.ReplyToUID] = append(refutes[r.ReplyToUID], r.UID)
 		}
+	}
+	withdrawn := map[string]bool{}
+	var isWithdrawn func(uid string) bool
+	isWithdrawn = func(uid string) bool {
+		if value, ok := withdrawn[uid]; ok {
+			return value
+		}
+		// A reply targets an earlier comment, so every chain ends.
+		withdrawn[uid] = false
+		for _, refute := range refutes[uid] {
+			if !isWithdrawn(refute) {
+				withdrawn[uid] = true
+				break
+			}
+		}
+		return withdrawn[uid]
 	}
 	resolved := map[string]bool{}
 	for _, r := range records {
-		if r.ReplyToUID != "" && !refuted[r.UID] && db.ResolvesFinding(r.ReplyKind, r.FindingDisposition) {
+		if r.ReplyToUID != "" && db.ResolvesFinding(r.ReplyKind, r.FindingDisposition) && !isWithdrawn(r.UID) {
 			resolved[r.ReplyToUID] = true
 		}
 	}
@@ -53,7 +71,7 @@ func findingStatus(r Record, resolved map[string]bool) string {
 // OpenFindings returns the UIDs of issueUID's unresolved findings with the
 // given severity, oldest first.
 func OpenFindings(records []Record, issueUID, severity string) []string {
-	resolved := resolvedFindings(records)
+	resolved := ResolvedFindings(records)
 	var open []Record
 	for _, r := range records {
 		if r.IssueUID == issueUID && r.FindingSeverity == severity && !resolved[r.UID] {
@@ -70,14 +88,13 @@ func OpenFindings(records []Record, issueUID, severity string) []string {
 
 // selectFindings lists issueUID's findings, most severe first, keeping only
 // unresolved ones for the open view.
-func selectFindings(records []Record, issueUID string, opts Options) (Selection, error) {
+func selectFindings(records []Record, issueUID string, opts Options, resolved map[string]bool) (Selection, error) {
 	if opts.Findings != FindingsOpen && opts.Findings != FindingsAll {
 		return Selection{}, fmt.Errorf("invalid findings view %q; use open or all", opts.Findings)
 	}
 	if opts.Thread != "" || opts.Inbound != "" || opts.Kind != "" || opts.Since != "" {
 		return Selection{}, fmt.Errorf("findings cannot be combined with thread, inbound, kind, or since")
 	}
-	resolved := resolvedFindings(records)
 	result := Selection{Comments: []Record{}}
 	for _, r := range records {
 		if r.IssueUID != issueUID || r.FindingSeverity == "" {

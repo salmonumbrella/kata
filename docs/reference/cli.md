@@ -1174,7 +1174,8 @@ path, `path:L10-L20`, or a section such as `docs/design.md#Storage`; Kata stores
 it as text of at most 512 characters. `--finding-key` is a stable key without
 whitespace, such as `reviewer-r1-3`; when the issue already holds a finding with
 that key, Kata returns the existing finding instead of adding a second one, and
-prints `finding already recorded with this key`. `--scope` and `--finding-key`
+prints `finding already recorded with this key as <severity>`, naming the stored
+severity; the new request's severity, scope, and body are not kept. `--scope` and `--finding-key`
 require `--finding`.
 
 A finding stays open until a `--confirm`, `--refute`, or `--supersede` reply
@@ -1187,7 +1188,7 @@ least 40 Unicode characters after whitespace normalization. Editing a confirm,
 refute, or accepted-risk reply keeps the same minimum. Other replies leave the
 finding open. A `--refute` aimed at a resolving reply withdraws it, so a fix that
 does not hold reopens the finding until a new resolving reply targets the
-finding. To refine a finding, post a new finding and `--supersede` the old one. Like any reply, a resolving reply must come from an open issue;
+finding; a refute aimed at that refute restores the fix. To refine a finding, post a new finding and `--supersede` the old one. Like any reply, a resolving reply must come from an open issue;
 reopen a closed issue, or answer from another open issue in the project.
 
 `KATA_TEAMMATE` sets an optional default for comment creation. `--teammate`
