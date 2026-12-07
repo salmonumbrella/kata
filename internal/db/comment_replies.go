@@ -27,6 +27,20 @@ const (
 	maxFindingKeyRunes   = 256
 )
 
+// ResolvesFinding reports whether a reply of this kind and disposition
+// answers the finding it targets: confirm, refute and supersede do, as does a
+// plain reply that accepts the risk. Any other reply leaves it open.
+func ResolvesFinding(replyKind, disposition string) bool {
+	switch replyKind {
+	case "confirm", "refute", "supersede":
+		return true
+	case "reply":
+		return disposition == FindingDispositionAcceptedRisk
+	default:
+		return false
+	}
+}
+
 // FindingSeverityRank orders severities from most to least severe. Unknown
 // severities rank last.
 func FindingSeverityRank(severity string) int {

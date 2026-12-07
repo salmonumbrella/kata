@@ -291,7 +291,11 @@ With daemon API `0.103.0` or newer, `kata_comment` also accepts
 "accepted_risk"` with `kind: "reply"` to accept the `reply_to` finding's risk
 with at least 40 characters of rationale. A finding key the issue already holds
 returns that finding with `changed: false`. Older daemons produce a tool error
-before the request is sent. See the
+before the request is sent. `kata_show` accepts `findings: "open"` or
+`findings: "all"` to return the issue's review findings most severe first, with
+`finding_status` on each; `comment_limit` then keeps the most severe ones.
+`kata_close` returns `open_blocker_findings` when it closes an issue with
+unresolved blocker findings under the default `warn` policy. See the
 [CLI reference](cli.md#issue-lifecycle) for scope syntax and resolution rules.
 
 When a lexical multi-word `kata_search` returns an empty first page, it

@@ -784,6 +784,7 @@ kata list --all [--status open|closed|all] [--sort oldest|created] [--limit N]
 kata show <issue-ref> [--render]
 kata show <issue-ref> [--thread COMMENT | --inbound[=AUTHOR[/TEAMMATE]]]
                      [--kind reply|confirm|refute|supersede] [--since COMMENT]
+kata show <issue-ref> --findings open|all
 kata status <issue-ref>
 kata search <query> [--limit N] [--include-deleted]
 kata search <query> [--lexical [--cursor CURSOR] | --hybrid | --semantic]
@@ -839,6 +840,17 @@ then UID order. All selectors and backlinks respect your read scope. Backlink
 evidence keeps the newest 50 replies per kind, marks incomplete results with
 `backlinks_truncated` in JSON and agent output, and notes in human output that
 more replies may be available.
+
+On daemon API `0.103.0` or newer, pass `--findings open` to list only the
+issue's unresolved review findings, or `--findings all` to include resolved
+ones. Findings sort blocker, major, then nit, and oldest first within a
+severity; plain comments and findings on other issues stay out. Each finding
+shows its severity, status (`open` or `resolved`), scope, and key, and every
+view of a comment carries the same `finding_*` fields in `--agent` and `--json`
+output. A reply on another issue in the project can resolve a finding, but only
+replies you can read count. `--findings` cannot be combined with `--thread`,
+`--inbound`, `--kind`, or `--since`. See [Comment](#issue-lifecycle) for what
+resolves a finding.
 
 `kata status` reports the issue status and revision, daemon identity, effective
 actor, issue owner, and federation lease. Its `hold` value is `active`,
@@ -1276,6 +1288,14 @@ the parent. An exact retry with the same `--idempotency-key` prints no hint.
 JSON output includes a `parent_ready` entry in `hints`; `--quiet` hides the
 stderr hint. Kata leaves the parent open. The web UI, TUI, and MCP do not
 display this hint.
+
+Closing an issue that still has unresolved `blocker` review findings follows the
+daemon's [`[close.verification]`](configuration.md#close-verification) policy.
+By default the close succeeds and prints a hint on stderr naming each open
+blocker's handle; JSON output adds an `open_blocker_findings` entry to `hints`,
+and `--quiet` hides the stderr hint. In `block` mode the close fails with
+`open_blocker_findings` until each blocker has a confirm, refute, or supersede
+reply, or an `--accept-risk` reply. `--dry-run` reports the same result.
 
 Other close reasons:
 

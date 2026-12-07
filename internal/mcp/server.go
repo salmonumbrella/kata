@@ -409,6 +409,7 @@ func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
 		forbidTrueWith("unowned", "owner")
 	case "kata.show":
 		setEnum("kind", "reply", "confirm", "refute", "supersede")
+		setEnum("findings", "open", "all")
 		setStringBounds("ref", 1, 256)
 		setNumberBounds("comment_limit", 1, maximumResultLimit)
 	case "kata.create":
@@ -745,6 +746,7 @@ type ShowInput struct {
 	Inbound      string `json:"inbound,omitempty" jsonschema:"Use a comment author_filter, optionally followed by /teammate, to find replies to that author"`
 	Kind         string `json:"kind,omitempty" jsonschema:"Reply kind filter; requires thread or inbound"`
 	Since        string `json:"since,omitempty" jsonschema:"Comments strictly after this comment reference"`
+	Findings     string `json:"findings,omitempty" jsonschema:"open or all: list this issue's review findings, most severe first, instead of its comments"`
 	Ref          string `json:"ref" jsonschema:"Bare short ID, qualified reference, or full issue UID"`
 	CommentLimit int    `json:"comment_limit,omitempty" jsonschema:"Maximum newest comments from 1 through 100; omit for 20"`
 }
@@ -975,6 +977,7 @@ type CommentSummary struct {
 	FindingScope       string            `json:"finding_scope,omitempty"`
 	FindingKey         string            `json:"finding_key,omitempty"`
 	FindingDisposition string            `json:"finding_disposition,omitempty"`
+	FindingStatus      string            `json:"finding_status,omitempty"`
 	Reply              *commentref.Link  `json:"reply,omitempty"`
 	Backlinks          []commentref.Link `json:"backlinks,omitempty"`
 	BacklinksTruncated bool              `json:"backlinks_truncated,omitempty"`
@@ -1049,6 +1052,9 @@ type MutationOutput struct {
 	Reused        *bool           `json:"reused,omitempty"`
 	Event         *EventSummary   `json:"event,omitempty"`
 	PreviousOwner *string         `json:"previous_owner,omitempty"`
+	// OpenBlockerFindings lists unresolved blocker findings a warn-mode close
+	// left on the issue.
+	OpenBlockerFindings []string `json:"open_blocker_findings,omitempty"`
 }
 
 // EditOutput preserves every ordered event and applied relationship change.

@@ -560,6 +560,8 @@ type MutationResponse struct {
 		Changed       bool      `json:"changed"`
 		Reused        bool      `json:"reused,omitzero"`
 		ParentReady   *IssueRef `json:"parent_ready,omitempty" doc:"Open parent with no open children after this close; set only by close."`
+
+		OpenBlockerFindings []string `json:"open_blocker_findings,omitempty" doc:"Handles of unresolved blocker findings on the issue; set only by close when the open-blocker policy is warn."`
 	}
 }
 
@@ -723,6 +725,8 @@ type CommentSelectors struct {
 	Inbound string `query:"inbound,omitempty"`
 	Kind    string `query:"kind,omitempty" enum:"reply,confirm,refute,supersede"`
 	Since   string `query:"since,omitempty"`
+
+	Findings string `query:"findings,omitempty" enum:"open,all" doc:"List this issue's review findings, most severe first: open (unresolved only) or all"`
 }
 
 // CommentOut adds authorized graph annotations to a persisted comment.

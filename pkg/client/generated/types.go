@@ -860,33 +860,36 @@ func (c CommentLink) Validate() error {
 }
 
 type CommentOut struct {
-	AccountableActor   *string                 `json:"accountable_actor,omitempty"`
-	Author             string                  `json:"author" validate:"required"`
-	AuthorityUID       *string                 `json:"authority_uid,omitempty"`
-	Backlinks          []CommentLink           `json:"backlinks,omitempty"`
-	BacklinksTruncated *bool                   `json:"backlinks_truncated,omitempty"`
-	Body               string                  `json:"body" validate:"required"`
-	CreatedAt          time.Time               `json:"created_at" validate:"required"`
-	EditedAt           *time.Time              `json:"edited_at,omitempty"`
-	FindingDisposition *string                 `json:"finding_disposition,omitempty"`
-	FindingKey         *string                 `json:"finding_key,omitempty"`
-	FindingScope       *string                 `json:"finding_scope,omitempty"`
-	FindingSeverity    *string                 `json:"finding_severity,omitempty"`
-	Handle             *string                 `json:"handle,omitempty"`
-	ID                 int64                   `json:"id"`
-	IssueID            int64                   `json:"issue_id"`
-	IssueShortID       *string                 `json:"issue_short_id,omitempty"`
-	IssueUID           *string                 `json:"issue_uid,omitempty"`
-	ProjectID          *int64                  `json:"project_id,omitempty"`
-	ProjectName        *string                 `json:"project_name,omitempty"`
-	ProjectUID         *string                 `json:"project_uid,omitempty"`
-	Reply              *CommentLink            `json:"reply,omitempty"`
-	ReplyKind          *string                 `json:"reply_kind,omitempty"`
-	ReplyToUID         *string                 `json:"reply_to_uid,omitempty"`
-	SourceActor        *string                 `json:"source_actor,omitempty"`
-	Teammate           *string                 `json:"teammate,omitempty"`
-	UID                string                  `json:"uid" validate:"required"`
-	Verification       *CommentOutVerification `json:"verification,omitempty"`
+	AccountableActor   *string       `json:"accountable_actor,omitempty"`
+	Author             string        `json:"author" validate:"required"`
+	AuthorityUID       *string       `json:"authority_uid,omitempty"`
+	Backlinks          []CommentLink `json:"backlinks,omitempty"`
+	BacklinksTruncated *bool         `json:"backlinks_truncated,omitempty"`
+	Body               string        `json:"body" validate:"required"`
+	CreatedAt          time.Time     `json:"created_at" validate:"required"`
+	EditedAt           *time.Time    `json:"edited_at,omitempty"`
+	FindingDisposition *string       `json:"finding_disposition,omitempty"`
+	FindingKey         *string       `json:"finding_key,omitempty"`
+	FindingScope       *string       `json:"finding_scope,omitempty"`
+	FindingSeverity    *string       `json:"finding_severity,omitempty"`
+
+	// FindingStatus Set on review findings: resolved once a confirm, refute, supersede, or accepted-risk reply targets it
+	FindingStatus *CommentOutFindingStatus `json:"finding_status,omitempty"`
+	Handle        *string                  `json:"handle,omitempty"`
+	ID            int64                    `json:"id"`
+	IssueID       int64                    `json:"issue_id"`
+	IssueShortID  *string                  `json:"issue_short_id,omitempty"`
+	IssueUID      *string                  `json:"issue_uid,omitempty"`
+	ProjectID     *int64                   `json:"project_id,omitempty"`
+	ProjectName   *string                  `json:"project_name,omitempty"`
+	ProjectUID    *string                  `json:"project_uid,omitempty"`
+	Reply         *CommentLink             `json:"reply,omitempty"`
+	ReplyKind     *string                  `json:"reply_kind,omitempty"`
+	ReplyToUID    *string                  `json:"reply_to_uid,omitempty"`
+	SourceActor   *string                  `json:"source_actor,omitempty"`
+	Teammate      *string                  `json:"teammate,omitempty"`
+	UID           string                   `json:"uid" validate:"required"`
+	Verification  *CommentOutVerification  `json:"verification,omitempty"`
 }
 
 func (c CommentOut) Validate() error {
@@ -906,6 +909,13 @@ func (c CommentOut) Validate() error {
 	}
 	if err := typesValidator.Var(c.CreatedAt, "required"); err != nil {
 		errors = errors.Append("CreatedAt", err)
+	}
+	if c.FindingStatus != nil {
+		if v, ok := any(c.FindingStatus).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("FindingStatus", err)
+			}
+		}
 	}
 	if c.Reply != nil {
 		if v, ok := any(c.Reply).(runtime.Validator); ok {
@@ -6050,12 +6060,15 @@ func (m MoveIssueResponseBody) Validate() error {
 }
 
 type MutationResponseBody struct {
-	Changed       bool      `json:"changed"`
-	Event         Event     `json:"event"`
-	Issue         Issue     `json:"issue"`
-	OriginalEvent *Event    `json:"original_event,omitempty"`
-	ParentReady   *IssueRef `json:"parent_ready,omitempty"`
-	Reused        *bool     `json:"reused,omitempty"`
+	Changed bool  `json:"changed"`
+	Event   Event `json:"event"`
+	Issue   Issue `json:"issue"`
+
+	// OpenBlockerFindings Handles of unresolved blocker findings on the issue; set only by close when the open-blocker policy is warn.
+	OpenBlockerFindings []string  `json:"open_blocker_findings,omitempty"`
+	OriginalEvent       *Event    `json:"original_event,omitempty"`
+	ParentReady         *IssueRef `json:"parent_ready,omitempty"`
+	Reused              *bool     `json:"reused,omitempty"`
 }
 
 func (m MutationResponseBody) Validate() error {

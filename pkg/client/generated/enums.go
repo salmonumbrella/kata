@@ -137,6 +137,24 @@ func (c CommentVerification) Validate() error {
 	}
 }
 
+// CommentOutFindingStatus Set on review findings: resolved once a confirm, refute, supersede, or accepted-risk reply targets it
+type CommentOutFindingStatus string
+
+const (
+	Open     CommentOutFindingStatus = "open"
+	Resolved CommentOutFindingStatus = "resolved"
+)
+
+// Validate checks if the CommentOutFindingStatus value is valid
+func (c CommentOutFindingStatus) Validate() error {
+	switch c {
+	case Open, Resolved:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CommentOutFindingStatus value, got: %v", c))
+	}
+}
+
 type CommentOutVerification string
 
 const (
@@ -580,14 +598,14 @@ func (i ImportIssueInputClosedReason) Validate() error {
 type ImportIssueInputStatus string
 
 const (
-	Closed ImportIssueInputStatus = "closed"
-	Open   ImportIssueInputStatus = "open"
+	Closed                     ImportIssueInputStatus = "closed"
+	ImportIssueInputStatusOpen ImportIssueInputStatus = "open"
 )
 
 // Validate checks if the ImportIssueInputStatus value is valid
 func (i ImportIssueInputStatus) Validate() error {
 	switch i {
-	case Closed, Open:
+	case Closed, ImportIssueInputStatusOpen:
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ImportIssueInputStatus value, got: %v", i))
@@ -1082,6 +1100,24 @@ func (s ShowIssueByUIDQueryKind) Validate() error {
 	}
 }
 
+// ShowIssueByUIDQueryFindings List this issue's review findings, most severe first: open (unresolved only) or all
+type ShowIssueByUIDQueryFindings string
+
+const (
+	ShowIssueByUIDQueryFindingsAll  ShowIssueByUIDQueryFindings = "all"
+	ShowIssueByUIDQueryFindingsOpen ShowIssueByUIDQueryFindings = "open"
+)
+
+// Validate checks if the ShowIssueByUIDQueryFindings value is valid
+func (s ShowIssueByUIDQueryFindings) Validate() error {
+	switch s {
+	case ShowIssueByUIDQueryFindingsAll, ShowIssueByUIDQueryFindingsOpen:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ShowIssueByUIDQueryFindings value, got: %v", s))
+	}
+}
+
 type ListCronRequestsQueryState string
 
 const (
@@ -1212,6 +1248,24 @@ func (s ShowIssueQueryKind) Validate() error {
 	}
 }
 
+// ShowIssueQueryFindings List this issue's review findings, most severe first: open (unresolved only) or all
+type ShowIssueQueryFindings string
+
+const (
+	ShowIssueQueryFindingsAll  ShowIssueQueryFindings = "all"
+	ShowIssueQueryFindingsOpen ShowIssueQueryFindings = "open"
+)
+
+// Validate checks if the ShowIssueQueryFindings value is valid
+func (s ShowIssueQueryFindings) Validate() error {
+	switch s {
+	case ShowIssueQueryFindingsAll, ShowIssueQueryFindingsOpen:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ShowIssueQueryFindings value, got: %v", s))
+	}
+}
+
 type IssuePlanningDatesQueryKind string
 
 const (
@@ -1228,6 +1282,24 @@ func (i IssuePlanningDatesQueryKind) Validate() error {
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid IssuePlanningDatesQueryKind value, got: %v", i))
+	}
+}
+
+// IssuePlanningDatesQueryFindings List this issue's review findings, most severe first: open (unresolved only) or all
+type IssuePlanningDatesQueryFindings string
+
+const (
+	IssuePlanningDatesQueryFindingsAll  IssuePlanningDatesQueryFindings = "all"
+	IssuePlanningDatesQueryFindingsOpen IssuePlanningDatesQueryFindings = "open"
+)
+
+// Validate checks if the IssuePlanningDatesQueryFindings value is valid
+func (i IssuePlanningDatesQueryFindings) Validate() error {
+	switch i {
+	case IssuePlanningDatesQueryFindingsAll, IssuePlanningDatesQueryFindingsOpen:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid IssuePlanningDatesQueryFindings value, got: %v", i))
 	}
 }
 

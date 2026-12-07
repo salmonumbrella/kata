@@ -326,6 +326,7 @@ func runActionWithHeaders(
 	}
 	var bs []byte
 	var parentRef string
+	var hints []cliHint
 	switch action {
 	case "close":
 		var payload generated.CloseIssueBody
@@ -356,6 +357,9 @@ func runActionWithHeaders(
 		if response.JSON200 != nil && response.JSON200.ParentReady != nil {
 			parentRef = response.JSON200.ParentReady.QualifiedID
 		}
+		if response.JSON200 != nil && len(response.JSON200.OpenBlockerFindings) > 0 {
+			hints = append(hints, openBlockerFindingsHint(response.JSON200.OpenBlockerFindings))
+		}
 	case "reopen":
 		var payload generated.ReopenIssueBody
 		if err := json.Unmarshal(encoded, &payload); err != nil {
@@ -375,6 +379,9 @@ func runActionWithHeaders(
 		return fmt.Errorf("unknown issue action %q", action)
 	}
 	if extra["dry_run"] == true {
+		if bs, err = reportHint(cmd, bs, hints...); err != nil {
+			return err
+		}
 		return printMutationWithApplied(cmd, bs, nil, issue.ProjectName)
 	}
 	commentKey := ""
@@ -396,19 +403,25 @@ func runActionWithHeaders(
 	commentErr := postFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
-	if commentErr != nil && parentRef == "" {
+	if commentErr != nil && parentRef == "" && len(hints) == 0 {
 		return commentErr
 	}
 	if parentRef != "" {
-		bs, err = reportHint(cmd, bs, parentReadyHint(parentRef))
-		if err != nil {
-			return errors.Join(commentErr, err)
-		}
+		hints = append(hints, parentReadyHint(parentRef))
+	}
+	if bs, err = reportHint(cmd, bs, hints...); err != nil {
+		return errors.Join(commentErr, err)
 	}
 	if err := printMutationWithApplied(cmd, bs, nil, issue.ProjectName); err != nil {
 		return errors.Join(commentErr, err)
 	}
 	return commentErr
+}
+
+func openBlockerFindingsHint(handles []string) cliHint {
+	return cliHint{Code: "open_blocker_findings", Message: fmt.Sprintf(
+		"closed with %d open blocker finding(s): %s; answer each with --confirm, --refute, --supersede, or --accept-risk",
+		len(handles), strings.Join(handles, ", "))}
 }
 
 func parentReadyHint(ref string) cliHint {

@@ -1141,6 +1141,29 @@ typed evidence required by the normal close contract. The TUI discovers that
 requirement from `/instance` and does not trust its own `source=tui` marker to
 widen authority. Structural guards still apply to every transport.
 
+## Close verification
+
+`[close.verification]` sets what close does while the issue still has
+unresolved `blocker` review findings, the ones `kata show --findings open`
+lists. A finding is resolved once a confirm, refute, or supersede reply, or an
+accepted-risk reply, targets it.
+
+```toml
+[close.verification]
+open_blockers = "warn"
+```
+
+- `warn` (the default) closes the issue and returns the open blockers' handles
+  in the close response's `open_blocker_findings`; the CLI prints them as a
+  hint.
+- `block` refuses the close with `409 open_blocker_findings`, naming each open
+  blocker.
+- `off` skips the check.
+
+The policy is daemon-wide and is read at startup; another value stops the
+daemon from starting. Kata counts only the findings and replies the closing
+caller can read. Major and nit findings never affect close.
+
 ## MCP Events
 
 `[mcp_events]` turns on daemon-owned MCP Events. While the daemon runs, it

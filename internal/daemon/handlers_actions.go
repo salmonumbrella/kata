@@ -159,6 +159,10 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 			return nil, api.NewError(409, "parent_has_open_children",
 				scopedCloseRefusal(ctx, err.Error(), "issue has open children; close them before closing the parent"), "", nil)
 		}
+		openBlockers, err := checkOpenBlockerFindings(ctx, cfg, issue)
+		if err != nil {
+			return nil, err
+		}
 		now := time.Now()
 		if _, err := db.ResolveAttachmentEvidence(issue, dbEvidence); err != nil {
 			return nil, api.NewError(400, "validation", err.Error(), "", nil)
@@ -209,6 +213,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if in.Body.DryRun {
 			out := &api.MutationResponse{}
 			out.Body.Issue = issue
+			out.Body.OpenBlockerFindings = openBlockers
 			return out, nil
 		}
 		recordedTranscript := in.Body.Transcript
@@ -321,6 +326,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		out.Body.Issue = updated
 		out.Body.Event = evt
 		out.Body.Changed = changed
+		out.Body.OpenBlockerFindings = openBlockers
 		return out, nil
 	}))
 

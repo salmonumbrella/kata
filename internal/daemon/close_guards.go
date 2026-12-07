@@ -1,11 +1,14 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
 	"time"
 
+	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/db"
 )
 
@@ -287,4 +290,50 @@ func emitThrottledEvent(
 	}
 	cfg.Publish().Event(issue.ProjectID, evt)
 	return nil
+}
+
+// Open-blocker close policies, set by [close.verification] open_blockers.
+const (
+	OpenBlockersWarn  = "warn"
+	OpenBlockersBlock = "block"
+	OpenBlockersOff   = "off"
+)
+
+// CloseVerificationPolicy is the runtime form of [close.verification] in
+// <KATA_HOME>/config.toml.
+type CloseVerificationPolicy struct {
+	// OpenBlockers is warn, block, or off. Empty means warn.
+	OpenBlockers string
+}
+
+// checkOpenBlockerFindings reads the unresolved blocker findings on issue as
+// the caller can see them, the same set show lists with findings=open. Block
+// mode refuses the close; warn mode returns their handles for the response.
+func checkOpenBlockerFindings(ctx context.Context, cfg ServerConfig, issue db.Issue) ([]string, error) {
+	mode := cfg.CloseVerification.OpenBlockers
+	if mode == OpenBlockersOff {
+		return nil, nil
+	}
+	records, err := readCommentRecords(ctx, cfg.DB, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID})
+	if err != nil {
+		return nil, err
+	}
+	open := commentref.OpenFindings(records, issue.UID, db.FindingSeverityBlocker)
+	if len(open) == 0 {
+		return nil, nil
+	}
+	handles := make(map[string]string, len(records))
+	for _, r := range records {
+		handles[r.UID] = r.Handle
+	}
+	refs := make([]string, len(open))
+	for i, uid := range open {
+		refs[i] = cmp.Or(handles[uid], uid)
+	}
+	if mode == OpenBlockersBlock {
+		return nil, api.NewError(409, "open_blocker_findings",
+			fmt.Sprintf("issue has %d open blocker finding(s): %s", len(refs), strings.Join(refs, ", ")),
+			"resolve each with a confirm, refute, or supersede reply, or accept its risk, then close again", nil)
+	}
+	return refs, nil
 }
