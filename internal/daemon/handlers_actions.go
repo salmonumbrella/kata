@@ -213,7 +213,6 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if in.Body.DryRun {
 			out := &api.MutationResponse{}
 			out.Body.Issue = issue
-			out.Body.OpenBlockerFindings = openBlockers
 			return out, nil
 		}
 		recordedTranscript := in.Body.Transcript

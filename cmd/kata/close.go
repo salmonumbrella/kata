@@ -379,9 +379,6 @@ func runActionWithHeaders(
 		return fmt.Errorf("unknown issue action %q", action)
 	}
 	if extra["dry_run"] == true {
-		if bs, err = reportHint(cmd, bs, hints...); err != nil {
-			return err
-		}
 		return printMutationWithApplied(cmd, bs, nil, issue.ProjectName)
 	}
 	commentKey := ""

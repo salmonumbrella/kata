@@ -652,7 +652,7 @@ Choose the reply kind explicitly:
 
 ```sh
 kata comment abc4 --reply c:xbzxrq --body-stdin <<'EOF'
-This builds on the finding.
+This builds on the earlier note.
 EOF
 kata comment abc4 --confirm c:xbzxrq --body-stdin <<'EOF'
 Reproduced the result with the documented retry steps.

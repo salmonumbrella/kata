@@ -1306,7 +1306,7 @@ By default the close succeeds and prints a hint on stderr naming each open
 blocker's handle; JSON output adds an `open_blocker_findings` entry to `hints`,
 and `--quiet` hides the stderr hint. In `block` mode the close fails with
 `open_blocker_findings` until each blocker has a confirm, refute, or supersede
-reply, or an `--accept-risk` reply. `--dry-run` reports the same result.
+reply, or an `--accept-risk` reply.
 
 Other close reasons:
 
