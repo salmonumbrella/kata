@@ -4,26 +4,120 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
-// ValidateFindingMetadata validates the optional metadata carried by a root
-// review finding.
-func ValidateFindingMetadata(severity, scope, key string) error {
+// Finding severities, in the order open findings are listed.
+const (
+	FindingSeverityBlocker = "blocker"
+	FindingSeverityMajor   = "major"
+	FindingSeverityNit     = "nit"
+)
+
+// FindingDispositionAcceptedRisk marks a reply that accepts a finding's risk
+// without a fix.
+const FindingDispositionAcceptedRisk = "accepted_risk"
+
+const (
+	maxFindingScopeRunes = 512
+	maxFindingKeyRunes   = 256
+)
+
+// FindingSeverityRank orders severities from most to least severe. Unknown
+// severities rank last.
+func FindingSeverityRank(severity string) int {
 	switch severity {
-	case "blocker", "major", "nit":
+	case FindingSeverityBlocker:
+		return 0
+	case FindingSeverityMajor:
+		return 1
+	case FindingSeverityNit:
+		return 2
 	default:
-		return fmt.Errorf("invalid finding severity %q", severity)
+		return 3
 	}
-	if utf8.RuneCountInString(scope) > 512 {
-		return fmt.Errorf("finding scope is too long")
+}
+
+// ValidateCommentFinding checks the persisted finding shape. Only a root
+// comment carries a severity, scope and key; only a plain reply carries a
+// disposition. Native writes, JSONL import and federation ingest share it.
+func ValidateCommentFinding(replyTo, replyKind string, f CommentFinding) error {
+	severity, scope, key, disposition := f.FindingSeverity, f.FindingScope, f.FindingKey, f.FindingDisposition
+	if severity == "" {
+		if scope != "" || key != "" {
+			return fmt.Errorf("finding_scope and finding_key require finding_severity")
+		}
+	} else {
+		if FindingSeverityRank(severity) > 2 {
+			return fmt.Errorf("invalid finding_severity %q: use blocker, major or nit", severity)
+		}
+		if replyTo != "" {
+			return fmt.Errorf("a finding must be a root comment, not a reply")
+		}
+		if err := validateFindingScope(scope); err != nil {
+			return err
+		}
+		if utf8.RuneCountInString(key) > maxFindingKeyRunes || strings.IndexFunc(key, findingKeyInvalidRune) >= 0 {
+			return fmt.Errorf("invalid finding_key: use at most %d characters without spaces", maxFindingKeyRunes)
+		}
 	}
-	if utf8.RuneCountInString(key) > 256 {
-		return fmt.Errorf("finding key is too long")
+	switch disposition {
+	case "":
+	case FindingDispositionAcceptedRisk:
+		if replyTo == "" || replyKind != "reply" {
+			return fmt.Errorf("finding_disposition requires a plain reply to a finding")
+		}
+	default:
+		return fmt.Errorf("invalid finding_disposition %q", disposition)
 	}
 	return nil
 }
+
+// validateFindingScope accepts a path or section, optionally followed by a
+// line range such as path:12, path:L12-L20 or path:12-20.
+func validateFindingScope(scope string) error {
+	if scope == "" {
+		return nil
+	}
+	if strings.TrimSpace(scope) != scope || utf8.RuneCountInString(scope) > maxFindingScopeRunes ||
+		strings.IndexFunc(scope, unicode.IsControl) >= 0 {
+		return fmt.Errorf("invalid finding_scope: use a trimmed path or section of at most %d characters", maxFindingScopeRunes)
+	}
+	colon := strings.LastIndexByte(scope, ':')
+	if colon < 0 {
+		return nil
+	}
+	start, end, ranged := strings.Cut(scope[colon+1:], "-")
+	first, isLine := findingLine(start)
+	if !isLine {
+		// Not a line suffix, so the whole value names a section.
+		return nil
+	}
+	last := first
+	if ranged {
+		last, isLine = findingLine(end)
+	}
+	if colon == 0 || !isLine || first < 1 || last < first {
+		return fmt.Errorf("invalid finding_scope %q: use path:LINE or path:START-END with 1 <= START <= END", scope)
+	}
+	return nil
+}
+
+// findingLine parses one line number with an optional L prefix.
+func findingLine(value string) (int, bool) {
+	value = strings.TrimPrefix(value, "L")
+	if value == "" || strings.TrimLeft(value, "0123456789") != "" {
+		return 0, false
+	}
+	line, err := strconv.Atoi(value)
+	return line, err == nil
+}
+
+func findingKeyInvalidRune(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
 
 // ValidateCommentReply checks the persisted link shape without resolving its
 // target. Federation and restores may deliver the target later.
@@ -58,7 +152,7 @@ func ValidCommentReplyKind(kind string) bool {
 func validateCommentEntry(entry map[string]jsontext.Value) error {
 	values := map[string]string{}
 	present := map[string]bool{}
-	for _, field := range []string{"comment_uid", "reply_to_uid", "reply_kind", "edited_at"} {
+	for _, field := range []string{"comment_uid", "reply_to_uid", "reply_kind", "edited_at", "finding_severity", "finding_scope", "finding_key", "finding_disposition"} {
 		raw := entry[field]
 		if len(raw) == 0 {
 			continue
@@ -79,6 +173,12 @@ func validateCommentEntry(entry map[string]jsontext.Value) error {
 		return fmt.Errorf("reply fields must be nonempty when present")
 	}
 	if err := ValidateCommentReply(values["comment_uid"], values["reply_to_uid"], values["reply_kind"]); err != nil {
+		return err
+	}
+	if err := ValidateCommentFinding(values["reply_to_uid"], values["reply_kind"], CommentFinding{
+		FindingSeverity: values["finding_severity"], FindingScope: values["finding_scope"],
+		FindingKey: values["finding_key"], FindingDisposition: values["finding_disposition"],
+	}); err != nil {
 		return err
 	}
 	if present["edited_at"] {

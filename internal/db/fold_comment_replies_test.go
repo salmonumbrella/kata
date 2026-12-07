@@ -37,6 +37,31 @@ func TestFoldCommentReplySnapshotsAndEdits(t *testing.T) {
 	}
 }
 
+func TestFoldCommentFindingFields(t *testing.T) {
+	finding := `"finding_severity":"major","finding_scope":"a.go:L1-L2","finding_key":"review-r1-1"`
+	for _, typ := range []string{"issue.commented", "issue.created", "issue.snapshot"} {
+		t.Run(typ, func(t *testing.T) {
+			comment := fmt.Sprintf(`{"comment_uid":%q,"author":"worker","body":"Finding","created_at":"2026-10-07T11:00:00Z",%s}`, replyTestUID, finding)
+			payload := comment
+			if typ != "issue.commented" {
+				payload = `{"uid":"issue-1","comments":[` + comment + `]}`
+			}
+			got := FoldEvents([]FoldEvent{testEvent(typ, 1, payload)}).Comments[replyTestUID]
+			require.Equal(t, CommentFinding{FindingSeverity: "major", FindingScope: "a.go:L1-L2", FindingKey: "review-r1-1"}, got.CommentFinding)
+			features, err := PayloadRequiredFeatures(typ, payload)
+			require.NoError(t, err)
+			require.Contains(t, features, CommentFindingsEventFeature)
+		})
+	}
+	features, err := PayloadRequiredFeatures("issue.commented", fmt.Sprintf(`{"comment_uid":%q,"body":"Plain"}`, replyTestUID))
+	require.NoError(t, err)
+	require.NotContains(t, features, CommentFindingsEventFeature)
+	for _, payload := range []string{`{"finding_severity":"critical"}`, `{"finding_scope":"a.go"}`, fmt.Sprintf(`{"reply_to_uid":%q,"reply_kind":"confirm","finding_disposition":"accepted_risk"}`, targetTestUID)} {
+		require.ErrorIs(t, ValidateFederationEntries("issue.commented", "event", jsontext.Value(payload)), ErrFederationIngestValidation, payload)
+		require.ErrorIs(t, ValidateFederationEntries("issue.snapshot", "event", jsontext.Value(`{"comments":[`+payload+`]}`)), ErrFederationIngestValidation, payload)
+	}
+}
+
 func TestFoldCommentSnapshotCarriesEditTime(t *testing.T) {
 	payload := fmt.Sprintf(`{"uid":"issue-1","comments":[{"comment_uid":%q,"author":"worker","body":"Edited","created_at":"2026-10-07T11:00:00Z","edited_at":%q,"reply_to_uid":%q,"reply_kind":"reply"}]}`, replyTestUID, commentEditTime, targetTestUID)
 	got := FoldEvents([]FoldEvent{testEvent("issue.snapshot", 1, payload)}).Comments[replyTestUID]

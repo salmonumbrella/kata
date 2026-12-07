@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	canonicalColumnFingerprint     = "53ce24528206f78bd1d2fc9381fe0fbe4e4431bf941c51b44583d5930c3a1467"
+	canonicalColumnFingerprint     = "628be5b2d187642e0799c981d94af6776ca4b858aa21696ce35336df09ff4a58"
 	canonicalConstraintFingerprint = "48e44e50b048a99e105d6fa1724eb3d7cce06278e1f4ffc46cf4f7de5da82f04"
 	canonicalIndexFingerprint      = "9fff67de4d0d70ef34e939eb01985ca0bc2004988634dceda5ee5e62e4306a04"
 	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
@@ -40,7 +40,7 @@ var canonicalTableColumns = map[string]string{
 	"project_access_policies":        "project_uid,visibility,revision",
 	"project_access_teams":           "project_uid,team_uid", //nolint:gosec // Catalog column names, not credential values.
 	"api_tokens":                     "id,token_hash,actor,name,scope_kind,scope_project_uid,scope_root_issue_uid,expires_at,created_at,last_used_at,revoked_at",
-	"comments":                       "id,uid,issue_id,author,body,created_at,teammate,reply_to_uid,reply_kind,edited_at",
+	"comments":                       "id,uid,issue_id,author,body,created_at,teammate,reply_to_uid,reply_kind,edited_at,finding_severity,finding_scope,finding_key,finding_disposition",
 	"events":                         "id,uid,origin_instance_uid,project_id,project_name,issue_id,issue_uid,related_issue_id,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at",
 	"external_field_mappings":        "id,connector_instance,kata_field,external_field_id,external_field_name,accepted_kinds_json,nullable,writable,schema_revision,active,created_at,updated_at",
 	"external_field_states":          "binding_id,mapping_id,baseline_json,conflicted,conflict_kata,conflict_external,conflict_at,updated_at",

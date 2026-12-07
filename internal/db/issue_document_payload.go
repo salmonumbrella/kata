@@ -53,6 +53,7 @@ type IssueDocumentLink struct {
 
 // IssueDocumentComment is one comment in an IssueDocumentPayload.
 type IssueDocumentComment struct {
+	CommentFinding
 	ReplyToUID string `json:"reply_to_uid,omitempty"`
 	ReplyKind  string `json:"reply_kind,omitempty"`
 	EditedAt   string `json:"edited_at,omitempty"`

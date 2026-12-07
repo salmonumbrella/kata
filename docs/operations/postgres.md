@@ -226,7 +226,9 @@ can record `skipped` and adds `idx_cron_runs_project_skipped`; see the
 Schema 60 adds the partial indexes `idx_events_cron_summary_v2` and
 `idx_cron_runs_summary_v2` for structured cron run evidence; see the
 [schema 60 migration requirements](../development/postgres-migrations.md#schema-60-cron-run-summary-indexes).
-Schemas 56 through 60 add no new tables, sequences, or functions, so existing
+Schema 61 adds nullable review finding columns to `comments`; see the
+[schema 61 migration requirements](../development/postgres-migrations.md#schema-61-comment-review-findings).
+Schemas 56 through 61 add no new tables, sequences, or functions, so existing
 runtime role grants remain sufficient when upgrading from schema 50 or later.
 
 Once the schema is prepared, grant the runtime role DML access and set default

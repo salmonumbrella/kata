@@ -791,20 +791,24 @@ func (c CollisionPeer) Validate() error {
 }
 
 type Comment struct {
-	AccountableActor *string              `json:"accountable_actor,omitempty"`
-	Author           string               `json:"author" validate:"required"`
-	AuthorityUID     *string              `json:"authority_uid,omitempty"`
-	Body             string               `json:"body" validate:"required"`
-	CreatedAt        time.Time            `json:"created_at" validate:"required"`
-	EditedAt         *time.Time           `json:"edited_at,omitempty"`
-	ID               int64                `json:"id"`
-	IssueID          int64                `json:"issue_id"`
-	ReplyKind        *string              `json:"reply_kind,omitempty"`
-	ReplyToUID       *string              `json:"reply_to_uid,omitempty"`
-	SourceActor      *string              `json:"source_actor,omitempty"`
-	Teammate         *string              `json:"teammate,omitempty"`
-	UID              string               `json:"uid" validate:"required"`
-	Verification     *CommentVerification `json:"verification,omitempty"`
+	AccountableActor   *string              `json:"accountable_actor,omitempty"`
+	Author             string               `json:"author" validate:"required"`
+	AuthorityUID       *string              `json:"authority_uid,omitempty"`
+	Body               string               `json:"body" validate:"required"`
+	CreatedAt          time.Time            `json:"created_at" validate:"required"`
+	EditedAt           *time.Time           `json:"edited_at,omitempty"`
+	FindingDisposition *string              `json:"finding_disposition,omitempty"`
+	FindingKey         *string              `json:"finding_key,omitempty"`
+	FindingScope       *string              `json:"finding_scope,omitempty"`
+	FindingSeverity    *string              `json:"finding_severity,omitempty"`
+	ID                 int64                `json:"id"`
+	IssueID            int64                `json:"issue_id"`
+	ReplyKind          *string              `json:"reply_kind,omitempty"`
+	ReplyToUID         *string              `json:"reply_to_uid,omitempty"`
+	SourceActor        *string              `json:"source_actor,omitempty"`
+	Teammate           *string              `json:"teammate,omitempty"`
+	UID                string               `json:"uid" validate:"required"`
+	Verification       *CommentVerification `json:"verification,omitempty"`
 }
 
 func (c Comment) Validate() error {
@@ -864,6 +868,10 @@ type CommentOut struct {
 	Body               string                  `json:"body" validate:"required"`
 	CreatedAt          time.Time               `json:"created_at" validate:"required"`
 	EditedAt           *time.Time              `json:"edited_at,omitempty"`
+	FindingDisposition *string                 `json:"finding_disposition,omitempty"`
+	FindingKey         *string                 `json:"finding_key,omitempty"`
+	FindingScope       *string                 `json:"finding_scope,omitempty"`
+	FindingSeverity    *string                 `json:"finding_severity,omitempty"`
 	Handle             *string                 `json:"handle,omitempty"`
 	ID                 int64                   `json:"id"`
 	IssueID            int64                   `json:"issue_id"`

@@ -46,11 +46,44 @@ func ValidateLocalCommentReply(commentUID string, p CreateCommentParams, source 
 	if target == nil || target.ProjectID != source.ProjectID || target.DeletedAt != nil {
 		return ErrCommentReplyTarget
 	}
-	if (p.ReplyKind == "confirm" || p.ReplyKind == "refute") && utf8.RuneCountInString(strings.Join(strings.Fields(p.Body), " ")) < 40 {
+	if (p.ReplyKind == "confirm" || p.ReplyKind == "refute") && evidenceRunes(p.Body) < 40 {
 		return fmt.Errorf("%w: %s body needs at least 40 characters after whitespace normalization", ErrCommentReplyInvalid, p.ReplyKind)
 	}
 	if duplicate != nil && !p.Force {
 		return &DuplicateCommentReplyError{Comment: *duplicate}
 	}
 	return nil
+}
+
+// DuplicateFindingError reports a finding key the issue already holds. The
+// existing finding is on the same issue, so the caller may return it.
+type DuplicateFindingError struct{ Comment Comment }
+
+func (e *DuplicateFindingError) Error() string {
+	return "a finding with this key already exists on the issue"
+}
+
+// ValidateLocalCommentFinding applies local finding contracts to rows read
+// inside the comment-create transaction. targetSeverity is the reply target's
+// finding severity, and existing is the issue's finding with the same key.
+func ValidateLocalCommentFinding(p CreateCommentParams, targetSeverity string, existing *Comment) error {
+	if !p.ValidateReply {
+		return nil
+	}
+	if p.FindingDisposition == FindingDispositionAcceptedRisk {
+		if targetSeverity == "" {
+			return fmt.Errorf("%w: accepted risk must reply to a finding", ErrCommentReplyInvalid)
+		}
+		if evidenceRunes(p.Body) < 40 {
+			return fmt.Errorf("%w: accepted risk needs at least 40 characters of rationale after whitespace normalization", ErrCommentReplyInvalid)
+		}
+	}
+	if existing != nil {
+		return &DuplicateFindingError{Comment: *existing}
+	}
+	return nil
+}
+
+func evidenceRunes(body string) int {
+	return utf8.RuneCountInString(strings.Join(strings.Fields(body), " "))
 }

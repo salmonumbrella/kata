@@ -86,6 +86,7 @@ type FoldIssue struct {
 
 // FoldComment is the replayed comment state keyed by stable comment UID.
 type FoldComment struct {
+	CommentFinding
 	ReplyToUID string
 	ReplyKind  string
 	EditedAt   string

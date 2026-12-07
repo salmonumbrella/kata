@@ -578,6 +578,14 @@ components:
         edited_at:
           format: date-time
           type: string
+        finding_disposition:
+          type: string
+        finding_key:
+          type: string
+        finding_scope:
+          type: string
+        finding_severity:
+          type: string
         id:
           format: int64
           type: integer
@@ -665,6 +673,14 @@ components:
           type: string
         edited_at:
           format: date-time
+          type: string
+        finding_disposition:
+          type: string
+        finding_key:
+          type: string
+        finding_scope:
+          type: string
+        finding_severity:
           type: string
         handle:
           type: string
@@ -8661,7 +8677,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.102.0
+  version: 0.103.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:

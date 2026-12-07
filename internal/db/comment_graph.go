@@ -90,7 +90,7 @@ func ReadCommentGraphTx(
 			return bind(len(*args))
 		})
 	}
-	commentGraphSelect := `SELECT c.id,c.uid,c.issue_id,c.author,c.body,c.created_at,c.teammate,c.reply_to_uid,c.reply_kind,c.edited_at,` + attributionExpr + `,i.uid,i.short_id,i.project_id,p.uid,p.name` + commentGraphFrom
+	commentGraphSelect := `SELECT c.id,c.uid,c.issue_id,c.author,c.body,c.created_at,c.teammate,c.reply_to_uid,c.reply_kind,c.edited_at,` + commentGraphFindingColumns + `,` + attributionExpr + `,i.uid,i.short_id,i.project_id,p.uid,p.name` + commentGraphFrom
 	args := []any{query.ProjectID}
 	where := " WHERE i.project_id=" + bind(1) + " AND p.deleted_at IS NULL AND i.deleted_at IS NULL"
 	if query.IncludeDeletedSourceIssueID > 0 {
@@ -192,6 +192,7 @@ selected AS (SELECT uid,reply_to_uid FROM visible WHERE issue_id=` + bind(len(st
 		if query.AllowedIssueIDs != nil {
 			data.Comments[index].Comment.ReplyToUID = ""
 			data.Comments[index].Comment.ReplyKind = ""
+			data.Comments[index].Comment.FindingDisposition = ""
 			continue
 		}
 		if query.SelectedIssueID > 0 && record.Comment.IssueID != query.SelectedIssueID {
@@ -304,13 +305,17 @@ type commentGraphScanner interface{ Scan(...any) error }
 
 const commentGraphFrom = ` FROM comments c JOIN issues i ON i.id=c.issue_id JOIN projects p ON p.id=i.project_id`
 
+const commentGraphFindingColumns = `COALESCE(c.finding_severity,''),COALESCE(c.finding_scope,''),COALESCE(c.finding_key,''),COALESCE(c.finding_disposition,'')`
+
 func scanCommentGraphRecord(row commentGraphScanner, parseTime func(string) (time.Time, error)) (CommentGraphRecord, error) {
 	var record CommentGraphRecord
 	var created string
 	var teammate, replyTo, replyKind, edited sql.NullString
 	comment := &record.Comment
 	err := row.Scan(&comment.ID, &comment.UID, &comment.IssueID, &comment.Author, &comment.Body,
-		&created, &teammate, &replyTo, &replyKind, &edited, &comment.AttributionView, &record.IssueUID,
+		&created, &teammate, &replyTo, &replyKind, &edited,
+		&comment.FindingSeverity, &comment.FindingScope, &comment.FindingKey, &comment.FindingDisposition,
+		&comment.AttributionView, &record.IssueUID,
 		&record.IssueShortID, &record.ProjectID, &record.ProjectUID, &record.ProjectName)
 	if err != nil {
 		return record, err

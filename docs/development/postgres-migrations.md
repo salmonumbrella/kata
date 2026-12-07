@@ -627,3 +627,26 @@ grants remain sufficient, and runtime credentials cannot migrate. SQLite
 upgrades in place. Start the matching schema 60 binary after migration. Older
 binaries cannot open schema 60; rollback requires the pre-upgrade backup and
 matching older binary.
+
+## Schema 61: comment review findings
+
+The 60→61 migration adds nullable `finding_severity`, `finding_scope`,
+`finding_key` and `finding_disposition` columns to `comments`. Existing
+comments receive NULL in all four and stay plain comments. The migration adds
+no constraints or indexes. Kata validates the fields in Go before native
+writes, JSONL import and federation ingest: a severity is `blocker`, `major`
+or `nit` and appears only on a root comment; a scope and key need a severity;
+a disposition is `accepted_risk` and appears only on a plain reply.
+
+A federated comment or issue document that carries any finding field requires
+the `comment_findings_v1` event feature; peers without it refuse the event as
+schema skew instead of storing a plain comment. Upgrade every peer before
+recording findings in a federated project.
+
+Stop serving daemons and imports, back up the database, and run
+`kata storage postgres migrate` with schema-owner credentials. Adding the
+columns takes a brief exclusive lock on `comments`. Existing table grants cover
+the new columns, and runtime credentials cannot migrate. SQLite upgrades in
+place. Start the matching schema 61 binary after migration. Older binaries
+cannot open schema 61; rollback requires the pre-upgrade backup and matching
+older binary.
