@@ -1188,8 +1188,11 @@ least 40 Unicode characters after whitespace normalization. Editing a confirm,
 refute, or accepted-risk reply keeps the same minimum. Other replies leave the
 finding open. A `--refute` aimed at a resolving reply withdraws it, so a fix that
 does not hold reopens the finding until a new resolving reply targets the
-finding; a refute aimed at that refute restores the fix. To refine a finding, post a new finding and `--supersede` the old one. Like any reply, a resolving reply must come from an open issue;
-reopen a closed issue, or answer from another open issue in the project.
+finding; a refute aimed at that refute restores the fix. Confirming the same
+finding again from the same actor needs `--force`, as any repeated reply does.
+To refine a finding, post a new finding and `--supersede` the old one. Like any
+reply, a resolving reply must come from an open issue; reopen a closed issue,
+or answer from another open issue in the project.
 
 `KATA_TEAMMATE` sets an optional default for comment creation. `--teammate`
 overrides it, and `--teammate=''` suppresses it for one command. A nonempty
