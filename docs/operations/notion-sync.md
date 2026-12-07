@@ -99,8 +99,8 @@ UUIDs stays reliable if Notion changes its URL formats.
 
 ## Saved mappings and cutoffs
 
-Each Kata project holds at most one external issue-sync binding, so GitHub and
-Notion cannot own the same project at the same time. Once bound, the Notion
+A Kata project can have one binding per provider, so Notion and GitHub can sync
+the same project. Once bound, the Notion
 source, title, status, and people property IDs, selected workflow group IDs, and
 legacy completed option IDs stay fixed, even after you disable the binding.
 Omitting selectors on re-enable keeps those saved IDs. Renaming a property or

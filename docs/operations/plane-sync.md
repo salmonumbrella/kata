@@ -92,9 +92,9 @@ cutoff locally, so workflow schema changes and items missed during concurrent
 pagination can arrive on a later pass. This is eventual polling rather than an
 atomic Plane snapshot.
 
-Each native project has at most one external issue-sync binding. GitHub, Notion,
-and Plane bindings cannot replace one another, even after you disable them. A
-Plane binding's API origin, workspace, and project identity stay fixed. Changing
+A native project can have one binding per provider, so Plane can sync alongside
+GitHub and Notion. A Plane binding's API origin, workspace, and project identity
+stay fixed, even after you disable it. Changing
 the daemon's API origin causes existing bindings to fail before credentials are
 resolved; use a separate Kata project for another source. Re-enabling can
 refresh the binding's web origin for links. Federation spokes receive imports

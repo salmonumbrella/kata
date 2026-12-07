@@ -627,3 +627,14 @@ grants remain sufficient, and runtime credentials cannot migrate. SQLite
 upgrades in place. Start the matching schema 60 binary after migration. Older
 binaries cannot open schema 60; rollback requires the pre-upgrade backup and
 matching older binary.
+
+## Schema 61: issue sync binding identity
+
+Schema 61 replaces the project-only uniqueness constraint on issue sync
+bindings with a unique index on project, provider, and source key, so a project
+can hold bindings for more than one provider. PostgreSQL operators must apply
+the forward migration before starting the matching binary. SQLite databases at
+schema 60 upgrade in place on first start by rebuilding the binding table in
+one transaction. Back up the database before upgrading. Older binaries cannot
+open schema 61; rollback requires the pre-upgrade backup and the matching older
+binary.
