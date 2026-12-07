@@ -161,14 +161,14 @@ and `cancelled`. Renaming or reordering workflows needs no mapping rebuild,
 while missing or moved overrides block writes until you correct them.
 
 Only explicit close and reopen events, and status changes arriving from another
-synced tracker, accepted while two-way mode is configured queue outbound writes; initial opt-in sends no bulk changes. Pending local
-intent wins until verified readback acknowledges that exact event. In two-way
-mode, status polling checks existing mappings independently of `--since` and
-content conversion, so a content failure cannot suppress a status transition.
-One-way mode takes status from content imports. Incoming cancellation closes
-with `wontfix`, and completion closes with `done`. Same-state observations
-preserve native closure evidence. Unavailable, archived, deleted, and moved
-items stay local.
+synced tracker, accepted while two-way mode is configured queue outbound writes;
+initial opt-in sends no bulk changes. Pending local intent wins until verified
+readback acknowledges that exact event. In two-way mode, status polling checks
+existing mappings independently of `--since` and content conversion, so a
+content failure cannot suppress a status transition. One-way mode takes status
+from content imports. Incoming cancellation closes with `wontfix`, and
+completion closes with `done`. Same-state observations preserve native closure
+evidence. Unavailable, archived, deleted, and moved items stay local.
 
 Status output shows the saved mode, pending count, and latest sanitized run
 error, and `once` reports incoming status updates separately from content

@@ -85,7 +85,7 @@ broadening an existing binding.
 | Field | Ownership |
 |---|---|
 | Title, description, labels, priority, author and assignee | Imported from Todoist under Kata's existing import conflict rules; local edits are never sent upstream. |
-| Open/closed status | Incoming in one-way mode; explicit Kata close/reopen events also deliver in two-way mode. |
+| Open/closed status | Incoming in one-way mode; explicit Kata close/reopen events, and status changes arriving from another synced tracker, also deliver in two-way mode. |
 | Due dates, deadlines, recurrence, reminders, comments, sections and parent relationships | Remain in Todoist; not projected or written back. |
 | Task creation, deletion and project membership | Remain in Todoist; Kata never creates, deletes or moves provider tasks. |
 
