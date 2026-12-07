@@ -1426,7 +1426,7 @@ new-binding defaults and fails with `400 validation` if the resolved source is
 already bound. An `enable` without `add_source` whose settings resolve to a
 different source also fails with `400 validation`, as does an `enable` whose
 `source_key` differs from the source its settings resolve to, or one that
-combines `add_source` with `source_key`. These parameters require API `0.80.0`;
+combines `add_source` with `source_key`. These parameters require API `0.121.0`;
 older daemons ignore them. See
 [Several sources of one provider](cli.md#several-sources-of-one-provider).
 

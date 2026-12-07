@@ -1706,7 +1706,7 @@ With two or more, a command without `--source-key` fails with
 `issue_sync_source_ambiguous` and lists each key and source name. A disabled
 source still counts. Every provider takes the same two flags.
 
-`--source-key` and `--add-source` require daemon API `0.80.0`. An older daemon
+`--source-key` and `--add-source` require daemon API `0.121.0`. An older daemon
 would ignore them and act on its only source, so the CLI checks the daemon
 version first and stops with `daemon_api_too_old`. Commands without either flag
 skip that check. Older CLIs cannot select a source; when a project has two,
