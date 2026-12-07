@@ -1144,7 +1144,8 @@ request fingerprint checks, and does not change comment editing.
 
 Typed replies require daemon API `0.28.0` or newer. Pass one of `--reply`,
 `--confirm`, `--refute`, or `--supersede`. `--reply` is a general response, and
-`--confirm` asserts verification or reproduction. Confirm and refute bodies must
+`--confirm` asserts verification or reproduction (on a review finding, a
+verified fix). Confirm and refute bodies must
 have at least 40 Unicode characters after whitespace normalization. The target
 must be visible and in the same project, and a comment cannot link to itself.
 You cannot post a reply from a closed issue, though a target on a closed issue

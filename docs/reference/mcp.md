@@ -275,7 +275,7 @@ existing compatibility floor.
 With daemon API `0.28.0` or newer, `kata_comment` accepts `reply_to` (a
 comment handle or full UID), `kind` (`reply`, `confirm`, `refute`, or
 `supersede`, where `reply` is a general response and `confirm` asserts
-verification or reproduction), and an optional `force` flag to bypass
+verification or reproduction, or on a review finding a verified fix), and an optional `force` flag to bypass
 duplicate-reply rejection. The required `idempotency_key` includes the
 resolved target and kind in its request identity. `kata_show` accepts
 `thread`, `inbound`, `kind`, and `since` selectors and returns handles, reply
