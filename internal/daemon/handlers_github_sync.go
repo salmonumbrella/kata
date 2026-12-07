@@ -55,7 +55,7 @@ func registerIssueSyncHandlers(humaAPI huma.API, cfg ServerConfig) {
 		existing, err := resolveIssueSyncBinding(ctx, cfg.DB, params.ProjectID, issueSyncProviderGitHub)
 		if err == nil {
 			if existing.SourceKey != params.SourceKey {
-				return nil, api.NewError(http.StatusConflict, "issue_sync_project_bound", "project is already bound to another issue source", "", nil)
+				return nil, api.NewError(http.StatusConflict, "issue_sync_project_bound", "project already syncs with a different GitHub repository", "", nil)
 			}
 			if !existing.Enabled {
 				storedConfig, decodeErr := githubsync.DecodeConfig(existing.Config)
