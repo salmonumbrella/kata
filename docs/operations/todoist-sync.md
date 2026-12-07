@@ -11,7 +11,7 @@ daemon imports active tasks and completion history every five minutes. If you
 enable two-way status sync, explicit close and reopen actions in Kata also
 update standalone, non-recurring tasks in Todoist. All other fields remain
 incoming-only. A close or reopen that reaches the issue from another tracker it
-syncs with is sent too, never back to the item it came from.
+syncs with is sent too, never back to the tracker it came from.
 
 A Kata project can have one Todoist binding alongside bindings for other
 providers.

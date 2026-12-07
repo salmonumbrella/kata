@@ -53,7 +53,7 @@ func loadIssueStatusMappingTx(ctx context.Context, tx *sql.Tx, binding db.IssueS
 		if err := tx.QueryRowContext(ctx, `SELECT uid FROM issues WHERE id=$1`, *mapping.IssueID).Scan(&issueUID); err != nil {
 			return db.IssueStatusMapping{}, err
 		}
-		_, desires := db.IssueStatusEventDesired(event.Type, []byte(event.Payload), mapping.Source, mapping.ExternalID)
+		_, desires := db.IssueStatusEventDesired(event.Type, []byte(event.Payload))
 		if event.ProjectID != binding.ProjectID || db.EventIssueUID(event.IssueUID) != issueUID || !desires {
 			return db.IssueStatusMapping{}, fmt.Errorf("%w: pending status event belongs to a different identity or mutation", db.ErrImportValidation)
 		}
@@ -155,16 +155,15 @@ func (d *Store) ListIssueStatusMappings(ctx context.Context, query db.IssueStatu
 }
 
 // enqueueIssueStatusIntentTx records the exact committed status change on the
-// issue's two-way mappings, except the mapping of exceptExternalID in
-// exceptSource, the item an inbound change arrived from. A local close or
-// reopen passes "" for both. Paused
+// issue's two-way mappings, except those from exceptSource, the source an
+// inbound change arrived from. A local close or reopen passes "". Paused
 // two-way bindings retain intent; default/one-way bindings do not.
-func enqueueIssueStatusIntentTx(ctx context.Context, tx *sql.Tx, event db.Event, exceptSource, exceptExternalID string) error {
+func enqueueIssueStatusIntentTx(ctx context.Context, tx *sql.Tx, event db.Event, exceptSource string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE import_mappings SET pending_event_uid=$1
-WHERE issue_id=$2 AND project_id=$3 AND object_type='issue' AND NOT (source=$4 AND external_id=$5)
+WHERE issue_id=$2 AND project_id=$3 AND object_type='issue' AND source<>$4
  AND EXISTS (SELECT 1 FROM issue_sync_bindings b WHERE b.project_id=import_mappings.project_id AND b.source_key=import_mappings.source
   AND b.provider IN ('notion','github','plane','linear','twenty','todoist','ticktick') AND json_extract(b.config_json,'$.status_sync')='two-way')
- AND NOT EXISTS (SELECT 1 FROM federation_bindings f WHERE f.project_id=import_mappings.project_id AND f.role='spoke' AND f.enabled=1)`, event.UID, event.IssueID, event.ProjectID, exceptSource, exceptExternalID)
+ AND NOT EXISTS (SELECT 1 FROM federation_bindings f WHERE f.project_id=import_mappings.project_id AND f.role='spoke' AND f.enabled=1)`, event.UID, event.IssueID, event.ProjectID, exceptSource)
 	return err
 }
 

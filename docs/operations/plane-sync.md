@@ -11,7 +11,7 @@ daemon reads Plane and imports native issues every five minutes, while local
 issue edits stay in Kata. To send explicit Kata close and reopen actions back to
 Plane, enable `--status-sync=two-way`; other fields remain incoming-only. A
 close or reopen that reaches the issue from another tracker it syncs with is
-sent too, never back to the item it came from.
+sent too, never back to the tracker it came from.
 
 ## Configure the daemon
 

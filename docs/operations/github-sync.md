@@ -12,8 +12,8 @@ default, status sync runs one-way from GitHub into Kata. If you opt into two-way
 status, Kata sends your explicit local close and reopen actions back to GitHub
 while titles, bodies, comments, and relationships continue to flow inward only.
 Kata does not create GitHub issues. A close or reopen that reaches the issue
-from another tracker it syncs with is sent too, never back to the item it came
-from.
+from another tracker it syncs with is sent too, never back to the tracker it
+came from.
 
 Use GitHub sync when GitHub Issues is your public or upstream tracker and you
 want Kata issues for agent planning, local triage, offline review, or a

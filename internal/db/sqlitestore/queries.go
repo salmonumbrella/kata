@@ -1833,7 +1833,7 @@ func (d *Store) closeIssueGuarded(
 	if err != nil {
 		return db.Issue{}, nil, false, err
 	}
-	if err := enqueueIssueStatusIntentTx(ctx, tx, evt, "", ""); err != nil {
+	if err := enqueueIssueStatusIntentTx(ctx, tx, evt, ""); err != nil {
 		return db.Issue{}, nil, false, err
 	}
 
@@ -2014,7 +2014,7 @@ func (d *Store) reopenIssue(
 	if err != nil {
 		return db.Issue{}, nil, false, err
 	}
-	if err := enqueueIssueStatusIntentTx(ctx, tx, evt, "", ""); err != nil {
+	if err := enqueueIssueStatusIntentTx(ctx, tx, evt, ""); err != nil {
 		return db.Issue{}, nil, false, err
 	}
 

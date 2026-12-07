@@ -126,13 +126,11 @@ type IssueStatusWriter interface {
 }
 
 // IssueStatusEventDesired returns the provider status a pending status event
-// asks the mapping of externalID in source to write. A local close or reopen
-// asks for its own state. An issue.updated event asks for one when its payload
-// names the source and item the change arrived from and the open or closed
-// status it set there, which is how a status change from one mapping reaches
-// the issue's other mappings; it never asks the item it came from, so nothing
-// echoes.
-func IssueStatusEventDesired(eventType string, payload []byte, source, externalID string) (string, bool) {
+// asks for. A local close or reopen asks for its own state. An issue.updated
+// event asks for one when its payload names the source the change arrived from
+// and the open or closed status it set there, which is how a status change from
+// one binding reaches the issue's other bindings.
+func IssueStatusEventDesired(eventType string, payload []byte) (string, bool) {
 	switch eventType {
 	case "issue.closed":
 		return "closed", true
@@ -140,11 +138,10 @@ func IssueStatusEventDesired(eventType string, payload []byte, source, externalI
 		return "open", true
 	case "issue.updated":
 		var change struct {
-			Source     string `json:"source"`
-			ExternalID string `json:"external_id"`
-			Status     string `json:"status"`
+			Source string `json:"source"`
+			Status string `json:"status"`
 		}
-		if json.Unmarshal(payload, &change) != nil || change.Source == "" || (change.Source == source && change.ExternalID == externalID) || (change.Status != "open" && change.Status != "closed") {
+		if json.Unmarshal(payload, &change) != nil || change.Source == "" || (change.Status != "open" && change.Status != "closed") {
 			return "", false
 		}
 		return change.Status, true
@@ -166,7 +163,7 @@ func PlanIssueStatusObservation(current IssueStatusMapping, p IssueStatusObserva
 		if current.PendingEvent == nil {
 			return false, false, invalidIssueStatusState()
 		}
-		if desired, ok := IssueStatusEventDesired(current.PendingEvent.Type, []byte(current.PendingEvent.Payload), current.Mapping.Source, current.Mapping.ExternalID); !ok || desired != p.Status {
+		if desired, ok := IssueStatusEventDesired(current.PendingEvent.Type, []byte(current.PendingEvent.Payload)); !ok || desired != p.Status {
 			return false, false, invalidIssueStatusState()
 		}
 	}

@@ -514,7 +514,7 @@ updated_at=$7,closed_at=$8,priority=$9`+bump+` WHERE id=$10`,
 	// A status change arriving from this source queues a write on the issue's
 	// other two-way mappings.
 	if item.Status != existing.Status {
-		if err := enqueueIssueStatusIntentTx(ctx, tx, event, params.Source, item.ExternalID); err != nil {
+		if err := enqueueIssueStatusIntentTx(ctx, tx, event, params.Source); err != nil {
 			return db.Issue{}, db.Event{}, err
 		}
 	}

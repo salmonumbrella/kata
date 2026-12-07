@@ -11,7 +11,8 @@ daemon reads Notion and imports native issues on a five-minute polling interval
 by default. Status sync defaults to one-way, and you can opt into two-way status
 to send your explicit Kata close and reopen actions back to the Notion task.
 Other local edits stay in Kata. A close or reopen that reaches the issue from
-another tracker it syncs with is sent too, never back to the item it came from.
+another tracker it syncs with is sent too, never back to the tracker it came
+from.
 
 ## Configure the daemon
 
