@@ -10,12 +10,14 @@ import (
 
 func TestMCPCommentFindingFields(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		version string
-		wantErr string
+		name     string
+		version  string
+		severity string
+		wantErr  string
 	}{
-		{name: "current daemon", version: "0.103.0"},
-		{name: "older daemon", version: "0.102.0", wantErr: "review findings requires daemon API 0.103.0"},
+		{name: "current daemon", version: "0.103.0", severity: "blocker"},
+		{name: "older daemon", version: "0.102.0", severity: "blocker", wantErr: "review findings requires daemon API 0.103.0"},
+		{name: "older daemon, scope and key only", version: "0.102.0", wantErr: "review findings requires daemon API 0.103.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var sent map[string]any
@@ -35,7 +37,7 @@ func TestMCPCommentFindingFields(t *testing.T) {
 			scope, err := NewAllowlistScope([]ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "example-project"}})
 			require.NoError(t, err)
 			h := toolHandlers{options: Options{Client: client, Scope: scope, Actor: "worker"}}
-			_, out, err := h.comment(t.Context(), nil, CommentInput{Ref: "example-project#aaaa", Body: "Finding", IdempotencyKey: "finding-key", FindingSeverity: "blocker", FindingScope: "a.go:L3", FindingKey: "r1-1"})
+			_, out, err := h.comment(t.Context(), nil, CommentInput{Ref: "example-project#aaaa", Body: "Finding", IdempotencyKey: "finding-key", FindingSeverity: tc.severity, FindingScope: "a.go:L3", FindingKey: "r1-1"})
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				require.Nil(t, sent, "an older daemon must not receive the request")

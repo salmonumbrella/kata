@@ -148,18 +148,18 @@ func ReadCommentGraphTx(
 	if query.SelectedIssueID > 0 {
 		statementArgs = append(slices.Clone(args), query.SelectedIssueID)
 		// #nosec G202 -- Only backend placeholders and static predicates are concatenated.
-		statement = `WITH RECURSIVE visible AS (SELECT c.uid,c.issue_id,c.reply_to_uid,c.reply_kind` + commentGraphFrom + where + `),
+		statement = `WITH RECURSIVE visible AS (SELECT c.uid,c.issue_id,c.reply_to_uid` + commentGraphFrom + where + `),
 selected AS (SELECT uid,reply_to_uid FROM visible WHERE issue_id=` + bind(len(statementArgs)) + `),
 refutes(uid) AS (
- SELECT r.uid FROM selected s JOIN visible v ON v.reply_to_uid=s.uid
-  JOIN visible r ON r.reply_to_uid=v.uid AND r.reply_kind='refute'
- UNION SELECT r.uid FROM refutes f JOIN visible r ON r.reply_to_uid=f.uid AND r.reply_kind='refute'
+ SELECT r.uid FROM selected s JOIN comments v ON v.reply_to_uid=s.uid
+  JOIN comments r ON r.reply_to_uid=v.uid AND r.reply_kind='refute'
+ UNION SELECT r.uid FROM refutes f JOIN comments r ON r.reply_to_uid=f.uid AND r.reply_kind='refute'
 )
 ` + commentGraphSelect + ` WHERE c.uid IN (
  SELECT uid FROM selected
  UNION SELECT v.uid FROM selected s CROSS JOIN visible v WHERE v.reply_to_uid=s.uid
  UNION SELECT v.uid FROM visible v JOIN selected s ON v.uid=s.reply_to_uid
- UNION SELECT uid FROM refutes
+ UNION SELECT v.uid FROM refutes f JOIN visible v ON v.uid=f.uid
 )`
 	}
 	rows, err := tx.QueryContext(ctx, statement, statementArgs...)

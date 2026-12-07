@@ -1157,7 +1157,8 @@ open_blockers = "warn"
 
 - `warn` (the default) closes the issue and returns the open blockers' handles
   in the close response's `open_blocker_findings`; the CLI prints them as a
-  hint.
+  hint. A typed reply needs an open issue, so answer them after `kata reopen`
+  or from another open issue.
 - `block` refuses the close with `409 open_blocker_findings`, naming each open
   blocker. No per-close override exists; answer or accept each blocker first.
 - `off` skips the check.

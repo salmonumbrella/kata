@@ -658,7 +658,7 @@ func (h toolHandlers) edit(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 }
 
 func (h toolHandlers) comment(ctx context.Context, _ *sdkmcp.CallToolRequest, input CommentInput) (*sdkmcp.CallToolResult, CommentOutput, error) {
-	if input.FindingSeverity != "" || input.FindingDisposition != "" {
+	if input.FindingSeverity != "" || input.FindingScope != "" || input.FindingKey != "" || input.FindingDisposition != "" {
 		if err := h.requireDaemonAPI(ctx, api.CommentFindingsAPIVersion, "review findings"); err != nil {
 			return nil, CommentOutput{}, err
 		}

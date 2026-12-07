@@ -420,7 +420,7 @@ func runActionWithHeaders(
 
 func openBlockerFindingsHint(handles []string) cliHint {
 	return cliHint{Code: "open_blocker_findings", Message: fmt.Sprintf(
-		"closed with %d open blocker finding(s): %s; answer each with --confirm, --refute, --supersede, or --accept-risk",
+		"closed with %d open blocker finding(s): %s; to answer each with --confirm, --refute, --supersede, or --accept-risk, reopen the issue or reply from an open issue",
 		len(handles), strings.Join(handles, ", "))}
 }
 
