@@ -2915,7 +2915,8 @@ and revoke the token during teardown.
 ## Cron
 
 `kata cron` stores shared jobs, workflows, and independent attributed run
-evidence. Its commands return JSON; run usage also has human and agent output.
+evidence. Its definition and evidence commands return JSON; run usage also has
+human and agent output.
 External adapters schedule and launch their own work. See [Cron](cron.md) for
 bounded documents, retry semantics,
 [saved job previews](cron.md#preview-saved-jobs), and
@@ -2926,6 +2927,10 @@ For common native child jobs and adapter prompt jobs, use
 You must supply explicit `--enabled`, `--catchup`, `--overlap`, schedule, and
 action choices. Advanced definitions and all updates still use the JSON file
 route.
+
+`kata cron guide` prints the embedded [authoring guide](../guide/cron-authoring.md)
+as Markdown without contacting a daemon. It matches the installed CLI version
+and covers job choices, adapter options, schedules, and delivery checks.
 
 ```sh
 kata cron job create --uid <job-uid> --file job.json --json
@@ -2951,11 +2956,13 @@ kata cron run request-cancel <run-uid> [--request-uid <uid>] [--ttl 600] --json
 kata cron request list [--state pending|answered|expired] --json
 kata cron new-uid --json
 kata cron capabilities --json
+kata cron guide
 kata cron run observe <run-uid> --json-input observation.json --json
 kata cron run list [--limit 100] [--before-uid <uid>] [--job-uid <job-uid>] [--status <status>[,<status>...]] [--reason <code>] --json
 kata cron run show <run-uid> --json
 kata cron run stats [--job-uid <uid> | --workflow-uid <uid>] [--since <RFC3339|Nd|Nh>] [--until <RFC3339>] [--bucket day] [--timezone <IANA>] --json
 kata cron run usage <run-uid> [--json|--agent]
+kata cron run reap <run-uid> [--apply] [--force] --json
 kata show <issue-ref> --planning-dates --json
 ```
 
@@ -2974,6 +2981,11 @@ refuses older daemons with an upgrade message. See
 [run summaries](cron.md#structured-run-summaries) for the reason grammar.
 See [Run statistics](cron.md#run-statistics) for window and truncation rules.
 The planning-date read returns native resolved dates without changing readiness.
+
+`run reap` acts on one stale running run. By default it previews the decision
+and writes nothing. `--apply` records an `unknown` outcome, and `--force`
+permits a run before its stale deadline. See
+[Reap abandoned evidence](cron.md#reap-abandoned-evidence).
 
 ## Federation
 

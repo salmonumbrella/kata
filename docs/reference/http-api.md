@@ -359,7 +359,7 @@ API contract versions advance independently of Kata release versions:
   `kata notify --no-replace` requires `0.78.0`, replica cron execution policy
   requires `0.79.0`, daemon settings require `0.80.0`, cron pause and runtime
   requests require `0.91.0`, `skipped` cron runs require `0.92.0`, cron
-  validation requires `0.94.0`, board Done paging requires `0.96.0`, and live
+  validation requires `0.94.0`, board closed-issue paging requires `0.96.0`, and live
   AgentsView run usage requires `0.100.0`.
 - Kata 0.24.0 includes API `0.71.0` (the changes from `0.44.0` through `0.71.0`
   below). Direct-spoke hub semantic search requires `0.55.0`, held federation
@@ -435,6 +435,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 | Version | Change |
 | --- | --- |
 | `0.113.0` | Comments accept and return review finding fields: `finding_severity` (`blocker`, `major`, or `nit`), `finding_scope`, `finding_key`, and `finding_disposition` (`accepted_risk` on a `reply`). A create whose `finding_key` the issue already holds returns that finding with `changed: false`. Comment reads add `finding_status` (`open` or `resolved`) to findings. Issue detail accepts `findings=open` or `findings=all` to list the issue's findings, most severe first. Close responses list unresolved blocker findings in `open_blocker_findings`, or refuse with `409 open_blocker_findings` when `[close.verification] open_blockers = "block"`. |
+| `0.108.0` | Adds `POST /api/v1/projects/{project_id}/cron/runs/{run_uid}/reap` so operators can record an `unknown` outcome for abandoned running runs under their own attribution. |
 | `0.106.0` | Cron job and workflow responses include nullable `updated_by`, the actor of the winning definition event. Older daemons omit the field. |
 | `0.102.0` | Cron run summaries accept `reason`, `trigger`, `usage`, `steps` and `log_ref`. `GET /projects/{project_id}/cron/runs` accepts `reason`; older daemons ignore this query. |
 | `0.101.0` | `GET /api/v1/embeddings/local` can report `indexing.cause` while indexing fails. |
