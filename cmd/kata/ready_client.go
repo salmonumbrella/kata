@@ -30,7 +30,8 @@ type readyOptions struct {
 	Labels   []string
 	NoLabels []string
 
-	PriorityFirst bool
+	PriorityFirst         bool
+	AllowPriorityFallback bool
 }
 
 type readyResultForCLI struct {
@@ -72,10 +73,10 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	if o.PriorityFirst {
 		if err := requireDaemonAPIVersion(ctx, client, baseURL,
 			apiVersionReadyPrioritySort, "priority-ordered ready"); err != nil {
-			if cliErr, ok := errors.AsType[*cliError](err); !ok || cliErr.Code != "daemon_api_too_old" {
+			if cliErr, ok := errors.AsType[*cliError](err); !o.AllowPriorityFallback || !ok || cliErr.Code != "daemon_api_too_old" {
 				return readyResultForCLI{}, err
 			}
-			// Older daemons ignore sort but honor limit, so select from the full queue.
+			// Only next can select locally from the full queue on older daemons.
 			o.PriorityFirst = false
 			o.Limit = 0
 		}

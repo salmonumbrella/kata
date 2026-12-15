@@ -29,6 +29,43 @@ func TestReady_OutputsShortIDNotNumber(t *testing.T) {
 	assert.False(t, hasNumber, "number still present in ready row: %v", first)
 }
 
+func TestReady_SortPriority(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	createNextTestIssue(t, env, pid, "urgent", new(int64(0)))
+	createNextTestIssue(t, env, pid, "older routine", new(int64(3)))
+	createNextTestIssue(t, env, pid, "newer routine", new(int64(3)))
+
+	out := runCLI(t, env, dir, "--json", "ready", "--limit", "1")
+	assertListJSONTitlesInOrder(t, out, []string{"newer routine"})
+	out = runCLI(t, env, dir, "--json", "ready", "--sort", "priority", "--limit", "1")
+	assertListJSONTitlesInOrder(t, out, []string{"urgent"})
+
+	createIssue(t, env, pid, "unprioritized")
+	out = runCLI(t, env, dir, "ready", "--sort", "priority")
+	assertListTitlesInOrder(t, out, []string{"urgent", "newer routine", "older routine", "unprioritized"})
+}
+
+func TestReady_SortPriorityAllWithLabel(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	project, err := env.DB.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	ref := createNextTestIssue(t, env, project.ID, "urgent bug", new(int64(1)))
+	runCLI(t, env, dir, "label", "add", "example-project#"+ref, "bug")
+	runCLI(t, env, dir, "create", "routine bug", "--priority", "3", "--label", "bug")
+	createNextTestIssue(t, env, pid, "unrelated", new(int64(0)))
+
+	out := requireCmdOutput(t, env, "--agent", "ready", "--all", "--label", "bug", "--sort", "priority", "--limit", "1")
+	assert.Contains(t, out, "OK ready count=1\n- issue=example-project#"+ref)
+}
+
+func TestReady_RejectsInvalidSort(t *testing.T) {
+	_, _, err := executeRootCapture(t, t.Context(), "ready", "--sort", "oldest")
+	var cliErr *cliError
+	require.ErrorAs(t, err, &cliErr)
+	assert.Equal(t, ExitValidation, cliErr.ExitCode)
+	assert.Contains(t, cliErr.Message, "--sort must be priority")
+}
+
 func TestReady_FiltersBlocked(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	blocker := createIssue(t, env, pid, "blocker")

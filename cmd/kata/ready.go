@@ -9,28 +9,35 @@ import (
 
 func newReadyCmd() *cobra.Command {
 	var (
-		limit    int
-		all      bool
-		unowned  bool
-		owner    string
-		labels   []string
-		noLabels []string
+		limit     int
+		sortOrder string
+		all       bool
+		unowned   bool
+		owner     string
+		labels    []string
+		noLabels  []string
 	)
 	cmd := &cobra.Command{
 		Use:   "ready",
 		Short: "list open issues that are ready to work on",
 		Long: `List open issues that nothing open blocks (--blocked-by), that are not
 scheduled for a future date, and not marked someday. Parent links do not
-block. Most recently updated first; kata next selects by priority (0 = highest).
+block. Most recently updated first by default. Use --sort priority to put
+P0 through P4 before unprioritized issues, then apply --limit.
 Use --unowned to see unclaimed work; kata next returns just the top one.
 For stages with human approval, see docs/workflows/gated-workflows.md.`,
 		Example: `  kata ready --unowned --agent
+  kata ready --sort priority --limit 5 --json
   kata ready --project example-project --label bug --no-label blocked --agent`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if sortOrder != "" && sortOrder != "priority" {
+				return &cliError{Message: "--sort must be priority", Kind: kindValidation, ExitCode: ExitValidation}
+			}
 			options := readyOptions{
 				Limit: limit, All: all, Unowned: unowned, Owner: owner,
 				Labels: labels, NoLabels: noLabels,
+				PriorityFirst: sortOrder == "priority",
 			}
 			result, err := options.fetch(cmd)
 			if err != nil {
@@ -148,6 +155,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 0, "max rows (0 = no limit)")
+	cmd.Flags().StringVar(&sortOrder, "sort", "", "sort by priority (default: most recently updated first)")
 	cmd.Flags().BoolVar(&all, "all", false, "list ready issues across all non-archived projects")
 	cmd.Flags().BoolVar(&unowned, "unowned", false, "only issues with no owner")
 	cmd.Flags().StringVar(&owner, "owner", "", "only issues owned by this actor")

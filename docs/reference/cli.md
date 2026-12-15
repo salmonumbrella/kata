@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-14
+last_edited: 2026-12-15
 ---
 
 # CLI reference
@@ -1780,9 +1780,9 @@ the equivalent seconds-qualified spelling in the error.
 ## Ready work
 
 ```sh
-kata ready [--limit N] [--unowned] [--owner NAME]
+kata ready [--sort priority] [--limit N] [--unowned] [--owner NAME]
 kata ready [--label LABEL] [--no-label LABEL]
-kata ready --all
+kata ready --all [--sort priority] [--limit N]
 kata next [--unowned] [--owner NAME]
 kata next [--label LABEL] [--no-label LABEL]
 kata next [--all] [--full]
@@ -1802,11 +1802,14 @@ non-archived project and composes with the scoped filters (`--unowned`,
 "every unowned ready issue labeled `handoff-to:example-host`" is a single query.
 You cannot combine `--all` with `--project` or `--workspace`.
 
-`kata next` picks one issue from the same ready candidates deterministically:
-any explicitly prioritized candidate beats every unprioritized candidate, and
-the lowest numeric priority wins (P0 before P1). Equal priorities keep the ready
-API's order, and if no candidate has a priority, `next` returns the first row in
-that order. This selection does not reorder `kata ready`.
+`kata ready` lists the most recently updated issues first, breaking ties by
+descending issue ID. Use `kata ready --sort priority --limit 5` to get up to
+five highest-priority issues. The daemon sorts matching issues from P0 to P4,
+then issues without a priority, before applying the limit. Ties keep the
+default order. `--sort priority` requires daemon API 0.41.0 or newer.
+
+`kata next` picks the first issue in that priority order. On older daemons,
+`next` selects it locally from the full ready queue.
 
 The scoped `--unowned`, `--owner`, `--label`, and `--no-label` filters work the
 same way for `next` as for `ready`, and `--unowned` and `--owner` are mutually

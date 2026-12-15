@@ -2,10 +2,28 @@ package main
 
 import (
 	"encoding/json/jsontext"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestReadyPriorityRejectsOldDaemonBeforeQuery(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/health", r.URL.Path, "must not fetch an unbounded queue")
+		_, _ = w.Write([]byte(`{"ok":true,"api_schema_version":"0.40.0"}`))
+	}))
+	t.Cleanup(server.Close)
+
+	_, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL),
+		"ready", "--all", "--sort", "priority", "--limit", "1")
+	var cliErr *cliError
+	require.ErrorAs(t, err, &cliErr)
+	assert.Equal(t, "daemon_api_too_old", cliErr.Code)
+	assert.Contains(t, cliErr.Message, "requires daemon API 0.41.0 or newer")
+}
 
 func TestSelectNextReadyIssue(t *testing.T) {
 	priority := func(value int64) *int64 { return &value }
