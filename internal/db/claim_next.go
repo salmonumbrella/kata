@@ -22,17 +22,19 @@ func ClaimNextReceiptKey(projectUID, key string) string {
 }
 
 type claimNextReceipt struct {
-	Fingerprint string `json:"fingerprint"`
-	IssueUID    string `json:"issue_uid"`
+	Fingerprint string  `json:"fingerprint"`
+	IssueUID    *string `json:"issue_uid"`
 }
 
-// Lock serializes equal keys across transaction retries, including empty queues.
-func (p ClaimNextReadyParams) Lock(ctx context.Context, store Storage) (func() error, error) {
-	key := p.IdempotencyKey
-	if key != "" {
-		key = "claim-next\x00" + key
+func decodeClaimNextReceipt(value string) (claimNextReceipt, error) {
+	var receipt claimNextReceipt
+	if err := json.Unmarshal([]byte(value), &receipt, json.RejectUnknownMembers(true)); err != nil {
+		return claimNextReceipt{}, err
 	}
-	return store.AcquireIdempotencyLock(ctx, p.ProjectID, key)
+	if receipt.Fingerprint == "" || receipt.IssueUID == nil {
+		return claimNextReceipt{}, errors.New("claim-next receipt requires fingerprint and issue_uid")
+	}
+	return receipt, nil
 }
 
 // ClaimNextReadyTx keeps the readiness decision, assignment and receipt in the
@@ -57,10 +59,30 @@ func ClaimNextReadyTx(ctx context.Context, tx *sql.Tx, p ClaimNextReadyParams,
 	if err != nil {
 		return result, err
 	}
-	if allowed, scoped := AuthorizedProjects(ctx); scoped {
-		if !slices.Contains(allowed, uid) {
-			return result, ErrNotFound
+	allowed, scoped := AuthorizedProjects(ctx)
+	if scoped && !slices.Contains(allowed, uid) {
+		return result, ErrNotFound
+	}
+	var key string
+	if p.IdempotencyKey != "" {
+		key = ClaimNextReceiptKey(uid, p.IdempotencyKey)
+		var value string
+		err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key=$1`, key).Scan(&value)
+		if err == nil {
+			previous, err := decodeClaimNextReceipt(value)
+			if err != nil {
+				return result, err
+			}
+			if previous.Fingerprint != p.Fingerprint {
+				return ClaimNextResult{Mismatch: true}, nil
+			}
+			return ClaimNextResult{Reused: true, ReplayUID: *previous.IssueUID}, nil
 		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return result, err
+		}
+	}
+	if scoped {
 		// Ready queries hide links outside the admitted set. An unseen active
 		// project may contain a blocker. The system project holds only events.
 		args := []any{SystemProjectUID}
@@ -82,42 +104,23 @@ func ClaimNextReadyTx(ctx context.Context, tx *sql.Tx, p ClaimNextReadyParams,
 	if federated {
 		return result, ErrClaimNextUnsupported
 	}
-	var key string
-	receipt := claimNextReceipt{Fingerprint: p.Fingerprint}
-	if p.IdempotencyKey != "" {
-		key = ClaimNextReceiptKey(uid, p.IdempotencyKey)
-		var value string
-		err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key=$1`, key).Scan(&value)
-		if err == nil {
-			var previous claimNextReceipt
-			if err := json.Unmarshal([]byte(value), &previous, json.RejectUnknownMembers(true)); err != nil {
-				return result, err
-			}
-			if previous.Fingerprint != p.Fingerprint {
-				return ClaimNextResult{Mismatch: true}, nil
-			}
-			return ClaimNextResult{Reused: true, ReplayUID: previous.IssueUID}, nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return result, err
-		}
-	}
 	p.Now = ClaimNow(p.Now)
 	issues, err := ready(ctx, tx, p.ProjectID, 1, ReadyIssuesFilter{At: p.Now, PriorityFirst: true, Unowned: true,
 		Labels: p.Labels, ExcludeLabels: p.ExcludeLabels, DefaultTimezone: p.DefaultTimezone})
 	if err != nil {
 		return result, err
 	}
+	var issueUID string
 	if len(issues) > 0 {
 		claimed, err := claim(ctx, tx, ClaimOwnerParams{IssueID: issues[0].ID, Actor: p.Actor, TTL: p.TTL, Now: p.Now, IfUnowned: true})
 		if err != nil {
 			return result, err
 		}
 		result.Issue, result.Events = &claimed.Issue, claimed.Events
-		receipt.IssueUID = claimed.Issue.UID
+		issueUID = claimed.Issue.UID
 	}
 	if key != "" {
-		value, err := json.Marshal(receipt)
+		value, err := json.Marshal(claimNextReceipt{Fingerprint: p.Fingerprint, IssueUID: &issueUID})
 		if err != nil {
 			return ClaimNextResult{}, err
 		}

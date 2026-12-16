@@ -106,14 +106,19 @@ func checkClaimNextReady(t *testing.T, store db.Storage) error {
 func checkClaimNextReceiptValidation(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	const uid = "01H00000000000000000000000"
-	require.NoError(t, store.ImportReplay(ctx, []db.ImportRecord{&db.MetaKV{
-		Key: db.ClaimNextReceiptKey(uid, "run"), Value: `{"fingerprint":"x","issue_ref":"y"}`,
-	}}, db.ImportOptions{}))
-	project, err := store.CreateProjectWithUID(ctx, "queue", uid)
-	require.NoError(t, err)
-	p := db.ClaimNextReadyParams{ProjectID: project.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: "run", Fingerprint: "x"}
-	_, err = store.ClaimNextReady(ctx, p)
-	require.ErrorContains(t, err, "issue_ref")
+	key := db.ClaimNextReceiptKey(uid, "run")
+	const value = `{"fingerprint":"x","issue_uid":""}`
+	for _, tc := range []struct{ key, value, want string }{
+		{key, `{"fingerprint":"x","issue_uid":"","issue_ref":"y"}`, "issue_ref"},
+		{key, `{"fingerprint":"x"}`, "issue_uid"},
+		{key, `{"issue_uid":""}`, "fingerprint"},
+		{db.ClaimNextReceiptKey("invalid", "run"), value, "key"},
+		{db.ClaimNextMetadataPrefix + uid + ".short", value, "key"},
+		{db.ClaimNextMetadataPrefix + uid + "." + strings.Repeat("z", 64), value, "key"},
+	} {
+		err := store.ImportReplay(ctx, []db.ImportRecord{&db.MetaKV{Key: tc.key, Value: tc.value}}, db.ImportOptions{})
+		require.ErrorContains(t, err, tc.want)
+	}
 	return nil
 }
 

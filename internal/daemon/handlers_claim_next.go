@@ -20,11 +20,11 @@ func registerClaimNext(humaAPI huma.API, cfg ServerConfig) {
 		Method:      http.MethodPost,
 		Path:        "/api/v1/projects/{project_id}/actions/claim-next",
 	}, func(ctx context.Context, in *api.ClaimNextRequest) (*api.ClaimNextResponse, error) {
-		if _, err := activeProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
+		ctx, err := authorizeHostProjectScope(ctx, []int64{in.ProjectID}, nil, false)
+		if err != nil {
 			return nil, err
 		}
-		ctx, err := authorizeHostProjectScope(ctx, []int64{in.ProjectID}, nil, true)
-		if err != nil {
+		if _, err := activeProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
 			return nil, err
 		}
 		actor, err := attributedActor(ctx, in.Body.Actor)

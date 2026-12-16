@@ -302,6 +302,14 @@ func validateImportRecord(record ImportRecord) error {
 		if value, ok := strings.CutPrefix(rec.Key, FormerInstanceUIDMetaPrefix); ok && !uid.Valid(value) {
 			return errors.New("invalid former instance UID")
 		}
+		if suffix, ok := strings.CutPrefix(rec.Key, ClaimNextMetadataPrefix); ok {
+			projectUID, digest, _ := strings.Cut(suffix, ".")
+			if !uid.Valid(projectUID) || !ValidReplayContentHash(digest) {
+				return errors.New("invalid claim-next receipt key")
+			}
+			_, err := decodeClaimNextReceipt(rec.Value)
+			return err
+		}
 		return nil
 	case *ProjectCronAccessPolicy:
 		if rec == nil || rec.Revision < 1 {

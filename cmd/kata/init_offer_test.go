@@ -353,6 +353,13 @@ func TestInitOfferSendDoesNotAskAfterTransportFailure(t *testing.T) {
 }
 
 func TestInitOfferOtherLookups(t *testing.T) {
+	t.Run("next claim", func(t *testing.T) {
+		env, dir := offerEnv(t)
+		_, stderr, err := runAtTerminal(t, env, dir, "y\n", "next", "--claim", "--ttl", "1h")
+		require.NoError(t, err, stderr)
+		assert.Contains(t, stderr, initOfferPrompt)
+		assert.Equal(t, "spoke-project", boundName(t, dir))
+	})
 	t.Run("close", func(t *testing.T) {
 		env, dir := offerEnv(t)
 		_, issue := registeredCheckout(t, env, dir)

@@ -866,7 +866,7 @@ var storageScenarios = []scenario{
 	},
 	{
 		name:    "claim next receipt validation",
-		methods: []string{"ClaimNextReady", "CreateProjectWithUID", "ImportReplay"},
+		methods: []string{"ImportReplay"},
 		run:     checkClaimNextReceiptValidation,
 	},
 	{

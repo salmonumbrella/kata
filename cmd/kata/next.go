@@ -10,11 +10,31 @@ import (
 	"unicode"
 
 	"github.com/spf13/cobra"
-	kataclient "go.kenn.io/kata/pkg/client"
+	"github.com/spf13/pflag"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
+// StringSlice drops empty arguments. Remember them so --claim can reject
+// a missing filter even when another occurrence supplied a label.
+type nextLabelValue struct {
+	pflag.Value
+	sawEmpty bool
+}
+
+func (v *nextLabelValue) wrap(flag *pflag.Flag) {
+	v.Value = flag.Value
+	flag.Value = v
+}
+
+func (v *nextLabelValue) Set(s string) error {
+	if s == "" {
+		v.sawEmpty = true
+	}
+	return v.Value.Set(s)
+}
+
 func newNextCmd() *cobra.Command {
+	var labelFlag, noLabelFlag nextLabelValue
 	var (
 		all      bool
 		unowned  bool
@@ -61,10 +81,10 @@ A retry with the same key returns the current issue or original empty result.`,
 				if strings.ContainsFunc(key, unicode.IsControl) {
 					return externalCLIValidation("--idempotency-key must not contain control characters")
 				}
-				if cmd.Flags().Changed("label") && len(labels) == 0 {
+				if labelFlag.sawEmpty {
 					return externalCLIValidation("--label requires a non-empty value")
 				}
-				if cmd.Flags().Changed("no-label") && len(noLabels) == 0 {
+				if noLabelFlag.sawEmpty {
 					return externalCLIValidation("--no-label requires a non-empty value")
 				}
 				return runNextClaim(cmd, options, *seconds, strings.TrimSpace(key))
@@ -110,6 +130,8 @@ A retry with the same key returns the current issue or original empty result.`,
 	cmd.Flags().StringVar(&owner, "owner", "", "only issues owned by this actor")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
+	labelFlag.wrap(cmd.Flags().Lookup("label"))
+	noLabelFlag.wrap(cmd.Flags().Lookup("no-label"))
 	cmd.Flags().BoolVar(&full, "full", false, "show full issue details")
 	cmd.Flags().BoolVar(&claim, "claim", false, "atomically claim one unowned ready issue in this project (requires --ttl)")
 	cmd.Flags().Var(durationFlag{d: &ttl}, "ttl", "expire the assignment after 1m through 24h (only with --claim)")
@@ -118,38 +140,34 @@ A retry with the same key returns the current issue or original empty result.`,
 }
 
 func runNextClaim(cmd *cobra.Command, options readyOptions, ttlSeconds int64, key string) error {
-	ctx, baseURL, err := ensureDaemonContext(cmd.Context())
+	a, err := dialDaemon(cmd.Context())
 	if err != nil {
 		return err
 	}
-	client, err := httpClientFor(ctx, baseURL)
-	if err != nil {
-		return err
-	}
-	if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionNextClaim, "next --claim"); err != nil {
+	if err := requireDaemonAPIVersion(a.ctx, a.client, a.baseURL, apiVersionNextClaim, "next --claim"); err != nil {
 		return err
 	}
 	start, err := resolveStartPath(flags.Workspace)
 	if err != nil {
 		return err
 	}
-	projectID, err := resolveProjectID(ctx, baseURL, start)
+	project, err := prepareProjectMutation(cmd, a, start, true)
 	if err != nil {
 		return err
 	}
-	actor, _ := resolveActor(ctx, flags.As, nil)
-	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
+	actor, _ := resolveActor(a.ctx, flags.As, nil)
+	apiClient, err := project.generatedClient()
 	if err != nil {
 		return err
 	}
 	request := &generated.ClaimNextIssueRequestOptions{
-		PathParams: &generated.ClaimNextIssuePath{ProjectID: projectID},
+		PathParams: &generated.ClaimNextIssuePath{ProjectID: project.id},
 		Body:       &generated.ClaimNextIssueBody{Actor: &actor, TTLSeconds: ttlSeconds, Labels: options.Labels, ExcludeLabels: options.NoLabels},
 	}
 	if key != "" {
 		request.Header = &generated.ClaimNextIssueHeaders{IdempotencyKey: &key}
 	}
-	response, callErr := apiClient.ClaimNextIssueWithResponse(ctx, request)
+	response, callErr := apiClient.ClaimNextIssueWithResponse(a.ctx, request)
 	if response == nil {
 		return externalCLITransportError(response, callErr)
 	}

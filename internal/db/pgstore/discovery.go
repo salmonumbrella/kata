@@ -107,13 +107,15 @@ func readyIssues(ctx context.Context, s db.SpokeNameReader, projectID int64, lim
 
 // ClaimNextReady atomically selects and assigns one ready issue.
 func (s *Store) ClaimNextReady(ctx context.Context, p db.ClaimNextReadyParams) (db.ClaimNextResult, error) {
-	release, err := p.Lock(ctx, s)
-	if err != nil {
-		return db.ClaimNextResult{}, err
+	if p.IdempotencyKey != "" {
+		release, err := s.AcquireIdempotencyLock(ctx, p.ProjectID, "claim-next\x00"+p.IdempotencyKey)
+		if err != nil {
+			return db.ClaimNextResult{}, err
+		}
+		defer func() { _ = release() }()
 	}
-	defer func() { _ = release() }()
 	var result db.ClaimNextResult
-	err = s.withSerializableTx(ctx, func(tx *sql.Tx) error {
+	err := s.withSerializableTx(ctx, func(tx *sql.Tx) error {
 		var err error
 		result, err = db.ClaimNextReadyTx(ctx, tx, p, readyIssues, s.claimOwnerTx)
 		return err

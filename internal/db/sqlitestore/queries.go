@@ -2681,11 +2681,6 @@ func readyIssues(ctx context.Context, d db.SpokeNameReader, projectID int64, lim
 
 // ClaimNextReady atomically selects and assigns one ready issue.
 func (d *Store) ClaimNextReady(ctx context.Context, p db.ClaimNextReadyParams) (db.ClaimNextResult, error) {
-	release, err := p.Lock(ctx, d)
-	if err != nil {
-		return db.ClaimNextResult{}, err
-	}
-	defer func() { _ = release() }()
 	return retryWrite1(ctx, d, func() (db.ClaimNextResult, error) {
 		tx, err := d.BeginTx(ctx, nil)
 		if err != nil {

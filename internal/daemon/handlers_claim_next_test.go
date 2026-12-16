@@ -138,11 +138,13 @@ func TestClaimNextRestrictedProjectAccess(t *testing.T) {
 		_, err := store.CreateLink(t.Context(), db.CreateLinkParams{FromIssueID: f.issue.ID, ToIssueID: f.visible.ID, Type: "blocks", Author: "member"})
 		require.NoError(t, err)
 		post := func(project db.Project, actor string) (int, []byte) {
-			status, _, body := f.request(t, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", project.ID), actor, map[string]any{"ttl_seconds": 60}, nil)
+			status, _, body := f.request(t, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", project.ID), actor, map[string]any{"ttl_seconds": 60}, map[string]string{"Idempotency-Key": "run"})
 			return status, body
 		}
 		status, body := post(f.private, "nonmember")
-		require.Equal(t, http.StatusNotFound, status, string(body))
+		assertAPIError(t, status, body, 404, "not_found")
+		status, body = post(db.Project{ID: f.public.ID + 1}, "nonmember")
+		assertAPIError(t, status, body, 404, "not_found")
 		status, body = post(f.public, "nonmember")
 		assertAPIError(t, status, body, 409, "claim_next_unsupported")
 		status, body = post(f.public, "member")
@@ -157,6 +159,10 @@ func TestClaimNextRestrictedProjectAccess(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, claimed.Owner)
 		require.Equal(t, "member", *claimed.Owner)
+		projectAccessHiddenProject(t, store, "another-private-project")
+		status, body = post(f.public, "member")
+		require.Equal(t, http.StatusOK, status, string(body))
+		require.JSONEq(t, `{"issue":null,"reused":true}`, string(body))
 	})
 }
 

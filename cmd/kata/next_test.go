@@ -383,9 +383,12 @@ func TestNextClaimValidation(t *testing.T) {
 func TestNextClaimInvalidInputs(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	createNextTestIssue(t, env, pid, "available", nil)
-	for _, args := range [][]string{{"--label", ""}, {"--no-label", ""}, {"--idempotency-key", "run\n1"}} {
+	for _, args := range [][]string{
+		{"--label", ""}, {"--no-label", ""}, {"--idempotency-key", "run\n1"},
+		{"--label", "queue", "--label", ""}, {"--no-label", "", "--no-label", "hold"},
+	} {
 		t.Run(args[0], func(t *testing.T) {
-			_, err := runCLICapture(t, env, dir, "next", "--claim", "--ttl", "1h", args[0], args[1])
+			_, err := runCLICapture(t, env, dir, append([]string{"next", "--claim", "--ttl", "1h"}, args...)...)
 			require.Error(t, err)
 			require.Equal(t, ExitValidation, cliErrorForErr(err, true).ExitCode)
 		})

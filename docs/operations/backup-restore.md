@@ -419,6 +419,8 @@ Single-project exports work well for archiving one project, handing history to
 a collaborator setting up a fresh Kata install, or moving a project to another
 host. The snapshot includes only that project's `next --claim` receipts.
 Both a fresh restore and `import --merge` preserve them, including empty results.
+Running `import --merge` with a Kata binary whose API version is earlier than
+`0.136.0` discards `next --claim` receipts.
 
 When you export a legacy SQLite database, project filtering keeps audit events
 in their original project even if the issue later moved elsewhere. References
