@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"go.kenn.io/kata/internal/uid"
 )
 
 // ClaimNextMetadataPrefix identifies project-lifetime claim receipts.
@@ -31,8 +33,11 @@ func decodeClaimNextReceipt(value string) (claimNextReceipt, error) {
 	if err := json.Unmarshal([]byte(value), &receipt, json.RejectUnknownMembers(true)); err != nil {
 		return claimNextReceipt{}, err
 	}
-	if receipt.Fingerprint == "" || receipt.IssueUID == nil {
-		return claimNextReceipt{}, errors.New("claim-next receipt requires fingerprint and issue_uid")
+	if !ValidReplayContentHash(receipt.Fingerprint) {
+		return claimNextReceipt{}, errors.New("invalid claim-next receipt fingerprint")
+	}
+	if receipt.IssueUID == nil || (*receipt.IssueUID != "" && !uid.Valid(*receipt.IssueUID)) {
+		return claimNextReceipt{}, errors.New("invalid claim-next receipt issue_uid")
 	}
 	return receipt, nil
 }

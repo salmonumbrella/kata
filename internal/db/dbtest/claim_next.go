@@ -31,7 +31,7 @@ func checkClaimNextReadyConcurrent(t *testing.T, store db.Storage) error {
 		group.Go(func() {
 			<-start
 			results[i], errs[i] = store.ClaimNextReady(ctx, db.ClaimNextReadyParams{
-				ProjectID: project.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: key, Fingerprint: "same",
+				ProjectID: project.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: key, Fingerprint: strings.Repeat("a", 64),
 			})
 		})
 	}
@@ -107,10 +107,13 @@ func checkClaimNextReceiptValidation(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	const uid = "01H00000000000000000000000"
 	key := db.ClaimNextReceiptKey(uid, "run")
-	const value = `{"fingerprint":"x","issue_uid":""}`
+	fingerprint := strings.Repeat("a", 64)
+	value := `{"fingerprint":"` + fingerprint + `","issue_uid":""}`
 	for _, tc := range []struct{ key, value, want string }{
-		{key, `{"fingerprint":"x","issue_uid":"","issue_ref":"y"}`, "issue_ref"},
-		{key, `{"fingerprint":"x"}`, "issue_uid"},
+		{key, `{"fingerprint":"` + fingerprint + `","issue_uid":"","issue_ref":"y"}`, "issue_ref"},
+		{key, `{"fingerprint":"` + fingerprint + `"}`, "issue_uid"},
+		{key, `{"fingerprint":"` + fingerprint + `","issue_uid":"invalid"}`, "issue_uid"},
+		{key, `{"fingerprint":"a","issue_uid":""}`, "fingerprint"},
 		{key, `{"issue_uid":""}`, "fingerprint"},
 		{db.ClaimNextReceiptKey("invalid", "run"), value, "key"},
 		{db.ClaimNextMetadataPrefix + uid + ".short", value, "key"},

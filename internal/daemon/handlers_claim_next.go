@@ -20,7 +20,7 @@ func registerClaimNext(humaAPI huma.API, cfg ServerConfig) {
 		Method:      http.MethodPost,
 		Path:        "/api/v1/projects/{project_id}/actions/claim-next",
 	}, func(ctx context.Context, in *api.ClaimNextRequest) (*api.ClaimNextResponse, error) {
-		ctx, err := authorizeHostProjectScope(ctx, []int64{in.ProjectID}, nil, false)
+		ctx, err := authorizeHostProjectScope(ctx, []int64{in.ProjectID}, nil, true)
 		if err != nil {
 			return nil, err
 		}
@@ -45,7 +45,7 @@ func registerClaimNext(humaAPI huma.API, cfg ServerConfig) {
 		}
 		result, err := cfg.DB.ClaimNextReady(ctx, p)
 		if errors.Is(err, db.ErrClaimNextUnsupported) {
-			return nil, claimNextUnsupported()
+			return nil, api.NewError(409, "claim_next_unsupported", db.ErrClaimNextUnsupported.Error(), "", nil)
 		}
 		if errors.Is(err, db.ErrNotFound) {
 			return nil, api.NewError(404, "project_not_found", "project not found", "", nil)
@@ -56,9 +56,7 @@ func registerClaimNext(humaAPI huma.API, cfg ServerConfig) {
 		if result.Mismatch {
 			return nil, api.NewError(409, "idempotency_mismatch", "idempotency key matched a different claim-next request", "use a fresh key or repeat the original request", nil)
 		}
-		if len(result.Events) > 0 {
-			cfg.Publish().EventsByProject(result.Events)
-		}
+		cfg.Publish().EventsByProject(result.Events)
 		if result.ReplayUID != "" {
 			issue, err := cfg.DB.IssueByUID(ctx, result.ReplayUID, db.IncludeDeletedNo)
 			if errors.Is(err, db.ErrNotFound) || (err == nil && issue.ProjectID != in.ProjectID) {
@@ -81,10 +79,6 @@ func registerClaimNext(humaAPI huma.API, cfg ServerConfig) {
 		}
 		return out, nil
 	})
-}
-
-func claimNextUnsupported() error {
-	return api.NewError(409, "claim_next_unsupported", db.ErrClaimNextUnsupported.Error(), "", nil)
 }
 
 func claimNextFingerprint(ctx context.Context, p db.ClaimNextReadyParams) string {

@@ -3,6 +3,7 @@ package db
 import (
 	"encoding/json/jsontext"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestPrepareProjectMergeRecordsPreservesEventIdentityAndPayload(t *testing.T
 
 func TestPrepareProjectMergeRecordsClaimNextReceipts(t *testing.T) {
 	project := &ProjectExport{ID: 2, UID: "01H00000000000000000000000", Name: "queue"}
-	own := &MetaKV{Key: ClaimNextReceiptKey(project.UID, "run"), Value: `{"fingerprint":"x","issue_uid":""}`}
+	own := &MetaKV{Key: ClaimNextReceiptKey(project.UID, "run"), Value: `{"fingerprint":"` + strings.Repeat("a", 64) + `","issue_uid":""}`}
 	records := []ImportRecord{
 		project, own, &MetaKV{Key: ClaimNextReceiptKey("01H00000000000000000000001", "run"), Value: own.Value},
 		&MetaKV{Key: "instance_uid", Value: "01H00000000000000000000002"},

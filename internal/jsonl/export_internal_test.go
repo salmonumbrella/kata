@@ -359,7 +359,7 @@ func TestClaimNextReceiptExport(t *testing.T) {
 	require.NoError(t, err)
 	other, err := source.CreateProject(ctx, "other")
 	require.NoError(t, err)
-	p := db.ClaimNextReadyParams{ProjectID: other.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: "empty", Fingerprint: "same"}
+	p := db.ClaimNextReadyParams{ProjectID: other.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: "empty", Fingerprint: strings.Repeat("a", 64)}
 	_, err = source.ClaimNextReady(ctx, p)
 	require.NoError(t, err)
 	p.ProjectID = project.ID

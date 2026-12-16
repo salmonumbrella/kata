@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
@@ -163,6 +165,40 @@ func TestClaimNextRestrictedProjectAccess(t *testing.T) {
 		status, body = post(f.public, "member")
 		require.Equal(t, http.StatusOK, status, string(body))
 		require.JSONEq(t, `{"issue":null,"reused":true}`, string(body))
+	})
+}
+
+type revokeBeforeClaimNextStore struct {
+	db.Storage
+	revoke func() error
+}
+
+func (s *revokeBeforeClaimNextStore) ClaimNextReady(ctx context.Context, p db.ClaimNextReadyParams) (db.ClaimNextResult, error) {
+	if err := s.revoke(); err != nil {
+		return db.ClaimNextResult{}, err
+	}
+	return s.Storage.ClaimNextReady(ctx, p)
+}
+
+func TestClaimNextRevocationFence(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		wrapped := &revokeBeforeClaimNextStore{Storage: store}
+		f := newProjectAccessFixture(t, wrapped)
+		wrapped.revoke = func() error {
+			_, err := store.SetTeamMembership(t.Context(), f.team.UID, "member", false, "admin")
+			return err
+		}
+
+		status, _, body := f.request(t, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", f.public.ID),
+			"member", map[string]any{"ttl_seconds": 60}, map[string]string{"Idempotency-Key": "run"})
+		issue, err := store.IssueByID(t.Context(), f.visible.ID)
+		require.NoError(t, err)
+		assert.Nil(t, issue.Owner)
+		for meta, err := range store.ExportMeta(t.Context()) {
+			require.NoError(t, err)
+			assert.False(t, strings.HasPrefix(meta.Key, db.ClaimNextMetadataPrefix), "unexpected receipt %q", meta.Key)
+		}
+		assertAPIError(t, status, body, http.StatusNotFound, "not_found")
 	})
 }
 
