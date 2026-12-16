@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-15
+last_edited: 2026-12-16
 ---
 
 # HTTP API schema
@@ -867,19 +867,30 @@ Since API `0.136.0`, `POST /api/v1/projects/{project_id}/actions/claim-next`
 selects and assigns the first unowned ready issue in priority order within
 one transaction. Supply `ttl_seconds` (60 through 86400), an `actor` when the
 daemon does not supply one, and optional `labels` and `exclude_labels` arrays.
+Each array accepts up to 32 labels. After lowercasing, each label must match
+`[a-z0-9._:-]{1,64}`. An invalid label or an empty `Idempotency-Key` header
+returns 400 `validation` before a claim or receipt is written.
 The response contains `issue` and `reused`. An empty queue returns HTTP 200
 with `{"issue":null,"reused":false}` and emits no event.
 
-An optional `Idempotency-Key` header reserves the result for the project's
-lifetime. Each key stores one compact metadata receipt with a hashed key,
-request fingerprint and issue UID or empty value. Retrying returns
-`reused: true` and the current issue or the original empty result, without
-renewing the assignment. A moved or deleted issue returns 404
+The optional `Idempotency-Key` header reserves the result for the project's
+lifetime. Each fresh key adds one metadata row, even for an empty queue.
+The receipt stores a hashed key, a request fingerprint and the issue UID or
+an empty value. An unkeyed poll adds no receipt.
+Full backups, single-project exports and `import --merge` preserve receipts.
+Purging the project or retiring its UID as the source of `project merge`
+removes them.
+
+Retrying returns `reused: true` and the current issue or the original empty
+result without renewing the assignment. A moved or deleted issue returns 404
 `issue_not_found`. Changing the actor, host subject, duration or label sets
 returns 409 `idempotency_mismatch`.
 
-Federated projects and callers with restricted project visibility receive
-409 `claim_next_unsupported`. Issue-scoped credentials receive 403
+The caller must be able to see every active project so that cross-project
+blockers count. This includes callers using identity tokens or mounted hosts.
+Callers with partial visibility receive 409 `claim_next_unsupported`. Projects
+with a federation binding return the same error even while synchronization
+is paused. Issue-scoped credentials receive 403
 `scoped_operation_forbidden`. The CLI requires a compatible daemon for this
 operation and never falls back to a separate read and claim.
 

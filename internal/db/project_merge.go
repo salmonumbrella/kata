@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"go.kenn.io/kata/internal/cron"
@@ -164,7 +165,7 @@ func PrepareProjectMergeRecords(
 	out := make([]ImportRecord, 0, len(recs)-2)
 	var issueSequenceFloor, eventSequenceFloor int64
 	for _, rec := range recs {
-		if _, ok := rec.(*MetaKV); ok {
+		if meta, ok := rec.(*MetaKV); ok && !strings.HasPrefix(meta.Key, ClaimNextMetadataPrefix+project.UID+".") {
 			continue
 		}
 		// Callbacks must not follow partial data: subscriptions and the key

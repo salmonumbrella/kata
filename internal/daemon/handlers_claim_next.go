@@ -2,10 +2,7 @@ package daemon
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/pagination"
 )
 
 func registerClaimNext(humaAPI huma.API, cfg ServerConfig) {
@@ -29,24 +27,21 @@ func registerClaimNext(humaAPI huma.API, cfg ServerConfig) {
 		if err != nil {
 			return nil, err
 		}
-		// A restricted ready list can hide blockers in other projects.
-		if _, restricted := db.AuthorizedProjects(ctx); restricted {
-			return nil, claimNextUnsupported()
-		}
 		actor, err := attributedActor(ctx, in.Body.Actor)
 		if err != nil {
 			return nil, err
 		}
 		p := db.ClaimNextReadyParams{
 			ProjectID: in.ProjectID, Actor: strings.TrimSpace(actor), TTL: time.Duration(in.Body.TTLSeconds) * time.Second,
-			Labels: in.Body.Labels, ExcludeLabels: in.Body.ExcludeLabels, DefaultTimezone: cfg.defaultTimezone(),
-			IdempotencyKey: in.IdempotencyKey,
+			Labels: normalizePageStrings(in.Body.Labels, true), ExcludeLabels: normalizePageStrings(in.Body.ExcludeLabels, true),
+			DefaultTimezone: cfg.defaultTimezone(),
+			IdempotencyKey:  in.IdempotencyKey,
+		}
+		if slices.ContainsFunc(slices.Concat(p.Labels, p.ExcludeLabels), func(label string) bool { return !db.ValidLabel(label) }) {
+			return nil, api.NewError(400, "validation", invalidLabelMessage, "", nil)
 		}
 		if p.IdempotencyKey != "" {
-			p.Fingerprint, err = claimNextFingerprint(ctx, p)
-			if err != nil {
-				return nil, internalAPIError(err)
-			}
+			p.Fingerprint = claimNextFingerprint(ctx, p)
 		}
 		result, err := cfg.DB.ClaimNextReady(ctx, p)
 		if errors.Is(err, db.ErrClaimNextUnsupported) {
@@ -92,28 +87,14 @@ func claimNextUnsupported() error {
 	return api.NewError(409, "claim_next_unsupported", db.ErrClaimNextUnsupported.Error(), "", nil)
 }
 
-func claimNextFingerprint(ctx context.Context, p db.ClaimNextReadyParams) (string, error) {
+func claimNextFingerprint(ctx context.Context, p db.ClaimNextReadyParams) string {
 	var subject string
 	if principal, ok := PrincipalFromContext(ctx); ok && principal.Kind == PrincipalHost {
 		subject = principal.Subject
 	}
-	labels := func(values []string) []string {
-		normalized := make([]string, len(values))
-		for i, label := range values {
-			normalized[i] = strings.ToLower(label)
-		}
-		slices.Sort(normalized)
-		return slices.Compact(normalized)
-	}
-	data, err := json.Marshal(struct {
-		Actor         string   `json:"actor"`
-		HostSubject   string   `json:"host_subject"`
-		TTLSeconds    int64    `json:"ttl_seconds"`
-		Labels        []string `json:"labels"`
-		ExcludeLabels []string `json:"exclude_labels"`
-	}{p.Actor, subject, int64(p.TTL / time.Second), labels(p.Labels), labels(p.ExcludeLabels)})
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+	return pagination.Fingerprint(struct {
+		Actor, HostSubject    string
+		TTLSeconds            int64
+		Labels, ExcludeLabels []string
+	}{p.Actor, subject, int64(p.TTL / time.Second), p.Labels, p.ExcludeLabels})
 }

@@ -77,7 +77,7 @@ func (s *Store) ReadyIssues(
 	return readyIssues(ctx, s, projectID, limit, filter)
 }
 
-func readyIssues(ctx context.Context, s db.ReadyQuery, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
+func readyIssues(ctx context.Context, s db.SpokeNameReader, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()
@@ -291,7 +291,7 @@ func (s *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) 
 
 // Schedules are evaluated in Go. Grow the SQL prefix when parked rows fill
 // a batch, while keeping ordinary limited reads bounded on the wire.
-func readReadyBatches[T any](ctx context.Context, s db.ReadyQuery, query string, args []any, limit int, scan func(*sql.Rows) (*T, error)) ([]T, error) {
+func readReadyBatches[T any](ctx context.Context, s db.SpokeNameReader, query string, args []any, limit int, scan func(*sql.Rows) (*T, error)) ([]T, error) {
 	for batch := limit; ; batch *= 2 {
 		bounded := query
 		if batch > 0 {

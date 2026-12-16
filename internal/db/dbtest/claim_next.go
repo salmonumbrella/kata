@@ -103,6 +103,20 @@ func checkClaimNextReady(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func checkClaimNextReceiptValidation(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	const uid = "01H00000000000000000000000"
+	require.NoError(t, store.ImportReplay(ctx, []db.ImportRecord{&db.MetaKV{
+		Key: db.ClaimNextReceiptKey(uid, "run"), Value: `{"fingerprint":"x","issue_ref":"y"}`,
+	}}, db.ImportOptions{}))
+	project, err := store.CreateProjectWithUID(ctx, "queue", uid)
+	require.NoError(t, err)
+	p := db.ClaimNextReadyParams{ProjectID: project.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: "run", Fingerprint: "x"}
+	_, err = store.ClaimNextReady(ctx, p)
+	require.ErrorContains(t, err, "issue_ref")
+	return nil
+}
+
 func checkClaimNextEmpty(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "empty-queue")
@@ -141,6 +155,8 @@ func checkClaimNextEmpty(t *testing.T, store db.Storage) error {
 	require.True(t, replay.Reused)
 	require.Empty(t, replay.ReplayUID)
 	require.Nil(t, replay.Issue)
+	_, err = store.ClaimNextReady(db.WithAuthorizedProjects(ctx, []string{}), p)
+	require.ErrorIs(t, err, db.ErrNotFound)
 	p.IdempotencyKey = "next-run"
 	result, err := store.ClaimNextReady(ctx, p)
 	require.NoError(t, err)

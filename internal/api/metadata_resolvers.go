@@ -6,19 +6,24 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// ifMatchPresentButEmpty reports whether the request carried an If-Match header
-// with no value. Huma's typed binding reads headers via Header.Get, which
-// collapses an absent header and a present-but-empty one to "", so the raw
-// headers are consulted here to tell them apart. A present-but-empty If-Match
-// is a malformed conditional write, not the documented unconditional default.
-func ifMatchPresentButEmpty(ctx huma.Context) bool {
+// Huma's Header.Get binding collapses absent and present-but-empty headers.
+// Inspect the raw headers so an empty guard cannot disable a conditional write.
+func headerPresentButEmpty(ctx huma.Context, header string) bool {
 	empty := false
 	ctx.EachHeader(func(name, value string) {
-		if strings.EqualFold(name, "If-Match") && value == "" {
+		if strings.EqualFold(name, header) && value == "" {
 			empty = true
 		}
 	})
 	return empty
+}
+
+// Resolve distinguishes an omitted retry key from an explicitly empty one.
+func (*ClaimNextRequest) Resolve(ctx huma.Context) []error {
+	if headerPresentButEmpty(ctx, "Idempotency-Key") {
+		return []error{NewError(400, "validation", "Idempotency-Key must not be empty", "", nil)}
+	}
+	return nil
 }
 
 // Resolve rejects a present-but-empty If-Match header on the issue metadata
@@ -26,28 +31,19 @@ func ifMatchPresentButEmpty(ctx huma.Context) bool {
 // unconditional last-write-wins patch. An absent header stays the documented
 // unconditional default (see parseOptionalIfMatchRevision).
 func (*PatchIssueMetadataRequest) Resolve(ctx huma.Context) []error {
-	if ifMatchPresentButEmpty(ctx) {
-		return []error{NewError(400, "validation", "If-Match header required", "", nil)}
-	}
-	return nil
+	return rejectEmptyIfMatch(ctx)
 }
 
 // Resolve applies the same present-but-empty If-Match rejection to the project
 // metadata patch endpoint.
 func (*PatchProjectMetadataRequest) Resolve(ctx huma.Context) []error {
-	if ifMatchPresentButEmpty(ctx) {
-		return []error{NewError(400, "validation", "If-Match header required", "", nil)}
-	}
-	return nil
+	return rejectEmptyIfMatch(ctx)
 }
 
 // Resolve rejects an empty close revision guard before the action can be
 // mistaken for an unconditional close.
 func (*CloseActionRequest) Resolve(ctx huma.Context) []error {
-	if ifMatchPresentButEmpty(ctx) {
-		return []error{NewError(400, "validation", "If-Match header required", "", nil)}
-	}
-	return nil
+	return rejectEmptyIfMatch(ctx)
 }
 
 // Resolve rejects an empty If-Match on recurrence creation so a malformed
@@ -57,7 +53,7 @@ func (*CreateRecurrenceRequest) Resolve(ctx huma.Context) []error {
 }
 
 func rejectEmptyIfMatch(ctx huma.Context) []error {
-	if ifMatchPresentButEmpty(ctx) {
+	if headerPresentButEmpty(ctx, "If-Match") {
 		return []error{NewError(400, "validation", "If-Match header required", "", nil)}
 	}
 	return nil

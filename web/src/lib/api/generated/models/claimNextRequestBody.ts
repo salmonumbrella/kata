@@ -4,7 +4,9 @@
 
 export interface ClaimNextRequestBody {
   actor?: string
+  /** @maxItems 32 */
   exclude_labels?: string[]
+  /** @maxItems 32 */
   labels?: string[]
   /**
    * @minimum 60

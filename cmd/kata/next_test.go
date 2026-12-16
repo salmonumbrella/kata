@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
 )
 
@@ -340,4 +341,29 @@ func TestNextClaimValidation(t *testing.T) {
 		require.Error(t, err, "%v", args)
 		assert.NotContains(t, err.Error(), "unknown flag")
 	}
+}
+
+func TestNextClaimInvalidInputs(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	createNextTestIssue(t, env, pid, "available", nil)
+	for _, args := range [][]string{{"--label", ""}, {"--no-label", ""}, {"--idempotency-key", "run\n1"}} {
+		t.Run(args[0], func(t *testing.T) {
+			_, err := runCLICapture(t, env, dir, "next", "--claim", "--ttl", "1h", args[0], args[1])
+			require.Error(t, err)
+			require.Equal(t, ExitValidation, cliErrorForErr(err, true).ExitCode)
+		})
+	}
+}
+
+func TestNextClaimTeammate(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	createNextTestIssue(t, env, pid, "available", nil)
+	t.Setenv("KATA_TEAMMATE", "bad/handle")
+	_, err := runCLICapture(t, env, dir, "next", "--claim", "--ttl", "1h")
+	assert.ErrorContains(t, err, "teammate")
+	runCLI(t, env, dir, "--teammate", "worker-1", "next", "--claim", "--ttl", "1h")
+	events, err := env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Types: []string{"issue.assigned"}, Limit: 2})
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	require.Equal(t, "worker-1", db.DisplayContribution(events[0].Type, []byte(events[0].Payload)))
 }

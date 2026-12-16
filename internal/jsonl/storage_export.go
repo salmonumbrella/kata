@@ -6,7 +6,6 @@ import (
 	"io"
 	"iter"
 	"strconv"
-	"strings"
 
 	"go.kenn.io/kata/internal/db"
 )
@@ -71,7 +70,7 @@ func Export(ctx context.Context, store db.Storage, w io.Writer, opts ExportOptio
 		if err != nil {
 			return err
 		}
-		if opts.ProjectID > 0 && omitProjectExportMeta(record.Key) {
+		if opts.ProjectID > 0 && omitProjectExportMeta(record.Key, selectedProjectUID) {
 			continue
 		}
 		if opts.ProjectID > 0 && record.Key == "project_access_revision" {
@@ -84,9 +83,6 @@ func Export(ctx context.Context, store db.Storage, w io.Writer, opts ExportOptio
 		// The Events scan position never travels: a restored database marks
 		// every active subscription dirty once instead.
 		if record.Key == db.MetaKeyMCPEventsScanPosition || record.Key == db.MetaKeyMCPEventsRematch {
-			continue
-		}
-		if opts.ProjectID > 0 && strings.HasPrefix(record.Key, db.RootKeyTransitionMetadataPrefix) && !strings.HasPrefix(record.Key, db.RootKeyTransitionMetadataPrefix+selectedProjectUID+".") {
 			continue
 		}
 

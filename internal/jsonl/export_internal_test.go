@@ -357,29 +357,54 @@ func TestClaimNextReceiptExport(t *testing.T) {
 	t.Cleanup(func() { _ = source.Close() })
 	project, err := source.CreateProject(ctx, "queue")
 	require.NoError(t, err)
-	p := db.ClaimNextReadyParams{ProjectID: project.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: "run", Fingerprint: "same"}
+	other, err := source.CreateProject(ctx, "other")
+	require.NoError(t, err)
+	p := db.ClaimNextReadyParams{ProjectID: other.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: "empty", Fingerprint: "same"}
 	_, err = source.ClaimNextReady(ctx, p)
 	require.NoError(t, err)
-	key := db.ClaimNextReceiptKey(project.UID, p.IdempotencyKey)
+	p.ProjectID = project.ID
+	_, err = source.ClaimNextReady(ctx, p)
+	require.NoError(t, err)
+	issue, _, err := source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "task", Author: "author"})
+	require.NoError(t, err)
+	p.IdempotencyKey = "claimed"
+	_, err = source.ClaimNextReady(ctx, p)
+	require.NoError(t, err)
 	for _, id := range []int64{0, project.ID} {
 		var full, cutover bytes.Buffer
 		opts := ExportOptions{ProjectID: id}
 		require.NoError(t, Export(ctx, source, &full, opts))
 		require.NoError(t, exportForCutover(ctx, source, &cutover, opts))
 		for _, out := range []*bytes.Buffer{&full, &cutover} {
-			require.Equal(t, id == 0, strings.Contains(out.String(), key))
+			require.Contains(t, out.String(), db.ClaimNextReceiptKey(project.UID, "empty"))
+			require.Contains(t, out.String(), db.ClaimNextReceiptKey(project.UID, "claimed"))
+			require.Equal(t, id == 0, strings.Contains(out.String(), db.ClaimNextReceiptKey(other.UID, "empty")))
 		}
-		if id == 0 {
-			target, err := sqlitestore.Open(ctx, filepath.Join(t.TempDir(), "target.db"))
-			require.NoError(t, err)
-			t.Cleanup(func() { _ = target.Close() })
-			require.NoError(t, Import(ctx, &full, target))
+		restore := func(t *testing.T, backend string, merge bool) {
+			t.Helper()
+			target := artifactBackupStore(t, backend)
+			if merge {
+				_, err := target.CreateProject(ctx, "existing")
+				require.NoError(t, err)
+			}
+			require.NoError(t, ImportWithOptions(ctx, bytes.NewReader(full.Bytes()), target, ImportOptions{MergeProject: merge}))
 			restored, err := target.ProjectByName(ctx, project.Name)
 			require.NoError(t, err)
-			p.ProjectID = restored.ID
-			replay, err := target.ClaimNextReady(ctx, p)
-			require.NoError(t, err)
-			require.True(t, replay.Reused)
+			retry := p
+			retry.ProjectID = restored.ID
+			for key, want := range map[string]string{"empty": "", "claimed": issue.UID} {
+				retry.IdempotencyKey = key
+				replay, err := target.ClaimNextReady(ctx, retry)
+				require.NoError(t, err)
+				require.True(t, replay.Reused)
+				require.Equal(t, want, replay.ReplayUID)
+			}
+		}
+		restore(t, "sqlite", false)
+		if id != 0 {
+			for _, backend := range []string{"sqlite", "postgres"} {
+				t.Run(backend, func(t *testing.T) { restore(t, backend, true) })
+			}
 		}
 	}
 }

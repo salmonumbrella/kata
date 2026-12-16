@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-15
+last_edited: 2026-12-16
 ---
 
 # CLI reference
@@ -1835,10 +1835,11 @@ Use `kata next --claim --ttl 2h` to select and assign the highest-priority
 unowned ready issue in one transaction. The duration must be a whole number
 of seconds from 1m through 24h. You can pass `--label`, `--no-label` and
 `--unowned` (implied). Omit `--all`, `--owner` and `--full`. Only claim mode
-accepts `--ttl` and `--idempotency-key`.
+accepts `--ttl` and `--idempotency-key`. Each label filter accepts up to 32
+non-empty labels. A key must be nonblank and contain no control characters.
 
 JSON includes `issue` with the owner and `assignment_expires_on`, or `null` on
-an empty queue, and a boolean `reused`. Supply a unique nonblank key for each
+an empty queue, and a boolean `reused`. Supply a unique key for each
 run. A retry with that key returns the same issue's current state or the
 original empty result. It never extends the assignment or selects another
 issue. Check ownership and expiry before resuming work.

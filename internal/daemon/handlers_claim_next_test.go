@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/testenv"
 )
 
 func TestClaimNextIssue(t *testing.T) {
@@ -34,11 +35,27 @@ func TestClaimNextIssue(t *testing.T) {
 		server.Handler().ServeHTTP(response, request)
 		return response
 	}
-	for _, body := range []string{`{}`, `{"ttl_seconds":59}`, `{"ttl_seconds":86401}`} {
-		response := post("run", body)
-		assertAPIError(t, response.Code, response.Body.Bytes(), 400, "validation")
-	}
 	const body = `{"ttl_seconds":60,"labels":["queue","bug"]}`
+	tooMany := strings.Repeat(`"queue",`, 32) + `"queue"`
+	for name, invalid := range map[string]string{
+		"missing TTL":         `{}`,
+		"short TTL":           `{"ttl_seconds":59}`,
+		"long TTL":            `{"ttl_seconds":86401}`,
+		"bad label":           `{"ttl_seconds":60,"labels":["hold "]}`,
+		"bad exclusion":       `{"ttl_seconds":60,"exclude_labels":["hold "]}`,
+		"too many labels":     `{"ttl_seconds":60,"labels":[` + tooMany + `]}`,
+		"too many exclusions": `{"ttl_seconds":60,"exclude_labels":[` + tooMany + `]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			response := post("run", invalid)
+			assertAPIError(t, response.Code, response.Body.Bytes(), 400, "validation")
+		})
+	}
+	t.Run("empty key", func(t *testing.T) {
+		response := post("", body)
+		assertAPIError(t, response.Code, response.Body.Bytes(), 400, "validation")
+	})
+	// Invalid requests must leave both the key and the issue available.
 	first := post("run", body)
 	require.Equal(t, 200, first.Code, first.Body.String())
 	var got struct {
@@ -49,15 +66,18 @@ func TestClaimNextIssue(t *testing.T) {
 	require.NotNil(t, got.Issue)
 	require.Equal(t, issue.UID, got.Issue.UID)
 	require.False(t, got.Reused)
-	expiry := got.Issue.AssignmentExpiresOn
-	require.NotNil(t, expiry)
+	require.NotNil(t, got.Issue.AssignmentExpiresOn)
+	expiry := *got.Issue.AssignmentExpiresOn
 	last, err := d.db.MaxEventID(ctx)
 	require.NoError(t, err)
 	replay := post("run", `{"ttl_seconds":60,"labels":["BUG","queue","bug"]}`)
 	require.Equal(t, 200, replay.Code, replay.Body.String())
+	got.Issue = nil
 	require.NoError(t, json.Unmarshal(replay.Body.Bytes(), &got))
 	require.True(t, got.Reused)
-	require.Equal(t, expiry, got.Issue.AssignmentExpiresOn)
+	require.NotNil(t, got.Issue)
+	require.NotNil(t, got.Issue.AssignmentExpiresOn)
+	require.Equal(t, expiry, *got.Issue.AssignmentExpiresOn)
 	for _, changed := range []string{`{"ttl_seconds":61,"labels":["queue","bug"]}`, `{"ttl_seconds":60}`, `{"ttl_seconds":60,"labels":["queue","bug"],"exclude_labels":["hold"]}`} {
 		res := post("run", changed)
 		assertAPIError(t, res.Code, res.Body.Bytes(), 409, "idempotency_mismatch")
@@ -101,21 +121,45 @@ func TestClaimNextIssue(t *testing.T) {
 	assertAPIError(t, res.Code, res.Body.Bytes(), 409, "claim_next_unsupported")
 }
 
+func TestClaimNextPausedSpoke(t *testing.T) {
+	env := testenv.New(t)
+	project, binding := newSpokeProjectWithOpenIssue(t, env)
+	binding.Enabled = false
+	_, err := env.DB.UpsertFederationBinding(t.Context(), binding)
+	require.NoError(t, err)
+	res, body := envDoRaw(t, env, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", project.ID),
+		map[string]any{"ttl_seconds": 60, "actor": "worker"}, nil)
+	assertAPIError(t, res.StatusCode, body, 409, "claim_next_unsupported")
+}
+
 func TestClaimNextRestrictedProjectAccess(t *testing.T) {
 	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
 		f := newProjectAccessFixture(t, store)
 		_, err := store.CreateLink(t.Context(), db.CreateLinkParams{FromIssueID: f.issue.ID, ToIssueID: f.visible.ID, Type: "blocks", Author: "member"})
 		require.NoError(t, err)
-		status, _, body := f.request(t, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", f.public.ID), "nonmember", map[string]any{"ttl_seconds": 60}, nil)
+		post := func(project db.Project, actor string) (int, []byte) {
+			status, _, body := f.request(t, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", project.ID), actor, map[string]any{"ttl_seconds": 60}, nil)
+			return status, body
+		}
+		status, body := post(f.private, "nonmember")
+		require.Equal(t, http.StatusNotFound, status, string(body))
+		status, body = post(f.public, "nonmember")
 		assertAPIError(t, status, body, 409, "claim_next_unsupported")
+		status, body = post(f.public, "member")
+		require.Equal(t, http.StatusOK, status, string(body))
+		require.JSONEq(t, `{"issue":null,"reused":false}`, string(body))
 		issue, err := store.IssueByID(t.Context(), f.visible.ID)
 		require.NoError(t, err)
 		require.Nil(t, issue.Owner)
+		status, body = post(f.private, "member")
+		require.Equal(t, http.StatusOK, status, string(body))
+		claimed, err := store.IssueByID(t.Context(), f.issue.ID)
+		require.NoError(t, err)
+		require.NotNil(t, claimed.Owner)
+		require.Equal(t, "member", *claimed.Owner)
 	})
 }
 
-// Test the operation with an unrestricted host decision. The listener's
-// restricted native project set is independently covered by the refusal test.
 func TestClaimNextHostSubject(t *testing.T) {
 	d := openTestDB(t)
 	project, err := d.db.CreateProject(t.Context(), "host-queue")
@@ -128,7 +172,7 @@ func TestClaimNextHostSubject(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Idempotency-Key", "host-run")
 		res := httptest.NewRecorder()
-		server.API().Adapter().ServeHTTP(res, req)
+		server.Handler().ServeHTTP(res, req)
 		return res
 	}
 	first := post("one")

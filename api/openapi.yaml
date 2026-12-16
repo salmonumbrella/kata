@@ -490,10 +490,12 @@ components:
         exclude_labels:
           items:
             type: string
+          maxItems: 32
           type: array
         labels:
           items:
             type: string
+          maxItems: 32
           type: array
         ttl_seconds:
           format: int64

@@ -254,9 +254,13 @@ func schemaVersion(ctx context.Context, d exportQuerier) (string, error) {
 	return version, nil
 }
 
-func omitProjectExportMeta(key string) bool {
+func omitProjectExportMeta(key, projectUID string) bool {
+	for _, prefix := range []string{db.RootKeyTransitionMetadataPrefix, db.ClaimNextMetadataPrefix} {
+		if strings.HasPrefix(key, prefix) {
+			return projectUID == "" || !strings.HasPrefix(key, prefix+projectUID+".")
+		}
+	}
 	return db.IsFederationLocalMetaKey(key) ||
-		strings.HasPrefix(key, db.ClaimNextMetadataPrefix) ||
 		strings.HasPrefix(key, db.AttributionUIResetMetadataPrefix) ||
 		strings.HasPrefix(key, db.ProjectStreamResetMetadataPrefix) ||
 		strings.HasPrefix(key, db.RelayResetMetadataPrefix) ||
@@ -297,7 +301,7 @@ func exportMeta(ctx context.Context, d exportQuerier, enc *Encoder, opts ExportO
 		if err := rows.Scan(&rec.Key, &rec.Value); err != nil {
 			return fmt.Errorf("scan meta: %w", err)
 		}
-		if opts.ProjectID != 0 && omitProjectExportMeta(rec.Key) {
+		if opts.ProjectID != 0 && omitProjectExportMeta(rec.Key, selectedProjectUID) {
 			continue
 		}
 		if opts.ProjectID != 0 && rec.Key == "project_access_revision" {
@@ -310,9 +314,6 @@ func exportMeta(ctx context.Context, d exportQuerier, enc *Encoder, opts ExportO
 		// The Events scan position never travels: a restored database marks
 		// every active subscription dirty once instead.
 		if rec.Key == db.MetaKeyMCPEventsScanPosition || rec.Key == db.MetaKeyMCPEventsRematch {
-			continue
-		}
-		if opts.ProjectID != 0 && strings.HasPrefix(rec.Key, db.RootKeyTransitionMetadataPrefix) && (selectedProjectUID == "" || !strings.HasPrefix(rec.Key, db.RootKeyTransitionMetadataPrefix+selectedProjectUID+".")) {
 			continue
 		}
 

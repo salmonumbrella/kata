@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	kataclient "go.kenn.io/kata/pkg/client"
@@ -55,6 +56,15 @@ A retry with the same key returns the current issue or original empty result.`,
 				}
 				if cmd.Flags().Changed("idempotency-key") && strings.TrimSpace(key) == "" {
 					return externalCLIValidation("--idempotency-key must not be blank")
+				}
+				if strings.ContainsFunc(key, unicode.IsControl) {
+					return externalCLIValidation("--idempotency-key must not contain control characters")
+				}
+				if cmd.Flags().Changed("label") && len(labels) == 0 {
+					return externalCLIValidation("--label requires a non-empty value")
+				}
+				if cmd.Flags().Changed("no-label") && len(noLabels) == 0 {
+					return externalCLIValidation("--no-label requires a non-empty value")
 				}
 				return runNextClaim(cmd, options, *seconds, strings.TrimSpace(key))
 			}

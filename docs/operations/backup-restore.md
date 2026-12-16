@@ -1,7 +1,7 @@
 ---
 title: Backup and restore
 description: Back up, restore, and move Kata data safely with JSONL export and import workflows.
-last_edited: 2026-12-14
+last_edited: 2026-12-16
 ---
 
 # Backup and restore
@@ -417,7 +417,8 @@ kata import --input backups/example-project.jsonl \
 
 Single-project exports work well for archiving one project, handing history to
 a collaborator setting up a fresh Kata install, or moving a project to another
-host.
+host. The snapshot includes only that project's `next --claim` receipts.
+Both a fresh restore and `import --merge` preserve them, including empty results.
 
 When you export a legacy SQLite database, project filtering keeps audit events
 in their original project even if the issue later moved elsewhere. References

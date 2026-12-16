@@ -35,6 +35,19 @@ func TestPrepareProjectMergeRecordsPreservesEventIdentityAndPayload(t *testing.T
 	assert.Equal(t, "source-hash", event.ContentHash, "source event hash must not be mutated")
 }
 
+func TestPrepareProjectMergeRecordsClaimNextReceipts(t *testing.T) {
+	project := &ProjectExport{ID: 2, UID: "01H00000000000000000000000", Name: "queue"}
+	own := &MetaKV{Key: ClaimNextReceiptKey(project.UID, "run"), Value: `{"fingerprint":"x","issue_uid":""}`}
+	records := []ImportRecord{
+		project, own, &MetaKV{Key: ClaimNextReceiptKey("01H00000000000000000000001", "run"), Value: own.Value},
+		&MetaKV{Key: "instance_uid", Value: "01H00000000000000000000002"},
+	}
+	prepared, err := PrepareProjectMergeRecords(records, ProjectMergeOffsets{TargetProjectID: 4}, nil)
+	require.NoError(t, err)
+	require.Len(t, prepared, 2)
+	require.Equal(t, own, prepared[1])
+}
+
 func TestPrepareProjectMergeRecordsDropsSequenceFloors(t *testing.T) {
 	records := []ImportRecord{
 		&ProjectExport{ID: 2, UID: "01H00000000000000000000000", Name: "spoke-project"},

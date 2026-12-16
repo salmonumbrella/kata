@@ -2641,7 +2641,7 @@ func (d *Store) ReadyIssues(ctx context.Context, projectID int64, limit int, fil
 	return readyIssues(ctx, d, projectID, limit, filter)
 }
 
-func readyIssues(ctx context.Context, d db.ReadyQuery, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
+func readyIssues(ctx context.Context, d db.SpokeNameReader, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()

@@ -706,7 +706,20 @@ type ClaimNextRequestBody struct {
 }
 
 func (c ClaimNextRequestBody) Validate() error {
-	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+	var errors runtime.ValidationErrors
+	if len(c.ExcludeLabels) > 32 {
+		errors = errors.Add("ExcludeLabels", fmt.Sprintf("must have at most 32 items, got %d", len(c.ExcludeLabels)))
+	}
+	if len(c.Labels) > 32 {
+		errors = errors.Add("Labels", fmt.Sprintf("must have at most 32 items, got %d", len(c.Labels)))
+	}
+	if err := typesValidator.Var(c.TTLSeconds, "gte=60,lte=86400"); err != nil {
+		errors = errors.Append("TTLSeconds", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type ClaimNextResponseBody struct {
