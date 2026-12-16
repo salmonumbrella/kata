@@ -1584,12 +1584,14 @@ type SearchAllRequest struct {
 	ExcludeLabels  []string `query:"exclude_label,explode"`
 }
 
+// GlobalSearchHit includes the project identity for a search result.
 type GlobalSearchHit struct {
 	SearchHit
 	ProjectName string `json:"project_name"`
 	QualifiedID string `json:"qualified_id"`
 }
 
+// SearchAllResponse contains a page of global search results.
 type SearchAllResponse struct {
 	Body struct {
 		PageMetadata
