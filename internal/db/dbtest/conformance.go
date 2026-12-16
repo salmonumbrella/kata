@@ -855,6 +855,21 @@ var storageScenarios = []scenario{
 		run:     checkConcurrentGuardedOwnerClaim,
 	},
 	{
+		name:    "claim next ready concurrent",
+		methods: []string{"ClaimNextReady", "CreateIssue", "CreateProject"},
+		run:     checkClaimNextReadyConcurrent,
+	},
+	{
+		name:    "claim next ready",
+		methods: []string{"ClaimNextReady", "ClaimOwner", "CreateIssue", "CreateLink", "CreateProject", "PatchIssueMetadata"},
+		run:     checkClaimNextReady,
+	},
+	{
+		name:    "claim next empty",
+		methods: []string{"ClaimNextReady", "CreateIssue", "CreateProject", "MaxEventID", "RemoveProject", "PurgeProject"},
+		run:     checkClaimNextEmpty,
+	},
+	{
 		name:    "timed assignment owner mutations",
 		methods: []string{"ClaimOwner", "CreateIssue", "CreateProject", "EditIssue", "EditIssueAtomic", "UnassignOwner", "UpdateOwner"},
 		run:     checkTimedAssignmentOwnerMutations,

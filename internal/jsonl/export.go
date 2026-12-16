@@ -254,6 +254,16 @@ func schemaVersion(ctx context.Context, d exportQuerier) (string, error) {
 	return version, nil
 }
 
+func omitProjectExportMeta(key string) bool {
+	return db.IsFederationLocalMetaKey(key) ||
+		strings.HasPrefix(key, db.ClaimNextMetadataPrefix) ||
+		strings.HasPrefix(key, db.AttributionUIResetMetadataPrefix) ||
+		strings.HasPrefix(key, db.ProjectStreamResetMetadataPrefix) ||
+		strings.HasPrefix(key, db.RelayResetMetadataPrefix) ||
+		strings.HasPrefix(key, db.RelayResetSupersededMetadataPrefix) ||
+		strings.HasPrefix(key, db.PendingCreationMetadataPrefix)
+}
+
 func exportMeta(ctx context.Context, d exportQuerier, enc *Encoder, opts ExportOptions) error {
 	var selectedProjectUID string
 	if opts.ProjectID != 0 {
@@ -287,7 +297,7 @@ func exportMeta(ctx context.Context, d exportQuerier, enc *Encoder, opts ExportO
 		if err := rows.Scan(&rec.Key, &rec.Value); err != nil {
 			return fmt.Errorf("scan meta: %w", err)
 		}
-		if opts.ProjectID != 0 && (db.IsFederationLocalMetaKey(rec.Key) || strings.HasPrefix(rec.Key, db.AttributionUIResetMetadataPrefix) || strings.HasPrefix(rec.Key, db.ProjectStreamResetMetadataPrefix) || strings.HasPrefix(rec.Key, db.RelayResetMetadataPrefix) || strings.HasPrefix(rec.Key, db.RelayResetSupersededMetadataPrefix) || strings.HasPrefix(rec.Key, db.PendingCreationMetadataPrefix)) {
+		if opts.ProjectID != 0 && omitProjectExportMeta(rec.Key) {
 			continue
 		}
 		if opts.ProjectID != 0 && rec.Key == "project_access_revision" {

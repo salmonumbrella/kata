@@ -261,6 +261,26 @@ type EditIssueParams struct {
 	Actor   string
 }
 
+// ClaimNextReadyParams selects one unowned, priority-ordered issue for a timed assignment.
+type ClaimNextReadyParams struct {
+	ProjectID                   int64
+	Actor                       string
+	TTL                         time.Duration
+	Now                         time.Time
+	Labels, ExcludeLabels       []string
+	DefaultTimezone             string
+	IdempotencyKey, Fingerprint string
+}
+
+// ClaimNextResult carries a fresh assignment or a receipt. An empty ReplayUID
+// on a reused result means the original queue was empty.
+type ClaimNextResult struct {
+	Issue            *Issue
+	Events           []Event
+	Reused, Mismatch bool
+	ReplayUID        string
+}
+
 // ClaimOwnerParams describes one atomic ownership claim. TTL zero preserves
 // the existing permanent-claim behavior. Now zero uses the store clock.
 type ClaimOwnerParams struct {

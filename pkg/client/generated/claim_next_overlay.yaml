@@ -1,0 +1,8 @@
+overlay: 1.0.0
+info:
+  title: Reuse IssueOut for the required nullable claim result and preserve CommentVerification enum names
+  version: 1.0.0
+actions:
+  - target: $.components.schemas.ClaimNextResponseBody.properties.issue
+    update:
+      x-go-type: IssueOut

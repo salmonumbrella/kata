@@ -2426,11 +2426,20 @@ func ownerHandedOffTx(ctx context.Context, tx *sql.Tx, issue db.Issue, p db.Clai
 // are cleared and recorded before the new assignment is written.
 func (d *Store) ClaimOwner(ctx context.Context, p db.ClaimOwnerParams) (db.ClaimResult, error) {
 	return retryWrite1(ctx, d, func() (db.ClaimResult, error) {
-		return d.claimOwner(ctx, p)
+		tx, err := d.BeginTx(ctx, nil)
+		if err != nil {
+			return db.ClaimResult{}, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		result, err := d.claimOwnerTx(ctx, tx, p)
+		if err != nil {
+			return result, err
+		}
+		return result, tx.Commit()
 	})
 }
 
-func (d *Store) claimOwner(ctx context.Context, p db.ClaimOwnerParams) (db.ClaimResult, error) {
+func (d *Store) claimOwnerTx(ctx context.Context, tx *sql.Tx, p db.ClaimOwnerParams) (db.ClaimResult, error) {
 	p.Actor = strings.TrimSpace(p.Actor)
 	if p.TTL < 0 {
 		return db.ClaimResult{}, fmt.Errorf("assignment timeout must not be negative")
@@ -2448,12 +2457,6 @@ func (d *Store) claimOwner(ctx context.Context, p db.ClaimOwnerParams) (db.Claim
 		newExpiry = &expiresOn
 		newExpiryText = expiresOn.Format(sqliteTimeFormat)
 	}
-
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return db.ClaimResult{}, err
-	}
-	defer func() { _ = tx.Rollback() }()
 
 	// Read current state to get previous owner and check for no-op
 	issue, projectName, err := lookupIssueForEvent(ctx, tx, p.IssueID)
@@ -2520,9 +2523,6 @@ func (d *Store) claimOwner(ctx context.Context, p db.ClaimOwnerParams) (db.Claim
 		return db.ClaimResult{Issue: issue, CurrentOwner: issue.Owner}, db.ErrAlreadyAssigned
 	}
 	if issue.Owner != nil && *issue.Owner == p.Actor && p.TTL == 0 && !handedOff {
-		if err := tx.Commit(); err != nil {
-			return db.ClaimResult{}, err
-		}
 		return db.ClaimResult{Issue: issue}, nil
 	}
 	if issue.Owner != nil && *issue.Owner != p.Actor && !p.Force && !handedOff {
@@ -2566,10 +2566,6 @@ func (d *Store) claimOwner(ctx context.Context, p db.ClaimOwnerParams) (db.Claim
 	}
 	issue, _, err = lookupIssueForEvent(ctx, tx, p.IssueID)
 	if err != nil {
-		return db.ClaimResult{}, err
-	}
-
-	if err := tx.Commit(); err != nil {
 		return db.ClaimResult{}, err
 	}
 
@@ -2642,6 +2638,10 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 // archived-project exclusion, so an active issue is not stranded behind hidden
 // archived work.
 func (d *Store) ReadyIssues(ctx context.Context, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
+	return readyIssues(ctx, d, projectID, limit, filter)
+}
+
+func readyIssues(ctx context.Context, d db.ReadyQuery, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()
@@ -2677,6 +2677,27 @@ func (d *Store) ReadyIssues(ctx context.Context, projectID int64, limit int, fil
 		}
 	}
 	return out, rows.Err()
+}
+
+// ClaimNextReady atomically selects and assigns one ready issue.
+func (d *Store) ClaimNextReady(ctx context.Context, p db.ClaimNextReadyParams) (db.ClaimNextResult, error) {
+	release, err := p.Lock(ctx, d)
+	if err != nil {
+		return db.ClaimNextResult{}, err
+	}
+	defer func() { _ = release() }()
+	return retryWrite1(ctx, d, func() (db.ClaimNextResult, error) {
+		tx, err := d.BeginTx(ctx, nil)
+		if err != nil {
+			return db.ClaimNextResult{}, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		result, err := db.ClaimNextReadyTx(ctx, tx, p, readyIssues, d.claimOwnerTx)
+		if err != nil {
+			return db.ClaimNextResult{}, err
+		}
+		return result, tx.Commit()
+	})
 }
 
 func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {

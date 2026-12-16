@@ -10,8 +10,8 @@ import (
 
 // deleteProjectRelayMetadataTx removes every meta row keyed by the project
 // UID: relay reset state, root key transitions, pending creation intent and
-// the attribution stream cursor. Purge, merge, orphan cleanup and UID adoption
-// all retire the UID, so none of these rows may outlive it.
+// the attribution stream cursor, plus claim-next receipts. Purge, merge, orphan
+// cleanup and UID adoption retire the UID, so none of these rows may outlive it.
 func deleteProjectRelayMetadataTx(ctx context.Context, tx *sql.Tx, projectUID string) error {
 	resetKey := db.RelayResetMetadataPrefix + projectUID
 	resetPrefix := resetKey + "."
@@ -20,6 +20,7 @@ func deleteProjectRelayMetadataTx(ctx context.Context, tx *sql.Tx, projectUID st
 	supersededPrefix := db.RelayResetSupersededMetadataPrefix + projectUID + "."
 	identityDependencyPrefix := db.FederationProjectIdentityDependencyPrefix + projectUID + "."
 	ackPrefix := db.FederationAcknowledgedEventPrefix + projectUID + "."
+	claimNextPrefix := db.ClaimNextMetadataPrefix + projectUID + "."
 	prunedCronPrefix := db.CronPrunedEventMetadataPrefix + projectUID + "."
 	_, err := tx.ExecContext(ctx, `DELETE FROM meta
 		WHERE key = $1
@@ -31,8 +32,9 @@ func deleteProjectRelayMetadataTx(ctx context.Context, tx *sql.Tx, projectUID st
 		   OR left(key, length($6)) = $6
 		   OR left(key, length($8)) = $8
 		   OR left(key, length($9)) = $9
-		   OR left(key, length($10)) = $10`,
-		resetKey, db.AttributionUIResetMetadataPrefix+projectUID, resetPrefix, transitionPrefix, pendingPrefix, supersededPrefix, db.ProjectStreamResetMetadataPrefix+projectUID, identityDependencyPrefix, ackPrefix, prunedCronPrefix)
+		   OR left(key, length($10)) = $10
+		   OR left(key, length($11)) = $11`,
+		resetKey, db.AttributionUIResetMetadataPrefix+projectUID, resetPrefix, transitionPrefix, pendingPrefix, supersededPrefix, db.ProjectStreamResetMetadataPrefix+projectUID, identityDependencyPrefix, ackPrefix, prunedCronPrefix, claimNextPrefix)
 	if err != nil {
 		return mapSQLError(err, nil)
 	}

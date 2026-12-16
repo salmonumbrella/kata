@@ -14,8 +14,8 @@ type contextExecer interface {
 
 // deleteProjectRelayMetadata removes every meta row keyed by the project UID:
 // relay reset state, root key transitions, pending creation intent and the
-// attribution stream cursor. Purge, merge, orphan cleanup and UID adoption
-// all retire the UID, so none of these rows may outlive it.
+// attribution stream cursor, plus claim-next receipts. Purge, merge, orphan
+// cleanup and UID adoption retire the UID, so none of these rows may outlive it.
 func deleteProjectRelayMetadata(ctx context.Context, execer contextExecer, projectUID string) error {
 	resetKey := db.RelayResetMetadataPrefix + projectUID
 	resetPrefix := resetKey + "."
@@ -24,6 +24,7 @@ func deleteProjectRelayMetadata(ctx context.Context, execer contextExecer, proje
 	supersededPrefix := db.RelayResetSupersededMetadataPrefix + projectUID + "."
 	identityDependencyPrefix := db.FederationProjectIdentityDependencyPrefix + projectUID + "."
 	ackPrefix := db.FederationAcknowledgedEventPrefix + projectUID + "."
+	claimNextPrefix := db.ClaimNextMetadataPrefix + projectUID + "."
 	prunedCronPrefix := db.CronPrunedEventMetadataPrefix + projectUID + "."
 	_, err := execer.ExecContext(ctx, `DELETE FROM meta
 		WHERE key = ?
@@ -35,11 +36,12 @@ func deleteProjectRelayMetadata(ctx context.Context, execer contextExecer, proje
 		   OR substr(key, 1, length(?)) = ?
 		   OR substr(key, 1, length(?)) = ?
 		   OR substr(key, 1, length(?)) = ?
+		   OR substr(key, 1, length(?)) = ?
 		   OR substr(key, 1, length(?)) = ?`,
 		resetKey, db.AttributionUIResetMetadataPrefix+projectUID, db.ProjectStreamResetMetadataPrefix+projectUID,
 		resetPrefix, resetPrefix, transitionPrefix, transitionPrefix, pendingPrefix, pendingPrefix,
 		supersededPrefix, supersededPrefix, identityDependencyPrefix, identityDependencyPrefix, ackPrefix, ackPrefix,
-		prunedCronPrefix, prunedCronPrefix)
+		prunedCronPrefix, prunedCronPrefix, claimNextPrefix, claimNextPrefix)
 	if err != nil {
 		return err
 	}

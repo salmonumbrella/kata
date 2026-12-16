@@ -312,6 +312,9 @@ func TestIssueScopedTokenCannotUseLeaseRoutesOutsideSubtree(t *testing.T) {
 	resp, body = envDoRaw(t, env, http.MethodPost, basePath+"/actions/force_release",
 		map[string]any{"actor": "worker-a"}, headers)
 	assertAPIError(t, resp.StatusCode, body, http.StatusForbidden, "scoped_operation_forbidden")
+	resp, body = envDoRaw(t, env, http.MethodPost, "/api/v1/projects/"+strconv.FormatInt(project.ID, 10)+"/actions/claim-next",
+		map[string]any{"actor": "worker-a", "ttl_seconds": 60}, headers)
+	assertAPIError(t, resp.StatusCode, body, http.StatusForbidden, "scoped_operation_forbidden")
 }
 
 func TestIssueScopedTokenCannotRemoveParentLink(t *testing.T) {

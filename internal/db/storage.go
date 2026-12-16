@@ -250,6 +250,7 @@ type Storage interface {
 	// projects; ErrNotFound if the project does not exist. With
 	// RetireHubBinding it also accepts a hub project and removes its binding.
 	PurgeProject(ctx context.Context, p PurgeProjectParams) (ProjectPurgeLog, error)
+	ClaimNextReady(ctx context.Context, p ClaimNextReadyParams) (ClaimNextResult, error)
 	ClaimOwner(ctx context.Context, p ClaimOwnerParams) (ClaimResult, error)
 	ExpireAssignments(ctx context.Context, p ExpireAssignmentsParams) ([]Event, error)
 	UpdateOwner(ctx context.Context, issueID int64, newOwner *string, actor string) (Issue, *Event, bool, error)

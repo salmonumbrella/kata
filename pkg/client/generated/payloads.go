@@ -44,6 +44,8 @@ type RenameProjectBody = RenameProjectRequestBody
 
 type SetProjectAccessBody = SetProjectAccessRequestBody
 
+type ClaimNextIssueBody = ClaimNextRequestBody
+
 type PurgeProjectBody = ProjectPurgeRequestBody
 
 type RewriteAuthorIdentityBody = RewriteAuthorIdentityRequestBody

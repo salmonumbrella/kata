@@ -14,3 +14,9 @@ func requiredNullableObjectSchema[T any](registry huma.Registry) *huma.Schema {
 	schema.Extensions = map[string]any{"x-omitempty": false}
 	return schema
 }
+
+// TransformSchema keeps an empty queue distinguishable from a missing response field.
+func (ClaimNextResponseBody) TransformSchema(registry huma.Registry, schema *huma.Schema) *huma.Schema {
+	schema.Properties["issue"] = requiredNullableObjectSchema[IssueOut](registry)
+	return schema
+}

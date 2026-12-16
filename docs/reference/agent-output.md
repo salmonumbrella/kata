@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-05
+last_edited: 2026-12-15
 ---
 
 # Agent output format
@@ -276,6 +276,15 @@ An empty ready set is still a successful single record:
 
 ```text
 OK next found=false
+```
+
+With `kata next --claim --ttl 2h --agent`, the same record includes
+`until` for a timed assignment. A replay appends `reused=true`, even when
+the original result was empty. A closed issue also includes `status=closed`.
+
+```text
+OK next issue=abc4 priority=1 owner=agent-a title="Fix callback race" until=2030-01-02T12:00:00Z
+OK next found=false reused=true
 ```
 
 When you pass `--full`, the success header identifies the selected ref and is

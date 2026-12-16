@@ -138,6 +138,10 @@ type SetProjectAccessPath struct {
 	ProjectID int64 `json:"project_id"`
 }
 
+type ClaimNextIssuePath struct {
+	ProjectID int64 `json:"project_id"`
+}
+
 type PurgeProjectPath struct {
 	ProjectID int64 `json:"project_id"`
 }

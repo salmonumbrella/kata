@@ -4,8 +4,12 @@ import (
 	"encoding/json/jsontext"
 	"fmt"
 	"io"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+	kataclient "go.kenn.io/kata/pkg/client"
+	"go.kenn.io/kata/pkg/client/generated"
 )
 
 func newNextCmd() *cobra.Command {
@@ -16,21 +20,46 @@ func newNextCmd() *cobra.Command {
 		labels   []string
 		noLabels []string
 		full     bool
+		claim    bool
+		ttl      time.Duration
+		key      string
 	)
 	cmd := &cobra.Command{
 		Use:   "next",
-		Short: "show the highest-priority ready issue",
+		Short: "show or claim the highest-priority ready issue",
 		Long: `Print the single highest-priority issue from kata ready, with the same
 filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
---json returns a null issue. Claim the selected issue next.`,
+--json returns a null issue. Use --claim with --ttl to atomically take one
+unowned issue in a non-federated project with unrestricted access.
+A retry with the same key returns the current issue or original empty result.`,
 		Example: `  kata next --unowned --agent
-  kata next --label bug --full --json`,
+  kata next --label bug --full --json
+  kata next --claim --ttl 2h --label queue --idempotency-key run-1 --json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := readyOptions{
 				Limit: 1, PriorityFirst: true,
 				All: all, Unowned: unowned, Owner: owner,
 				Labels: labels, NoLabels: noLabels,
+			}
+			if claim {
+				if all || full || cmd.Flags().Changed("owner") {
+					return externalCLIValidation("--claim cannot be combined with --all, --owner or --full")
+				}
+				seconds, err := assignmentTTLSeconds(cmd, ttl)
+				if err != nil {
+					return externalCLIValidation(err.Error())
+				}
+				if seconds == nil {
+					return externalCLIValidation("--claim requires --ttl")
+				}
+				if cmd.Flags().Changed("idempotency-key") && strings.TrimSpace(key) == "" {
+					return externalCLIValidation("--idempotency-key must not be blank")
+				}
+				return runNextClaim(cmd, options, *seconds, strings.TrimSpace(key))
+			}
+			if cmd.Flags().Changed("ttl") || cmd.Flags().Changed("idempotency-key") {
+				return externalCLIValidation("--ttl and --idempotency-key require --claim")
 			}
 			result, err := options.fetch(cmd)
 			if err != nil {
@@ -40,18 +69,12 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 			selected, found := selectNextReadyIssue(result.Issues)
 			mode := currentOutputMode()
 			if !found {
-				switch mode {
-				case outputJSON:
+				if mode == outputJSON {
 					return emitJSON(cmd.OutOrStdout(), struct {
 						Issue jsontext.Value `json:"issue"`
 					}{Issue: jsontext.Value("null")})
-				case outputAgent:
-					_, err := fmt.Fprintln(cmd.OutOrStdout(), "OK next found=false")
-					return err
-				default:
-					_, err := fmt.Fprintln(cmd.OutOrStdout(), "No ready issues.")
-					return err
 				}
+				return printNextEmpty(cmd, false)
 			}
 
 			issueRef := selected.ShortID
@@ -61,23 +84,14 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 			if full {
 				return runShow(cmd, issueRef, "next", showRunOptions{})
 			}
-			switch mode {
-			case outputJSON:
+			if mode == outputJSON {
 				return emitJSON(cmd.OutOrStdout(), struct {
 					Issue jsontext.Value `json:"issue"`
 				}{Issue: selected.Raw})
-			case outputAgent:
-				return writeNextAgent(cmd.OutOrStdout(), issueRef, selected)
-			default:
-				owner := "-"
-				if selected.Owner != nil {
-					owner = *selected.Owner
-				}
-				return newRowRenderer(cmd.OutOrStdout()).renderRows(cmd.OutOrStdout(), []issueRow{{
-					ID: issueRef, Title: selected.Title, Owner: owner,
-					Priority: selected.Priority, Status: "open",
-				}})
 			}
+			return printNextRow(cmd, issueRow{
+				ID: issueRef, Title: selected.Title, Priority: selected.Priority, Status: "open",
+			}, selected.Owner, nil, false)
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "select a ready issue across all non-archived projects")
@@ -86,23 +100,116 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
 	cmd.Flags().BoolVar(&full, "full", false, "show full issue details")
+	cmd.Flags().BoolVar(&claim, "claim", false, "atomically claim one unowned ready issue in this project (requires --ttl)")
+	cmd.Flags().Var(durationFlag{d: &ttl}, "ttl", "expire the assignment after 1m through 24h (only with --claim)")
+	cmd.Flags().StringVar(&key, "idempotency-key", "", "reuse the result of a previous claim with this key (only with --claim)")
 	return cmd
 }
 
-func writeNextAgent(w io.Writer, issueRef string, issue readyIssueForCLI) error {
-	if _, err := fmt.Fprintf(w, "OK next issue=%s", agentValue(issueRef)); err != nil {
+func runNextClaim(cmd *cobra.Command, options readyOptions, ttlSeconds int64, key string) error {
+	ctx, baseURL, err := ensureDaemonContext(cmd.Context())
+	if err != nil {
 		return err
 	}
-	if issue.Priority != nil {
-		if _, err := fmt.Fprintf(w, " priority=%d", *issue.Priority); err != nil {
-			return err
+	client, err := httpClientFor(ctx, baseURL)
+	if err != nil {
+		return err
+	}
+	if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionNextClaim, "next --claim"); err != nil {
+		return err
+	}
+	start, err := resolveStartPath(flags.Workspace)
+	if err != nil {
+		return err
+	}
+	projectID, err := resolveProjectID(ctx, baseURL, start)
+	if err != nil {
+		return err
+	}
+	actor, _ := resolveActor(ctx, flags.As, nil)
+	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
+	if err != nil {
+		return err
+	}
+	request := &generated.ClaimNextIssueRequestOptions{
+		PathParams: &generated.ClaimNextIssuePath{ProjectID: projectID},
+		Body:       &generated.ClaimNextIssueBody{Actor: &actor, TTLSeconds: ttlSeconds, Labels: options.Labels, ExcludeLabels: options.NoLabels},
+	}
+	if key != "" {
+		request.Header = &generated.ClaimNextIssueHeaders{IdempotencyKey: &key}
+	}
+	response, callErr := apiClient.ClaimNextIssueWithResponse(ctx, request)
+	if response == nil {
+		return externalCLITransportError(response, callErr)
+	}
+	if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+		return err
+	}
+	if currentOutputMode() == outputJSON {
+		return emitJSON(cmd.OutOrStdout(), jsontext.Value(response.Body))
+	}
+	result := response.JSON200
+	if result == nil {
+		return fmt.Errorf("missing claim-next response")
+	}
+	issue := result.Issue
+	if issue == nil {
+		return printNextEmpty(cmd, result.Reused)
+	}
+	var expiry *string
+	if issue.AssignmentExpiresOn != nil {
+		expiry = new(issue.AssignmentExpiresOn.UTC().Format(time.RFC3339Nano))
+	}
+	return printNextRow(cmd, issueRow{ID: issue.ShortID, Title: issue.Title, Priority: issue.Priority, Status: issue.Status}, issue.Owner, expiry, result.Reused)
+}
+
+func printNextEmpty(cmd *cobra.Command, reused bool) error {
+	message := "No ready issues."
+	if currentOutputMode() == outputAgent {
+		message = "OK next found=false"
+		if reused {
+			message += " reused=true"
 		}
 	}
-	if issue.Owner != nil && *issue.Owner != "" {
-		if _, err := fmt.Fprintf(w, " owner=%s", agentValue(*issue.Owner)); err != nil {
-			return err
-		}
+	_, err := fmt.Fprintln(cmd.OutOrStdout(), message)
+	return err
+}
+
+func printNextRow(cmd *cobra.Command, row issueRow, owner, expiry *string, reused bool) error {
+	if owner != nil {
+		row.Owner = *owner
 	}
-	_, err := fmt.Fprintf(w, " title=%s\n", agentValue(issue.Title))
+	w := cmd.OutOrStdout()
+	if currentOutputMode() == outputAgent {
+		return writeNextAgent(w, row, expiry, reused)
+	}
+	if row.Owner == "" {
+		row.Owner = "-"
+	} else {
+		row.Owner += assignmentExpirySuffix(expiry)
+	}
+	return newRowRenderer(w).renderRows(w, []issueRow{row})
+}
+
+func writeNextAgent(w io.Writer, row issueRow, expiry *string, reused bool) error {
+	var line strings.Builder
+	fmt.Fprintf(&line, "OK next issue=%s", agentValue(row.ID))
+	if row.Priority != nil {
+		fmt.Fprintf(&line, " priority=%d", *row.Priority)
+	}
+	if row.Owner != "" {
+		fmt.Fprintf(&line, " owner=%s", agentValue(row.Owner))
+	}
+	fmt.Fprintf(&line, " title=%s", agentValue(row.Title))
+	if expiry != nil {
+		fmt.Fprintf(&line, " until=%s", agentValue(*expiry))
+	}
+	if reused {
+		line.WriteString(" reused=true")
+	}
+	if row.Status != "open" {
+		fmt.Fprintf(&line, " status=%s", agentValue(row.Status))
+	}
+	_, err := fmt.Fprintln(w, line.String())
 	return err
 }

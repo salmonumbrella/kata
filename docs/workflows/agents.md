@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-11
+last_edited: 2026-12-15
 ---
 
 # Agent workflows
@@ -1010,19 +1010,24 @@ kata edit abc4 --blocks d4ex --agent
 
 ## Claim work
 
-In multi-agent environments, pick one unowned ready issue and claim it:
+To take one unowned ready issue in the current project, give each run a
+unique key and keep that key for retries.
 
 ```sh
-kata next --unowned --agent
-kata claim abc4 --if-unowned --ttl 30m --agent
+kata next --claim --ttl 30m --idempotency-key "$run_uid" --agent
 ```
 
-`next` applies the shared priority rules and returns at most one candidate.
-`--if-unowned` fails if anyone has a live assignment, including the same actor,
-which lets workers sharing an identity compete for unassigned work. On a
-conflict, run `next` again. A timed assignment becomes eligible for `next` again
-when it expires; repeat the claim with `--ttl` and without `--if-unowned` before expiry to renew
-it.
+Kata checks readiness and assigns the highest-priority candidate in one
+transaction. Concurrent workers can take different issues even if they share
+an identity. Stop on `found=false`. Retrying an empty run stays empty. A retry
+that returns an issue shows its current state, so check the owner, status and
+expiry before starting. To renew your assignment before it expires, use
+`kata claim abc4 --ttl 30m`.
+
+[Claiming the next issue](../reference/cli.md#claim-the-next-ready-issue)
+requires unrestricted project access and a non-federated project. When you
+already know the issue to take, `kata claim abc4 --if-unowned --ttl 30m`
+refuses any live assignment, including one held by the same actor.
 
 On a local Kata without a token, a task you hand over by setting Owner on its
 page can be claimed by any agent under any name, `--if-unowned` included, unless

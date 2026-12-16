@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-10
+last_edited: 2026-12-15
 ---
 
 # HTTP API schema
@@ -862,6 +862,26 @@ check the API version first; against older daemons, they fall back to fetching
 the full queue and selecting on the client.
 
 ## Temporary assignments
+
+Since API `0.136.0`, `POST /api/v1/projects/{project_id}/actions/claim-next`
+selects and assigns the first unowned ready issue in priority order within
+one transaction. Supply `ttl_seconds` (60 through 86400), an `actor` when the
+daemon does not supply one, and optional `labels` and `exclude_labels` arrays.
+The response contains `issue` and `reused`. An empty queue returns HTTP 200
+with `{"issue":null,"reused":false}` and emits no event.
+
+An optional `Idempotency-Key` header reserves the result for the project's
+lifetime. Each key stores one compact metadata receipt with a hashed key,
+request fingerprint and issue UID or empty value. Retrying returns
+`reused: true` and the current issue or the original empty result, without
+renewing the assignment. A moved or deleted issue returns 404
+`issue_not_found`. Changing the actor, host subject, duration or label sets
+returns 409 `idempotency_mismatch`.
+
+Federated projects and callers with restricted project visibility receive
+409 `claim_next_unsupported`. Issue-scoped credentials receive 403
+`scoped_operation_forbidden`. The CLI requires a compatible daemon for this
+operation and never falls back to a separate read and claim.
 
 `POST /api/v1/projects/{project_id}/issues/{ref}/actions/claim` accepts an
 optional `ttl_seconds` integer from 60 through 86400. If you omit it on an

@@ -889,9 +889,10 @@ func registerPriority(humaAPI huma.API, cfg ServerConfig) {
 	registerPriorityHandlers(humaAPI, cfg)
 }
 
-// registerReady registers GET /projects/{id}/ready.
+// registerReady registers the ready queries and the project claim action.
 func registerReady(humaAPI huma.API, cfg ServerConfig) {
 	registerReadyHandlers(humaAPI, cfg)
+	registerClaimNext(humaAPI, cfg)
 }
 
 // registerSearch registers GET /projects/{id}/search.

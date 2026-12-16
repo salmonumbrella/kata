@@ -1349,6 +1349,30 @@ type ClaimResponseBody struct {
 	PreviousOwner *string    `json:"previous_owner,omitempty"`
 }
 
+// ClaimNextRequest selects and assigns at most one ready issue in a project.
+type ClaimNextRequest struct {
+	ProjectID      int64  `path:"project_id" required:"true"`
+	IdempotencyKey string `header:"Idempotency-Key"`
+	Body           ClaimNextRequestBody
+}
+
+// ClaimNextRequestBody always requires a bounded assignment.
+type ClaimNextRequestBody struct {
+	Actor         string   `json:"actor,omitempty"`
+	TTLSeconds    int64    `json:"ttl_seconds" minimum:"60" maximum:"86400"`
+	Labels        []string `json:"labels,omitempty"`
+	ExcludeLabels []string `json:"exclude_labels,omitempty"`
+}
+
+// ClaimNextResponse is the result of a project-scoped claim-next request.
+type ClaimNextResponse struct{ Body ClaimNextResponseBody }
+
+// ClaimNextResponseBody includes an explicit null issue for an empty queue.
+type ClaimNextResponseBody struct {
+	Issue  *IssueOut `json:"issue"`
+	Reused bool      `json:"reused"`
+}
+
 // ReadyRequest is GET /api/v1/projects/{id}/ready.
 type ReadyRequest struct {
 	ProjectID     int64    `path:"project_id" required:"true"`

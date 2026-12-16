@@ -247,6 +247,10 @@ type SetProjectAccessResponse = ProjectAccessResponseBody
 
 type SetProjectAccessErrorResponse = ErrorEnvelope
 
+type ClaimNextIssueResponse = ClaimNextResponseBody
+
+type ClaimNextIssueErrorResponse = ErrorEnvelope
+
 type PurgeProjectResponse = ProjectPurgeResponseBody
 
 type PurgeProjectErrorResponse = ErrorEnvelope
@@ -1270,6 +1274,14 @@ type SetProjectAccessResp struct {
 	StatusCode   int
 	JSON200      *SetProjectAccessResponse
 	JSONDefault  *SetProjectAccessErrorResponse
+}
+
+type ClaimNextIssueResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ClaimNextIssueResponse
+	JSONDefault  *ClaimNextIssueErrorResponse
 }
 
 type PurgeProjectResp struct {

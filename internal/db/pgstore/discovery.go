@@ -74,6 +74,10 @@ func (s *Store) ReadyIssues(
 	limit int,
 	filter db.ReadyIssuesFilter,
 ) ([]db.Issue, error) {
+	return readyIssues(ctx, s, projectID, limit, filter)
+}
+
+func readyIssues(ctx context.Context, s db.ReadyQuery, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()
@@ -99,6 +103,22 @@ func (s *Store) ReadyIssues(
 		}
 		return &issue, nil
 	})
+}
+
+// ClaimNextReady atomically selects and assigns one ready issue.
+func (s *Store) ClaimNextReady(ctx context.Context, p db.ClaimNextReadyParams) (db.ClaimNextResult, error) {
+	release, err := p.Lock(ctx, s)
+	if err != nil {
+		return db.ClaimNextResult{}, err
+	}
+	defer func() { _ = release() }()
+	var result db.ClaimNextResult
+	err = s.withSerializableTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		result, err = db.ClaimNextReadyTx(ctx, tx, p, readyIssues, s.claimOwnerTx)
+		return err
+	})
+	return result, err
 }
 
 func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {
@@ -271,7 +291,7 @@ func (s *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) 
 
 // Schedules are evaluated in Go. Grow the SQL prefix when parked rows fill
 // a batch, while keeping ordinary limited reads bounded on the wire.
-func readReadyBatches[T any](ctx context.Context, s *Store, query string, args []any, limit int, scan func(*sql.Rows) (*T, error)) ([]T, error) {
+func readReadyBatches[T any](ctx context.Context, s db.ReadyQuery, query string, args []any, limit int, scan func(*sql.Rows) (*T, error)) ([]T, error) {
 	for batch := limit; ; batch *= 2 {
 		bounded := query
 		if batch > 0 {

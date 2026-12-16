@@ -287,3 +287,57 @@ func TestNext_HasNoLimitFlag(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown flag: --limit")
 }
+
+func TestNextClaim(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	claim := func(mode, key string) string {
+		t.Helper()
+		args := []string{"--as", "worker", "next", "--claim", "--ttl", "2h", "--unowned",
+			"--label", "queue", "--no-label", "hold", "--idempotency-key", key}
+		if mode != "" {
+			args = append(args, mode)
+		}
+		return runCLI(t, env, dir, args...)
+	}
+	assert.Equal(t, "OK next found=false", claim("--agent", "empty"))
+	ref := createNextTestIssue(t, env, pid, "queued", nil)
+	runCLI(t, env, dir, "label", "add", ref, "queue")
+	assert.Equal(t, "OK next found=false reused=true", claim("--agent", "empty"))
+	var got struct {
+		Issue *struct {
+			ShortID string `json:"short_id"`
+			Owner   string `json:"owner"`
+			Expiry  string `json:"assignment_expires_on"`
+		} `json:"issue"`
+		Reused bool `json:"reused"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(claim("--json", "run")), &got))
+	require.NotNil(t, got.Issue)
+	assert.False(t, got.Reused)
+	assert.Equal(t, ref, got.Issue.ShortID)
+	assert.Equal(t, "worker", got.Issue.Owner)
+	require.NotEmpty(t, got.Issue.Expiry)
+	line := claim("--agent", "run")
+	assert.Contains(t, line, "OK next issue="+ref+" owner=worker")
+	assert.Contains(t, line, "until="+got.Issue.Expiry)
+	assert.Contains(t, line, "reused=true")
+	assert.Contains(t, claim("", "run"), " until "+got.Issue.Expiry)
+	runCLI(t, env, dir, "close", ref, "--wontfix", "--message", "The work was cancelled after the underlying requirement was removed.")
+	assert.Contains(t, claim("--agent", "run"), "status=closed")
+	assert.Contains(t, claim("", "run"), "✓")
+	assert.Equal(t, "No ready issues.", claim("", "fresh"))
+	assert.Equal(t, "OK next found=false", runCLI(t, env, dir, "next", "--claim", "--ttl", "1h", "--agent"))
+}
+
+func TestNextClaimValidation(t *testing.T) {
+	env, dir, _ := setupCLIWorkspace(t)
+	for _, args := range [][]string{
+		{"--claim"}, {"--claim", "--ttl", "59s"}, {"--ttl", "1h"}, {"--idempotency-key", "run"},
+		{"--claim", "--ttl", "1h", "--idempotency-key", " "}, {"--claim", "--ttl", "1h", "--all"},
+		{"--claim", "--ttl", "1h", "--owner", "worker"}, {"--claim", "--ttl", "1h", "--full"},
+	} {
+		_, err := runCLICapture(t, env, dir, append([]string{"next"}, args...)...)
+		require.Error(t, err, "%v", args)
+		assert.NotContains(t, err.Error(), "unknown flag")
+	}
+}

@@ -15,6 +15,10 @@ type LeaveFederationReplicaHeaders struct {
 	XKataConfirm *string `json:"X-Kata-Confirm,omitempty"`
 }
 
+type ClaimNextIssueHeaders struct {
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
+
 type PurgeProjectHeaders struct {
 	XKataConfirm *string `json:"X-Kata-Confirm,omitempty"`
 }

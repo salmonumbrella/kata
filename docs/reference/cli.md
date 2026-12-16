@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-14
+last_edited: 2026-12-15
 ---
 
 # CLI reference
@@ -1789,6 +1789,7 @@ kata ready --all
 kata next [--unowned] [--owner NAME]
 kata next [--label LABEL] [--no-label LABEL]
 kata next [--all] [--full]
+kata next --claim --ttl 2h [--label LABEL] [--no-label LABEL] [--idempotency-key KEY]
 ```
 
 `kata ready` returns open issues with no open blocking predecessor. It also
@@ -1827,6 +1828,25 @@ prints one `OK next ...` record or `OK next found=false`, and JSON returns
 `example-project#abc4` reference. To display the selected issue with the same
 detail and sections as `kata show`, pass `--full`. An empty `next --full` result
 uses the same successful empty output as compact mode.
+
+### Claim the next ready issue
+
+Use `kata next --claim --ttl 2h` to select and assign the highest-priority
+unowned ready issue in one transaction. The duration must be a whole number
+of seconds from 1m through 24h. You can pass `--label`, `--no-label` and
+`--unowned` (implied). Omit `--all`, `--owner` and `--full`. Only claim mode
+accepts `--ttl` and `--idempotency-key`.
+
+JSON includes `issue` with the owner and `assignment_expires_on`, or `null` on
+an empty queue, and a boolean `reused`. Supply a unique nonblank key for each
+run. A retry with that key returns the same issue's current state or the
+original empty result. It never extends the assignment or selects another
+issue. Check ownership and expiry before resuming work.
+
+This requires daemon API `0.136.0`, a non-federated project and unrestricted
+project access. Issue-scoped tokens cannot use it. The CLI stops if it cannot
+claim atomically. See [temporary assignments](http-api.md#temporary-assignments)
+for retry errors and retention.
 
 ## External sync
 

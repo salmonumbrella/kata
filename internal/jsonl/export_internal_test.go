@@ -349,3 +349,37 @@ func TestCronAccessBackupRejectsUninterpretablePolicyRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestClaimNextReceiptExport(t *testing.T) {
+	ctx := t.Context()
+	source, err := sqlitestore.Open(ctx, filepath.Join(t.TempDir(), "source.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = source.Close() })
+	project, err := source.CreateProject(ctx, "queue")
+	require.NoError(t, err)
+	p := db.ClaimNextReadyParams{ProjectID: project.ID, Actor: "worker", TTL: time.Hour, IdempotencyKey: "run", Fingerprint: "same"}
+	_, err = source.ClaimNextReady(ctx, p)
+	require.NoError(t, err)
+	key := db.ClaimNextReceiptKey(project.UID, p.IdempotencyKey)
+	for _, id := range []int64{0, project.ID} {
+		var full, cutover bytes.Buffer
+		opts := ExportOptions{ProjectID: id}
+		require.NoError(t, Export(ctx, source, &full, opts))
+		require.NoError(t, exportForCutover(ctx, source, &cutover, opts))
+		for _, out := range []*bytes.Buffer{&full, &cutover} {
+			require.Equal(t, id == 0, strings.Contains(out.String(), key))
+		}
+		if id == 0 {
+			target, err := sqlitestore.Open(ctx, filepath.Join(t.TempDir(), "target.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = target.Close() })
+			require.NoError(t, Import(ctx, &full, target))
+			restored, err := target.ProjectByName(ctx, project.Name)
+			require.NoError(t, err)
+			p.ProjectID = restored.ID
+			replay, err := target.ClaimNextReady(ctx, p)
+			require.NoError(t, err)
+			require.True(t, replay.Reused)
+		}
+	}
+}
