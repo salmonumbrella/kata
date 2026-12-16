@@ -33,6 +33,9 @@ import type {
   ClaimActionBody,
   ClaimActionResponseBody,
   ClaimIssuePathParameters,
+  ClaimNextIssuePathParameters,
+  ClaimNextRequestBody,
+  ClaimNextResponseBody,
   ClaimRequestBody,
   ClaimResponseBody,
   ClaimStatusBody,
@@ -2804,6 +2807,50 @@ export const setProjectAccess = async (
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(setProjectAccessRequestBody),
+  })
+}
+
+export type claimNextIssueResponse200 = {
+  data: ClaimNextResponseBody
+  status: 200
+}
+
+export type claimNextIssueResponseDefault = {
+  data: ErrorEnvelope
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type claimNextIssueResponseSuccess = claimNextIssueResponse200 & {
+  headers: Headers
+}
+export type claimNextIssueResponseError = claimNextIssueResponseDefault & {
+  headers: Headers
+}
+
+export type claimNextIssueResponse = claimNextIssueResponseSuccess | claimNextIssueResponseError
+
+export const getClaimNextIssueUrl = ({ projectId }: ClaimNextIssuePathParameters) => {
+  return `/api/v1/projects/${encodeURIComponent(String(projectId))}/actions/claim-next`
+}
+
+export const claimNextIssue = async (
+  { projectId }: ClaimNextIssuePathParameters,
+  claimNextRequestBody: ClaimNextRequestBody,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<claimNextIssueResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {}
+    if (h instanceof Headers) return Object.fromEntries(h.entries())
+    if (Array.isArray(h)) return Object.fromEntries(h)
+    return h
+  }
+  return orvalFetch<claimNextIssueResponse>(getClaimNextIssueUrl({ projectId }), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(claimNextRequestBody),
   })
 }
 
