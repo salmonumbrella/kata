@@ -3,6 +3,9 @@ package main
 import (
 	"encoding/json"
 	"encoding/json/jsontext"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -328,6 +331,40 @@ func TestNextClaim(t *testing.T) {
 	assert.Contains(t, claim("", "run"), "✓")
 	assert.Equal(t, "No ready issues.", claim("", "fresh"))
 	assert.Equal(t, "OK next found=false", runCLI(t, env, dir, "next", "--claim", "--ttl", "1h", "--agent"))
+}
+
+func TestNextClaimRejectsMalformedSuccess(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"empty-object", `{}`, "incomplete claim-next response"},
+		{"missing-issue", `{"reused":false}`, "incomplete claim-next response"},
+		{"missing-reused", `{"issue":null}`, "incomplete claim-next response"},
+		{"null-reused", `{"issue":null,"reused":null}`, "incomplete claim-next response"},
+		{"wrong-reused", `{"issue":null,"reused":"false"}`, "reused"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/health":
+					_, _ = fmt.Fprintf(w, `{"api_schema_version":%q}`, apiVersionNextClaim)
+				case "/api/v1/projects/resolve":
+					_, _ = fmt.Fprint(w, `{"project":{"id":1,"name":"example-project"}}`)
+				case "/api/v1/projects/1/actions/claim-next":
+					_, _ = fmt.Fprint(w, tc.body)
+				default:
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			for _, mode := range [][]string{nil, {"--agent"}, {"--json"}} {
+				args := []string{"--project", "example-project", "--as", "worker", "next", "--claim", "--ttl", "1h"}
+				out, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL), append(args, mode...)...)
+				assert.ErrorContains(t, err, tc.want, "mode %v", mode)
+				assert.Empty(t, out, "mode %v", mode)
+			}
+		})
+	}
 }
 
 func TestNextClaimValidation(t *testing.T) {

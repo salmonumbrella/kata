@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"strings"
@@ -155,12 +156,20 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttlSeconds int64, ke
 	if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
 		return err
 	}
-	if currentOutputMode() == outputJSON {
-		return emitJSON(cmd.OutOrStdout(), jsontext.Value(response.Body))
+	// The generated client treats missing fields like an explicit empty result.
+	var fields struct {
+		Issue  jsontext.Value `json:"issue"`
+		Reused *bool          `json:"reused"`
+	}
+	if err := json.Unmarshal(response.Body, &fields); err != nil {
+		return fmt.Errorf("decode claim-next response: %w", err)
 	}
 	result := response.JSON200
-	if result == nil {
-		return fmt.Errorf("missing claim-next response")
+	if result == nil || len(fields.Issue) == 0 || fields.Reused == nil {
+		return fmt.Errorf("incomplete claim-next response")
+	}
+	if currentOutputMode() == outputJSON {
+		return emitJSON(cmd.OutOrStdout(), jsontext.Value(response.Body))
 	}
 	issue := result.Issue
 	if issue == nil {
