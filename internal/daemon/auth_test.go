@@ -163,6 +163,7 @@ func TestAuthMiddleware_IssueScopedTokenUsesExplicitRouteAllowlist(t *testing.T)
 		{name: "fleet cron jobs", method: http.MethodGet, path: "/api/v1/cron/jobs", want: http.StatusForbidden},
 		{name: "fleet cron runs", method: http.MethodGet, path: "/api/v1/cron/runs", want: http.StatusForbidden},
 		{name: "force release", method: http.MethodPost, path: "/api/v1/projects/1/issues/abc4/lease/actions/force_release", want: http.StatusForbidden},
+		{name: "claim next", method: http.MethodPost, path: "/api/v1/projects/1/actions/claim-next", want: http.StatusForbidden},
 		{name: "delete issue", method: http.MethodPost, path: "/api/v1/projects/1/issues/abc4/actions/delete", want: http.StatusForbidden},
 		{name: "unknown route", method: http.MethodGet, path: "/api/v1/future-surface", want: http.StatusForbidden},
 	} {

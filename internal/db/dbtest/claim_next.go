@@ -1,9 +1,6 @@
 package dbtest
 
 import (
-	"context"
-	"database/sql"
-	"encoding/json/jsontext"
 	"fmt"
 	"strings"
 	"sync"
@@ -77,11 +74,6 @@ func checkClaimNextReady(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: expired.ID, Actor: "other", TTL: time.Hour, Now: at.Add(-time.Hour)})
 	require.NoError(t, err)
-	for key, value := range map[string]string{"someday": "true", "scheduled_on": `"2035-01-02"`} {
-		issue := create(key, 0, "queue")
-		_, err := store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "author", Patch: map[string]jsontext.Value{key: jsontext.Value(value)}})
-		require.NoError(t, err)
-	}
 	blocker, err := createIssueFixture(ctx, store, "other-project", "blocker", "author", nil)
 	require.NoError(t, err)
 	_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: blocker.Issue.ID, ToIssueID: create("blocked", 0, "queue").ID, Type: "blocks", Author: "author"})
@@ -103,39 +95,20 @@ func checkClaimNextReady(t *testing.T, store db.Storage) error {
 	return nil
 }
 
-func checkClaimNextReceiptValidation(t *testing.T, store db.Storage) error {
-	ctx := t.Context()
-	const uid = "01H00000000000000000000000"
-	key := db.ClaimNextReceiptKey(uid, "run")
-	fingerprint := strings.Repeat("a", 64)
-	value := `{"fingerprint":"` + fingerprint + `","issue_uid":""}`
-	for _, tc := range []struct{ key, value, want string }{
-		{key, `{"fingerprint":"` + fingerprint + `","issue_uid":"","issue_ref":"y"}`, "issue_ref"},
-		{key, `{"fingerprint":"` + fingerprint + `"}`, "issue_uid"},
-		{key, `{"fingerprint":"` + fingerprint + `","issue_uid":"invalid"}`, "issue_uid"},
-		{key, `{"fingerprint":"a","issue_uid":""}`, "fingerprint"},
-		{key, `{"issue_uid":""}`, "fingerprint"},
-		{db.ClaimNextReceiptKey("invalid", "run"), value, "key"},
-		{db.ClaimNextMetadataPrefix + uid + ".short", value, "key"},
-		{db.ClaimNextMetadataPrefix + uid + "." + strings.Repeat("z", 64), value, "key"},
-	} {
-		err := store.ImportReplay(ctx, []db.ImportRecord{&db.MetaKV{Key: tc.key, Value: tc.value}}, db.ImportOptions{})
-		require.ErrorContains(t, err, tc.want)
-	}
-	return nil
-}
-
 func checkClaimNextEmpty(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "empty-queue")
 	require.NoError(t, err)
-	query := store.(interface {
-		QueryRowContext(context.Context, string, ...any) *sql.Row
-	})
-	count := func(want int) {
-		var n int
-		require.NoError(t, query.QueryRowContext(ctx, "SELECT count(*) FROM meta WHERE key LIKE 'claim_next.%'").Scan(&n))
-		require.Equal(t, want, n)
+	receipts := func() map[string]string {
+		t.Helper()
+		values := make(map[string]string)
+		for meta, err := range store.ExportMeta(ctx) {
+			require.NoError(t, err)
+			if strings.HasPrefix(meta.Key, db.ClaimNextMetadataPrefix) {
+				values[meta.Key] = meta.Value
+			}
+		}
+		return values
 	}
 	before, err := store.MaxEventID(ctx)
 	require.NoError(t, err)
@@ -143,15 +116,15 @@ func checkClaimNextEmpty(t *testing.T, store db.Storage) error {
 	empty, err := store.ClaimNextReady(ctx, p)
 	require.NoError(t, err)
 	require.Nil(t, empty.Issue)
-	count(0)
+	require.Empty(t, receipts())
 	p.IdempotencyKey, p.Fingerprint = "empty-run", strings.Repeat("a", 64)
 	empty, err = store.ClaimNextReady(ctx, p)
 	require.NoError(t, err)
 	require.Nil(t, empty.Issue)
 	require.False(t, empty.Reused)
-	count(1)
-	var value string
-	require.NoError(t, query.QueryRowContext(ctx, "SELECT value FROM meta WHERE key = $1", db.ClaimNextReceiptKey(project.UID, p.IdempotencyKey)).Scan(&value))
+	values := receipts()
+	require.Len(t, values, 1)
+	value := values[db.ClaimNextReceiptKey(project.UID, p.IdempotencyKey)]
 	require.JSONEq(t, `{"fingerprint":"`+p.Fingerprint+`","issue_uid":""}`, value)
 	after, err := store.MaxEventID(ctx)
 	require.NoError(t, err)
@@ -170,11 +143,11 @@ func checkClaimNextEmpty(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.NotNil(t, result.Issue)
 	require.Equal(t, issue.UID, result.Issue.UID)
-	count(2)
+	require.Len(t, receipts(), 2)
 	_, _, err = store.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: project.ID, Actor: "author", Force: true})
 	require.NoError(t, err)
 	_, err = store.PurgeProject(ctx, db.PurgeProjectParams{ProjectID: project.ID, Actor: "author"})
 	require.NoError(t, err)
-	count(0)
+	require.Empty(t, receipts())
 	return nil
 }

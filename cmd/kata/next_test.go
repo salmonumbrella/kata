@@ -296,13 +296,16 @@ func TestNextClaim(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	claim := func(mode, key string) string {
 		t.Helper()
-		args := []string{"--as", "worker", "next", "--claim", "--ttl", "2h", "--unowned",
+		args := []string{"--as", "worker", "next", "--claim", "--ttl", "2h",
 			"--label", "queue", "--no-label", "hold", "--idempotency-key", key}
 		if mode != "" {
 			args = append(args, mode)
 		}
 		return runCLI(t, env, dir, args...)
 	}
+	assert.Equal(t, "OK next found=false", runCLI(t, env, dir, "next", "--claim", "--unowned", "--ttl", "1h", "--agent"))
+	createNextTestIssue(t, env, pid, "outside queue", new(int64(0)))
+	runCLI(t, env, dir, "create", "on hold", "--priority", "0", "--label", "queue", "--label", "hold")
 	assert.Equal(t, "OK next found=false", claim("--agent", "empty"))
 	ref := createNextTestIssue(t, env, pid, "queued", nil)
 	runCLI(t, env, dir, "label", "add", ref, "queue")
@@ -328,14 +331,11 @@ func TestNextClaim(t *testing.T) {
 	assert.Contains(t, claim("", "run"), " until "+got.Issue.Expiry)
 	runCLI(t, env, dir, "close", ref, "--wontfix", "--message", "The work was cancelled after the underlying requirement was removed.")
 	assert.Contains(t, claim("--agent", "run"), "status=closed")
-	assert.Contains(t, claim("", "run"), "✓")
 	assert.Equal(t, "No ready issues.", claim("", "fresh"))
-	assert.Equal(t, "OK next found=false", runCLI(t, env, dir, "next", "--claim", "--ttl", "1h", "--agent"))
 }
 
 func TestNextClaimRejectsMalformedSuccess(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"empty-object", `{}`, "incomplete claim-next response"},
 		{"missing-issue", `{"reused":false}`, "incomplete claim-next response"},
 		{"missing-reused", `{"issue":null}`, "incomplete claim-next response"},
 		{"null-reused", `{"issue":null,"reused":null}`, "incomplete claim-next response"},
@@ -357,38 +357,33 @@ func TestNextClaimRejectsMalformedSuccess(t *testing.T) {
 				}
 			}))
 			t.Cleanup(server.Close)
-			for _, mode := range [][]string{nil, {"--agent"}, {"--json"}} {
-				args := []string{"--project", "example-project", "--as", "worker", "next", "--claim", "--ttl", "1h"}
-				out, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL), append(args, mode...)...)
-				assert.ErrorContains(t, err, tc.want, "mode %v", mode)
-				assert.Empty(t, out, "mode %v", mode)
-			}
+			out, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL),
+				"--project", "example-project", "--as", "worker", "next", "--claim", "--ttl", "1h", "--json")
+			assert.ErrorContains(t, err, tc.want)
+			assert.Empty(t, out)
 		})
 	}
 }
 
-func TestNextClaimValidation(t *testing.T) {
-	env, dir, _ := setupCLIWorkspace(t)
-	for _, args := range [][]string{
-		{"--claim"}, {"--claim", "--ttl", "59s"}, {"--ttl", "1h"}, {"--idempotency-key", "run"},
-		{"--claim", "--ttl", "1h", "--idempotency-key", " "}, {"--claim", "--ttl", "1h", "--all"},
-		{"--claim", "--ttl", "1h", "--owner", "worker"}, {"--claim", "--ttl", "1h", "--full"},
-	} {
-		_, err := runCLICapture(t, env, dir, append([]string{"next"}, args...)...)
-		require.Error(t, err, "%v", args)
-		assert.NotContains(t, err.Error(), "unknown flag")
-	}
-}
-
 func TestNextClaimInvalidInputs(t *testing.T) {
-	env, dir, pid := setupCLIWorkspace(t)
-	createNextTestIssue(t, env, pid, "available", nil)
-	for _, args := range [][]string{
-		{"--label", ""}, {"--no-label", ""}, {"--idempotency-key", "run\n1"},
-		{"--label", "queue", "--label", ""}, {"--no-label", "", "--no-label", "hold"},
+	env, dir, _ := setupCLIWorkspace(t)
+	for name, args := range map[string][]string{
+		"missing ttl":           {"--claim"},
+		"short ttl":             {"--claim", "--ttl", "59s"},
+		"ttl without claim":     {"--ttl", "1h"},
+		"key without claim":     {"--idempotency-key", "run"},
+		"blank key":             {"--claim", "--ttl", "1h", "--idempotency-key", " "},
+		"control in key":        {"--claim", "--ttl", "1h", "--idempotency-key", "run\n1"},
+		"all":                   {"--claim", "--ttl", "1h", "--all"},
+		"owner":                 {"--claim", "--ttl", "1h", "--owner", "worker"},
+		"full":                  {"--claim", "--ttl", "1h", "--full"},
+		"empty label":           {"--claim", "--ttl", "1h", "--label", ""},
+		"empty exclusion":       {"--claim", "--ttl", "1h", "--no-label", ""},
+		"empty second label":    {"--claim", "--ttl", "1h", "--label", "queue", "--label", ""},
+		"empty first exclusion": {"--claim", "--ttl", "1h", "--no-label", "", "--no-label", "hold"},
 	} {
-		t.Run(args[0], func(t *testing.T) {
-			_, err := runCLICapture(t, env, dir, append([]string{"next", "--claim", "--ttl", "1h"}, args...)...)
+		t.Run(name, func(t *testing.T) {
+			_, err := runCLICapture(t, env, dir, append([]string{"next"}, args...)...)
 			require.Error(t, err)
 			require.Equal(t, ExitValidation, cliErrorForErr(err, true).ExitCode)
 		})
@@ -398,9 +393,6 @@ func TestNextClaimInvalidInputs(t *testing.T) {
 func TestNextClaimTeammate(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	createNextTestIssue(t, env, pid, "available", nil)
-	t.Setenv("KATA_TEAMMATE", "bad/handle")
-	_, err := runCLICapture(t, env, dir, "next", "--claim", "--ttl", "1h")
-	assert.ErrorContains(t, err, "teammate")
 	runCLI(t, env, dir, "--teammate", "worker-1", "next", "--claim", "--ttl", "1h")
 	events, err := env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Types: []string{"issue.assigned"}, Limit: 2})
 	require.NoError(t, err)

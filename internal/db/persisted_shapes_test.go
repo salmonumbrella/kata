@@ -56,8 +56,25 @@ func TestImportRecordsRefuseMalformedRelayShapes(t *testing.T) {
 	validLegacyEnrollment := func() *FederationEnrollmentExport {
 		return &FederationEnrollmentExport{TokenHash: hash, SpokeInstanceUID: authority, Capabilities: "pull", Actor: "member", ProjectID: &projectID}
 	}
+	validReceipt := func() *MetaKV {
+		return &MetaKV{Key: ClaimNextReceiptKey(project, "run"), Value: `{"fingerprint":"` + hash + `","issue_uid":""}`}
+	}
+	receiptKey := func(key string) func() ImportRecord {
+		return func() ImportRecord { r := validReceipt(); r.Key = key; return r }
+	}
+	receiptValue := func(value string) func() ImportRecord {
+		return func() ImportRecord { r := validReceipt(); r.Value = value; return r }
+	}
 
 	for name, build := range map[string]func() ImportRecord{
+		"receipt with invalid project uid":   receiptKey(ClaimNextReceiptKey("invalid", "run")),
+		"receipt with short digest":          receiptKey(ClaimNextMetadataPrefix + project + ".abcd"),
+		"receipt with non-hex digest":        receiptKey(ClaimNextMetadataPrefix + project + "." + strings.Repeat("z", 64)),
+		"receipt with unknown field":         receiptValue(`{"fingerprint":"` + hash + `","issue_uid":"","issue_ref":"y"}`),
+		"receipt without issue uid":          receiptValue(`{"fingerprint":"` + hash + `"}`),
+		"receipt with invalid issue uid":     receiptValue(`{"fingerprint":"` + hash + `","issue_uid":"invalid"}`),
+		"receipt with short fingerprint":     receiptValue(`{"fingerprint":"a","issue_uid":""}`),
+		"receipt without fingerprint":        receiptValue(`{"issue_uid":""}`),
 		"team without a name":                func() ImportRecord { r := validTeam(); r.Name = "   "; return r },
 		"team with a short uid":              func() ImportRecord { r := validTeam(); r.UID = "short"; return r },
 		"team at revision zero":              func() ImportRecord { r := validTeam(); r.Revision = 0; return r },
@@ -89,7 +106,7 @@ func TestImportRecordsRefuseMalformedRelayShapes(t *testing.T) {
 			require.Error(t, validateImportRecord(build()))
 		})
 	}
-	for _, record := range []ImportRecord{validTeam(), validMembership(), validPolicy(), validProvenance(), validPin(), validCursor(), validOutbox(), validRelayEnrollment(), validLegacyEnrollment()} {
+	for _, record := range []ImportRecord{validTeam(), validMembership(), validPolicy(), validProvenance(), validPin(), validCursor(), validOutbox(), validRelayEnrollment(), validLegacyEnrollment(), validReceipt()} {
 		require.NoError(t, validateImportRecord(record), "%T baseline must validate so each case changes exactly one field", record)
 	}
 }

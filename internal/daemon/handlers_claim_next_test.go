@@ -91,6 +91,13 @@ func TestClaimNextIssue(t *testing.T) {
 	access = closeEvidenceHostAccess{deniedProjectID: project.ID}
 	res = post("run", body)
 	require.Equal(t, http.StatusNotFound, res.Code, res.Body.String())
+	access = assignmentHostAccess{}
+	res = post("host-run", body)
+	require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+	require.JSONEq(t, `{"issue":null,"reused":false}`, res.Body.String())
+	principal.Subject = "two"
+	res = post("host-run", body)
+	assertAPIError(t, res.Code, res.Body.Bytes(), 409, "idempotency_mismatch")
 	access = nil
 	principal = daemon.Principal{Kind: daemon.PrincipalStaticToken, Actor: "worker"}
 	after, err := d.db.MaxEventID(ctx)
@@ -117,24 +124,31 @@ func TestClaimNextIssue(t *testing.T) {
 	require.NoError(t, err)
 	res = post("second", body)
 	assertAPIError(t, res.Code, res.Body.Bytes(), 404, "issue_not_found")
-	_, err = d.db.EnableProjectFederation(ctx, project.ID, "admin")
-	require.NoError(t, err)
-	res = post("third", body)
-	assertAPIError(t, res.Code, res.Body.Bytes(), 409, "claim_next_unsupported")
 }
 
-func TestClaimNextPausedSpoke(t *testing.T) {
-	env := testenv.New(t)
-	project, binding := newSpokeProjectWithOpenIssue(t, env)
-	binding.Enabled = false
-	_, err := env.DB.UpsertFederationBinding(t.Context(), binding)
-	require.NoError(t, err)
-	res, body := envDoRaw(t, env, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", project.ID),
-		map[string]any{"ttl_seconds": 60, "actor": "worker"}, nil)
-	assertAPIError(t, res.StatusCode, body, 409, "claim_next_unsupported")
+func TestClaimNextUnsupported(t *testing.T) {
+	check := func(t *testing.T, env *testenv.Env, project db.Project) {
+		t.Helper()
+		res, body := envDoRaw(t, env, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", project.ID),
+			map[string]any{"ttl_seconds": 60, "actor": "worker"}, nil)
+		assertAPIError(t, res.StatusCode, body, http.StatusConflict, "claim_next_unsupported")
+	}
+	t.Run("hub", func(t *testing.T) {
+		env := testenv.New(t)
+		check(t, env, createFederatedHubProject(t, env, "hub-project"))
+	})
+	t.Run("paused spoke", func(t *testing.T) {
+		env := testenv.New(t)
+		project, binding := newSpokeProjectWithOpenIssue(t, env)
+		binding.Enabled = false
+		_, err := env.DB.UpsertFederationBinding(t.Context(), binding)
+		require.NoError(t, err)
+		check(t, env, project)
+	})
+	t.Run("hidden project", checkClaimNextRestrictedProjectAccess)
 }
 
-func TestClaimNextRestrictedProjectAccess(t *testing.T) {
+func checkClaimNextRestrictedProjectAccess(t *testing.T) {
 	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
 		f := newProjectAccessFixture(t, store)
 		_, err := store.CreateLink(t.Context(), db.CreateLinkParams{FromIssueID: f.issue.ID, ToIssueID: f.visible.ID, Type: "blocks", Author: "member"})
@@ -200,26 +214,4 @@ func TestClaimNextRevocationFence(t *testing.T) {
 		}
 		assertAPIError(t, status, body, http.StatusNotFound, "not_found")
 	})
-}
-
-func TestClaimNextHostSubject(t *testing.T) {
-	d := openTestDB(t)
-	project, err := d.db.CreateProject(t.Context(), "host-queue")
-	require.NoError(t, err)
-	server := daemon.NewServer(daemon.ServerConfig{DB: d.db, StartedAt: d.now, HostAccess: assignmentHostAccess{}})
-	t.Cleanup(func() { _ = server.Close() })
-	post := func(subject string) *httptest.ResponseRecorder {
-		ctx := daemon.WithPrincipal(t.Context(), daemon.Principal{Kind: daemon.PrincipalHost, Actor: "worker", Subject: subject})
-		req := httptest.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("/api/v1/projects/%d/actions/claim-next", project.ID), strings.NewReader(`{"ttl_seconds":60}`))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", "host-run")
-		res := httptest.NewRecorder()
-		server.Handler().ServeHTTP(res, req)
-		return res
-	}
-	first := post("one")
-	require.Equal(t, 200, first.Code, first.Body.String())
-	require.JSONEq(t, `{"issue":null,"reused":false}`, first.Body.String())
-	second := post("two")
-	assertAPIError(t, second.Code, second.Body.Bytes(), 409, "idempotency_mismatch")
 }

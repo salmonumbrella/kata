@@ -861,17 +861,12 @@ var storageScenarios = []scenario{
 	},
 	{
 		name:    "claim next ready",
-		methods: []string{"ClaimNextReady", "ClaimOwner", "CreateIssue", "CreateLink", "CreateProject", "PatchIssueMetadata"},
+		methods: []string{"ClaimNextReady", "ClaimOwner", "CreateIssue", "CreateLink", "CreateProject"},
 		run:     checkClaimNextReady,
 	},
 	{
-		name:    "claim next receipt validation",
-		methods: []string{"ImportReplay"},
-		run:     checkClaimNextReceiptValidation,
-	},
-	{
 		name:    "claim next empty",
-		methods: []string{"ClaimNextReady", "CreateIssue", "CreateProject", "MaxEventID", "RemoveProject", "PurgeProject"},
+		methods: []string{"ClaimNextReady", "CreateIssue", "CreateProject", "ExportMeta", "MaxEventID", "RemoveProject", "PurgeProject"},
 		run:     checkClaimNextEmpty,
 	},
 	{
