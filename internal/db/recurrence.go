@@ -46,7 +46,8 @@ func ValidateRecurrenceTemplate(title string, metadata jsontext.Value) error {
 }
 
 // ValidateRecurrenceTemplatePatch validates the template a patch leaves. When
-// the patch keeps the saved metadata, allow legacy attention and timezone values.
+// the patch keeps the saved metadata, a legacy work.attention value is skipped;
+// every other reserved key is still checked.
 func ValidateRecurrenceTemplatePatch(title string, saved jsontext.Value, supplied *jsontext.Value) error {
 	if supplied != nil {
 		return ValidateRecurrenceTemplate(title, *supplied)
@@ -59,7 +60,6 @@ func ValidateRecurrenceTemplatePatch(title string, saved jsontext.Value, supplie
 		return err
 	}
 	delete(object, "work.attention")
-	delete(object, "timezone")
 	return validateRecurrenceTemplateMetadataObject(object)
 }
 
@@ -104,9 +104,7 @@ func composeRecurrenceIssueMetadata(
 		return nil, fmt.Errorf("marshal recurrence timezone: %w", err)
 	}
 	object["scheduled_on"] = scheduledOn
-	// The recurrence already resolved its zone when walking the rule.
-	// Keep copying legacy names without applying today's write policy.
-	delete(object, "timezone")
+	object["timezone"] = timezoneValue
 	// An existing issue keeps its stored attention. A new occurrence omits
 	// unsupported attention inherited from a legacy template, whose saved
 	// metadata stays unchanged.
@@ -119,7 +117,6 @@ func composeRecurrenceIssueMetadata(
 	if err := validate(object); err != nil {
 		return nil, err
 	}
-	object["timezone"] = timezoneValue
 	if hasAttention && (!template || metadata.ValidateCreateValue(metadata.IssueRegistry, "work.attention", attention) == nil) {
 		object["work.attention"] = attention
 	}
@@ -182,7 +179,13 @@ func validateRecurrenceIssueMetadataObject(object map[string]jsontext.Value) err
 		if _, reserved := metadata.IssueRegistry[key]; !reserved {
 			continue
 		}
-		if err := metadata.ValidateCreateValue(metadata.IssueRegistry, key, object[key]); err != nil {
+		var err error
+		if key == "timezone" {
+			err = metadata.ValidateLoadableTimezone(object[key])
+		} else {
+			err = metadata.ValidateCreateValue(metadata.IssueRegistry, key, object[key])
+		}
+		if err != nil {
 			return fmt.Errorf("%w: template_metadata %q: %v", ErrInvalidRecurrence, key, err)
 		}
 	}
