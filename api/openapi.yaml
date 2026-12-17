@@ -4279,9 +4279,15 @@ components:
     FileEvidenceRef:
       additionalProperties: false
       properties:
+        capture_sha256:
+          type: boolean
+          writeOnly: true
         origin:
           type: string
         path:
+          type: string
+        resolver_id:
+          readOnly: true
           type: string
         sha256:
           type: string
@@ -4297,9 +4303,15 @@ components:
     FileEvidenceRefResponse:
       additionalProperties: true
       properties:
+        capture_sha256:
+          type: boolean
+          writeOnly: true
         origin:
           type: string
         path:
+          type: string
+        resolver_id:
+          readOnly: true
           type: string
         sha256:
           type: string
@@ -10076,7 +10088,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.134.0
+  version: 0.148.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -15602,6 +15614,11 @@ paths:
             format: int64
             minimum: 0
             type: integer
+        - explode: false
+          in: query
+          name: historical
+          schema:
+            type: boolean
         - explode: false
           in: query
           name: content
