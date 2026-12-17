@@ -46,8 +46,7 @@ func ValidateRecurrenceTemplate(title string, metadata jsontext.Value) error {
 }
 
 // ValidateRecurrenceTemplatePatch validates the template a patch leaves. When
-// the patch keeps the saved metadata, a legacy work.attention value is skipped;
-// every other reserved key is still checked.
+// the patch keeps the saved metadata, allow legacy attention and timezone values.
 func ValidateRecurrenceTemplatePatch(title string, saved jsontext.Value, supplied *jsontext.Value) error {
 	if supplied != nil {
 		return ValidateRecurrenceTemplate(title, *supplied)
@@ -60,11 +59,12 @@ func ValidateRecurrenceTemplatePatch(title string, saved jsontext.Value, supplie
 		return err
 	}
 	delete(object, "work.attention")
+	delete(object, "timezone")
 	return validateRecurrenceTemplateMetadataObject(object)
 }
 
 // ComposeRecurrenceIssueMetadata stamps the occurrence's civil date and
-// authoritative IANA timezone before validating the resulting issue metadata.
+// authoritative timezone, replacing any values supplied by the template.
 // The order preserves compatibility with templates written by older versions:
 // obsolete values in these two generated fields cannot block materialization.
 func ComposeRecurrenceIssueMetadata(
@@ -104,7 +104,9 @@ func composeRecurrenceIssueMetadata(
 		return nil, fmt.Errorf("marshal recurrence timezone: %w", err)
 	}
 	object["scheduled_on"] = scheduledOn
-	object["timezone"] = timezoneValue
+	// The recurrence already resolved its zone when walking the rule.
+	// Keep copying legacy names without applying today's write policy.
+	delete(object, "timezone")
 	// An existing issue keeps its stored attention. A new occurrence omits
 	// unsupported attention inherited from a legacy template, whose saved
 	// metadata stays unchanged.
@@ -117,6 +119,7 @@ func composeRecurrenceIssueMetadata(
 	if err := validate(object); err != nil {
 		return nil, err
 	}
+	object["timezone"] = timezoneValue
 	if hasAttention && (!template || metadata.ValidateCreateValue(metadata.IssueRegistry, "work.attention", attention) == nil) {
 		object["work.attention"] = attention
 	}
