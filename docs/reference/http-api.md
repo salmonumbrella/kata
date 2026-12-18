@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-18
 ---
 
 # HTTP API schema
@@ -472,6 +472,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.149.0` | Adds the diagnostics-only `cron` health block and `GET /api/v1/cron/dispatch`, this daemon's recent native recurring dispatch changes. See [dispatch decisions](cron.md#dispatch-decisions-and-skipped-occurrences). |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |
 | `0.133.0` | `POST /api/v1/projects` accepts `name_candidates` for path-free init with a local alias and no `name`, and takes the first name no other repository holds. |
@@ -609,7 +610,7 @@ reject them on strict request objects.
 ## Health diagnostics
 
 An unauthenticated `GET /api/v1/health` returns liveness and version fields.
-`db_path`, `embeddings`, `docbank`, `federation_config`, and `root_signing` are
+`db_path`, `embeddings`, `docbank`, `federation_config`, `root_signing`, and `cron` are
 optional diagnostics that the daemon includes when configured, only for
 daemon-owner credentials and genuine owner-local transport. Public remote
 probes and scoped credentials do not receive them. An explicit scoped bearer
