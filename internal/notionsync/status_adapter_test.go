@@ -92,3 +92,76 @@ func TestBlockedNotionPageStatusStillImportsContentAndAdvancesCursor(t *testing.
 	require.NotNil(t, current.LastCursorAt)
 	require.Equal(t, at, *current.LastCursorAt)
 }
+
+type recurringSession struct {
+	*adapterSession
+	writes []string
+}
+
+func (s *recurringSession) ForRun(ctx context.Context) (Session, error) { return s, ctx.Err() }
+func (s *recurringSession) ReadStatus(_ context.Context, _ Config, id string) (issuesync.StatusObservation, error) {
+	p := s.content[id]
+	status := "open"
+	if *p.Page.StatusID == "complete-a" {
+		status = "closed"
+	}
+	return issuesync.StatusObservation{RawStatus: p.Page.StatusID, Status: status, Version: p.Page.UpdatedAt}, nil
+}
+func (s *recurringSession) WriteStatus(ctx context.Context, c Config, id, desired string, admit func() error) (issuesync.StatusObservation, error) {
+	if err := admit(); err != nil {
+		return issuesync.StatusObservation{}, err
+	}
+	s.writes = append(s.writes, id)
+	p := s.content[id]
+	p.Page.StatusID = new("complete-a")
+	p.Page.UpdatedAt = time.Now().UTC().Add(time.Second)
+	s.content[id] = p
+	for n := range s.pages {
+		if s.pages[n].ID == id {
+			s.pages[n] = p.Page
+		}
+	}
+	return s.ReadStatus(ctx, c, id)
+}
+
+func TestRecurringInstancesRemainIndependent(t *testing.T) {
+	ctx := t.Context()
+	store := adapterStore(t)
+	c, err := ResolveConfig(groupSchema(), Selectors{StatusSync: "two-way"}, "")
+	require.NoError(t, err)
+	b := adapterBinding(t, store, c)
+	first := pageFixture()
+	first.Page.StatusID = new("ready")
+	session := &recurringSession{adapterSession: newAdapterSession(first)}
+	session.source = groupSchema()
+	at := time.Now().UTC()
+	runner := adapterRunner(store, session, &at)
+	_, err = runner.RunOnce(ctx, b.ID)
+	require.NoError(t, err)
+	old := importedIssue(t, store, b, first.Page.ID)
+	_, _, _, err = store.CloseIssue(ctx, old.ID, "done", "worker", "Completed recurring task", nil)
+	require.NoError(t, err)
+	next := first
+	next.Page.ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	next.Page.URL = "https://www.notion.so/" + next.Page.ID
+	session.pages = append(session.pages, next.Page)
+	session.content[next.Page.ID] = next
+	result, err := runner.RunOnce(ctx, b.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Import.Created)
+	newID := importedIssue(t, store, b, next.Page.ID).ID
+	for range 3 {
+		at = at.Add(time.Minute)
+		_, err = runner.RunOnce(ctx, b.ID)
+		require.NoError(t, err)
+	}
+	oldAgain := importedIssue(t, store, b, first.Page.ID)
+	current := importedIssue(t, store, b, next.Page.ID)
+	require.Equal(t, old.ID, oldAgain.ID)
+	require.NotEqual(t, old.ID, current.ID)
+	require.Equal(t, newID, current.ID)
+	require.Equal(t, "closed", oldAgain.Status)
+	require.Equal(t, "open", current.Status)
+	require.Equal(t, []string{first.Page.ID}, session.writes)
+	require.Equal(t, "ready", *session.content[next.Page.ID].Page.StatusID)
+}

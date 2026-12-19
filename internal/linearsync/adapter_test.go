@@ -357,3 +357,40 @@ func TestStatusSweepReusesPreviousContentRead(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, 1, source.statusReads)
 }
+
+// Recurring issues with the same title remain separate across retries and status delivery.
+func TestRecurringInstancesRemainIndependent(t *testing.T) {
+	ctx := t.Context()
+	store := adapterStore(t)
+	b := adapterBinding(t, store, statusConfig())
+	source := newSource()
+	runner := NewRunner(RunnerConfig{Store: store, Fetcher: source})
+	_, err := runner.RunOnce(ctx, b.ID)
+	require.NoError(t, err)
+	old := mappedIssue(t, store, b, source.items[0].ID)
+	_, _, _, err = store.CloseIssueWithEvents(ctx, old.ID, "done", "worker", "Completed recurring task", nil)
+	require.NoError(t, err)
+	next := testIssue()
+	next.ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+	next.Identifier = "EX-2"
+	source.items = append(source.items, next)
+	result, err := runner.RunOnce(ctx, b.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Import.Created)
+	newID := mappedIssue(t, store, b, next.ID).ID
+	for range 3 {
+		_, err = runner.RunOnce(ctx, b.ID)
+		require.NoError(t, err)
+	}
+	oldAgain := mappedIssue(t, store, b, source.items[0].ID)
+	current := mappedIssue(t, store, b, next.ID)
+	require.Equal(t, old.ID, oldAgain.ID)
+	require.NotEqual(t, old.ID, current.ID)
+	require.Equal(t, newID, current.ID)
+	require.Equal(t, "closed", oldAgain.Status)
+	require.Equal(t, "open", current.Status)
+	require.Equal(t, closedStateID, source.items[0].StateID)
+	require.Equal(t, stateID, source.items[1].StateID)
+	require.Equal(t, 1, source.writes)
+	require.Zero(t, pendingCount(t, store, b))
+}
