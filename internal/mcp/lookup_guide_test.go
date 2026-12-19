@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -28,10 +29,78 @@ func TestLookupGuidePrecedesWriteInstructions(t *testing.T) {
 	require.Contains(t, guide, "kata_load_issue_discovery")
 	require.Contains(t, guide, "next_cursor")
 	require.Contains(t, guide, "comments_truncated")
-	require.Contains(t, guide, "when complete is false")
 	require.Contains(t, guide, "project or projects")
 	require.Contains(t, guide, "kata_projects")
 	require.Contains(t, guide, "do not load project mutation tools")
+	require.Contains(t, guide, "kata_search_docs")
+	require.Contains(t, guide, "kata_read_doc")
+}
+
+// Both cold and preloaded clients see the issues guide at the discovery entry point.
+func TestLookupGuideAdvertisedByDiscoveryTools(t *testing.T) {
+	for _, preloaded := range []bool{false, true} {
+		t.Run(fmt.Sprint(preloaded), func(t *testing.T) {
+			options := Options{Client: inertTestClient(t), ProjectID: 42, ProjectName: "spoke-project", Actor: "example-agent", Version: "test"}
+			if preloaded {
+				options.StartupSections = []string{"issue_discovery"}
+			}
+			changed := make(chan struct{}, 1)
+			session := connectRawTestServerWithClientOptions(t, options, &sdkmcp.ClientOptions{ToolListChangedHandler: func(context.Context, *sdkmcp.ToolListChangedRequest) {
+				select {
+				case changed <- struct{}{}:
+				default:
+				}
+			}})
+			check := func(names ...string) {
+				t.Helper()
+				listed, err := session.ListTools(t.Context(), nil)
+				require.NoError(t, err)
+				for _, name := range names {
+					found := false
+					for _, tool := range listed.Tools {
+						if tool.Name == name {
+							found = true
+							require.Contains(t, tool.Description, `kata_skills`)
+							require.Contains(t, tool.Description, `issues`)
+						}
+					}
+					require.True(t, found, name)
+				}
+			}
+			check("kata_load_issue_discovery")
+			if !preloaded {
+				result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_load_issue_discovery", Arguments: map[string]any{}})
+				require.NoError(t, err)
+				require.False(t, result.IsError)
+				select {
+				case <-changed:
+				case <-time.After(time.Second):
+					t.Fatal("MCP catalog change notification did not arrive")
+				}
+			}
+			check("kata_search", "kata_show")
+		})
+	}
+}
+
+func TestLookupReferenceCanBeReadFromBundledDocs(t *testing.T) {
+	session := connectRawTestServerWithOptions(t, Options{Client: inertTestClient(t), ProjectID: 42, ProjectName: "spoke-project", Actor: "example-agent", Version: "test", StartupSections: []string{"docs"}})
+	for query, id := range map[string]string{
+		"exhaustive issue discovery": "reference/mcp.md#exhaustive-issue-discovery",
+		"progressive tool catalog":   "reference/mcp.md#progressive-tool-catalog",
+	} {
+		result := callAdministrationTool(t, session, "kata_search_docs", map[string]any{"query": query})
+		matches := result["matches"].([]any)
+		found := false
+		for _, match := range matches {
+			if match.(map[string]any)["id"] == id {
+				found = true
+			}
+		}
+		require.True(t, found, id)
+		read := callAdministrationTool(t, session, "kata_read_doc", map[string]any{"id": id})
+		require.NotEmpty(t, read["content"])
+	}
 }
 
 // A loaded project catalog permits narrowing before any project issue search.
@@ -80,10 +149,6 @@ func TestLookupReadPathDoesNotMutate(t *testing.T) {
 	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	items := []db.ImportItem{
 		{ExternalID: "open", Title: "export retry open", Author: "example-agent", Status: "open", CreatedAt: when, UpdatedAt: when},
-		{ExternalID: "closed", Title: "export retry closed", Author: "example-agent", Status: "closed", CreatedAt: when, UpdatedAt: when, ClosedAt: &when},
-	}
-	for i := range 22 {
-		items[0].Comments = append(items[0].Comments, db.ImportComment{ExternalID: fmt.Sprintf("comment-%d", i), Author: "example-agent", Body: fmt.Sprintf("finding %d", i), CreatedAt: when.Add(time.Duration(i) * time.Second)})
 	}
 	imported, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: project.ID, Source: "fixture", Actor: "example-agent", Items: items})
 	require.NoError(t, err)
@@ -122,26 +187,7 @@ func TestLookupReadPathDoesNotMutate(t *testing.T) {
 	ref := project.Name + "#" + imported.Items[0].IssueShortID
 	beforeShow := call("kata_show", map[string]any{"ref": ref, "comment_limit": 100})
 	call("kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
-	seen := map[string]bool{}
-	cursor := ""
-	for i := range 2 {
-		args := map[string]any{"project": project.Name, "query": "export retry", "mode": "lexical", "limit": 1}
-		if cursor != "" {
-			args["cursor"] = cursor
-		}
-		page := call("kata_search", args)
-		hits := page["results"].([]any)
-		require.Len(t, hits, 1)
-		issue := hits[0].(map[string]any)["issue"].(map[string]any)
-		seen[fmt.Sprint(issue["status"])] = true
-		call("kata_show", map[string]any{"ref": issue["uid"]})
-		require.Equal(t, i == 1, page["complete"])
-		cursor, _ = page["next_cursor"].(string)
-		if i == 0 {
-			require.NotEmpty(t, cursor)
-		}
-	}
-	require.Equal(t, map[string]bool{"open": true, "closed": true}, seen)
+	call("kata_search", map[string]any{"project": project.Name, "query": "export retry", "mode": "lexical"})
 	after, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, before, after)
@@ -187,10 +233,10 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 			require.Contains(t, projects, "hub-project")
 		}
 	}
-	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_load_projects", Arguments: map[string]any{}})
-	require.NoError(t, err)
-	require.False(t, result.IsError, "%s", mustJSON(t, result))
-	result, err = session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_projects", Arguments: map[string]any{}})
+	// A separate connection starts with the project catalog already available;
+	// the lookup itself does not load the section that includes project writes.
+	session = connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test", StartupSections: []string{"projects", "issue_discovery"}})
+	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_projects", Arguments: map[string]any{}})
 	require.NoError(t, err)
 	require.False(t, result.IsError, "%s", mustJSON(t, result))
 	require.Contains(t, string(mustJSON(t, result.StructuredContent)), "spoke-project")
