@@ -167,10 +167,13 @@ func currentRuntimeSelection(ctx context.Context, cfg ServerConfig, p db.Project
 	var s cron.RuntimeSelection
 	job, err := cfg.DB.CronJob(ctx, p.ID, id)
 	if err != nil {
+		return s, "", cronAPIError(ctx, cfg, err, p.ID, id, true)
+	}
+	if err := job.Definition.ValidateVersion(); err != nil {
 		return s, "", err
 	}
 	s = cron.RuntimeSelection{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, WorkflowUID: job.Definition.Action.WorkflowUID}
-	if job.DeletedAt != nil || !job.Definition.Enabled || !job.Definition.SupportedVersion() || cron.IsRecurringIssueJob(job.Definition) {
+	if job.DeletedAt != nil || !job.Definition.Enabled || cron.IsRecurringIssueJob(job.Definition) {
 		return s, "", db.ErrNotFound
 	}
 	if job.Definition.Action.Kind != "notify" && !executionEligible(config.CronExecuteMode(policy.Mode), policy.MemberActor, job.Author) {

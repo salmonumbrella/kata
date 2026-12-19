@@ -120,10 +120,12 @@ refresh. An identical retry returns the original acknowledgement without
 extending expiry. Older sequences and changed retries conflict. To withdraw
 immediately, send a higher sequence with `active: false` and `selections: []`.
 
-A project pause suppresses candidates and blocks fresh selections. If a grant
-check detects lost access, restoring access requires a higher-sequence report
-before the installation appears again. The root cannot detect access removed
-and restored between checks. Revoke the runtime grant to invalidate it explicitly.
+A project pause blocks fresh selections. When the root observes a pause on a
+candidate read or confirmation, it invalidates the project's active reports.
+After resume, each installation must send a higher sequence to appear again.
+The same rule applies when a grant check detects lost access. The root cannot
+detect a pause or access loss reversed between checks. Revoke the runtime
+grant to invalidate it explicitly.
 
 A new grant generation clears previous selections. Administrators can revoke
 a grant with `DELETE /grant`. Expiry and withdrawal retain the sequence until

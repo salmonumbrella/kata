@@ -20,6 +20,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/federation"
 	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/pkg/client/generated"
 )
 
 func eligibilityHTTP(t *testing.T, env *testenv.Env, method, path string, body any, status int) map[string]any {
@@ -31,6 +32,21 @@ func eligibilityRequest(t *testing.T, env *testenv.Env, method, path string, bod
 	t.Helper()
 	res, raw := envDoRaw(t, env, method, path, body, headers)
 	require.Equalf(t, status, res.StatusCode, "%s", raw)
+	if status == 200 {
+		var response interface{ Validate() error }
+		switch {
+		case strings.HasSuffix(path, "/candidates"):
+			response = &generated.CronCandidates{}
+		case strings.HasSuffix(path, "/grant"):
+			response = &generated.RuntimeGrantInfo{}
+		case strings.HasSuffix(path, "/confirmation"):
+			response = &generated.RuntimeAcknowledgement{}
+		}
+		if response != nil {
+			require.NoError(t, json.Unmarshal(raw, response))
+			require.NoError(t, response.Validate())
+		}
+	}
 	var out map[string]any
 	require.NoError(t, json.Unmarshal(raw, &out))
 	return out
@@ -98,7 +114,12 @@ func TestCronEligibilityOrderAndRevocation(t *testing.T) {
 	report := confirmation(g, j)
 	eligibilityHTTP(t, env, "PUT", other+"/confirmation", report, 403)
 	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
-	require.Empty(t, eligibilityHTTP(t, env, "GET", otherRead, nil, 200)["candidates"])
+	eligibilityHTTP(t, env, "GET", otherRead, nil, 404)
+	missing := j
+	missing.UID = cronHTTPUID(t)
+	missingReport := confirmation(g, missing)
+	missingReport["sequence"] = 2
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", missingReport, 404)
 	report["interval_seconds"] = 20
 	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 409)
 	stop := confirmation(g, j)
@@ -179,6 +200,8 @@ func TestCronEligibilityDirectSpoke(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newCronForwardFixture(t, func(_ *cronForwardFixture, cfg *daemon.ServerConfig) { cfg.CronExecution.ReplicaExecute = mode })
 			j := eligibilityJob(t, f.hub, f.hp)
+			_, missing := eligibilityPaths(f.sp, cronHTTPUID(t), cronHTTPUID(t))
+			eligibilityHTTP(t, f.target, "GET", missing, nil, 404)
 			b, err := f.spoke.DB.FederationBindingByProject(t.Context(), f.sp.ID)
 			require.NoError(t, err)
 			require.NoError(t, federation.SyncFederationOnce(t.Context(), f.spoke.DB, b, f.credential))
@@ -280,6 +303,7 @@ func TestCronEligibilityForwardFailures(t *testing.T) {
 	for _, kind := range []string{"disabled", "push-disabled", "relay", "offline", "redirect", "unsupported", "rebind", "timeout", "wrong-scope", "wrong-origin", "empty-ack"} {
 		t.Run(kind, func(t *testing.T) {
 			var sent atomic.Int32
+			jobID := cronHTTPUID(t)
 			f := newCronForwardFixture(t, func(f *cronForwardFixture, cfg *daemon.ServerConfig) {
 				b, err := f.spoke.DB.FederationBindingByProject(t.Context(), f.sp.ID)
 				require.NoError(t, err)
@@ -302,6 +326,10 @@ func TestCronEligibilityForwardFailures(t *testing.T) {
 					endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						if !strings.HasSuffix(r.URL.Path, "/federation/metadata") {
 							sent.Add(1)
+							if strings.HasSuffix(r.URL.Path, "/candidates") {
+								_, _ = fmt.Fprintf(w, `{"project_uid":%q,"job_uid":%q,"coverage":"unknown","candidates":[]}`, f.hp.UID, jobID)
+								return
+							}
 							_, _ = w.Write([]byte("{}"))
 							return
 						}
@@ -328,7 +356,7 @@ func TestCronEligibilityForwardFailures(t *testing.T) {
 				require.NoError(t, err)
 				require.NoError(t, config.WriteFederationCredential(f.sp.UID, credential))
 			})
-			path, read := eligibilityPaths(f.sp, cronHTTPUID(t), cronHTTPUID(t))
+			path, read := eligibilityPaths(f.sp, cronHTTPUID(t), jobID)
 			status := 503
 			if kind == "unsupported" {
 				status = 409
@@ -340,7 +368,7 @@ func TestCronEligibilityForwardFailures(t *testing.T) {
 			} else {
 				require.Zero(t, sent.Load())
 			}
-			if kind == "offline" || kind == "relay" {
+			if kind == "offline" || kind == "relay" || kind == "empty-ack" {
 				eligibilityHTTP(t, f.target, "GET", read, nil, 503)
 			}
 		})
@@ -402,19 +430,29 @@ func TestCronEligibilityProjectPause(t *testing.T) {
 	path, read := eligibilityPaths(p, cronHTTPUID(t), j.UID)
 	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
 	eligibilityHTTP(t, env, "PUT", path+"/confirmation", confirmation(g, j), 200)
-	for _, paused := range []bool{true, false} {
+	setPause := func(paused bool) {
 		_, err := env.DB.SetCronProjectPause(t.Context(), db.SetCronProjectPauseIn{ProjectID: p.ID, Actor: "tester", Paused: paused})
 		require.NoError(t, err)
-		result := eligibilityHTTP(t, env, "GET", read, nil, 200)
-		require.Equal(t, "unknown", result["coverage"])
-		if paused {
-			require.Empty(t, result["candidates"])
-			report := confirmation(g, j)
-			report["sequence"] = 2
+	}
+	report := confirmation(g, j)
+	for i, observe := range []string{"read", "retry", "refresh"} {
+		setPause(true)
+		switch observe {
+		case "read":
+			require.Empty(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"])
+		case "retry":
 			eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 409)
-		} else {
-			require.Len(t, result["candidates"], 1)
+		case "refresh":
+			next := confirmation(g, j)
+			next["sequence"] = i + 2
+			eligibilityHTTP(t, env, "PUT", path+"/confirmation", next, 409)
 		}
+		setPause(false)
+		require.Empty(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"], observe)
+		eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 409)
+		report["sequence"] = i + 2
+		eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
+		require.Len(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"], 1)
 	}
 }
 
@@ -490,7 +528,25 @@ func TestCronEligibilityHeldWorkflow(t *testing.T) {
 		require.NoError(t, err)
 		report["sequence"] = 2
 		eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 400)
-		require.Empty(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"])
+		eligibilityHTTP(t, env, "GET", read, nil, 400)
+	})
+}
+
+type futureJobStore struct{ db.Storage }
+
+func (s futureJobStore) CronJob(ctx context.Context, project int64, id string) (db.CronJob, error) {
+	j, err := s.Storage.CronJob(ctx, project, id)
+	j.Definition.Version = 2
+	return j, err
+}
+
+func TestCronEligibilityUnsupportedJob(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		p, err := store.CreateProject(t.Context(), "example-project")
+		require.NoError(t, err)
+		j, _ := eligibilityWorkflow(t, store, p, "tester")
+		_, read := eligibilityPaths(p, cronHTTPUID(t), j.UID)
+		eligibilityHTTP(t, eligibilityServer(t, futureJobStore{store}), "GET", read, nil, 400)
 	})
 }
 

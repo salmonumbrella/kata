@@ -214,7 +214,7 @@ func registerCronEligibilityHandlers(h huma.API, cfg ServerConfig) {
 		if err := forwardRuntime(ctx, cfg, p, b, a, "/jobs/"+in.UID+"/candidates", nil, &out.Body); err != nil {
 			return nil, err
 		}
-		if out.Body.ProjectUID != p.UID || out.Body.JobUID != in.UID || out.Body.Coverage != "unknown" || out.Body.Candidates == nil {
+		if out.Body.ProjectUID != p.UID || out.Body.JobUID != in.UID || !cron.ValidUID(out.Body.DefinitionEventUID) || out.Body.Coverage != "unknown" || out.Body.Candidates == nil {
 			return nil, cronForwardUnavailable("invalid root candidate response")
 		}
 		return out, nil

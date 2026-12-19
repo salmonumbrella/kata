@@ -24,9 +24,10 @@ type runtimeAuthority struct {
 }
 
 type runtimeGrant struct {
-	reporter runtimeAuthority
-	ack      api.RuntimeAcknowledgement
-	last     cron.RuntimeConfirmation
+	reporter        runtimeAuthority
+	ack             api.RuntimeAcknowledgement
+	last            cron.RuntimeConfirmation
+	projectRevision int64
 }
 
 type cronEligibility struct {
@@ -50,7 +51,7 @@ func runtimeEnrollment(e db.FederationEnrollment) runtimeAuthority {
 }
 
 func directRuntimeEnrollment(e db.FederationEnrollment, projectID int64) bool {
-	return e.ProjectID != nil && *e.ProjectID == projectID && e.RelayBindingUID == "" &&
+	return e.ProjectID != nil && e.RelayBindingUID == "" &&
 		e.RelayProtocolVersion == 0 && e.SpokeInstanceUID != "" && e.Actor != "" &&
 		db.FederationEnrollmentAuthorizationMatches(e, e, projectID, "push")
 }
@@ -212,6 +213,16 @@ func (r *cronEligibility) invalidate(key cronRuntimeKey, ack api.RuntimeAcknowle
 	}
 }
 
+// Caller holds mu. An older pause snapshot cannot cancel a confirmation
+// accepted against a later project revision after resume.
+func (r *cronEligibility) invalidatePausedProject(p db.Project) {
+	for key, g := range r.grants {
+		if key.projectID == p.ID && g.ack.ProjectUID == p.UID && g.ack.Active && g.projectRevision <= p.Revision {
+			r.invalidate(key, g.ack)
+		}
+	}
+}
+
 // Only a missing project or a reused ID frees capacity. Archive and
 // confirmation expiry must retain the generation and sequence fences.
 func (r *cronEligibility) prunePurged(ctx context.Context, store db.Storage) error {
@@ -282,6 +293,10 @@ func (r *cronEligibility) report(ctx context.Context, cfg ServerConfig, p db.Pro
 		return api.RuntimeAcknowledgement{}, runtimeDenied()
 	}
 	if c != nil {
+		if db.CronProjectPauseFromMetadata(p.Metadata) != nil {
+			r.invalidatePausedProject(p)
+			g = r.grants[key]
+		}
 		if c.Epoch != r.epoch || c.Generation != g.ack.Generation || c.Adapter != g.ack.Adapter || c.Sequence < g.ack.Sequence {
 			return api.RuntimeAcknowledgement{}, eligibilityConflict("stale or mismatched confirmation")
 		}
@@ -304,6 +319,7 @@ func (r *cronEligibility) report(ctx context.Context, cfg ServerConfig, p db.Pro
 		return g.ack, nil
 	}
 	now := r.clock().UTC()
+	g.projectRevision = p.Revision
 	g.last = *c
 	g.last.Selections = slices.Clone(c.Selections)
 	g.ack.Sequence = c.Sequence
@@ -323,14 +339,18 @@ func (r *cronEligibility) candidates(ctx context.Context, cfg ServerConfig, p db
 	if err != nil || policy.Replica {
 		return nil, cronForwardUnavailable("root project binding unavailable")
 	}
+	if db.CronProjectPauseFromMetadata(p.Metadata) != nil {
+		r.mu.Lock()
+		r.invalidatePausedProject(p)
+		r.mu.Unlock()
+	}
 	current, adapter, err := currentRuntimeSelection(ctx, cfg, p, policy, id)
 	out.RuntimeSelection = current
-	out.JobUID = id
-	if errors.Is(err, db.ErrNotFound) || errors.Is(err, cron.ErrInvalid) {
+	if errors.Is(err, db.ErrNotFound) {
 		return &api.CronCandidatesResponse{Body: out}, nil
 	}
 	if err != nil {
-		return nil, internalAPIError(err)
+		return nil, cronAPIError(ctx, cfg, err, p.ID, id, true)
 	}
 	// A project read can check many independent grants. Do not hold up
 	// withdrawal or revocation while consulting storage or the host.
