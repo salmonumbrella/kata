@@ -20,15 +20,22 @@ https://katatracker.com/docs/operations/federation/.
 // IdentityGuide is the CLI recipe used by quickstart.
 const IdentityGuide = `# Verify setup and effective identity
 
-Before any write, including record-only creation, use the planned workspace,
-selectors and credentials. Check the executable (command -v kata), kata version,
-and intended home (KATA_HOME or default). Run kata daemon locate --json and
+For ordinary attributed writes, including record-only creation, use the planned
+workspace, selectors and credentials. For authorized bootstrap token
+administration, skip to the separate bootstrap path below.
+
+## Ordinary CLI issue work
+
+Check the executable (command -v kata), kata version, and intended home (KATA_HOME or default). Run kata daemon locate --json and
 compare its endpoint with the intended endpoint. Locate does not start a daemon;
 an unavailable remote does not fall back to local. If unavailable, run
 kata daemon diagnose --json. Before starting a local daemon or making any read
 that might auto-start it, have the operator establish the configured backend,
 expected existing store/instance and project. Stop if missing or uncertain;
-only explicitly approved first-time setup may initialize a store. For a stopped
+only explicitly approved first-time setup may initialize a store. For approved
+fresh setup, follow https://katatracker.com/docs/get-started/quickstart/ to install
+and run kata init in the intended workspace. Establish the new project target
+and identity with the checks below before creating an issue. For a stopped
 registered local profile use kata daemon recover, optionally with
 --expect-project-uid. Restore an unavailable remote with its operator. Do not
 assume a database filename or initialize a replacement. Recheck the endpoint.
@@ -52,13 +59,30 @@ authenticated read AND positive evidence or operator confirmation of
 non-identity mode. A read does not establish write permission.
 For a spoke, inspect kata status <ref> --json when possible.
 
+## CLI bootstrap token administration
+
+For explicitly authorized token administration in identity mode, first verify
+the intended endpoint and have the operator confirm the selected bootstrap
+credential and administrative operation, then use kata tokens list as an
+authenticated administrative read. Bootstrap has no actor and cannot make
+attributed issue writes; do not treat a whoami client fallback as its identity.
+Use kata tokens create, list or revoke only as authorized, following
+https://katatracker.com/docs/operations/remote-daemon/#identity-tokens. Protect
+issued credentials. Switch to the intended identity token, reconnect and repeat
+the ordinary preflight before any issue write.
+
 ` + identityTopology
 
 // MCPIdentityGuide is usable by a client without a shell in its own session.
 const MCPIdentityGuide = `# Verify setup and effective identity through MCP
 
-Before any write, including record-only creation, use the same MCP session and
-connection as the intended operation. Call kata_load_system and
+For ordinary attributed writes, including record-only creation, use the same MCP
+session and connection as the intended operation. For authorized bootstrap token
+administration, skip to the separate bootstrap path below.
+
+## Ordinary MCP issue work
+
+Call kata_load_system and
 kata_load_projects and/or kata_load_issue_discovery, then refresh the tool list.
 Call kata_system and compare instance_uid, auth_kind and authenticated_actor
 with the intended backend and actor. Connection instructions describe scope and
@@ -76,5 +100,16 @@ non-identity mode. In identity mode the token actor overrides request labels.
 For kata_status, load kata_load_coordination and refresh if needed. Use it on
 an existing issue for another backend-backed check and the hub
 timed_claim_actor when reported.
+
+## MCP bootstrap token administration
+
+For explicitly authorized bootstrap token administration, verify the backend
+instance with kata_system, confirm auth_kind=bootstrap and the intended operation
+with the operator, and use a sidecar started with --all and --enable-token-admin.
+The identity-mode daemon mount rejects bootstrap credentials; it cannot administer
+tokens. Follow https://katatracker.com/docs/reference/mcp/#events-tokens-and-federation
+and protect issued credentials. Bootstrap cannot make attributed issue writes.
+Reconnect with the intended identity token and repeat the ordinary preflight
+before writing issues. Stop if authorization or backend is uncertain.
 
 ` + identityTopology

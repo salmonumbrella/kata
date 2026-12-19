@@ -92,3 +92,18 @@ func checkScopedTokenToolProtectedFile(t *testing.T, historical bool) {
 	require.NoError(t, err)
 	require.Equal(t, "worker-a", resolved.Actor)
 }
+
+func TestIdentityGuideBootstrapTokenAdministration(t *testing.T) {
+	guide, ok := SkillMarkdown("identity")
+	require.True(t, ok)
+	require.Contains(t, guide, "auth_kind=bootstrap")
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-fixture"), testenv.WithRequireTokenIdentity())
+	client, err := kataclient.NewWithBearer(t.Context(), env.URL, "bootstrap-fixture")
+	require.NoError(t, err)
+	session := connectTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), EnableTokenAdmin: true, Actor: "request-agent", Version: "test"})
+	system := callAdministrationTool(t, session, "kata_system", map[string]any{})
+	require.Equal(t, "bootstrap", system["auth_kind"])
+	require.NotContains(t, system, "authenticated_actor")
+	out := callAdministrationTool(t, session, "kata_token_create", map[string]any{"token_actor": "fixture-agent"})
+	require.Equal(t, "fixture-agent", out["record"].(map[string]any)["actor"])
+}

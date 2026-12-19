@@ -52,3 +52,15 @@ func TestIdentityGuideToolDiscovery(t *testing.T) {
 		require.Contains(t, toolSearchGuides(tool), "identity", tool)
 	}
 }
+
+func TestIdentityGuideBootstrapAndCronPreflight(t *testing.T) {
+	guide, ok := SkillMarkdown("identity")
+	require.True(t, ok)
+	require.Contains(t, guide, "bootstrap")
+	require.Contains(t, guide, "--enable-token-admin")
+	require.Contains(t, guide, "daemon mount")
+	cron, ok := SkillMarkdown("cron")
+	require.True(t, ok)
+	require.Equal(t, 1, strings.Count(cron, `{"name":"identity"}`))
+	require.Less(t, strings.Index(cron, `{"name":"identity"}`), strings.Index(cron, "# Author cron jobs"))
+}

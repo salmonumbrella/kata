@@ -144,6 +144,23 @@ func TestDaemonMCPIdentityRequests(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = active.Close() }()
 		}
+		// Model the guide's decision in this session: only the intended actor
+		// proceeds to claim the selected fixture issue.
+		_, err = active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_load_system", Arguments: map[string]any{}})
+		require.NoError(t, err)
+		system, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_system", Arguments: map[string]any{}})
+		require.NoError(t, err)
+		require.False(t, system.IsError)
+		backendActor := system.StructuredContent.(map[string]any)["authenticated_actor"]
+		if backendActor == "member-two" {
+			claim, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_claim", Arguments: map[string]any{"ref": project.Name + "#" + root.ShortID, "if_unowned": true, "ttl_seconds": 120}})
+			require.NoError(t, err)
+			require.False(t, claim.IsError, "%v", claim.Content)
+		} else {
+			unclaimed, err := store.IssueByID(t.Context(), root.ID)
+			require.NoError(t, err)
+			require.Nil(t, unclaimed.Owner)
+		}
 		created, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_create", Arguments: map[string]any{
 			"project": project.Name, "title": actor + " issue", "idempotency_key": actor + "-issue",
 		}})

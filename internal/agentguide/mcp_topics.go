@@ -1,10 +1,12 @@
 package agentguide
 
-const mcpScope = identityPrerequisite + "The connection fixes project scope and supplies a startup/request actor; backend authentication may override that actor. Read server instructions for allowed projects. In multi-project scope, use project#ref for existing issues; create defaults to the linked repository on a local stdio connection when it is in scope, and otherwise requires project. Pass project only when the tool schema permits it. Use listed tools; if a needed tool is absent, call its section loader and refresh the tool list. Examples use placeholder projects and refs; replace them with returned values.\n\n" + MCPCommentRules
+const mcpScope = identityPrerequisite + mcpScopeDetails
+
+const mcpScopeDetails = "The connection fixes project scope and supplies a startup/request actor; backend authentication may override that actor. Read server instructions for allowed projects. In multi-project scope, use project#ref for existing issues; create defaults to the linked repository on a local stdio connection when it is in scope, and otherwise requires project. Pass project only when the tool schema permits it. Use listed tools; if a needed tool is absent, call its section loader and refresh the tool list. Examples use placeholder projects and refs; replace them with returned values.\n\n" + MCPCommentRules
 
 // MCPCronSteps follows the shared cron authoring page in the MCP cron guide.
 // It maps that page's CLI steps to native tools; the page owns the advice.
-const MCPCronSteps = "## Follow these steps through MCP\n\n" + mcpScope + `
+const MCPCronSteps = "## Follow these steps through MCP\n\n" + mcpScopeDetails + `
 Call kata_load_cron first. Use these tools for the commands above:
 
 - kata cron capabilities: ` + "`kata_cron_capabilities`" + `.
