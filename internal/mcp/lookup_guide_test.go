@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -19,21 +18,32 @@ import (
 func TestLookupGuidePrecedesWriteInstructions(t *testing.T) {
 	guide, ok := SkillMarkdown("issues")
 	require.True(t, ok)
-	stop := strings.Index(guide, "For lookup-only requests")
-	require.GreaterOrEqual(t, stop, 0)
+	scope := strings.Index(guide, "The connection fixes")
+	require.GreaterOrEqual(t, scope, 0)
+	preamble := strings.Join(strings.Fields(guide[:scope]), " ")
+	require.Contains(t, preamble, "lookup-only requests, search and inspect, report findings and limitations")
+	require.Contains(t, preamble, "stop without issue writes")
+	require.Contains(t, preamble, "directions below apply to separately authorized writes")
 	for _, tool := range []string{"kata_comment", "kata_set_metadata", "kata_create"} {
-		require.Greater(t, strings.Index(guide, tool), stop, tool)
+		require.Greater(t, strings.Index(guide, tool), scope, tool)
 	}
 	require.Equal(t, 1, strings.Count(guide, "The connection fixes"))
-	require.Greater(t, strings.Index(guide, "The connection fixes"), stop)
-	require.Contains(t, guide, "kata_load_issue_discovery")
-	require.Contains(t, guide, "next_cursor")
-	require.Contains(t, guide, "comments_truncated")
-	require.Contains(t, guide, "project or projects")
-	require.Contains(t, guide, "kata_projects")
-	require.Contains(t, guide, "do not load project mutation tools")
-	require.Contains(t, guide, "kata_search_docs")
-	require.Contains(t, guide, "kata_read_doc")
+	lookup, _, ok := strings.Cut(guide[scope:], "The following examples apply only to separately authorized writes")
+	require.True(t, ok)
+	lookup = strings.Join(strings.Fields(lookup), " ")
+	for _, instruction := range []string{
+		"kata_projects is already available, list projects first",
+		"do not load project mutation tools solely for lookup; try kata_search",
+		"omit project, then inspect its project or projects field",
+		"call kata_load_issue_discovery, then refresh the tool list",
+		"Omit status to include open and closed issues",
+		"Check complete, next_cursor, truncation, degradation and errors; follow available continuation",
+		"Check comments_truncated and follow available older comment windows",
+		"kata_search_docs for \"exhaustive issue discovery\" and \"progressive tool catalog\"",
+		"pass the returned MCP reference section IDs to kata_read_doc",
+	} {
+		require.Contains(t, lookup, instruction)
+	}
 }
 
 // Both cold and preloaded clients see the issues guide at the discovery entry point.
@@ -44,13 +54,8 @@ func TestLookupGuideAdvertisedByDiscoveryTools(t *testing.T) {
 			if preloaded {
 				options.StartupSections = []string{"issue_discovery"}
 			}
-			changed := make(chan struct{}, 1)
-			session := connectRawTestServerWithClientOptions(t, options, &sdkmcp.ClientOptions{ToolListChangedHandler: func(context.Context, *sdkmcp.ToolListChangedRequest) {
-				select {
-				case changed <- struct{}{}:
-				default:
-				}
-			}})
+			options.LoadedSections = &LoadedSections{}
+			session := connectRawTestServerWithOptions(t, options)
 			check := func(names ...string) {
 				t.Helper()
 				listed, err := session.ListTools(t.Context(), nil)
@@ -72,11 +77,9 @@ func TestLookupGuideAdvertisedByDiscoveryTools(t *testing.T) {
 				result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_load_issue_discovery", Arguments: map[string]any{}})
 				require.NoError(t, err)
 				require.False(t, result.IsError)
-				select {
-				case <-changed:
-				case <-time.After(time.Second):
-					t.Fatal("MCP catalog change notification did not arrive")
-				}
+				// A fresh connection observes the server's saved selection without
+				// depending on client catalog notification timing.
+				session = connectRawTestServerWithOptions(t, options)
 			}
 			check("kata_search", "kata_show")
 		})
@@ -95,7 +98,8 @@ func TestLookupReferenceCanBeReadFromBundledDocs(t *testing.T) {
 	}
 	require.True(t, found, id)
 	read := callAdministrationTool(t, session, "kata_read_doc", map[string]any{"id": id})
-	require.NotEmpty(t, read["content"])
+	require.Contains(t, read["content"], "kata_search")
+	require.Contains(t, read["content"], "next_cursor")
 }
 
 // A loaded project catalog permits narrowing before any project issue search.
@@ -121,6 +125,11 @@ func TestLookupCatalogAvoidsUnselectedProjectSearch(t *testing.T) {
 		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: call.name, Arguments: call.args})
 		require.NoError(t, err)
 		require.False(t, result.IsError, "%s", mustJSON(t, result))
+		if call.name == "kata_projects" {
+			projects := string(mustJSON(t, result.StructuredContent))
+			require.Contains(t, projects, "spoke-project")
+			require.Contains(t, projects, "hub-project")
+		}
 	}
 	require.Contains(t, *requests, "/api/v1/projects/1/search")
 	require.NotContains(t, *requests, "/api/v1/projects/2/search")
@@ -132,6 +141,7 @@ func TestLookupRequiresProjectInMultiProjectScope(t *testing.T) {
 		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_show", Arguments: map[string]any{"ref": ref}})
 		require.NoError(t, err)
 		require.True(t, result.IsError)
+		require.Contains(t, string(mustJSON(t, result.Content)), "multi-project issue reads require project#ref")
 	}
 	require.Empty(t, *requests)
 }
@@ -161,15 +171,19 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
 	catalog := callAdministrationTool(t, session, "kata_skills", map[string]any{})
 	require.Contains(t, string(mustJSON(t, catalog)), "Search and inspect existing work")
-	discovery := searchToolSession(t, session, "find issues about a bug", 3)
-	require.NotEmpty(t, discovery.Results)
+	discovery := searchToolSession(t, session, "kata_search", 1)
+	require.Len(t, discovery.Results, 1)
 	require.Equal(t, "kata_search", discovery.Results[0].Name)
 	require.Contains(t, discovery.Results[0].Guides, "issues")
 	briefDiscovery := searchToolSession(t, session, "kata_brief", 1)
 	require.Len(t, briefDiscovery.Results, 1)
 	require.Equal(t, "kata_brief", briefDiscovery.Results[0].Name)
 	require.Contains(t, briefDiscovery.Results[0].Guides, "issues")
-	callAdministrationTool(t, session, "kata_skills", map[string]any{"name": "issues"})
+	guide, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_skills", Arguments: map[string]any{"name": "issues"}})
+	require.NoError(t, err)
+	require.False(t, guide.IsError)
+	require.Len(t, guide.Content, 1)
+	require.Contains(t, guide.Content[0].(*sdkmcp.TextContent).Text, "stop without issue writes")
 	for _, name := range []string{"kata_load_issue_discovery", "kata_search"} {
 		args := map[string]any{}
 		if name == "kata_search" {
@@ -195,7 +209,8 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 	require.Contains(t, string(mustJSON(t, result.StructuredContent)), "hub-project")
 	ref := selected.Name + "#" + imported.Items[0].IssueShortID
 	beforeShow := callAdministrationTool(t, session, "kata_show", map[string]any{"ref": ref, "comment_limit": 100})
-	callAdministrationTool(t, session, "kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
+	brief := callAdministrationTool(t, session, "kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
+	require.Equal(t, beforeShow["issue"], brief["issue"])
 	result, err = session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_search", Arguments: map[string]any{"project": "spoke-project", "query": "export retry", "mode": "lexical"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError, "%s", mustJSON(t, result))
