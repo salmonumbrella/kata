@@ -497,6 +497,19 @@ func (r *statusRun) WriteStatus(ctx context.Context, m db.IssueStatusMapping, de
 	if err != nil {
 		return issuesync.StatusObservation{}, statusReadError(err)
 	}
+	// A pending close belongs to the last observed occurrence. Only a fresh
+	// individual read can settle it, even if the collection has moved on.
+	if prior := m.State.Observed; desired == "closed" && prior != nil && prior.Raw != nil && strings.HasPrefix(*prior.Raw, "repeat|") {
+		obs, err := r.session.ReadStatus(ctx, id)
+		if err != nil || obs.Status == desired {
+			return obs, err
+		}
+		if !occurrenceAdvanced(*prior.Raw, obs.RawStatus) {
+			return issuesync.StatusObservation{}, blocked("TickTick recurring task completion requires manual action in TickTick")
+		}
+		obs.SupersedesPending = true
+		return obs, nil
+	}
 	return r.session.WriteStatus(ctx, id, desired, admit)
 }
 

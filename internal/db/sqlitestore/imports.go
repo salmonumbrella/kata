@@ -340,7 +340,11 @@ func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchPar
 		if err != nil {
 			return nil, nil, err
 		}
-		if observation, ok := p.ImportStatusObservations[item.ExternalID]; ok {
+		observation, ok := p.ImportStatusObservations[item.ExternalID]
+		if p.ManageStatusSeparately && item.InitialStatusObservation != nil {
+			observation, ok = *item.InitialStatusObservation, true
+		}
+		if ok {
 			if _, err := acknowledgeImportStatusObservationTx(ctx, tx, createdMapping.ID, observation); err != nil {
 				return nil, nil, err
 			}

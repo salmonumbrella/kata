@@ -169,6 +169,10 @@ func buildImportBatchWithLimit(c Config, data ProjectData, old Checkpoint, at ti
 		link := "https://ticktick.com/webapp/#p/" + c.ProjectID + "/tasks/" + task.ID
 		body := strings.Join(parts, "\n\n") + "\n\n---\nImported from TickTick: " + link
 		item := db.ImportItem{ExternalID: "task:" + task.ID, Title: title, Body: body, Author: "ticktick-unknown", Status: "open", CreatedAt: v.FirstSeen, UpdatedAt: v.Version}
+		if c.StatusSync == "two-way" && task.RepeatFlag != "" {
+			rawStatus := taskStatusRaw(task)
+			item.InitialStatusObservation = &db.IssueStatusObservation{Raw: &rawStatus, Version: taskAt}
+		}
 		if prioritized {
 			item.Priority = &priority
 		}
@@ -218,10 +222,52 @@ func buildImportBatchWithLimit(c Config, data ProjectData, old Checkpoint, at ti
 // one-way import and the two-way status pass record it, so a retry of the same
 // observation is idempotent while a new completion time is a new observation.
 func taskStatusRaw(task Task) string {
-	if task.CompletedTime == "" {
-		return strconv.Itoa(*task.Status)
+	raw := strconv.Itoa(*task.Status)
+	if task.CompletedTime != "" {
+		raw += "@" + task.CompletedTime
 	}
-	return strconv.Itoa(*task.Status) + "@" + task.CompletedTime
+	if task.RepeatFlag != "" {
+		// TickTick owns the schedule. Compare the supplied instants, so a
+		// different rendering of the same UTC offset cannot reopen an issue.
+		start, due := occurrenceDate(task.StartDate), occurrenceDate(task.DueDate)
+		if start != "" || due != "" {
+			return "repeat|" + start + "|" + due + "|" + raw
+		}
+	}
+	return raw
+}
+
+func occurrenceDate(value string) string {
+	if value == "" {
+		return ""
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05-0700", time.RFC3339Nano, time.DateOnly} {
+		if date, err := time.Parse(layout, value); err == nil {
+			return date.UTC().Format(time.RFC3339Nano)
+		}
+	}
+	return ""
+}
+
+func occurrenceAdvanced(previous string, current *string) bool {
+	if current == nil {
+		return false
+	}
+	old, next := strings.SplitN(previous, "|", 4), strings.SplitN(*current, "|", 4)
+	if len(old) != 4 || len(next) != 4 || next[0] != "repeat" {
+		return false
+	}
+	for _, i := range []int{2, 1} {
+		before, err := time.Parse(time.RFC3339Nano, old[i])
+		if err != nil {
+			continue
+		}
+		after, err := time.Parse(time.RFC3339Nano, next[i])
+		if err == nil && !before.Equal(after) {
+			return after.After(before)
+		}
+	}
+	return false
 }
 
 // taskContentHash covers imported content only. Status, completion time, and

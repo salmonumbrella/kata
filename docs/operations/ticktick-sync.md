@@ -1,7 +1,7 @@
 ---
 title: TickTick sync
 description: Import a scoped TickTick task project into Kata and send ordinary task completion back through the public API.
-last_edited: 2026-12-10
+last_edited: 2026-12-19
 ---
 
 # TickTick sync
@@ -133,7 +133,12 @@ Status changes do not advance the content version or replace local scalar edits,
 and changing only the status direction also keeps unchanged content at its saved
 version. In one-way mode, Kata records the current TickTick status on every run.
 Seeing the same status again changes nothing, so a local close or reopen stays
-in place until TickTick's status changes.
+in place until TickTick's status or recurring occurrence changes.
+
+For repeating tasks, Kata tracks the start and due dates TickTick supplies.
+When the dates advance between polls, Kata reopens the same issue even if
+both polls saw an open task. A new TickTick task ID creates a separate issue.
+TickTick decides when to schedule the next occurrence.
 
 Only explicit local close and reopen events accepted while two-way mode is
 active queue outbound writes; opting in does not send existing local states in
@@ -148,8 +153,9 @@ outbound echo, and same-state reads keep local closure evidence.
   TickTick and retry; fresh readback then settles the retained local intent.
 - **Recurring-task completion writeback is also blocked.** Kata blocks it
   because completing an occurrence can advance or create another occurrence.
-  Complete recurring tasks in TickTick. Kata can still observe incoming
-  recurring status.
+  Complete recurring tasks in TickTick. When a fresh read shows the next
+  occurrence, Kata clears the pending close for the previous occurrence
+  and keeps any newer local edit.
 
 Kata never sends full task objects to change status, so provider-owned fields
 stay intact.

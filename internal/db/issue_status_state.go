@@ -116,6 +116,9 @@ type IssueStatusObservationParams struct {
 	ClosedAt         *time.Time
 	RemoteLocator    *string
 	ServicedEventUID string
+	// SupersedesPending lets a new occurrence reopen the issue while
+	// acknowledging the exact close that targeted the old occurrence.
+	SupersedesPending bool
 }
 
 // IssueStatusWriter atomically records a provider observation and its exact
@@ -133,6 +136,20 @@ func PlanIssueStatusObservation(current IssueStatusMapping, p IssueStatusObserva
 	}
 	if prior := current.State.Observed; prior != nil && p.Observation.Version.Before(prior.Version) {
 		return false, false, nil
+	}
+	if p.SupersedesPending {
+		if p.ServicedEventUID == "" || p.Status != "open" {
+			return false, false, invalidIssueStatusState()
+		}
+		if p.ServicedEventUID != current.State.PendingEventUID {
+			// Record the new baseline without applying it over a newer edit.
+			return true, false, nil
+		}
+		if current.PendingEvent == nil || current.PendingEvent.Type != "issue.closed" || current.State.Observed == nil ||
+			equalImportOptionalString(current.State.Observed.Raw, p.Observation.Raw) {
+			return false, false, invalidIssueStatusState()
+		}
+		return true, localStatus != p.Status, nil
 	}
 	if p.ServicedEventUID != "" && p.ServicedEventUID == current.State.PendingEventUID {
 		if current.PendingEvent == nil || (current.PendingEvent.Type == "issue.closed" && p.Status != "closed") || (current.PendingEvent.Type == "issue.reopened" && p.Status != "open") {

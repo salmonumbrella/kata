@@ -317,7 +317,11 @@ func (s *Store) importIssue(
 		if err != nil {
 			return nil, nil, err
 		}
-		if observation, ok := params.ImportStatusObservations[item.ExternalID]; ok {
+		observation, ok := params.ImportStatusObservations[item.ExternalID]
+		if params.ManageStatusSeparately && item.InitialStatusObservation != nil {
+			observation, ok = *item.InitialStatusObservation, true
+		}
+		if ok {
 			if _, err := acknowledgeImportStatusObservationTx(ctx, tx, createdMapping.ID, observation); err != nil {
 				return nil, nil, err
 			}
