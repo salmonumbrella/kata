@@ -82,6 +82,9 @@ The connection must already authorize the intended project.
    actually wrote, which were unchanged and which remain pending. Never claim
    installation merely because this server returned content.
 
+For optional cron failure notifications, read kata_skills {"name":"cron"}.
+A daemon operator configures the hook separately from these instructions.
+
 Exact managed text (the historical markers are identifiers, not commands):
 
 ` + block + "\n", true

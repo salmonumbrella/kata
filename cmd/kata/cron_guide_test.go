@@ -21,7 +21,8 @@ func TestCronGuideMatchesMCPWithoutDaemon(t *testing.T) {
 	require.NoError(t, err)
 	mcp, ok := mcpserver.SkillMarkdown("cron")
 	require.True(t, ok)
-	require.True(t, strings.HasPrefix(mcp, page))
+	const preflight = "Before any write, follow kata_skills {\"name\":\"identity\"} in this session.\n\n"
+	require.True(t, strings.HasPrefix(mcp, preflight+page))
 
 	for _, flag := range []string{"", "--agent"} {
 		args := []string{"cron", "guide"}

@@ -176,6 +176,17 @@ func TestSkillCatalogOrder(t *testing.T) {
 	require.Equal(t, want, SkillGuides(), "callers must not mutate the catalog")
 }
 
+func TestSetupRoutesCronAlertsToOperator(t *testing.T) {
+	setup, ok := SkillMarkdown("setup")
+	require.True(t, ok)
+	require.Contains(t, setup, `kata_skills {"name":"cron"}`)
+	guide, ok := SkillMarkdown("cron")
+	require.True(t, ok)
+	for _, term := range []string{"cron.run.observed", "failed", "unknown", "kata daemon reload", "kata daemon logs --hooks", "cron-failure-alerts/", "never reports"} {
+		require.Contains(t, guide, term)
+	}
+}
+
 // The MCP cron guide serves the embedded authoring page without its
 // frontmatter, then maps its CLI steps to tools that exist in the catalog.
 func TestCronSkillServesTheEmbeddedGuide(t *testing.T) {
