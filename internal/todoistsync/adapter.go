@@ -105,7 +105,7 @@ func (a *Adapter) versionObservations(ctx context.Context, binding db.IssueSyncB
 		if recurring {
 			reader, ok := a.store.(db.IssueStatusReader)
 			if !ok {
-				return fmt.Errorf("Todoist status storage is unavailable")
+				return fmt.Errorf("status storage for Todoist is unavailable")
 			}
 			guard := db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: startedAt, BindingUpdatedAt: &binding.UpdatedAt}
 			current, err := reader.IssueStatusMappingByID(ctx, guard, mapping.ID)
