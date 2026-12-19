@@ -12,6 +12,8 @@ import type { UILink } from './uILink.ts'
 export interface UISelectedAuthority {
   comments: CommentOut[]
   effective_close_event?: Event
+  /** Display URL projected from the effective close; the recorded event is unchanged. */
+  effective_close_transcript_url?: string
   history: UIHistoryEvent[]
   issue?: UIIssue
   labels: IssueLabel[]

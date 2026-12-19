@@ -36,13 +36,12 @@ describe('issue transcript', () => {
       expect.anything(),
     )
   })
-  it('omits reopened issues, absent current closes, and unsafe links', async () => {
+  it('omits reopened issues and unsafe links', async () => {
     vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
     vi.mocked(readUISnapshot)
       .mockResolvedValueOnce(snapshot('open'))
-      .mockResolvedValueOnce(snapshot('closed', null))
       .mockResolvedValueOnce(snapshot('closed', event('https://user:secret@example.com')))
-    for (let n = 0; n < 3; n++)
+    for (let n = 0; n < 2; n++)
       expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBeUndefined()
   })
 })
@@ -85,4 +84,43 @@ it('accepts producer-valid spaces in URL paths', async () => {
   expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(
     'https://agentsview.example/a session',
   )
+})
+
+it('retries one inconclusive closed snapshot and uses the effective close projection', async () => {
+  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
+  vi.mocked(readUISnapshot)
+    .mockResolvedValueOnce(snapshot('closed', null))
+    .mockResolvedValueOnce(
+      ok({
+        contract_version: '3',
+        selected: {
+          issue: { uid: issue, status: 'closed' },
+          effective_close_event: event(),
+          effective_close_transcript_url: 'https://new.example/session',
+          history: [],
+        },
+      }),
+    )
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(
+    'https://new.example/session',
+  )
+  expect(readUISnapshot).toHaveBeenCalledTimes(2)
+})
+
+it('reports an inconclusive closed snapshot after one retry', async () => {
+  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
+  vi.mocked(readUISnapshot).mockResolvedValue(snapshot('closed', null))
+  await expect(readIssueTranscript(1, issue, new AbortController().signal)).rejects.toThrow()
+  expect(readUISnapshot).toHaveBeenCalledTimes(2)
+})
+
+it('omits the action when the effective close has no recorded locator', async () => {
+  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
+  vi.mocked(readUISnapshot).mockResolvedValueOnce(
+    snapshot('closed', {
+      ...event(),
+      payload: JSON.stringify({ transcript: { agent: 'pi', session_id: 'example' } }),
+    }),
+  )
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBeUndefined()
 })

@@ -913,3 +913,39 @@ func TestUISnapshotFormerTranscriptURL(t *testing.T) {
 	}
 	require.True(t, found)
 }
+
+func TestUISnapshotProjectsEffectiveCloseURLBeyondHistoryWindow(t *testing.T) {
+	svc, err := agentsview.NewService(config.ResolvedAgentsView{BrowserURL: "https://new.example", FormerURLs: []string{"https://old.example/base"}}, false)
+	require.NoError(t, err)
+	env := testenv.New(t, testenv.Option(func(cfg *daemon.ServerConfig) { cfg.AgentsView = svc }))
+	project, err := env.DB.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	issue := createScopedHTTPTestIssue(t, env, project.ID, "Closed task", nil)
+	_, closed, _, err := env.DB.CloseIssueWithEvents(t.Context(), issue.ID, "done", "tester", "Completed", nil)
+	require.NoError(t, err)
+	payload := `{"transcript":{"agent":"pi","session_id":"session-1","url":"https://old.example/base/sessions/pi/session-1"}}`
+	insertRemoteIssueHistoryEvent(t, env, project, issue, "00000000000000000000000001", "7ZZZZZZZZZZZZZZZZZZZZZZZZZ", "issue.closed", closed[0].HLCPhysicalMS+1, 0, payload, closed[0].CreatedAt)
+	for range 501 {
+		_, _, err = env.DB.CreateComment(t.Context(), db.CreateCommentParams{IssueID: issue.ID, Author: "tester", Body: "Example comment"})
+		require.NoError(t, err)
+	}
+	path := "/api/v1/ui/snapshot?view=all-open&include_history=true&selected_issue_uid=" + issue.UID
+	for range 2 {
+		resp, body := envDoRaw(t, env, http.MethodGet, path, nil, nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+		var snapshot struct {
+			Selected struct {
+				EffectiveCloseEvent         *db.Event            `json:"effective_close_event"`
+				EffectiveCloseTranscriptURL string               `json:"effective_close_transcript_url"`
+				History                     []api.UIHistoryEvent `json:"history"`
+			} `json:"selected"`
+		}
+		require.NoError(t, json.Unmarshal(body, &snapshot))
+		require.NotNil(t, snapshot.Selected.EffectiveCloseEvent)
+		require.Equal(t, payload, snapshot.Selected.EffectiveCloseEvent.Payload)
+		require.Equal(t, "https://new.example/sessions/pi/session-1", snapshot.Selected.EffectiveCloseTranscriptURL)
+		for _, e := range snapshot.Selected.History {
+			require.NotEqual(t, snapshot.Selected.EffectiveCloseEvent.UID, e.UID)
+		}
+	}
+}

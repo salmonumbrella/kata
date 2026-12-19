@@ -72,14 +72,15 @@ type UIHistoryEvent struct {
 
 // UISelectedAuthority is the selected issue and its authoritative detail.
 type UISelectedAuthority struct {
-	EffectiveCloseEvent *db.Event        `json:"effective_close_event,omitempty"`
-	State               string           `json:"state"`
-	Issue               *db.UIIssue      `json:"issue,omitempty"`
-	Comments            []CommentOut     `json:"comments"`
-	Labels              []db.IssueLabel  `json:"labels"`
-	Links               []db.UILink      `json:"links"`
-	Recurrences         []db.Recurrence  `json:"recurrences"`
-	History             []UIHistoryEvent `json:"history"`
+	EffectiveCloseEvent         *db.Event        `json:"effective_close_event,omitempty"`
+	EffectiveCloseTranscriptURL string           `json:"effective_close_transcript_url,omitempty" doc:"Display URL projected from the effective close; the recorded event is unchanged."`
+	State                       string           `json:"state"`
+	Issue                       *db.UIIssue      `json:"issue,omitempty"`
+	Comments                    []CommentOut     `json:"comments"`
+	Labels                      []db.IssueLabel  `json:"labels"`
+	Links                       []db.UILink      `json:"links"`
+	Recurrences                 []db.Recurrence  `json:"recurrences"`
+	History                     []UIHistoryEvent `json:"history"`
 }
 
 // UIGraph is the optional relationship projection for the selected intent.

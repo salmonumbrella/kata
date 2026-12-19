@@ -22,7 +22,7 @@
   import type { CronJob, CronRun, CronWorkflow } from '../lib/api/generated'
   import type { ListAllCronRunsStatusItem } from '../lib/api/generated/models'
   import { runStatus, scheduleText } from '../lib/cron/format'
-  import { readIssueTranscript } from '../lib/cron/transcript'
+  import { readIssueTranscript, TranscriptLookupError } from '../lib/cron/transcript'
   import {
     cronStatusesFor,
     type CronRouteState,
@@ -73,33 +73,42 @@
   let reloads = $state(0)
   let selected = $state<CronRun | undefined>()
   let transcriptURL = $state<string | undefined>()
+  let transcriptUnavailable = $state(false)
+  let transcriptRetry = $state(0)
   let generation = 0
 
   let transcriptKey = ''
-  let transcriptReloads = 0
 
   $effect(() => {
     const run = selected
     void cursor
-    const explicitReload = reloads !== transcriptReloads
-    transcriptReloads = reloads
+    void transcriptRetry
     const key = run?.issue_uid ? `${run.project_id}:${run.uid}:${run.issue_uid}` : ''
     const changed = key !== transcriptKey
     transcriptKey = key
-    if (changed) transcriptURL = undefined
+    if (changed) {
+      transcriptURL = undefined
+      transcriptUnavailable = false
+    }
     const controller = new AbortController()
     let active = true
     const lookup = () => {
       if (!run?.issue_uid) return
+      transcriptUnavailable = false
       readIssueTranscript(run.project_id, run.issue_uid, controller.signal).then(
         (url) => {
-          if (active) transcriptURL = url
+          if (active) {
+            transcriptURL = url
+            transcriptUnavailable = false
+          }
         },
-        () => {},
+        (error: unknown) => {
+          if (active && error instanceof TranscriptLookupError) transcriptUnavailable = true
+        },
       )
     }
-    // Coalesce bursts of unrelated events; an explicit refresh retries immediately.
-    const timer = setTimeout(lookup, changed || explicitReload ? 0 : 200)
+    // Coalesce bursts of unrelated events while the same run is open.
+    const timer = setTimeout(lookup, changed ? 0 : 200)
     return () => {
       active = false
       clearTimeout(timer)
@@ -280,9 +289,8 @@
     }
   }
 
-  let lastReadKey = ''
   $effect(() => {
-    const key = readKey
+    void readKey
     void reloads
     const controller = new AbortController()
     const current = ++generation
@@ -294,8 +302,7 @@
       partial = false
       held = false
       historyUnavailable = false
-      if (key !== lastReadKey) selected = undefined
-      lastReadKey = key
+      selected = undefined
       read(current, controller.signal)
         .catch((error: unknown) => {
           if (current === generation) failure = describeFailure(error)
@@ -609,6 +616,12 @@
           <div class="transcript">
             <span>Issue transcript</span>
             <a href={transcriptURL} target="_blank" rel="noopener noreferrer">Open in AgentsView</a>
+          </div>
+        {/if}
+        {#if transcriptUnavailable}
+          <div role="status" class="transcript">
+            <span>Issue transcript unavailable.</span>
+            <Button label="Retry transcript" onclick={() => transcriptRetry++} />
           </div>
         {/if}
         {#if run.issue_uid && projectUID(run.project_id)}

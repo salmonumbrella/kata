@@ -8,9 +8,12 @@ import {
 } from '../lib/api/generated/default/default'
 import type { CronRouteState } from '../lib/cron/route'
 import CronPage from './CronPage.svelte'
-import { readIssueTranscript } from '../lib/cron/transcript'
+import { readIssueTranscript, TranscriptLookupError } from '../lib/cron/transcript'
 
-vi.mock('../lib/cron/transcript', () => ({ readIssueTranscript: vi.fn() }))
+vi.mock('../lib/cron/transcript', async (original) => ({
+  ...(await original<typeof import('../lib/cron/transcript')>()),
+  readIssueTranscript: vi.fn(),
+}))
 
 vi.mock('../lib/api/generated/default/default', () => ({
   listAllCronJobs: vi.fn(),
@@ -566,7 +569,7 @@ it('keeps the last link after a refresh fails and clears it after authoritative 
   await waitFor(() => expect(screen.queryByRole('link', { name: 'Open in AgentsView' })).toBeNull())
 })
 
-it('retries a failed transcript lookup on explicit Refresh', async () => {
+it('retries a failed transcript lookup when the run is reopened after Refresh', async () => {
   vi.mocked(listAllCronRuns).mockResolvedValue(
     ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
   )
@@ -576,7 +579,10 @@ it('retries a failed transcript lookup on explicit Refresh', async () => {
   renderPage({ route: runsRoute })
   await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
   await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(1))
+  await fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run detail' })).toBeNull())
   await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
   expect(await screen.findByRole('link', { name: 'Open in AgentsView' })).toBeTruthy()
 })
 
@@ -590,4 +596,60 @@ it('coalesces a burst of snapshot changes into one transcript refresh', async ()
   await page.rerender({ cursor: 2 })
   await page.rerender({ cursor: 3 })
   await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(2))
+})
+
+it('closes the old run detail on Refresh and shows the updated run when reopened', async () => {
+  vi.mocked(listAllCronRuns)
+    .mockResolvedValueOnce(ok({ runs: [run('run-1', 1, 'running')], projects: [alpha] }))
+    .mockResolvedValueOnce(
+      ok({
+        runs: [
+          run('run-1', 1, 'succeeded', {
+            summary: { version: 1, message: 'Completed successfully' },
+          }),
+        ],
+        projects: [alpha],
+      }),
+    )
+  renderPage({ route: runsRoute })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  expect(screen.getByRole('dialog', { name: 'Run detail' }).textContent).toContain('running')
+  await fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run detail' })).toBeNull())
+  await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  expect(screen.getByRole('dialog', { name: 'Run detail' }).textContent).toContain(
+    'Completed successfully',
+  )
+})
+
+it('offers a retry inside the drawer after an enabled transcript lookup fails', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
+  )
+  vi.mocked(readIssueTranscript)
+    .mockRejectedValueOnce(new TranscriptLookupError('unavailable'))
+    .mockResolvedValueOnce('https://agentsview.example/session')
+  renderPage({ route: runsRoute })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  const drawer = screen.getByRole('dialog', { name: 'Run detail' })
+  await fireEvent.click(await within(drawer).findByRole('button', { name: 'Retry transcript' }))
+  expect(await within(drawer).findByRole('link', { name: 'Open in AgentsView' })).toBeTruthy()
+})
+
+it('shows no retry when the integration is disabled or its capability is unknown', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
+  )
+  vi.mocked(readIssueTranscript)
+    .mockRejectedValueOnce(new Error('capability unavailable'))
+    .mockResolvedValueOnce(undefined)
+  renderPage({ route: runsRoute })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(1))
+  expect(screen.queryByRole('button', { name: 'Retry transcript' })).toBeNull()
+  await fireEvent.keyDown(document, { key: 'Escape' })
+  await fireEvent.click(screen.getByRole('button', { name: 'Nightly check' }))
+  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(2))
+  expect(screen.queryByRole('button', { name: 'Retry transcript' })).toBeNull()
 })
