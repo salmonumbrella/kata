@@ -190,11 +190,10 @@ To check for missing adapter reports across a project, choose a window of
 up to 24 hours ending no later than the daemon's current time.
 
 ```sh
-kata cron job list --attention \
-  --since 2026-06-01T10:00:00Z --until 2026-06-01T10:10:00Z --agent
+kata cron job list --attention --since 2026-06-01T10:00:00Z --until 2026-06-01T10:10:00Z --agent
 ```
 
-Follow the `kata cron job occurrences` command on each row to see which
+Follow the `occurrences` command on each row to see which
 scheduled times passed their grace deadline without a report. Check
 `incomplete_jobs` and `unsupported_jobs` even if no rows appear. A later
 success can coexist with an earlier gap. Check the adapter before drawing
