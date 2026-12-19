@@ -66,6 +66,7 @@ type Model struct {
 	connectionRows      int
 	keymap              keymap
 	cron                cronState
+	cronNotices         cronNoticeState
 	list                listModel
 	inboxReturn         *inboxReturnState
 	inboxAttempt        uint64
@@ -484,6 +485,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd = combineCmds(cmd, m.finishDetailRefresh())
 	var cronCmd tea.Cmd
 	m, cronCmd = m.cronSync()
+	var noticeCmd tea.Cmd
+	m, noticeCmd = m.cronNoticeSync()
+	cronCmd = combineCmds(cronCmd, noticeCmd)
 	m = m.cronKeepJobRunSelection(previousCron)
 	cmd = combineCmds(cmd, cronCmd)
 	screenCmd := m.screenViewCommand(visit)
@@ -919,6 +923,14 @@ func projectIDFromMutation(m Model, mut mutationDoneMsg) int64 {
 // open/key. ok=true means the message was handled here.
 func (m Model) routeTopLevel(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case cronNoticeRetryMsg:
+		return m.cronNoticeRetry(msg), nil, true
+	case cronNoticeReadMsg:
+		next, cmd := m.cronNoticeRead(msg)
+		return next, cmd, true
+	case cronNoticeTickMsg:
+		next, cmd := m.cronNoticeTick(msg)
+		return next, cmd, true
 	case cronActionMsg:
 		next, cmd := m.cronActionAnswered(msg)
 		return next, cmd, true
@@ -2973,6 +2985,9 @@ func cacheKeysEqual(a, b cacheKey) bool {
 // project gets a fresh dispatch. This is a SECOND, additional cmd —
 // it doesn't replace or short-circuit the list/detail refetch above.
 func (m Model) handleEventReceived(msg eventReceivedMsg) (tea.Model, tea.Cmd) {
+	if msg.eventType == "cron.run.observed" && m.eventAffectsView(msg) && !m.scope.allProjects {
+		m.cronNotices.dirty = true
+	}
 	m = m.invalidateCronAction(msg)
 	m = m.invalidateCronRunComment(msg)
 	switch msg.eventType {

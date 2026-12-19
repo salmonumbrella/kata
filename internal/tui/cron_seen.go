@@ -20,6 +20,9 @@ import (
 
 const cronSeenLimit = 1000
 
+// Limit settled scope snapshots; unsaved and in-flight work is never evicted.
+const cronSeenSessionLimit = 64
+
 func cronSeenFailure(run generated.CronRun) bool {
 	return run.Status == "failed" || run.Status == "unknown"
 }
@@ -166,63 +169,30 @@ type cronSeenEntry struct {
 	pending  cronSeenProject
 	err      error
 	disabled bool
+	inflight int
+	localAck bool
+	used     uint64
 }
 
 type cronSeenManager struct {
-	mu        sync.Mutex
-	entries   map[cronSeenScope]*cronSeenEntry
-	instances map[uint64]string
-	probed    map[uint64]bool
-	tail      <-chan struct{}
-	quitErr   error
-	err       error
+	mu      sync.Mutex
+	entries map[cronSeenScope]*cronSeenEntry
+	clock   uint64
+	tail    <-chan struct{}
+	quitErr error
+	err     error
 }
 
 type cronSeenChangedMsg struct{}
 
 func newCronSeenManager() *cronSeenManager {
-	return &cronSeenManager{entries: make(map[cronSeenScope]*cronSeenEntry), instances: make(map[uint64]string), probed: make(map[uint64]bool)}
-}
-
-// Capture the originating daemon identity before a later connection can reuse
-// its project numbers. An unavailable identity leaves orphaned work unsaved.
-func (s *cronSeenManager) identify(conn uint64, api KataAPI) tea.Cmd {
-	if api == nil {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.probed[conn] {
-		return nil
-	}
-	s.probed[conn] = true
-	return s.enqueue(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		instance, err := api.GetInstance(ctx)
-		if err == nil && instance.InstanceUID != "" {
-			s.mu.Lock()
-			s.instances[conn] = instance.InstanceUID
-			s.mu.Unlock()
-		}
-	})
-}
-
-func (s *cronSeenManager) needsInstance(key cronSeenScope) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for otherKey, entry := range s.entries {
-		if otherKey.conn != key.conn && otherKey.projectID == key.projectID && entry.uid == "" &&
-			(len(entry.pending.Runs) != 0 || entry.pending.ClearedThrough != nil) {
-			return true
-		}
-	}
-	return false
+	return &cronSeenManager{entries: make(map[cronSeenScope]*cronSeenEntry)}
 }
 
 // enqueue is called with mu held. Work itself acquires mu only for snapshots
 // and results, never while waiting for disk or a preceding operation.
-func (s *cronSeenManager) enqueue(work func()) tea.Cmd {
+func (s *cronSeenManager) enqueue(e *cronSeenEntry, work func()) tea.Cmd {
+	e.inflight++
 	previous := s.tail
 	done := make(chan struct{})
 	s.tail = done
@@ -232,6 +202,10 @@ func (s *cronSeenManager) enqueue(work func()) tea.Cmd {
 			<-previous
 		}
 		work()
+		s.mu.Lock()
+		e.inflight--
+		s.prune()
+		s.mu.Unlock()
 	}()
 	return func() tea.Msg { <-done; return cronSeenChangedMsg{} }
 }
@@ -242,7 +216,34 @@ func (s *cronSeenManager) entry(key cronSeenScope) *cronSeenEntry {
 		e = &cronSeenEntry{}
 		s.entries[key] = e
 	}
+	s.clock++
+	e.used = s.clock
 	return e
+}
+
+// prune is called with mu held. Dirty entries can exceed the limit: dropping
+// an acknowledgement is worse than temporarily exceeding the cache budget.
+// Local acknowledgements remain pinned: a capped concurrent disk merge may
+// have omitted them even when the write succeeded.
+func (s *cronSeenManager) prune() {
+	for {
+		clean := 0
+		var oldest cronSeenScope
+		var oldestUse uint64
+		for key, e := range s.entries {
+			if e.uid == "" || e.err != nil || e.disabled || e.inflight != 0 || e.localAck || len(e.pending.Runs) != 0 || e.pending.ClearedThrough != nil {
+				continue
+			}
+			clean++
+			if clean == 1 || e.used < oldestUse {
+				oldest, oldestUse = key, e.used
+			}
+		}
+		if clean <= cronSeenSessionLimit {
+			return
+		}
+		delete(s.entries, oldest)
+	}
 }
 
 func (s *cronSeenManager) resolve(key cronSeenScope, uid string) tea.Cmd {
@@ -256,7 +257,7 @@ func (s *cronSeenManager) resolve(key cronSeenScope, uid string) tea.Cmd {
 		return nil
 	}
 	e.uid = uid
-	return s.enqueue(func() {
+	return s.enqueue(e, func() {
 		home, err := config.KataHome()
 		var state cronSeenFile
 		if err == nil {
@@ -267,19 +268,6 @@ func (s *cronSeenManager) resolve(key cronSeenScope, uid string) tea.Cmd {
 			e.err, e.disabled = err, true
 			s.err = err
 		} else {
-			for otherKey, other := range s.entries {
-				if otherKey == key || otherKey.projectID != key.projectID || other.uid != "" ||
-					(len(other.pending.Runs) == 0 && other.pending.ClearedThrough == nil) {
-					continue
-				}
-				sameConn := otherKey.conn == key.conn
-				sameInstance := s.instances[key.conn] != "" && s.instances[key.conn] == s.instances[otherKey.conn]
-				if sameConn || sameInstance {
-					e.seen = mergeCronSeen(e.seen, other.seen)
-					e.pending = mergeCronSeen(e.pending, other.pending)
-					other.pending = cronSeenProject{}
-				}
-			}
 			e.seen = mergeCronSeen(e.seen, state.Projects[uid])
 		}
 		pending := e.pending
@@ -353,13 +341,14 @@ func (s *cronSeenManager) acknowledge(key cronSeenScope, change cronSeenProject)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.entry(key)
+	e.localAck = true
 	e.seen = mergeCronSeen(e.seen, change)
 	e.pending = mergeCronSeen(e.pending, change)
 	if e.uid == "" {
 		return nil
 	}
 	uid := e.uid
-	return s.enqueue(func() { s.persist(e, uid, change) })
+	return s.enqueue(e, func() { s.persist(e, uid, change) })
 }
 
 func (s *cronSeenManager) snapshot(key cronSeenScope) (cronSeenProject, string) {
@@ -371,25 +360,38 @@ func (s *cronSeenManager) snapshot(key cronSeenScope) (cronSeenProject, string) 
 	e := s.entries[key]
 	if e == nil {
 		e = &cronSeenEntry{}
+	} else {
+		s.clock++
+		e.used = s.clock
+	}
+	// Resolved scopes for the same project share session acknowledgements even
+	// when an earlier write failed or its UID was evicted from the disk cache.
+	seen := e.seen
+	if e.uid != "" {
+		for _, other := range s.entries {
+			if other != e && other.uid == e.uid {
+				seen = mergeCronSeen(seen, other.seen)
+			}
+		}
 	}
 	if s.err != nil {
-		return e.seen, "Cron seen state not saved: " + s.err.Error()
+		return seen, "Cron seen state not saved: " + s.err.Error()
 	}
 	for otherKey, other := range s.entries {
 		if otherKey == key {
 			continue
 		}
 		if other.err != nil || other.uid == "" && (len(other.pending.Runs) > 0 || other.pending.ClearedThrough != nil) {
-			return e.seen, "Cron seen acknowledgements from another scope are unsaved"
+			return seen, "Cron seen acknowledgements from another scope are unsaved"
 		}
 	}
 	if e.err != nil {
-		return e.seen, "Cron seen state not saved: " + e.err.Error()
+		return seen, "Cron seen state not saved: " + e.err.Error()
 	}
 	if e.uid == "" && (len(e.pending.Runs) != 0 || e.pending.ClearedThrough != nil) {
-		return e.seen, "Cron seen state not persisted: project identity unavailable"
+		return seen, "Cron seen state not persisted: project identity unavailable"
 	}
-	return e.seen, ""
+	return seen, ""
 }
 
 func (s *cronSeenManager) quit() {

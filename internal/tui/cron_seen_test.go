@@ -23,6 +23,66 @@ type cronSeenInstanceAPI struct {
 	instance string
 }
 
+func TestCronSeenSessionStateSurvivesReturningToProject(t *testing.T) {
+	m := newCronSeenManager()
+	origin := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	returned := cronSeenScope{conn: 1, scope: 3, projectID: 7}
+	remote := cronSeenScope{conn: 2, scope: 4, projectID: 42}
+	unrelated := cronSeenScope{conn: 2, scope: 5, projectID: 7}
+	m.entries[origin] = &cronSeenEntry{uid: "project-a", seen: cronSeenProject{Runs: []string{"run-a"}}, err: errors.New("write failed")}
+	m.entries[returned] = &cronSeenEntry{uid: "project-a"}
+	m.entries[remote] = &cronSeenEntry{uid: "project-a"}
+	m.entries[unrelated] = &cronSeenEntry{uid: "project-b"}
+	for _, key := range []cronSeenScope{returned, remote} {
+		seen, warning := m.snapshot(key)
+		require.Contains(t, seen.Runs, "run-a")
+		require.NotEmpty(t, warning)
+	}
+	seen, _ := m.snapshot(unrelated)
+	require.NotContains(t, seen.Runs, "run-a")
+}
+
+func TestCronSeenSessionPrunesOnlySettledEntries(t *testing.T) {
+	m := newCronSeenManager()
+	for i := 0; i < cronSeenSessionLimit+1; i++ {
+		key := cronSeenScope{conn: 1, scope: uint64(i + 1), projectID: int64(i + 1)}
+		e := m.entry(key)
+		e.uid = fmt.Sprintf("project-%d", i)
+	}
+	unresolved := cronSeenScope{conn: 2, scope: 1}
+	pending := cronSeenScope{conn: 2, scope: 2}
+	failed := cronSeenScope{conn: 2, scope: 3}
+	inflight := cronSeenScope{conn: 2, scope: 4}
+	local := cronSeenScope{conn: 2, scope: 5}
+	m.entries[unresolved] = &cronSeenEntry{pending: cronSeenProject{Runs: []string{"unresolved"}}}
+	m.entries[pending] = &cronSeenEntry{uid: "pending", pending: cronSeenProject{Runs: []string{"pending"}}}
+	m.entries[failed] = &cronSeenEntry{uid: "failed", err: errors.New("write failed")}
+	m.entries[inflight] = &cronSeenEntry{uid: "inflight", inflight: 1}
+	// A successful capped union can omit a locally acknowledged UID even
+	// when this scope itself contains fewer than the disk limit.
+	m.entries[local] = &cronSeenEntry{uid: "local", localAck: true, seen: cronSeenProject{Runs: []string{"old-run"}}}
+	m.prune()
+	require.Len(t, m.entries, cronSeenSessionLimit+5)
+	require.NotContains(t, m.entries, cronSeenScope{conn: 1, scope: 1, projectID: 1})
+	for _, key := range []cronSeenScope{unresolved, pending, failed, inflight, local} {
+		require.Contains(t, m.entries, key)
+	}
+}
+
+func TestCronSeenUnresolvedOriginDoesNotMigrate(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	m := newCronSeenManager()
+	origin := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	next := cronSeenScope{conn: 1, scope: 2, projectID: 7}
+	m.acknowledge(origin, cronSeenProject{Runs: []string{"run-a"}})
+	m.resolve(next, "project-b")
+	require.ErrorContains(t, m.drain(3*time.Second), "identity unavailable")
+	seen, warning := m.snapshot(next)
+	require.NotContains(t, seen.Runs, "run-a")
+	require.Contains(t, warning, "unsaved")
+	require.Contains(t, m.entries[origin].pending.Runs, "run-a")
+}
+
 func (a cronSeenInstanceAPI) GetInstance(context.Context) (InstanceInfo, error) {
 	return InstanceInfo{InstanceUID: a.instance}, nil
 }
@@ -89,6 +149,18 @@ func TestCronSeenOlderAcknowledgementSurvivesSessionCap(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, file.Projects[projectUID].Runs, cronSeenLimit)
 	require.NotContains(t, file.Projects[projectUID].Runs, data.runs[0].UID)
+	// A different writer can fill the disk union so this successful write
+	// leaves the acknowledgement only in the session. Cache pressure must
+	// not discard it merely because this entry is settled.
+	m.cronSeen.mu.Lock()
+	for i := 0; i <= cronSeenSessionLimit; i++ {
+		e := m.cronSeen.entry(cronSeenScope{conn: 99, scope: uint64(i + 1)})
+		e.uid = fmt.Sprintf("other-%d", i)
+	}
+	m.cronSeen.prune()
+	m.cronSeen.mu.Unlock()
+	state, _ = m.cronSeenState()
+	require.True(t, cronRunSeen(state, data.runs[0]))
 	restarted := newCronSeenManager()
 	restarted.resolve(m.cronSeenKey(), projectUID)
 	require.NoError(t, restarted.drain(3*time.Second))
@@ -229,7 +301,7 @@ func TestCronSeenIdentityArrivesAfterFailure(t *testing.T) {
 	require.Contains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
 }
 
-func TestCronSeenReturningToScopeResolvesOriginalAcknowledgement(t *testing.T) {
+func TestCronSeenReturningToScopeDoesNotInferOriginalIdentity(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("KATA_HOME", home)
 	m := cronFixture(t)
@@ -248,13 +320,13 @@ func TestCronSeenReturningToScopeResolvesOriginalAcknowledgement(t *testing.T) {
 	m.projectUIDByID = map[int64]string{7: "project-a"}
 	m.view = viewCron
 	m, _ = m.cronSync()
-	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
 	state, message := m.cronSeenState()
-	require.Empty(t, message)
-	require.True(t, cronRunSeen(state, data.runs[0]))
+	require.Contains(t, message, "unsaved")
+	require.False(t, cronRunSeen(state, data.runs[0]))
 	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
 	require.NoError(t, err)
-	require.Contains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
+	require.NotContains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
 }
 
 func TestCronSeenReturningDaemonRequiresMatchingInstance(t *testing.T) {
@@ -278,18 +350,18 @@ func TestCronSeenReturningDaemonRequiresMatchingInstance(t *testing.T) {
 	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
 	state, _ := m.cronSeenState()
 	require.False(t, cronRunSeen(state, data.runs[0]))
-	// Returning to the original daemon resolves the stranded entry through the UI sync.
+	// A later scope cannot prove the origin of the stranded entry.
 	m.connGen++
 	m.scopeGen++
 	m.api = cronSeenInstanceAPI{KataAPI: m.api, instance: "daemon-a"}
 	m.projectUIDByID = map[int64]string{7: "project-a"}
 	m, _ = m.cronSync()
-	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
 	state, _ = m.cronSeenState()
-	require.True(t, cronRunSeen(state, data.runs[0]))
+	require.False(t, cronRunSeen(state, data.runs[0]))
 	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
 	require.NoError(t, err)
-	require.Contains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
+	require.NotContains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
 	require.NotContains(t, file.Projects["project-b"].Runs, data.runs[0].UID)
 }
 
@@ -511,7 +583,7 @@ func TestCronSeenDrainTimeoutAndUnresolvedQuit(t *testing.T) {
 	manager := newCronSeenManager()
 	started, release := make(chan struct{}), make(chan struct{})
 	manager.mu.Lock()
-	manager.enqueue(func() { close(started); <-release })
+	manager.enqueue(manager.entry(cronSeenScope{conn: 1, scope: 1, projectID: 7}), func() { close(started); <-release })
 	manager.mu.Unlock()
 	<-started
 	require.ErrorContains(t, manager.drain(time.Millisecond), "timed out")
