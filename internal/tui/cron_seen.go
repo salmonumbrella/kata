@@ -79,7 +79,7 @@ func (e cronSeenReadError) Unwrap() error { return e.err }
 // readCronSeenFile rejects malformed or unsupported state instead of replacing it.
 func readCronSeenFile(path string) (cronSeenFile, error) {
 	empty := cronSeenFile{Version: 1, Projects: map[string]cronSeenProject{}}
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // The path is the local Kata home seen-state file.
 	if errors.Is(err, os.ErrNotExist) {
 		return empty, nil
 	}
@@ -126,7 +126,7 @@ func writeCronSeen(ctx context.Context, projectUID string, change cronSeenProjec
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // Private directories need owner execute permission.
 		return err
 	}
 	path := filepath.Join(dir, "cron-seen.json")
@@ -319,8 +319,7 @@ func (s *cronSeenManager) persistOne(e *cronSeenEntry, uid string, change cronSe
 	defer s.mu.Unlock()
 	if err != nil {
 		e.err = err
-		var readErr cronSeenReadError
-		if errors.As(err, &readErr) {
+		if _, ok := errors.AsType[cronSeenReadError](err); ok {
 			e.disabled = true
 			s.err = err
 		}
@@ -428,7 +427,7 @@ func (s *cronSeenManager) drain(timeout time.Duration) error {
 			defer s.mu.Unlock()
 			for _, e := range s.entries {
 				if len(e.pending.Runs) != 0 || e.pending.ClearedThrough != nil {
-					return errors.New("Cron seen acknowledgements may be unsaved: timed out")
+					return errors.New("cron seen acknowledgements may be unsaved: timed out")
 				}
 			}
 			return nil
@@ -441,15 +440,15 @@ func (s *cronSeenManager) drain(timeout time.Duration) error {
 			continue
 		}
 		if s.err != nil {
-			return fmt.Errorf("Cron seen acknowledgements unsaved: %w", s.err)
+			return fmt.Errorf("cron seen acknowledgements unsaved: %w", s.err)
 		}
 		if e.err != nil {
-			return fmt.Errorf("Cron seen acknowledgements unsaved: %w", e.err)
+			return fmt.Errorf("cron seen acknowledgements unsaved: %w", e.err)
 		}
 		if e.uid == "" {
-			return errors.New("Cron seen acknowledgements unsaved: project identity unavailable")
+			return errors.New("cron seen acknowledgements unsaved: project identity unavailable")
 		}
-		return errors.New("Cron seen acknowledgements unsaved")
+		return errors.New("cron seen acknowledgements unsaved")
 	}
 	return nil
 }

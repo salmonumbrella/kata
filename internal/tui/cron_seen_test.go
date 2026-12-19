@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -44,7 +45,7 @@ func TestCronSeenSessionStateSurvivesReturningToProject(t *testing.T) {
 
 func TestCronSeenSessionPrunesOnlySettledEntries(t *testing.T) {
 	m := newCronSeenManager()
-	for i := 0; i < cronSeenSessionLimit+1; i++ {
+	for i := range cronSeenSessionLimit + 1 {
 		key := cronSeenScope{conn: 1, scope: uint64(i + 1), projectID: int64(i + 1)}
 		e := m.entry(key)
 		e.uid = fmt.Sprintf("project-%d", i)
@@ -250,7 +251,7 @@ func TestCronSeenInvalidStateIsNotReplaced(t *testing.T) {
 			state, message := manager.snapshot(key)
 			require.Contains(t, state.Runs, "run-a")
 			require.Contains(t, message, "not saved")
-			actual, err := os.ReadFile(path)
+			actual, err := os.ReadFile(path) //nolint:gosec // The path is inside the synthetic test home.
 			require.NoError(t, err)
 			require.Equal(t, content, string(actual))
 		})
@@ -433,7 +434,7 @@ func TestCronSeenReadFailureDuringWriteDisablesRetries(t *testing.T) {
 	manager.resolve(second, "project-b")
 	manager.acknowledge(second, cronSeenProject{Runs: []string{"run-b"}})
 	require.Error(t, manager.drain(3*time.Second))
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // The path is inside the synthetic test home.
 	require.NoError(t, err)
 	require.Equal(t, "invalid", string(data))
 }
@@ -529,7 +530,7 @@ func TestCronSeenQuitWaitsForAcceptedWrite(t *testing.T) {
 	select {
 	case msg := <-finished:
 		t.Fatalf("quit returned while lock held: %v", msg)
-	case <-time.After(50 * time.Millisecond):
+	case <-time.After(50 * time.Millisecond): //nolint:kennlint // deadlinetest: the real file lock must hold the writer past this interval.
 	}
 	require.NoError(t, lock.Unlock())
 	require.IsType(t, tea.QuitMsg{}, <-finished)
@@ -585,20 +586,22 @@ func TestCronSeenPagedHistoryAcknowledgesOlderRun(t *testing.T) {
 }
 
 func TestCronSeenDrainTimeoutAndUnresolvedQuit(t *testing.T) {
-	manager := newCronSeenManager()
-	started, release := make(chan struct{}), make(chan struct{})
-	manager.mu.Lock()
-	manager.enqueue(manager.entry(cronSeenScope{conn: 1, scope: 1, projectID: 7}), func() { close(started); <-release })
-	manager.mu.Unlock()
-	<-started
-	require.NoError(t, manager.drain(time.Millisecond))
-	key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
-	manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
-	require.ErrorContains(t, manager.drain(time.Millisecond), "timed out")
-	close(release)
-	require.ErrorContains(t, manager.drain(time.Second), "identity unavailable")
-	m := initialModel(Options{})
-	m.cronSeen = manager
-	require.IsType(t, tea.QuitMsg{}, m.quitCmd()())
-	require.ErrorContains(t, manager.shutdown(), "identity unavailable")
+	synctest.Test(t, func(t *testing.T) {
+		manager := newCronSeenManager()
+		started, release := make(chan struct{}), make(chan struct{})
+		manager.mu.Lock()
+		manager.enqueue(manager.entry(cronSeenScope{conn: 1, scope: 1, projectID: 7}), func() { close(started); <-release })
+		manager.mu.Unlock()
+		<-started
+		require.NoError(t, manager.drain(time.Millisecond))
+		key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+		manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
+		require.ErrorContains(t, manager.drain(time.Millisecond), "timed out")
+		close(release)
+		require.ErrorContains(t, manager.drain(time.Second), "identity unavailable")
+		m := initialModel(Options{})
+		m.cronSeen = manager
+		require.IsType(t, tea.QuitMsg{}, m.quitCmd()())
+		require.ErrorContains(t, manager.shutdown(), "identity unavailable")
+	})
 }
