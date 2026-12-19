@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -61,4 +62,21 @@ func TestIdentityGuideExplicitSelectorsReadTarget(t *testing.T) {
 	after, err := os.ReadFile(configPath)
 	require.NoError(t, err)
 	require.Equal(t, before, after)
+}
+
+func TestQuickstartIdentityBeforeWrites(t *testing.T) {
+	for _, args := range [][]string{{"quickstart"}, {"--agent", "quickstart"}, {"--json", "quickstart"}} {
+		out := string(executeRoot(t, newRootCmd(), args...))
+		if args[0] == "--json" {
+			var decoded struct {
+				Quickstart string `json:"quickstart"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(out), &decoded))
+			out = decoded.Quickstart
+		}
+		identity := strings.Index(out, "# Verify setup and effective identity")
+		require.GreaterOrEqual(t, identity, 0)
+		require.Greater(t, strings.Index(out, "kata create"), identity)
+		require.Greater(t, strings.Index(out, "kata claim"), identity)
+	}
 }

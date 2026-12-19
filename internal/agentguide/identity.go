@@ -8,8 +8,12 @@ kata version) and the intended Kata home (KATA_HOME or the default home).
 Use the same workspace, daemon selection and credentials as the planned write.
 Run kata daemon locate --json and compare the selected endpoint with the intended
 one. Locate does not start a daemon; an unavailable remote does not fall back
-to a local one. If unavailable, run kata daemon diagnose --json and work with
-the operator to restore the intended connection; do not initialize a replacement.
+to a local one. Run kata daemon diagnose --json when unavailable. For the
+default local home, start the intended daemon with kata daemon start, or allow a
+normal authenticated read to auto-start it. For a stopped registered local
+profile, use kata daemon recover (and --expect-project-uid when known). For an
+unavailable remote, work with the operator to restore its connection. Do not
+initialize a replacement; reconnect and verify the selected endpoint again.
 
 Reachability is not authentication. Run an authenticated read such as
 kata projects show <project> --json, then kata whoami --json in the same

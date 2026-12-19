@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"strings"
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,5 +19,16 @@ func TestIdentityGuideCatalog(t *testing.T) {
 	require.Equal(t, guide, result.Content[0].(*sdkmcp.TextContent).Text)
 	for _, phrase := range []string{"source=daemon", "authenticated_actor", "timed_claim_actor", "qualified", "operator", "credential"} {
 		require.Contains(t, guide, phrase)
+	}
+}
+
+func TestMCPOnboardingRequiresIdentityBeforeWrites(t *testing.T) {
+	for _, name := range []string{"workflow", "quickstart"} {
+		guide, ok := SkillMarkdown(name)
+		require.True(t, ok)
+		identity := strings.Index(guide, `{"name":"identity"}`)
+		require.GreaterOrEqual(t, identity, 0, name)
+		require.Greater(t, strings.Index(guide, "kata_create"), identity, name)
+		require.Contains(t, strings.ToLower(guide[:identity+len(`{"name":"identity"}`)]), "before")
 	}
 }

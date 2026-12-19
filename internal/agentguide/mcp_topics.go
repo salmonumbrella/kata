@@ -26,6 +26,11 @@ Call kata_load_cron first. Use these tools for the commands above:
   kata cron job next.
 `
 
+const identityPrerequisite = `Before any write, call kata_skills {"name":"identity"} and follow it in this
+session. Check the backend with kata_system and stop on mismatch or uncertainty.
+
+`
+
 // MCPGuide returns fixed, native tool guidance. It is independent of local
 // files and the server's actor/project binding; that authority stays on the
 // connection and is never copied into persistent instructions.
@@ -39,7 +44,7 @@ func MCPGuide(name string) (string, bool) {
 	case "identity":
 		return IdentityGuide, true
 	case "workflow":
-		return "# Kata agent workflow\n\n" + MCPContract, true
+		return "# Kata agent workflow\n\n" + identityPrerequisite + MCPContract, true
 	case "setup":
 		block, _ := ManagedBlock("mcp")
 		return `# Set up MCP-only repository instructions
@@ -79,7 +84,7 @@ Exact managed text (the historical markers are identifiers, not commands):
 
 ` + block + "\n", true
 	case "quickstart":
-		return "# Kata MCP quickstart\n\n" + scope + `
+		return "# Kata MCP quickstart\n\n" + identityPrerequisite + scope + `
 Use Kata for real changes the user requested. Fetch the workflow guide at session
 start and the setup guide when you need managed repository instructions. Other
 guides cover issues, claiming, closing, teammates, scheduling and events.
