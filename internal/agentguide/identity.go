@@ -22,11 +22,13 @@ const IdentityGuide = `# Verify setup and effective identity
 
 For ordinary attributed writes, including record-only creation, use the planned
 workspace, selectors and credentials. For authorized bootstrap token
-administration, skip to the separate bootstrap path below.
+administration or federation enrollment, skip to the appropriate path below.
 
 ## Ordinary CLI issue work
 
-Check the executable (command -v kata), kata version, and intended home (KATA_HOME or default). Run kata daemon locate --json and
+Check the executable (command -v kata in a POSIX shell, or Get-Command kata in
+PowerShell), kata version, and intended home (KATA_HOME or default). Run
+kata daemon locate --json and
 compare its endpoint with the intended endpoint. Locate does not start a daemon;
 an unavailable remote does not fall back to local. If unavailable, run
 kata daemon diagnose --json. Before starting a local daemon or making any read
@@ -70,6 +72,21 @@ Use kata tokens create, list or revoke only as authorized, following
 https://katatracker.com/docs/operations/remote-daemon/#identity-tokens. Protect
 issued credentials. Switch to the intended identity token, reconnect and repeat
 the ordinary preflight before any issue write.
+
+## CLI bootstrap federation enrollment
+
+For an explicitly authorized identity-mode enrollment, verify with the operator
+the intended hub endpoint and instance, hub project, account actor and spoke
+instance. Keep the intended spoke selected as the default daemon. Enable the hub
+project first with kata federation enable and an account token. Use the hub's bootstrap credential with
+kata federation enroll via --hub-token-env or a same-origin catalog credential;
+the local daemon's global token is not sent to the hub. The selected actor must
+have an unscoped hub API token. The issued enrollment token is a separate spoke
+transport credential: deliver it securely to the intended spoke, join, and
+verify both endpoints and the reported hub actor before issue writes. Stop on
+mismatch or uncertainty; never expose credentials. See
+https://katatracker.com/docs/operations/federation/#worked-example-direct-token-auth-hub
+and https://katatracker.com/docs/operations/remote-daemon/#identity-tokens.
 
 ` + identityTopology
 
