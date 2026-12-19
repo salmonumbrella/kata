@@ -314,6 +314,18 @@ func TestSearchAgentHybridRelativeScore(t *testing.T) {
 	}
 }
 
+func TestSearchAgentHybridRelativeScoreCanExceedFirst(t *testing.T) {
+	body := `{"query":"plane","mode":"hybrid","results":[
+	  {"issue":{"short_id":"abc4","title":"Plane","status":"open"},"score":0.01639344262295082,"matched_in":["title"]},
+	  {"issue":{"short_id":"def5","title":"Aircraft","status":"open"},"score":0.03252247488101534,"matched_in":["comments","semantic"]}]}`
+	lines := strings.Split(strings.TrimSpace(renderSearch(t, outputAgent, body)), "\n")
+	require.Len(t, lines, 3)
+	assert.Contains(t, lines[1], "issue=abc4 ")
+	assert.True(t, strings.HasSuffix(lines[1], " relative=1.00"), lines[1])
+	assert.Contains(t, lines[2], "issue=def5 ")
+	assert.True(t, strings.HasSuffix(lines[2], " relative=1.98"), lines[2])
+}
+
 func TestSearchAgentIncludesBoundedTaskContext(t *testing.T) {
 	body := `{"query":"needle","mode":"lexical","results":[
 	  {"issue":{"short_id":"abc4","title":"Investigate the worker","body":"zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen needle nearby context sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three distant-tail","status":"open","owner":"alice","priority":2,"revision":7},"score":1.2,"matched_in":["body"]}]}`
