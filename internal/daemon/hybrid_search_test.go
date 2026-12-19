@@ -1532,10 +1532,24 @@ func TestHybridSearchTitleOutsideLexicalWindow(t *testing.T) {
 		return []float32{1, 0, 0, 0}
 	})
 	fillGeneration(ctx, t, store, idx, emb)
-	res, err := hybridSearch(ctx, store, idx, emb, hybridParams{ProjectID: project.ID, Query: "plane", Limit: 1, Requested: "auto"})
-	require.NoError(t, err)
-	require.Len(t, res.Hits, 1)
-	require.Equal(t, title.UID, res.Hits[0].Issue.UID)
-	require.Equal(t, []string{"semantic", "title"}, res.Hits[0].MatchedIn)
-	require.InDelta(t, 1.0/(rrfK+2), res.Hits[0].Score, 1e-10)
+	hubCopy := title
+	hubCopy.Title = "Unrelated"
+	hub := func(context.Context, hybridParams, int) ([]api.FederationSearchHit, bool, error) {
+		return []api.FederationSearchHit{{Issue: lexical[0].Issue}, {Issue: hubCopy}}, false, nil
+	}
+	for _, p := range []hybridParams{
+		{ProjectID: project.ID, Query: "plane", Limit: 1, Requested: "auto"},
+		{ProjectID: project.ID, Query: "plane", Limit: 1, Requested: "hybrid", Hub: hub},
+	} {
+		t.Run(p.Requested, func(t *testing.T) {
+			res, err := hybridSearch(ctx, store, idx, emb, p)
+			require.NoError(t, err)
+			require.Len(t, res.Hits, 1)
+			require.Equal(t, title.UID, res.Hits[0].Issue.UID)
+			require.Equal(t, []string{"semantic", "title"}, res.Hits[0].MatchedIn)
+			require.InDelta(t, 1.0/(rrfK+2), res.Hits[0].Score, 1e-10)
+			require.Equal(t, title.Title, res.Hits[0].Issue.Title)
+			require.False(t, res.Hits[0].Remote)
+		})
+	}
 }

@@ -98,7 +98,7 @@ func mergeRRF(lexical, vector []db.SearchCandidate, limit int) ([]db.SearchCandi
 	})
 	// Refill only the affected positions so body and semantic-only matches
 	// keep their fused ranks, including at the limit boundary.
-	var positions []int
+	positions := make([]int, 0, len(out))
 	var titles, comments []db.SearchCandidate
 	for i, hit := range out {
 		fields := byID[hit.Issue.UID].matched

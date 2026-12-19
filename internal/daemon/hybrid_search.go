@@ -221,12 +221,16 @@ func matchVectorFields(ctx context.Context, store db.Storage, fts db.SearchFTSPa
 	if err != nil {
 		return err
 	}
-	fields := make(map[string][]string, len(matches))
+	local := make(map[string]db.SearchCandidate, len(matches))
 	for _, hit := range matches {
-		fields[hit.Issue.UID] = hit.MatchedIn
+		local[hit.Issue.UID] = hit
 	}
 	for i, hit := range vector {
-		vector[i].MatchedIn = append(hit.MatchedIn, fields[hit.Issue.UID]...)
+		if match, ok := local[hit.Issue.UID]; ok {
+			// As in mergeRRF, display the local row that supplied the lexical match.
+			vector[i].Issue, vector[i].Remote = match.Issue, match.Remote
+			vector[i].MatchedIn = append(hit.MatchedIn, match.MatchedIn...)
+		}
 	}
 	return nil
 }
