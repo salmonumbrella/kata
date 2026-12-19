@@ -96,9 +96,6 @@ func mergeCronSeen(a, b cronSeenProject) cronSeenProject {
 	runs := append(slices.Clone(a.Runs), b.Runs...)
 	slices.Sort(runs)
 	runs = slices.Compact(runs)
-	if len(runs) > cronSeenLimit {
-		runs = runs[len(runs)-cronSeenLimit:]
-	}
 	if b.ClearedThrough != nil && (a.ClearedThrough == nil || b.ClearedThrough.After(*a.ClearedThrough)) {
 		a.ClearedThrough = b.ClearedThrough
 	}
@@ -138,6 +135,11 @@ func writeCronSeen(ctx context.Context, projectUID string, change cronSeenProjec
 		return err
 	}
 	state.Projects[projectUID] = mergeCronSeen(state.Projects[projectUID], change)
+	project := state.Projects[projectUID]
+	if len(project.Runs) > cronSeenLimit {
+		project.Runs = project.Runs[len(project.Runs)-cronSeenLimit:]
+		state.Projects[projectUID] = project
+	}
 	data, err := json.Marshal(state)
 	if err != nil {
 		return err
@@ -294,7 +296,7 @@ func (s *cronSeenManager) snapshot(key cronSeenScope) (cronSeenProject, string) 
 	if e.err != nil {
 		return e.seen, "Cron seen state not saved: " + e.err.Error()
 	}
-	if e.uid == "" {
+	if e.uid == "" && (len(e.pending.Runs) != 0 || e.pending.ClearedThrough != nil) {
 		return e.seen, "Cron seen state not persisted: project identity unavailable"
 	}
 	return e.seen, ""

@@ -38,7 +38,7 @@ func TestCronSeenWatermarkAndFallback(t *testing.T) {
 	require.False(t, cronRunSeen(state, generated.CronRun{UID: "no-time"}))
 }
 
-func TestCronSeenMergeCapsAndKeepsMaximum(t *testing.T) {
+func TestCronSeenMergeKeepsSessionUIDsAndMaximum(t *testing.T) {
 	before := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	after := before.Add(time.Second)
 	runs := make([]string, 1001)
@@ -46,9 +46,45 @@ func TestCronSeenMergeCapsAndKeepsMaximum(t *testing.T) {
 		runs[i] = fmt.Sprintf("%04d", i)
 	}
 	state := mergeCronSeen(cronSeenProject{Runs: runs, ClearedThrough: &after}, cronSeenProject{Runs: []string{"1000"}, ClearedThrough: &before})
-	require.Len(t, state.Runs, cronSeenLimit)
-	require.Equal(t, "0001", state.Runs[0])
+	require.Len(t, state.Runs, cronSeenLimit+1)
+	require.Equal(t, "0000", state.Runs[0])
 	require.Equal(t, after, *state.ClearedThrough)
+}
+
+func TestCronSeenOlderAcknowledgementSurvivesSessionCap(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	const projectUID = "project-a"
+	runs := make([]string, cronSeenLimit)
+	for i := range runs {
+		runs[i] = fmt.Sprintf("Z%04d", i)
+	}
+	require.NoError(t, writeCronSeen(t.Context(), projectUID, cronSeenProject{Runs: runs}))
+	m := cronFixture(t)
+	m.projectUIDByID = map[int64]string{7: projectUID}
+	data := *m.cron.data
+	data.runs = slices.Clone(data.runs)
+	data.runs[0].Status = "failed"
+	m = m.cronLoaded(cronLoadedMsg(data))
+	m.cronSeen.resolve(m.cronSeenKey(), projectUID)
+	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	m = sendRune(m, '3')
+	require.Contains(t, stripANSI(renderCron(m)), "1 unseen")
+	m = sendKey(m, tea.KeyEnter)
+	state, _ := m.cronSeenState()
+	require.True(t, cronRunSeen(state, data.runs[0]))
+	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	state, _ = m.cronSeenState()
+	require.True(t, cronRunSeen(state, data.runs[0]))
+	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
+	require.NoError(t, err)
+	require.Len(t, file.Projects[projectUID].Runs, cronSeenLimit)
+	require.NotContains(t, file.Projects[projectUID].Runs, data.runs[0].UID)
+	restarted := newCronSeenManager()
+	restarted.resolve(m.cronSeenKey(), projectUID)
+	require.NoError(t, restarted.drain(3*time.Second))
+	restartedState, _ := restarted.snapshot(m.cronSeenKey())
+	require.False(t, cronRunSeen(restartedState, data.runs[0]))
 }
 
 // Opening a failed run acknowledges it across TUI restarts for the same project.
@@ -242,6 +278,16 @@ func TestCronSeenOrphanVisibleInAllProjects(t *testing.T) {
 	m.scope.allProjects = true
 	m.connGen, m.scopeGen = 2, 2
 	require.Contains(t, stripANSI(renderCron(m)), "another scope are unsaved")
+}
+
+func TestCronSeenAllProjectsDoesNotWarnWithoutUnsavedState(t *testing.T) {
+	m := initialModel(Options{})
+	m.cronSeen = newCronSeenManager()
+	m.view = viewCron
+	m.width, m.height = 100, 20
+	m.scope.allProjects = true
+	require.NotContains(t, stripANSI(renderCron(m)), "Cron seen state not persisted")
+	require.NotContains(t, stripANSI(renderCron(m)), "unsaved")
 }
 
 func TestCronSeenQuitWaitsForAcceptedWrite(t *testing.T) {
