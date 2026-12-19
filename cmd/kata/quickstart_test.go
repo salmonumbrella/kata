@@ -27,6 +27,8 @@ func TestQuickstart_ExternalAgentOnboardingFormats(t *testing.T) {
 				require.NoError(t, json.Unmarshal(out, &payload))
 				instructions = payload.Quickstart
 			}
+			assert.Contains(t, instructions, "complete=false next_cursor=")
+			assert.Contains(t, instructions, "reason=unstable-order")
 			assert.Contains(t, instructions, "kata federation identity")
 			assert.Contains(t, instructions, "hub administrator")
 			if format != "agent" {

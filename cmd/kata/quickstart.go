@@ -22,6 +22,8 @@ const agentQuickstartCompactText = `Use kata as the shared issue ledger for this
 Find commands with kata cli search "<task>" --agent; kata search finds issues.
 Do not create practice, tutorial, example, or scratchpad issues.
 Search before creating or updating work.
+With complete=false next_cursor=..., pass --lexical --cursor <value> and the same query and filters.
+With reason=unstable-order, ranked results may omit matches and have no next page.
 If create refuses a look-alike, reuse it; --force-new only if the work truly differs.
 Related but different work: create it and link each hit with --parent <ref> or --related <ref>.
 No bound workspace: use <project>#<id> refs or --project <project>.

@@ -188,6 +188,11 @@ const fragSearchCreateUpdate = `3. Search before creating:
    kata search "login race" --agent
    kata search --project foo "login race" --agent
 
+   With complete=false next_cursor=..., pass --lexical --cursor <value>
+   and the same query and filters. With reason=unstable-order, ranked
+   results may omit matches and have no next page. Start a new search
+   with --lexical to page through lexical matches.
+
    If create refuses a look-alike, reuse the match. Pass --force-new only
    if the work truly differs.
 

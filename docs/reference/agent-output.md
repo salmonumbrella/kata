@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-19
 ---
 
 # Agent output format
@@ -153,16 +153,25 @@ OK list count=3
 ```
 
 When the daemon returns page metadata, list and search headers include
-`complete=true|false`. A page with more results adds `next_cursor=...`, and a
-list requested with `--include-total` also adds `total=<n>`. Treat the cursor
-as opaque and pass the same filters on the next request. See the
+`complete=true` when the daemon knows there are no more matches.
+A list requested with `--include-total` also adds `total=<n>`.
+
+- With `complete=false next_cursor=...`, more matches remain. Pass the
+  cursor unchanged to `--cursor` with the same query and filters. For
+  search, keep `--lexical`.
+- With `complete=false reason=unstable-order`, the daemon cannot guarantee
+  that the ranked search found every match. There is no cursor, even if
+  the result count reaches the limit. To page through lexical matches,
+  start a new search with `--lexical`.
+
+See the
 [CLI reference](cli.md) for the CLI flags and
 [HTTP listing](http-api.md#listing-issues) for the scan contract.
 
 When a read matches nothing, Kata emits the header with `count=0` and no rows:
 
 ```text
-OK search count=0 query="login race"
+OK search count=0 query="login race" mode=lexical complete=true
 ```
 
 `kata update --check --agent` appends package ownership fields after the
@@ -221,7 +230,7 @@ contributing FTS column names, and add `semantic` to that list when the vector
 leg matched the row:
 
 ```text
-OK search count=1 query="auth redirect duplicates" mode=hybrid
+OK search count=1 query="auth redirect duplicates" mode=hybrid complete=false reason=unstable-order
 - issue=abc4 score=0.0312 status=open matched=title,semantic title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect."
 ```
 
@@ -432,8 +441,8 @@ command finds it from any directory:
 
 ```text
 Comment-Index:
-- handle=c:7k2m9q uid=01JCCCCCCCCCCCCCCCCCCCAAAA author=alice created_at=2026-12-14T10:00:00Z bytes=5222 excerpt="Repro: the callback fires twice"
-- handle=c:x81bd4 uid=01JCCCCCCCCCCCCCCCCCCCBBBB author=bob created_at=2026-12-14T11:30:00Z bytes=120 reply_kind=reply reply_to=c:7k2m9q excerpt="Fixed in a1b2c3d"
+- handle=c:7k2m9q uid=01JCCCCCCCCCCCCCCCCCCCAAAA author=alice created_at=2026-12-19T10:00:00Z bytes=5222 excerpt="Repro: the callback fires twice"
+- handle=c:x81bd4 uid=01JCCCCCCCCCCCCCCCCCCCBBBB author=bob created_at=2026-12-19T11:30:00Z bytes=120 reply_kind=reply reply_to=c:7k2m9q excerpt="Fixed in a1b2c3d"
 Hint: kata show --comment last --agent -- example-project#abc4 prints the issue's newest comment; put a handle from this index in place of last to read another
 ```
 
