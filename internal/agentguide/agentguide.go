@@ -10,18 +10,19 @@ import (
 // coding agent sees. Coordination detail lives in the quickstart fragments.
 const Contract = `Use kata for changes, not questions, explanations, or no-change reviews.
 
-Before a change, search for an issue:
+Search before changes:
 
     kata search "<one or two distinctive words>" --agent
 
-Search matches every word. Reuse an open issue or create one:
+All words must match. Reuse an open issue or create one:
 
     kata create "<title>" --body "<what and why>" --idempotency-key <key> --agent
 
 Use --priority, not p0-p4 or priority: labels.
 
 Reuse look-alikes unless the work differs (--force-new).
-Link related work with --related <ref> or its parent with --parent <ref>.
+Link with --related <ref> or --parent <ref>.
+Taking over without chat history or a brief? Run kata brief <ref> --agent.
 
 ` + ClaimRules + `When asked only to record something, create the issue and stop.
 
@@ -29,8 +30,7 @@ Link related work with --related <ref> or its parent with --parent <ref>.
 ` + CloseRules + `
 Run kata delete or kata purge only when the user asks for that exact action.
 
-For subagents, inboxes, attention signals, scheduling, and relationship rules,
-run kata quickstart.
+Run kata quickstart for subagents, inboxes, attention, scheduling and links.
 `
 
 // CloseRules describes the evidence needed to close verified work.
