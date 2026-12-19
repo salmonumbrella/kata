@@ -177,7 +177,8 @@ const fragOutputFlags = `   Default to --agent for ordinary kata reads and mutat
 
 `
 
-const fragRealWork = `   Use kata for real repository work only.
+const fragRealWork = `   Track real work only, with or without a Git repository.
+   Use the project Kata resolves for the folder.
    Do not create practice, tutorial, example, or scratchpad issues unless the user explicitly asks for them.
    If the work belongs to another repository or project, use that project.
 
