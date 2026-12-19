@@ -169,6 +169,8 @@ kata_load_issue_discovery for show and kata_load_issue_mutation for comment
 and edit if needed.
 ` + call("kata_show", `{"ref":"spoke-project#csv1","comment_limit":100}`) +
 			call("kata_show", `{"ref":"spoke-project#csv2","comment_limit":100}`) + `
+Before writing, confirm both reports are open. If either is closed, stop.
+If the chosen survivor is closed, ask which report should stay open.
 If comments_truncated is true or scope hides relevant evidence, get the missing
 context before deciding. If reproductions conflict, record the failed attempt
 and keep both open for clarification. Link distinct work with kata_edit and
@@ -185,9 +187,11 @@ csv2, so use add_blocked_by. For work that csv2 blocks, use add_blocks.
 Repeat both reads. Verify the comment and blocker on csv1 and check for
 changes on csv2. These writes are real. Only the close below is a preview.
 ` + call("kata_close", `{"ref":"spoke-project#csv2","dry_run":true,"reason":"duplicate","message":"Both reports track the same lost quoted field in CSV export.","evidence":[{"type":"duplicate-of","issue_ref":"spoke-project#csv1"}]}`) + `
-Both should still be open. When authorized to close, recheck both revisions.
-If unchanged, set revision to the value returned for csv2, omit dry_run
-and repeat the close. Show both again. Expect csv2 closed with closed_reason duplicate
+After authorization, repeat both kata_show calls with comments and links.
+Comments can change without a revision bump. If comments, links, status or
+revision changed on either report, stop and reassess before closing.
+If both are still open and unchanged, set revision to the latest value for
+csv2, omit dry_run and repeat the close. Show both again. Expect csv2 closed with closed_reason duplicate
 and successor csv1 when visible. Expect csv1 open with the quotes.csv finding
 and dep3 still listed as blocked_by.
 `, true

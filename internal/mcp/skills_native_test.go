@@ -101,16 +101,23 @@ func TestNativeGuideExamplesMatchCatalog(t *testing.T) {
 	require.LessOrEqual(t, len(agentguide.MCPContract), 2000)
 }
 
-// An MCP-only client follows the published quickstart using fixture state.
-// It has no subprocess runner, so every step goes through MCP tools.
-func TestNativeQuickstartNoShell(t *testing.T) {
+func nativeWorkflowOptions(t *testing.T) Options {
+	t.Helper()
 	env := testenv.New(t)
 	_, err := env.DB.CreateProject(t.Context(), "spoke-project")
 	require.NoError(t, err)
 	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
 	require.NoError(t, err)
+	return Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"}
+}
+
+// An MCP-only client follows the published quickstart using fixture state.
+// It has no subprocess runner, so every step goes through MCP tools.
+func TestNativeQuickstartNoShell(t *testing.T) {
 	// Multi-project scope requires an explicit create project and qualified refs.
-	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test", StartupSections: ServeStartupSections()})
+	opts := nativeWorkflowOptions(t)
+	opts.StartupSections = ServeStartupSections()
+	session := connectRawTestServerWithOptions(t, opts)
 	callWorkflowTool(t, session, "kata_skills", map[string]any{"name": "workflow"})
 	ref := ""
 	examples := nativeExamples(t, "quickstart")
@@ -216,12 +223,7 @@ func TestNativeGuidesSayClaimsHaveTTL(t *testing.T) {
 
 // Follow the duplicate recipe against two open reports with different evidence.
 func TestNativeDuplicateReports(t *testing.T) {
-	env := testenv.New(t)
-	_, err := env.DB.CreateProject(t.Context(), "spoke-project")
-	require.NoError(t, err)
-	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
-	require.NoError(t, err)
-	session := connectTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
+	session := connectTestServerWithOptions(t, nativeWorkflowOptions(t))
 	create := func(key, title string, blockers ...string) string {
 		t.Helper()
 		args := map[string]any{"project": "spoke-project", "title": title, "idempotency_key": key}
@@ -232,7 +234,7 @@ func TestNativeDuplicateReports(t *testing.T) {
 	}
 	show := func(ref string) map[string]any {
 		t.Helper()
-		return callWorkflowTool(t, session, "kata_show", map[string]any{"ref": ref})["issue"].(map[string]any)
+		return callWorkflowTool(t, session, "kata_show", map[string]any{"ref": ref, "comment_limit": 100})["issue"].(map[string]any)
 	}
 	blocker := create("parser", "Update the parser")
 	keep := create("csv", "Fix CSV export losing quoted fields")
