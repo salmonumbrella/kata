@@ -24,18 +24,22 @@ func cronExecutionPolicy(ctx context.Context, cfg ServerConfig, project db.Proje
 	if binding.Role != db.FederationRoleSpoke {
 		return policy, nil
 	}
-	policy = api.CronExecutionPolicy{Replica: true, Mode: cfg.CronExecution.ReplicaExecute, MemberActor: binding.Actor, Source: "replica_default"}
+	return replicaCronPolicy(cfg.CronExecution, project.Name, binding.Actor), nil
+}
+
+func replicaCronPolicy(cfg config.CronConfig, projectName, actor string) api.CronExecutionPolicy {
+	policy := api.CronExecutionPolicy{Replica: true, Mode: cfg.ReplicaExecute, MemberActor: actor, Source: "replica_default"}
 	if policy.Mode == "" {
 		policy.Mode = string(config.ModeNone)
 	}
-	for _, override := range cfg.CronExecution.Projects {
-		if override.Name == project.Name {
+	for _, override := range cfg.Projects {
+		if override.Name == projectName {
 			policy.Mode = override.Execute
 			policy.Source = "project"
 			break
 		}
 	}
-	return policy, nil
+	return policy
 }
 
 func checkCronExecution(ctx context.Context, cfg ServerConfig, project db.Project, in *api.ObserveCronRunRequest) error {

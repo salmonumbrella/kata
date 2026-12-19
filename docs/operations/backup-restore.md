@@ -275,9 +275,10 @@ data. A run with `running` or `unknown` status does not block an explicitly
 requested replacement.
 
 A full owner backup retains cron reservation grants and ownership pins,
-including those of archived projects. **Retire the original daemon before restoring its identity.** Reconcile
-any launches after the backup before reactivating adapters. Restore rejects
-duplicate attempts, competing winners and grants without a matching owner. Project exports, project merges from a file,
+including those of archived projects. **Retire the original daemon before
+restoring its identity.** Reconcile any launches after the backup before
+reactivating adapters. Restore rejects duplicate attempts, competing winners
+and grants without a matching owner. Project exports, file merges,
 `--new-instance` and standalone copies cannot become reservation authorities.
 Detaching a replica also preserves its non-owner status. A same-owner local
 project merge moves reservations with the jobs. Hard purge removes them.
@@ -292,8 +293,10 @@ project_uid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 instance_uid = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
 ```
 
-The first grant or a merge that brings in grants pins ownership. This setting cannot override a foreign pin
-or a replica marker. Projects created locally already have a pin.
+The first grant or a merge that brings in grants pins ownership. This setting
+cannot override a foreign pin or replica marker. Locally generated UIDs
+already have a pin. See [host-managed projects](../development/embedding.md#host-managed-projects)
+for UIDs supplied by an embedded service.
 
 Full backups also carry MCP Events subscriptions and the `mcp_events_key_check`
 metadata row that proves which Events key sealed them. Like the root signing

@@ -12,14 +12,14 @@ import (
 	"go.kenn.io/kata/internal/cron"
 )
 
+// Project owner pins map each project UID to an instance UID or a replica marker.
 const (
-	// CronOwnerPrefix keys local authority pins by project UID.
 	CronOwnerPrefix = "cron_reservation.owner."
 	CronReplica     = "replica"
 )
 
+// Reservation outcomes distinguish authoritative absence from uncertainty and conflicts.
 var (
-	// ErrCronReservationAbsent reports an authoritative lookup miss.
 	ErrCronReservationAbsent   = fmt.Errorf("cron reservation: %w", ErrNotFound)
 	ErrCronReservationPending  = errors.New("cron reservation authority or current job unavailable")
 	ErrCronReservationIdentity = errors.New("run UID already used for a different attempt")
@@ -107,18 +107,6 @@ func validateCronReservationIdentity(r CronReservation) error {
 	return nil
 }
 
-func reservationValue(ctx context.Context, tx Transaction, key string) (string, error) {
-	var v string
-	err := tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key=$1`, key).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err == nil && v == "" {
-		return "", ErrCronReservationPending
-	}
-	return v, err
-}
-
 const reservationColumns = `run_uid,(SELECT uid FROM projects WHERE id=project_id),job_uid,occurrence_key,definition_event_uid,actor,executor_label,authority_instance_uid,created_at`
 
 func scanReservation(row interface{ Scan(...any) error }) (CronReservation, error) {
@@ -147,10 +135,10 @@ func insertReservation(ctx context.Context, tx *sql.Tx, r CronReservation) error
 }
 
 func (a CronSQL) reservationRoot(ctx context.Context, tx *sql.Tx, id int64, projectUID string, opts CronReservationOptions) (Project, error) {
-	p, err := a.openCronRootProject(ctx, tx, id)
-	if errors.Is(err, ErrFederatedSpokeUnsupported) {
-		return p, ErrCronReservationPending
+	if err := lockUnfencedCronProject(ctx, tx, id); err != nil {
+		return Project{}, err
 	}
+	p, err := readCronProject(ctx, tx, id)
 	if err != nil {
 		return p, err
 	}
@@ -170,14 +158,15 @@ func (a CronSQL) reservationRoot(ctx context.Context, tx *sql.Tx, id int64, proj
 // disabled binding or conflicting root key always takes precedence.
 func (a CronSQL) checkReservationOwner(ctx context.Context, tx *sql.Tx, p Project, legacy bool) error {
 	var blocked bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM federation_bindings WHERE project_id=$1 AND (enabled=0 OR role<>$2)) OR EXISTS(SELECT 1 FROM federation_root_keys WHERE project_uid=$3 AND active=1 AND authority_uid<>$4)`, p.ID, FederationRoleHub, p.UID, a.InstanceUID).Scan(&blocked); err != nil {
-		return err
-	}
-	owner, err := reservationValue(ctx, tx, CronOwnerPrefix+p.UID)
+	var pin sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT
+ EXISTS(SELECT 1 FROM federation_bindings WHERE project_id=$1 AND (enabled=0 OR role<>$2))
+ OR EXISTS(SELECT 1 FROM federation_root_keys WHERE project_uid=$3 AND active=1 AND authority_uid<>$4),
+ (SELECT value FROM meta WHERE key=$5)`, p.ID, FederationRoleHub, p.UID, a.InstanceUID, CronOwnerPrefix+p.UID).Scan(&blocked, &pin)
 	if err != nil {
 		return err
 	}
-	if blocked || !cronUID(a.InstanceUID) || (owner != a.InstanceUID && (!legacy || owner != "")) {
+	if blocked || !cronUID(a.InstanceUID) || (pin.String != a.InstanceUID && (pin.Valid || !legacy)) {
 		return ErrCronReservationPending
 	}
 	return nil
@@ -228,10 +217,8 @@ func (a CronSQL) ReserveOccurrence(ctx context.Context, id int64, in CronReserva
 			return err
 		}
 		r := in
-		r.Actor, err = a.effectiveMutationActor(ctx, tx, id, in.Actor)
-		if err != nil {
-			return err
-		}
+		// The owner check excluded spokes. Only the authenticated actor applies.
+		r.Actor = strings.TrimSpace(in.Actor)
 		r.CreatedAt = time.Now().UTC()
 		if err := validateCronReservationIdentity(r); err != nil {
 			return err

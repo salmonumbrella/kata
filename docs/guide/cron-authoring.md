@@ -1,7 +1,7 @@
 ---
 title: Author cron jobs with an agent
 description: Choose cron job settings, verify delivery, and report the schedule and execution owner.
-last_edited: 2026-12-18
+last_edited: 2026-12-08
 ---
 
 # Author cron jobs with an agent
@@ -120,10 +120,7 @@ used by enabled jobs in this project. Report the final time you chose.
 
 The daemon delivers due native reminders; adapters schedule execution jobs.
 `overlap` applies within one job, not across the fleet. An adapter selector
-also does not reserve an occurrence against a second installation. Keep one
-executing installation unless all adapters support
-[occurrence reservations](https://katatracker.com/docs/reference/cron/#reserve-an-occurrence-before-launch)
-and agree on the same schedule anchor and zone. See
+also does not reserve an occurrence against a second installation. See
 [adapter responsibilities](https://katatracker.com/docs/reference/cron/#adapter-responsibilities).
 
 ## Choose overlap, catch-up and enabled deliberately

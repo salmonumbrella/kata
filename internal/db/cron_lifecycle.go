@@ -46,7 +46,7 @@ func (a CronSQL) MergeProjects(ctx context.Context, tx *sql.Tx, source, target P
 			return nil, err
 		}
 	}
-	if err := a.moveReservations(ctx, tx, source, target, params.ReservationOwner); err != nil {
+	if err := a.mergeReservationOwners(ctx, tx, source, target, params.ReservationOwner); err != nil {
 		return nil, err
 	}
 	patch, err := mergedCronPassovers(ctx, tx, source, target)
@@ -56,7 +56,7 @@ func (a CronSQL) MergeProjects(ctx context.Context, tx *sql.Tx, source, target P
 	if err := rebindCronEventProjectUIDs(ctx, tx, source, target); err != nil {
 		return nil, err
 	}
-	for _, table := range []string{"cron_jobs", "cron_workflows", "cron_runs"} {
+	for _, table := range []string{"cron_jobs", "cron_workflows", "cron_runs", "cron_reservations"} {
 		//nolint:gosec // Table identifier comes from the fixed three-table list; values are bound.
 		if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET project_id=$1 WHERE project_id=$2", target.ID, source.ID); err != nil {
 			return nil, err

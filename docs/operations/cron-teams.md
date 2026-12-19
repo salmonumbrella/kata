@@ -124,12 +124,10 @@ operating procedure and check each adapter's local status. See
 [Adapter responsibilities](../reference/cron.md#adapter-responsibilities) for
 selection, activation, overlap, credentials and refresh requirements.
 
-If all installations implement [occurrence reservations](../reference/cron.md#reserve-an-occurrence-before-launch),
-they can compete for one retained grant before launch. Upgrade every hop first.
-Each hop needs a signed project enrollment with `push` for reservation and
-`pull` for lookup, and the caller needs the project's observe grant. Relays
-must serve downstream peers. Check execution opt-in separately. If any
-installation skips reservations, keep a single executing installation.
+Keep one executing installation unless all adapters [reserve occurrences](../reference/cron.md#reserve-an-occurrence-before-launch).
+Upgrade every hop. Each needs signed enrollment, `push` to reserve, `pull`
+to look up a grant and the project's observe permission. Relays must serve
+downstream peers.
 
 ## Watch delivery and runs
 

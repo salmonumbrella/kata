@@ -182,10 +182,7 @@ func forwardReservation(ctx context.Context, cfg ServerConfig, p db.Project, b d
 				body.OriginActor = body.Actor
 			}
 		} else {
-			policy, err := cronExecutionPolicy(ctx, cfg, p)
-			if err != nil || !policy.Replica {
-				return nil, reservationPending()
-			}
+			policy := replicaCronPolicy(cfg.CronExecution, p.Name, b.Actor)
 			// Existing observations can finish after opt-out. They never authorize
 			// a new reservation. A denied caller can still recover a committed grant.
 			check := api.ObserveCronRunBody{JobUID: &body.JobUID, DefinitionEventUID: &body.DefinitionEventUID}

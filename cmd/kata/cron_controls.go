@@ -25,7 +25,11 @@ type cronControlOptions struct {
 }
 
 func runCronControl(cmd *cobra.Command, honorQuiet, write bool, options cronControlOptions, call func(context.Context, *kataclient.Client, int64, string) ([]byte, error)) error {
-	daemon, err := dialDaemon(cmd.Context())
+	dial := dialDaemon
+	if options.forwarded {
+		dial = dialDaemonForHub
+	}
+	daemon, err := dial(cmd.Context())
 	if err != nil {
 		return err
 	}
@@ -37,14 +41,7 @@ func runCronControl(cmd *cobra.Command, honorQuiet, write bool, options cronCont
 		return err
 	}
 	actor, _ := resolveActor(cmd.Context(), flags.As, nil)
-	httpClient := daemon.client
-	if options.forwarded {
-		httpClient, err = longRunningClientForResolved(cmd.Context(), daemon.resolved)
-		if err != nil {
-			return err
-		}
-	}
-	client, err := kataclient.NewWithHTTPClient(daemon.baseURL, httpClient)
+	client, err := kataclient.NewWithHTTPClient(daemon.baseURL, daemon.client)
 	if err != nil {
 		return err
 	}

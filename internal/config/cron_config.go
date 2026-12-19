@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"go.kenn.io/kata/internal/uid"
@@ -85,10 +86,5 @@ func (cfg CronConfig) Validate() error {
 
 // ReservationOwner matches a configured legacy project and daemon pair.
 func (cfg CronConfig) ReservationOwner(project, instance string) bool {
-	for _, owner := range cfg.ReservationOwners {
-		if owner.ProjectUID == project && owner.InstanceUID == instance {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(cfg.ReservationOwners, CronReservationOwner{ProjectUID: project, InstanceUID: instance})
 }

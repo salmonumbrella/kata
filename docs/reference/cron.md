@@ -1121,17 +1121,13 @@ In `kata tui`, a job's detail on the Jobs tab shows this read for the default wi
 
 ## Reserve an occurrence before launch
 
-If two installations can run the same adapter job, have **every** adapter
-reserve each occurrence. This includes notifications on existing issues.
-The daemon delivers native per-run issue notifications itself. Look for `cron_reservations_v1` in the daemon's `controls`
-and, when using the CLI, its `cli_features`. This reports protocol support
-only. A missing feature, unreachable root or unsupported hop leaves the work
-pending. Never fall back to local execution.
+Every competing adapter must reserve before launch, including for notifications
+on existing issues. Check for `cron_reservations_v1` in the daemon's `controls`
+and the CLI's `cli_features`. Missing support, an unreachable root or an
+unsupported hop leaves work pending. Never fall back to local execution.
 
-1. Choose one portable key for the job using the rules below.
-2. Generate a fresh run UID with `kata cron new-uid`. Persist it and the full
-   request in the adapter's local journal **before** sending anything.
-3. Reserve at the root, through the local daemon if needed.
+Generate a fresh run UID with `kata cron new-uid`. Journal it and the full
+request **before** sending it to the root through your daemon.
 
 ```sh
 kata cron run reserve "$run" --job-uid "$job" --definition-event-uid "$revision" \
@@ -1139,13 +1135,10 @@ kata cron run reserve "$run" --job-uid "$job" --definition-event-uid "$revision"
 kata cron run reserve show "$run" --json
 ```
 
-The root retains one winning run per project UID, job UID and canonical key.
-Editing the definition, changing executors, finishing a run and pruning
-observations leave the winner in place. A competing attempt gets HTTP 409
-with `error.data.winner.run_uid`. Skip that occurrence. A changed request using
-the same run UID also gets 409. Keep the original identity on every retry.
-For `cron_reservation_stale_definition`, refresh the job and reassess eligibility
-before making a new attempt. Skip `cron_occurrence_discarded` permanently.
+The root keeps one winner per project UID, job UID and canonical key across
+edits, executor changes, completion and pruning. Skip a competing winner's
+occurrence. See [HTTP outcomes](http-api.md#cron-reservations) for conflicts,
+stale definitions and discarded occurrences.
 
 ### Choose a shared key
 
@@ -1173,19 +1166,16 @@ before making a new attempt. Skip `cron_occurrence_discarded` permanently.
 
 ### Recover an uncertain attempt
 
-After a lost response, look up the saved run UID. An authoritative `absent`
-means retry the original request unchanged. A different run might already
-hold that occurrence. An exact retry returns the original grant with
-`replayed: true`, even after a job edit or replica opt-out. Recovery never
-authorizes a launch on its own.
+After a lost reply, look up the saved run UID. On authoritative `absent`,
+retry unchanged. Another run might already hold the occurrence. An exact
+retry returns the grant with `replayed: true` even after edits or replica
+opt-out. Uncertain results stay pending.
 
-Require a matching grant, fresh definition and policy checks, a local journal
-proving the process has never started, and successful admission of a fresh
-`running` observation with the reserved run UID before launch. Record launch
-intent durably before any side effect. Reconcile uncertain effects manually.
-There is no expiry, takeover or execution fencing. Adapters that skip this
-protocol can still duplicate work, and external effects have no exactly-once
-guarantee.
+Recovery alone never authorizes launch. Require a matching grant, a local
+journal proving no prior launch and [fresh admission](#adapter-responsibilities)
+with the reserved run UID. Record intent durably before any side effect and
+reconcile uncertain effects manually. Reservations never expire and provide
+no takeover, execution fencing or exactly-once guarantee.
 
 ## Independent run evidence
 
@@ -1623,10 +1613,8 @@ Run `kata show <issue-ref> --planning-dates --json` or send a GET request to `/a
 
 Native date parsing applies the issue timezone first, then the recurrence fallback for scheduled dates, then the daemon default timezone and UTC. Deadline dates have no recurrence fallback, and explicit UTC values resolve to UTC. The read uses native civil-time and DST behavior; it evaluates no clock and changes no readiness or persisted state. Normal project and issue-subtree read policy applies.
 
-A replica's default timezone can differ from the root's, so even the same
-revision can resolve a civil date to different instants. For a reservation,
-confirm the issue UID, revision and resolved instant on the root. A local
-planning read or a replica's reached event alone cannot confirm that key.
+Replica defaults can resolve the same revision differently. Follow the
+[shared key rules](#choose-a-shared-key) before reserving issue-date work.
 
 ### Reached schedules
 
@@ -1726,7 +1714,7 @@ A job can name its adapter in `options.adapter`. An adapter does not schedule or
 
 Local transcripts, process IDs, session handles, credentials, and delivery buffers are not shared run evidence. An adapter can buffer failed evidence updates for an already admitted run and retry them later. Failure to admit a new run must block its launch.
 
-Before starting new scheduled work, the adapter must refresh current definitions; offline cached data is for labeled reads. For shared reservations, follow the [shared key rules](#choose-a-shared-key) for cron zones and issue dates. Leave issue-date work pending until the root confirms the planning instant for the same issue revision. Future `scheduled_on` and `someday` defer ordinary execute readiness, while `deadline_on` never does. Deadline actions are notification-only.
+Before starting new scheduled work, the adapter must refresh current definitions; offline cached data is for labeled reads. For reservations, follow the [shared key rules](#choose-a-shared-key) for cron zones and issue dates. Future `scheduled_on` and `someday` defer ordinary execute readiness, while `deadline_on` never does. Deadline actions are notification-only.
 
 Kata's default-date sweeper continues to request the current owner's attention, or the author's when unowned, for reached native schedules and deadlines. The same-source, zero-lead `current-owner-or-author` alias must not produce a second adapter notification, while custom offsets and recipients use ordinary notifications. Inbox addresses are exact: `worker` does not aggregate `worker/adapter`. Reads do not clear requests; the recipient handler clears a request only after handling it and reads back. Attention is a replaceable per-issue and recipient slot, so replacement and clear can race.
 

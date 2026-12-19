@@ -686,8 +686,7 @@ The 62→63 migration creates the empty `cron_reservations` table and its
 unique indexes. It leaves existing projects unmarked. Before enabling
 reservations on a legacy root, [configure its owner](../operations/backup-restore.md).
 
-Stop the daemon, take a backup and run `kata storage postgres migrate` as
-the schema owner. Grant the runtime role SELECT, INSERT, UPDATE and DELETE
-on the new table if default privileges do not cover it. Start the matching
-binary. To roll back, restore the pre-upgrade backup with the older binary
+Stop the daemon, back up the database and run `kata storage postgres migrate`
+as the schema owner. Apply [runtime grants](../operations/postgres.md#prepare-the-schema)
+and start the matching binary. To roll back, restore the backup with the older binary
 and reconcile any launches made after the backup before restarting adapters.

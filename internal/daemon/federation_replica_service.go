@@ -2357,7 +2357,7 @@ func ensureReplicaBinding(
 		}
 		var event db.Event
 		project, event, err = store.CreateProjectWithUIDAndEvent(
-			ctx, projectName, p.HubProjectUID, p.Credential.Actor,
+			ctx, projectName, p.HubProjectUID, p.Credential.Actor, db.ReplicaProjectUID,
 		)
 		if err != nil {
 			return ensuredReplicaBinding{},

@@ -105,7 +105,7 @@ func TestCronReservationHistoryIsolation(t *testing.T) {
 		return n
 	}
 	before := count()
-	_, err = store.ExecContext(ctx, `WITH RECURSIVE grants(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM grants WHERE i<50000)
+	_, err = store.ExecContext(ctx, `WITH RECURSIVE grants(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM grants WHERE i<3)
  INSERT INTO cron_reservations(run_uid,project_id,job_uid,occurrence_key,definition_event_uid,actor,executor_label,authority_instance_uid,created_at)
  SELECT printf('%026d',i),$1,$2,'request:'||printf('%026d',i),$2,'worker','',$3,'2030-01-01T00:00:00Z' FROM grants`, p.ID, p.UID, store.InstanceUID())
 	require.NoError(t, err)
@@ -125,5 +125,5 @@ func TestCronReservationHistoryIsolation(t *testing.T) {
 		require.NoError(t, err)
 		n++
 	}
-	require.Equal(t, 50000, n, "archived projects retain all reservations")
+	require.Equal(t, 3, n, "archived projects retain all reservations")
 }

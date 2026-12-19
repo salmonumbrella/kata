@@ -7,6 +7,30 @@ import (
 	"strings"
 )
 
+// ProjectUIDSource distinguishes local creation, host provisioning and enrollment.
+type ProjectUIDSource uint8
+
+// Only a locally minted UID establishes ownership without explicit configuration.
+const (
+	ReplicaProjectUID ProjectUIDSource = iota
+	HostProjectUID
+	LocalProjectUID
+)
+
+// InitCronOwner records project provenance in the creation transaction. Leave
+// a host UID unmarked until a matching configured owner grants a reservation.
+func InitCronOwner(ctx context.Context, tx Transaction, project, instance string, source ProjectUIDSource) error {
+	if source == HostProjectUID {
+		return nil
+	}
+	owner := CronReplica
+	if source == LocalProjectUID {
+		owner = instance
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES($1,$2)`, CronOwnerPrefix+project, owner)
+	return err
+}
+
 // MarkCronReplica is called under the project lock, including on legacy leave.
 // Replacing an owner pin is safe only before the first reservation.
 func MarkCronReplica(ctx context.Context, tx Transaction, id int64, target string) error {
@@ -39,7 +63,7 @@ func hasReservations(ctx context.Context, tx Transaction, id int64) (bool, error
 	return retained, err
 }
 
-func (a CronSQL) moveReservations(ctx context.Context, tx *sql.Tx, source, target Project, configured func(string, string) bool) error {
+func (a CronSQL) mergeReservationOwners(ctx context.Context, tx *sql.Tx, source, target Project, configured func(string, string) bool) error {
 	retained, err := hasReservations(ctx, tx, source.ID)
 	if err != nil {
 		return err
@@ -53,9 +77,6 @@ func (a CronSQL) moveReservations(ctx context.Context, tx *sql.Tx, source, targe
 			if err := a.pinReservationOwner(ctx, tx, target.UID); err != nil {
 				return err
 			}
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE cron_reservations SET project_id=$1 WHERE project_id=$2`, target.ID, source.ID); err != nil {
-			return err
 		}
 	}
 	_, err = tx.ExecContext(ctx, `DELETE FROM meta WHERE key=$1`, CronOwnerPrefix+source.UID)

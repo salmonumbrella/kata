@@ -182,7 +182,7 @@ type Storage interface {
 	CreateProject(ctx context.Context, name string) (Project, error)
 	CreateProjectAndEvent(ctx context.Context, name, actor string) (Project, Event, error)
 	CreateProjectWithUID(ctx context.Context, name, projectUID string) (Project, error)
-	CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string) (Project, Event, error)
+	CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string, source ProjectUIDSource) (Project, Event, error)
 	ProjectByID(ctx context.Context, id int64) (Project, error)
 	ProjectByName(ctx context.Context, name string) (Project, error)
 	ProjectByNameIncludingArchived(ctx context.Context, name string) (Project, error)
