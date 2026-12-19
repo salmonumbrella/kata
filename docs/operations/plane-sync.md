@@ -168,8 +168,9 @@ operator re-enables it.
 
 ### Recurring work items
 
-Plane creates a new work item for each run. If two issues have the same title,
-follow their **Imported from Plane** links to compare the work-item UUIDs.
+Plane creates a new work item for each run. If two issues have the same title
+and their bodies still include the **Imported from Plane** links, compare the
+work-item UUIDs in those links. A local body edit can remove the link.
 Kata tracks each UUID separately, even when titles and dates match.
 
 The [v1 work items](https://developers.plane.so/api-reference/issue/overview)

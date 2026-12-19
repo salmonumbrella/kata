@@ -457,39 +457,66 @@ func TestClientCapsSharedRetryAfterCooldown(t *testing.T) {
 	}
 }
 
-// Plane v1 exposes generated items as ordinary work items. These two runs
-// straddle a DST change in the project timezone. The schedule changed from
-// weekly to fortnightly and ended on the second run, all outside the item API.
-func TestPlaneGeneratedItemsKeepDistinctIdentities(t *testing.T) {
+func TestPlaneSameTitleItemsKeepDistinctMappingsOnReplay(t *testing.T) {
 	const secondID = "55555555-5555-4555-8555-555555555555"
 	first, second := wireItem(), wireItem()
 	second["id"], second["sequence_id"] = secondID, 43
+	// The two items are fourteen calendar days apart with different UTC offsets.
 	first["created_at"], first["updated_at"] = "2026-03-02T00:05:00-08:00", "2026-03-02T00:05:00-08:00"
 	second["created_at"], second["updated_at"] = "2026-03-16T00:05:00-07:00", "2026-03-16T00:05:00-07:00"
+	const prefix = "/api/v1/workspaces/example-workspace/projects/" + testProjectID + "/"
+	var reads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/workspaces/example-workspace/projects/"+testProjectID+"/work-items/" {
+		reads.Add(1)
+		switch r.Method + " " + r.URL.Path {
+		case "GET " + prefix:
+			sendPlaneJSON(t, w, map[string]any{"id": testProjectID, "name": "Example project", "identifier": "EX"})
+		case "GET " + prefix + "states/":
+			sendPlaneJSON(t, w, wirePage([]map[string]any{{"id": testStateID, "group": "started"}}, false, ""))
+		case "GET " + prefix + "work-items/":
+			sendPlaneJSON(t, w, wirePage([]map[string]any{first, second}, false, ""))
+		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusForbidden)
-			return
 		}
-		sendPlaneJSON(t, w, wirePage([]map[string]any{first, second}, false, ""))
 	}))
 	defer server.Close()
 	c := testConfig()
 	c.APIOrigin = server.URL
 	c.TitlePrefix = new(false)
-	session, err := planeTestClient(server.URL).ForRun(t.Context(), c)
-	require.NoError(t, err)
-	items, err := session.WorkItems(t.Context(), c)
-	require.NoError(t, err)
-	source := newAdapterSession()
-	batch, err := BuildImportBatch(c.SourceKey(), c, source.project, source.states, items)
-	require.NoError(t, err)
-	require.Len(t, batch.Items, 2)
-	for i, id := range []string{testItemID, secondID} {
-		got := batch.Items[i]
-		require.Equal(t, "Source task", got.Title)
-		require.Equal(t, "work-item:"+id, got.ExternalID)
-		require.Equal(t, "Complete content\n---\nImported from Plane: https://app.plane.so/example-workspace/projects/"+testProjectID+"/issues/"+id+"/", got.Body)
+	store := adapterStore(t)
+	binding := adapterBinding(t, store, c)
+	runner := NewRunner(RunnerConfig{Store: store, Fetcher: planeTestClient(server.URL)})
+	storedIDs := func() [2]int64 {
+		t.Helper()
+		var ids [2]int64
+		for i, item := range []struct{ id, createdUTC string }{
+			{testItemID, "2026-03-02T08:05:00Z"},
+			{secondID, "2026-03-16T07:05:00Z"},
+		} {
+			mapping, err := store.ImportMappingBySource(t.Context(), binding.ProjectID, binding.SourceKey, "issue", "work-item:"+item.id)
+			require.NoError(t, err)
+			require.NotNil(t, mapping.IssueID)
+			got, err := store.IssueByID(t.Context(), *mapping.IssueID)
+			require.NoError(t, err)
+			require.Equal(t, "Source task", got.Title)
+			require.Contains(t, got.Body, "Imported from Plane: https://app.plane.so/example-workspace/projects/"+testProjectID+"/issues/"+item.id+"/")
+			require.Equal(t, item.createdUTC, got.CreatedAt.UTC().Format(time.RFC3339))
+			ids[i] = got.ID
+		}
+		return ids
 	}
+	result, err := runner.RunOnce(t.Context(), binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, int32(3), reads.Swap(0))
+	require.Equal(t, 2, result.Import.Created)
+	original := storedIDs()
+	require.NotEqual(t, original[0], original[1])
+
+	result, err = runner.RunOnce(t.Context(), binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, int32(3), reads.Load())
+	require.Zero(t, result.Import.Created)
+	require.Equal(t, 2, result.Import.Unchanged)
+	require.Equal(t, original, storedIDs())
 }
