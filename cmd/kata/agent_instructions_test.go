@@ -709,7 +709,7 @@ func TestAgentInstructionsAgentErrorReportsRollbackFailure(t *testing.T) {
 	artifacts, err := planInstructionArtifacts(home, "", "example-agent", "install")
 	require.NoError(t, err)
 	calls := 0
-	err = applyInstructionArtifactsWithWriter(artifacts, func(path, content string, keep bool, mode os.FileMode) error {
+	err = applyInstructionArtifactsWithWriter(artifacts, func(path, _ string, _ bool, _ os.FileMode) error {
 		calls++
 		if calls == 1 {
 			return errors.Join(fmt.Errorf("truncate %s: %w", path, syscall.EPERM), errWrittenInPlace)
@@ -734,7 +734,7 @@ func TestAgentInstructionsAgentErrorReportsTruncateRefusal(t *testing.T) {
 	artifacts, err := planInstructionArtifacts(home, "", "example-agent", "install")
 	require.NoError(t, err)
 	calls := 0
-	writer := newInstructionWriterWithInPlace(refuseRenameOver("AGENTS.md"), func(path string, data []byte) error {
+	writer := newInstructionWriterWithInPlace(refuseRenameOver("AGENTS.md"), func(path string, _ []byte) error {
 		calls++
 		if calls > 1 {
 			return errors.New("rollback refused")
@@ -749,7 +749,7 @@ func TestAgentInstructionsAgentErrorReportsTruncateRefusal(t *testing.T) {
 	require.Contains(t, output.String(), "rollback refused")
 	require.Contains(t, output.String(), "inspect affected files before retrying")
 	require.Contains(t, output.String(), "--dry-run --json")
-	data, readErr := os.ReadFile(path)
+	data, readErr := os.ReadFile(path) //nolint:gosec // G304: fixture under TempDir.
 	require.NoError(t, readErr)
 	require.Equal(t, "existing\n", string(data))
 }
