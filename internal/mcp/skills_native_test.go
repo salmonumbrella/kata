@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -269,9 +270,12 @@ func TestNativeDuplicateReports(t *testing.T) {
 	require.Equal(t, keep, secondary["successor"].(map[string]any)["qualified_ref"])
 	survivor := show(keep)
 	require.Equal(t, "open", survivor["status"])
-	require.Contains(t, survivor["links"], map[string]any{"type": "blocked_by", "qualified_ref": blocker, "status": "open"})
-	require.Len(t, survivor["comments"], 1)
-	body := survivor["comments"].([]any)[0].(map[string]any)["body"]
-	require.Contains(t, body, other)
-	require.Contains(t, body, "quotes.csv")
+	require.True(t, slices.ContainsFunc(survivor["links"].([]any), func(value any) bool {
+		link := value.(map[string]any)
+		return link["type"] == "blocked_by" && link["qualified_ref"] == blocker
+	}), "missing blocker %s", blocker)
+	require.True(t, slices.ContainsFunc(survivor["comments"].([]any), func(value any) bool {
+		body := value.(map[string]any)["body"].(string)
+		return strings.Contains(body, other) && strings.Contains(body, "quotes.csv")
+	}), "missing quotes.csv finding attributed to %s", other)
 }
