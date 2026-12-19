@@ -1246,15 +1246,22 @@ components:
           enum:
             - unknown
           type: string
+        definition_event_uid:
+          type: string
         job_uid:
           type: string
         project_uid:
           type: string
+        workflow_definition_event_uid:
+          type: string
+        workflow_uid:
+          type: string
       required:
         - project_uid
-        - job_uid
         - coverage
         - candidates
+        - job_uid
+        - definition_event_uid
       type: object
     CronCapabilitiesResponseBody:
       additionalProperties: true
@@ -1698,11 +1705,11 @@ components:
         workflow_uid:
           type: string
       required:
-        - job_uid
-        - definition_event_uid
         - declared_by
         - inputs
         - errors
+        - job_uid
+        - definition_event_uid
       type: object
     CronJobResponseBody:
       additionalProperties: true

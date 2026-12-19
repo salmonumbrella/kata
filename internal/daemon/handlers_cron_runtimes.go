@@ -20,7 +20,7 @@ func registerCronRuntimeHandlers(h huma.API, cfg ServerConfig) {
 		if _, err := activeProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
 			return nil, err
 		}
-		if !canonicalRuntimeID(in.RuntimeUID) {
+		if !cron.ValidUID(in.RuntimeUID) {
 			return nil, api.NewError(400, "validation", "runtime identity must be a canonical uppercase ULID", "", nil)
 		}
 		runtime, err := cfg.CronRuntimes.Beat(in.ProjectID, in.RuntimeUID, actor, in.Body.RuntimeBeat)

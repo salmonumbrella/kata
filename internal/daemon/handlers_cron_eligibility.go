@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"go.kenn.io/kata/internal/api"
@@ -13,10 +12,8 @@ import (
 	"go.kenn.io/kata/internal/uid"
 )
 
-func canonicalRuntimeID(id string) bool { return uid.Valid(id) && strings.ToUpper(id) == id }
-
 func runtimeProject(ctx context.Context, cfg ServerConfig, projectID int64, id string) (db.Project, db.FederationBinding, error) {
-	if !canonicalRuntimeID(id) {
+	if !cron.ValidUID(id) {
 		return db.Project{}, db.FederationBinding{}, api.NewError(400, "validation", "expected canonical uppercase ULID", "", nil)
 	}
 	p, err := activeProjectByID(ctx, cfg.DB, projectID)
@@ -56,6 +53,20 @@ func runtimeCaller(ctx context.Context, cfg ServerConfig, projectID int64, auth,
 		// Reading candidates requires project read access. Bootstrap can
 		// inspect them even though it cannot perform attributed writes.
 		principal, authenticated := PrincipalFromContext(ctx)
+		// Self-authenticated routes bypass the ordinary keyless GET middleware.
+		// Admit only the anonymous project scope, including on owner-local transport.
+		if !authenticated && cfg.HostAccess == nil && cfg.InsecureReadonly && cfg.Auth.Token == "" && auth == "" {
+			decision, _ := ctx.Value(projectAccessContextKey{}).(*ProjectAccessDecision)
+			if decision == nil {
+				return ctx, runtimeAuthority{}, projectAccessDenied()
+			}
+			decision.owner = false
+			if err := decision.admitURLProject(ctx, projectID); err != nil {
+				return ctx, runtimeAuthority{}, internalAPIError(err)
+			}
+			decision.ProjectUIDs = narrowProjectUIDs(decision.ProjectUIDs, decision.fixedUIDs)
+			return db.WithAuthorizedProjects(withInsecureReadonlyRequest(ctx), decision.ProjectUIDs), runtimeAuthority{kind: "readonly"}, nil
+		}
 		if principal.Kind == PrincipalBootstrap || principal.Kind == PrincipalWebLocal {
 			return ctx, runtimeAuthority{kind: string(principal.Kind)}, nil
 		}
@@ -100,8 +111,11 @@ func runtimeTarget(ctx context.Context, cfg ServerConfig, a runtimeAuthority, pr
 	if err != nil {
 		return p, b, err
 	}
-	if a.kind == "enrollment" && (b.Role != db.FederationRoleHub || !b.Enabled) {
-		return p, b, runtimeDenied()
+	if a.kind == "enrollment" {
+		if b.Role != db.FederationRoleHub || !b.Enabled {
+			return p, b, runtimeDenied()
+		}
+		return p, b, nil
 	}
 	return p, b, checkRuntimeActor(ctx, cfg, p, a)
 }
@@ -140,7 +154,7 @@ func (r *cronEligibility) handleReport(ctx context.Context, cfg ServerConfig, in
 	if err != nil {
 		return out, err
 	}
-	if out.ProjectUID != p.UID || out.RuntimeUID != in.RuntimeUID || !canonicalRuntimeID(out.Epoch) || !canonicalRuntimeID(out.Generation) || !cron.ValidRuntimeAdapter(out.Adapter) || out.ExecutionActor == "" ||
+	if out.ProjectUID != p.UID || out.RuntimeUID != in.RuntimeUID || !cron.ValidUID(out.Epoch) || !cron.ValidUID(out.Generation) || !cron.ValidRuntimeAdapter(out.Adapter) || out.ExecutionActor == "" ||
 		c != nil && (out.Sequence != c.Sequence || out.Epoch != c.Epoch || out.Generation != c.Generation || out.Adapter != c.Adapter || out.Active != c.Active || out.ConfirmedAt.IsZero() || out.ExpiresAt.IsZero()) {
 		return out, cronForwardUnavailable("invalid root acknowledgement")
 	}

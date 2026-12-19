@@ -21,7 +21,7 @@ const recurringTitleSuffix = " — 2006-01-02T15:04:05.999999999Z"
 
 func validateRecurring(j JobDefinition) error {
 	p := j.Issue
-	if !validUID(p.ParentUID) || p.UID != "" || strings.TrimSpace(p.Title) == "" || utf8.RuneCountInString(p.Title+recurringTitleSuffix) > 1024 {
+	if !ValidUID(p.ParentUID) || p.UID != "" || strings.TrimSpace(p.Title) == "" || utf8.RuneCountInString(p.Title+recurringTitleSuffix) > 1024 {
 		return invalid("native recurring issues require a parent UID and a bounded title")
 	}
 	if p.ScheduledOffsetSeconds != nil || p.DeadlineOffsetSeconds != nil || j.Overlap != "allow" || j.TimeoutSeconds != 0 || len(j.SecretRefs) != 0 {
@@ -128,7 +128,7 @@ func (p RecurringProgress) Validate() error {
 	if p.Version != 1 || p.Anchor.IsZero() || p.Through.Before(p.Anchor) || p.Anchor.Location() != time.UTC || p.Through.Location() != time.UTC || p.Through.Year() > 9999 {
 		return invalid("invalid recurring progress")
 	}
-	if s := p.Scan; s != nil && (!validUID(s.DefinitionEventUID) || s.Cursor.Before(p.Through) || s.Until.Before(s.Cursor) || s.Until.Location() != time.UTC || s.Cursor.Location() != time.UTC) {
+	if s := p.Scan; s != nil && (!ValidUID(s.DefinitionEventUID) || s.Cursor.Before(p.Through) || s.Until.Before(s.Cursor) || s.Until.Location() != time.UTC || s.Cursor.Location() != time.UTC) {
 		return invalid("invalid recurring scan")
 	}
 	return nil
@@ -137,7 +137,7 @@ func (p RecurringProgress) Validate() error {
 // PlanRecurring evaluates one bounded step against an explicit clock and revision.
 func PlanRecurring(j JobDefinition, definitionEventUID string, p RecurringProgress, now time.Time) (RecurringBatch, error) {
 	out := RecurringBatch{Progress: p}
-	if !IsRecurringIssueJob(j) || !validUID(definitionEventUID) {
+	if !IsRecurringIssueJob(j) || !ValidUID(definitionEventUID) {
 		return out, invalid("native job and definition revision required")
 	}
 	if err := j.Validate(); err != nil {

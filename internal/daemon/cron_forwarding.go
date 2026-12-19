@@ -324,11 +324,25 @@ func forwardRuntime(ctx context.Context, cfg ServerConfig, p db.Project, b db.Fe
 	method := http.MethodGet
 	var body any
 	if c != nil {
-		if err := checkRuntimeSelections(ctx, cfg, p, *c); err != nil {
-			return err
-		}
 		method = http.MethodPut
 		body = c
+	}
+	if c != nil && len(c.Selections) > 0 {
+		// Only the root can distinguish a lost acknowledgement from a new report.
+		// A generation never reuses an accepted sequence, even after withdrawal.
+		if err := checkBinding(); err != nil {
+			return err
+		}
+		var grant api.RuntimeGrantInfo
+		grantPath := strings.TrimSuffix(suffix, "/confirmation") + "/grant"
+		if err := cronHubRequest(ctx, client, http.MethodGet, path+"/cron"+grantPath, nil, &grant, p.ID); err != nil {
+			return err
+		}
+		if grant.Epoch != c.Epoch || grant.Generation != c.Generation || grant.Sequence != c.Sequence {
+			if err := checkRuntimeSelections(ctx, cfg, p, *c); err != nil {
+				return err
+			}
+		}
 	}
 	if a.kind == string(PrincipalDBToken) {
 		ctx, _, err = cronWriteContext(ctx, a.actor)
@@ -339,7 +353,17 @@ func forwardRuntime(ctx context.Context, cfg ServerConfig, p db.Project, b db.Fe
 	if err := checkRuntimeActor(ctx, cfg, p, a); err != nil {
 		return err
 	}
-	if err := cronForwardAdmission(ctx, cfg.DB, p.ID, p.UID); err != nil {
+	if a.kind == "readonly" && !reporting {
+		// An anonymous GET has no write identity. Recheck public visibility
+		// before using the pull credential. The response is scoped at release.
+		id, allowed, err := cfg.DB.AnonymousProjectAccess(ctx, p.ID)
+		if err != nil {
+			return internalAPIError(err)
+		}
+		if !allowed || id != p.UID {
+			return projectAccessDenied()
+		}
+	} else if err := cronForwardAdmission(ctx, cfg.DB, p.ID, p.UID); err != nil {
 		return runtimeDenied()
 	}
 	if err := checkBinding(); err != nil {

@@ -259,13 +259,10 @@ func (CronResolvedInput) TransformSchema(_ huma.Registry, schema *huma.Schema) *
 // CronJobInputsResponse resolves the current job and workflow definitions.
 type CronJobInputsResponse struct {
 	Body struct {
-		JobUID                     string              `json:"job_uid"`
-		DefinitionEventUID         string              `json:"definition_event_uid"`
-		WorkflowUID                string              `json:"workflow_uid,omitempty"`
-		WorkflowDefinitionEventUID string              `json:"workflow_definition_event_uid,omitempty"`
-		DeclaredBy                 string              `json:"declared_by"`
-		Inputs                     []CronResolvedInput `json:"inputs"`
-		Errors                     []cron.InputError   `json:"errors"`
+		cron.RuntimeSelection
+		DeclaredBy string              `json:"declared_by"`
+		Inputs     []CronResolvedInput `json:"inputs"`
+		Errors     []cron.InputError   `json:"errors"`
 	}
 }
 
@@ -301,6 +298,7 @@ type ListCronWorkflowsResponse struct {
 		HeldWorkflowUIDs []string `json:"held_workflow_uids,omitempty"`
 	}
 }
+
 // CronDispatchDecision is a sanitized observation of a dispatch attempt.
 type CronDispatchDecision struct {
 	At                 time.Time           `json:"at"`

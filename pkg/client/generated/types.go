@@ -1550,10 +1550,13 @@ func (c CronAccessResponseBody) Validate() error {
 }
 
 type CronCandidates struct {
-	Candidates []RuntimeAcknowledgement `json:"candidates" validate:"required"`
-	Coverage   CronCandidatesCoverage   `json:"coverage" validate:"required"`
-	JobUID     string                   `json:"job_uid" validate:"required"`
-	ProjectUID string                   `json:"project_uid" validate:"required"`
+	Candidates                 []RuntimeAcknowledgement `json:"candidates" validate:"required"`
+	Coverage                   CronCandidatesCoverage   `json:"coverage" validate:"required"`
+	DefinitionEventUID         string                   `json:"definition_event_uid" validate:"required"`
+	JobUID                     string                   `json:"job_uid" validate:"required"`
+	ProjectUID                 string                   `json:"project_uid" validate:"required"`
+	WorkflowDefinitionEventUID *string                  `json:"workflow_definition_event_uid,omitempty"`
+	WorkflowUID                *string                  `json:"workflow_uid,omitempty"`
 }
 
 func (c CronCandidates) Validate() error {
@@ -1572,6 +1575,9 @@ func (c CronCandidates) Validate() error {
 		if err := v.Validate(); err != nil {
 			errors = errors.Append("Coverage", err)
 		}
+	}
+	if err := typesValidator.Var(c.DefinitionEventUID, "required"); err != nil {
+		errors = errors.Append("DefinitionEventUID", err)
 	}
 	if err := typesValidator.Var(c.JobUID, "required"); err != nil {
 		errors = errors.Append("JobUID", err)

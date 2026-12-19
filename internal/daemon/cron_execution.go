@@ -169,27 +169,28 @@ func currentRuntimeSelection(ctx context.Context, cfg ServerConfig, p db.Project
 	if err != nil {
 		return s, "", err
 	}
-	if job.DeletedAt != nil || !job.Definition.Enabled || job.Definition.Action.Kind != "execute" {
+	s = cron.RuntimeSelection{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, WorkflowUID: job.Definition.Action.WorkflowUID}
+	if job.DeletedAt != nil || !job.Definition.Enabled || !job.Definition.SupportedVersion() || cron.IsRecurringIssueJob(job.Definition) {
 		return s, "", db.ErrNotFound
 	}
-	if !executionEligible(config.CronExecuteMode(policy.Mode), policy.MemberActor, job.Author) {
+	if job.Definition.Action.Kind != "notify" && !executionEligible(config.CronExecuteMode(policy.Mode), policy.MemberActor, job.Author) {
 		return s, "", cronExecutionRefusal(policy, "job", id)
 	}
 	var options struct {
-		Adapter string `json:"adapter"`
+		Adapter any `json:"adapter"`
 	}
 	if len(job.Definition.Options) > 0 {
 		if err := json.Unmarshal(job.Definition.Options, &options); err != nil {
 			return s, "", db.ErrNotFound
 		}
 	}
-	s = cron.RuntimeSelection{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, WorkflowUID: job.Definition.Action.WorkflowUID}
+	responsibility, _ := cron.DefinitionResponsibility(int64(job.Definition.Version), options.Adapter, nil, false)
 	if s.WorkflowUID != "" {
-		w, err := cfg.DB.CronWorkflowMetadata(ctx, p.ID, s.WorkflowUID)
+		w, live, err := cronInputWorkflow(ctx, cfg, p.ID, s.WorkflowUID)
 		if err != nil {
 			return s, "", err
 		}
-		if w.DeletedAt != nil {
+		if live == nil || w == nil {
 			return s, "", db.ErrNotFound
 		}
 		if !executionEligible(config.CronExecuteMode(policy.Mode), policy.MemberActor, w.Author) {
@@ -197,7 +198,13 @@ func currentRuntimeSelection(ctx context.Context, cfg ServerConfig, p db.Project
 		}
 		s.WorkflowDefinitionEventUID = w.DefinitionEventUID
 	}
-	return s, options.Adapter, nil
+	if db.CronProjectPauseFromMetadata(p.Metadata) != nil {
+		return s, "", db.ErrNotFound
+	}
+	if responsibility.Adapter != nil {
+		return s, *responsibility.Adapter, nil
+	}
+	return s, "", nil
 }
 
 func checkRuntimeSelections(ctx context.Context, cfg ServerConfig, p db.Project, c cron.RuntimeConfirmation) error {

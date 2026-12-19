@@ -21,7 +21,7 @@ type HLC struct {
 
 // Validate checks the portable clock version, counters and origin identity.
 func (h HLC) Validate() error {
-	if h.Version != 1 || h.PhysicalMS < 0 || h.Counter < 0 || !validUID(h.OriginInstanceUID) {
+	if h.Version != 1 || h.PhysicalMS < 0 || h.Counter < 0 || !ValidUID(h.OriginInstanceUID) {
 		return invalid("invalid definition HLC")
 	}
 	return nil

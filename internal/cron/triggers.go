@@ -47,7 +47,7 @@ func (t Trigger) validate() (cron.Schedule, error) {
 			return nil, invalid("once requires an RFC3339 instant")
 		}
 	case "issue-scheduled", "issue-deadline":
-		if !validUID(t.IssueUID) {
+		if !ValidUID(t.IssueUID) {
 			return nil, invalid("issue date requires an issue UID")
 		}
 	default:

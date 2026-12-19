@@ -558,6 +558,9 @@ fall back to catalog credentials.
 
 ### Runtime confirmations
 
+Direct all runtime requests for a project to one active root process. Sharing
+a database across root processes does not share grants or confirmations.
+
 An enabled root advertises `cron_runtime_confirmations` in project federation
 metadata. Set up the [runtime grant](../reference/cron.md#runtime-candidates)
 on that root using the direct project enrollment ID. The root checks its

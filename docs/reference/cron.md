@@ -53,11 +53,18 @@ or run `kata cron guide` for decision rules matched to your CLI.
 
 From API 0.147.0, project readers can call
 `GET /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/candidates`.
+The response includes the evaluated job `definition_event_uid` and, for a
+referenced workflow, its `workflow_uid` and `workflow_definition_event_uid`.
+Compare those revisions with the ones you are viewing on a replica.
 Each entry identifies the runtime, adapter, execution actor, last confirmation
 and expiry. Coverage is always `unknown`, even when the array is empty.
 An installation may be offline, have changed its policy or use an older
 adapter that never reports. A confirmation neither reserves an occurrence
 nor authorizes execution. Recheck live policy and definitions before launch.
+
+Use one active root daemon per project. Route all grant changes, reports and
+candidate reads to that process. Daemons sharing a database have independent
+in-memory grants. A revoke on a daemon without the grant returns 404.
 
 Only updated reporters participate. All paths below are relative to
 `/api/v1/projects/{project_id}/cron/runtimes/{runtime_uid}`. Use a stable
@@ -71,7 +78,8 @@ local to the receiving daemon and never updates the candidate list.
    spoke's `enrollment`, include the numeric `reporter_id` of that token or
    enrollment. For `trusted_proxy`, include the verified `reporter_actor`.
    The grant binds the reporting identity separately from the execution actor.
-   Both accounts must retain project access.
+   Both accounts must retain project access. The execution actor also needs
+   the cron `observe` grant.
 2. The reporter reads `GET /grant` to learn the root epoch, grant generation,
    adapter, execution actor and last accepted sequence (initially zero).
    Read current local definitions and execution policy. Select only enabled
@@ -108,6 +116,11 @@ policy or definitions change. Increase the sequence for every change or
 refresh. An identical retry returns the original acknowledgement without
 extending expiry. Older sequences and changed retries conflict. To withdraw
 immediately, send a higher sequence with `active: false` and `selections: []`.
+
+A project pause suppresses candidates and blocks fresh selections. If a grant
+check detects lost access, restoring access requires a higher-sequence report
+before the installation appears again. The root cannot detect access removed
+and restored between checks. Revoke the runtime grant to invalidate it explicitly.
 
 A new grant generation clears previous selections. Administrators can revoke
 a grant with `DELETE /grant`. Expiry and withdrawal retain the sequence until

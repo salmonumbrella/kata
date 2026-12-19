@@ -85,8 +85,8 @@ type CronCandidatesRequest struct {
 }
 
 type CronCandidates struct {
-	ProjectUID string                   `json:"project_uid"`
-	JobUID     string                   `json:"job_uid"`
+	ProjectUID string `json:"project_uid"`
+	cron.RuntimeSelection
 	Coverage   string                   `json:"coverage" enum:"unknown"`
 	Candidates []RuntimeAcknowledgement `json:"candidates"`
 }

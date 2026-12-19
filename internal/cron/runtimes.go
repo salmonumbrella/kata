@@ -153,19 +153,32 @@ type RuntimeConfirmation struct {
 	Selections      []RuntimeSelection `json:"selections" maxItems:"128"`
 }
 
-// Validate checks the complete replacement before either daemon evaluates it.
+// Validate checks identifiers and cross-field constraints after HTTP schema validation.
 func (c RuntimeConfirmation) Validate() error {
-	if !validUID(c.Epoch) || !validUID(c.Generation) || c.Sequence < 1 ||
-		!ValidRuntimeAdapter(c.Adapter) || !validRuntimeInterval(c.IntervalSeconds) ||
-		len(c.Selections) > 128 || (!c.Active && len(c.Selections) > 0) {
-		return fmt.Errorf("%w: invalid runtime confirmation", ErrInvalid)
+	switch {
+	case !ValidUID(c.Epoch):
+		return invalid("epoch must be a canonical ULID")
+	case !ValidUID(c.Generation):
+		return invalid("generation must be a canonical ULID")
+	case !ValidRuntimeAdapter(c.Adapter):
+		return invalid("invalid adapter")
+	case !c.Active && len(c.Selections) > 0:
+		return invalid("selections must be empty when active is false")
 	}
 	seen := map[string]bool{}
-	for _, s := range c.Selections {
+	for i, s := range c.Selections {
 		hasWorkflow := s.WorkflowUID != "" || s.WorkflowDefinitionEventUID != ""
-		if seen[s.JobUID] || !validUID(s.JobUID) || !validUID(s.DefinitionEventUID) ||
-			hasWorkflow && (!validUID(s.WorkflowUID) || !validUID(s.WorkflowDefinitionEventUID)) {
-			return fmt.Errorf("%w: invalid or duplicate runtime selection", ErrInvalid)
+		switch {
+		case !ValidUID(s.JobUID):
+			return fmt.Errorf("%w: selections[%d].job_uid must be a canonical ULID", ErrInvalid, i)
+		case seen[s.JobUID]:
+			return fmt.Errorf("%w: duplicate selections[%d].job_uid", ErrInvalid, i)
+		case !ValidUID(s.DefinitionEventUID):
+			return fmt.Errorf("%w: selections[%d].definition_event_uid must be a canonical ULID", ErrInvalid, i)
+		case hasWorkflow && !ValidUID(s.WorkflowUID):
+			return fmt.Errorf("%w: selections[%d].workflow_uid must be a canonical ULID", ErrInvalid, i)
+		case hasWorkflow && !ValidUID(s.WorkflowDefinitionEventUID):
+			return fmt.Errorf("%w: selections[%d].workflow_definition_event_uid must be a canonical ULID", ErrInvalid, i)
 		}
 		seen[s.JobUID] = true
 	}

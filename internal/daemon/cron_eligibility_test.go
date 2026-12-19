@@ -1,6 +1,8 @@
 package daemon_test
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -22,7 +24,12 @@ import (
 
 func eligibilityHTTP(t *testing.T, env *testenv.Env, method, path string, body any, status int) map[string]any {
 	t.Helper()
-	res, raw := envDoRaw(t, env, method, path, body, nil)
+	return eligibilityRequest(t, env, method, path, body, status, nil)
+}
+
+func eligibilityRequest(t *testing.T, env *testenv.Env, method, path string, body any, status int, headers map[string]string) map[string]any {
+	t.Helper()
+	res, raw := envDoRaw(t, env, method, path, body, headers)
 	require.Equalf(t, status, res.StatusCode, "%s", raw)
 	var out map[string]any
 	require.NoError(t, json.Unmarshal(raw, &out))
@@ -119,17 +126,23 @@ func TestCronEligibilityOrderAndRevocation(t *testing.T) {
 	eligibilityHTTP(t, restarted, "PUT", path+"/confirmation", report, 409)
 }
 
-func TestCronEligibilityDefinitions(t *testing.T) {
-	env := testenv.New(t)
-	p := seedProject(t, env, "example-project")
+func eligibilityWorkflow(t *testing.T, store db.Storage, p db.Project, author string) (db.CronJob, db.CronWorkflow) {
+	t.Helper()
 	def := cron.WorkflowDefinition{Version: 1, Steps: []cron.WorkflowStep{{Key: "inspect", Kind: "command", Command: "true"}}}
-	w, _, err := env.DB.PutCronWorkflow(t.Context(), db.PutCronWorkflow{ProjectID: p.ID, Name: "Inspect", Actor: "tester", Definition: def})
+	w, _, err := store.PutCronWorkflow(t.Context(), db.PutCronWorkflow{ProjectID: p.ID, Name: "Inspect", Actor: author, Definition: def})
 	require.NoError(t, err)
 	d := cronHTTPDefinition(t)
 	d.Action.Prompt = ""
 	d.Action.WorkflowUID = w.UID
-	j, _, err := env.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: p.ID, Name: "Nightly", Actor: "tester", Definition: d})
+	j, _, err := store.PutCronJob(t.Context(), db.PutCronJob{ProjectID: p.ID, Name: "Nightly", Actor: "tester", Definition: d})
 	require.NoError(t, err)
+	return j, w
+}
+
+func TestCronEligibilityDefinitions(t *testing.T) {
+	env := testenv.New(t)
+	p := seedProject(t, env, "example-project")
+	j, w := eligibilityWorkflow(t, env.DB, p, "tester")
 	path, read := eligibilityPaths(p, cronHTTPUID(t), j.UID)
 	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
 	report := confirmation(g, j)
@@ -137,7 +150,11 @@ func TestCronEligibilityDefinitions(t *testing.T) {
 	s := report["selections"].([]any)[0].(map[string]any)
 	s["workflow_uid"], s["workflow_definition_event_uid"] = w.UID, w.DefinitionEventUID
 	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
-	require.Len(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"], 1)
+	result := eligibilityHTTP(t, env, "GET", read, nil, 200)
+	require.Len(t, result["candidates"], 1)
+	require.Equal(t, j.DefinitionEventUID, result["definition_event_uid"])
+	require.Equal(t, w.DefinitionEventUID, result["workflow_definition_event_uid"])
+	def := w.Definition
 	def.Steps[0].Command = "echo changed"
 	updated, _, err := env.DB.PutCronWorkflow(t.Context(), db.PutCronWorkflow{ProjectID: p.ID, Name: w.Name, Actor: "tester", Definition: def, UID: w.UID, ExpectedEventUID: w.DefinitionEventUID})
 	require.NoError(t, err)
@@ -146,6 +163,7 @@ func TestCronEligibilityDefinitions(t *testing.T) {
 	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 409)
 	s["workflow_definition_event_uid"] = updated.DefinitionEventUID
 	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
+	d := j.Definition
 	d.Options = []byte(`{"adapter":"different"}`)
 	changed, _, err := env.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: p.ID, Name: j.Name, Actor: "tester", Definition: d, UID: j.UID, ExpectedEventUID: j.DefinitionEventUID})
 	require.NoError(t, err)
@@ -189,7 +207,17 @@ func TestCronEligibilityDirectSpoke(t *testing.T) {
 			require.Empty(t, eligibilityHTTP(t, f.hub, "GET", read, nil, 200)["candidates"])
 			report = confirmation(g, j)
 			report["sequence"] = 3
+			ack = eligibilityHTTP(t, f.target, "PUT", path+"/confirmation", report, 200)
+			d := cronHTTPDefinition(t)
+			d.Action.Prompt = "Edited"
+			changed, _, err := f.hub.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: f.hp.ID, UID: j.UID, Name: j.Name, Actor: "tester", Definition: d, ExpectedEventUID: j.DefinitionEventUID})
+			require.NoError(t, err)
+			require.NoError(t, federation.SyncFederationOnce(t.Context(), f.spoke.DB, b, f.credential))
+			require.Equal(t, ack, eligibilityHTTP(t, f.target, "PUT", path+"/confirmation", report, 200))
+			report = confirmation(g, changed)
+			report["sequence"] = 4
 			eligibilityHTTP(t, f.target, "PUT", path+"/confirmation", report, 200)
+			require.Len(t, eligibilityHTTP(t, f.hub, "GET", read, nil, 200)["candidates"], 1)
 			require.NoError(t, f.hub.DB.RevokeFederationEnrollment(t.Context(), f.enrollmentID))
 			require.Empty(t, eligibilityHTTP(t, f.hub, "GET", read, nil, 200)["candidates"])
 			eligibilityHTTP(t, f.target, "PUT", path+"/confirmation", report, 403)
@@ -208,11 +236,7 @@ func TestCronEligibilityReporterToken(t *testing.T) {
 	require.NoError(t, err)
 	send := func(auth, method, path string, body any, status int) map[string]any {
 		t.Helper()
-		res, raw := envDoRaw(t, env, method, path, body, map[string]string{"Authorization": "Bearer " + auth})
-		require.Equalf(t, status, res.StatusCode, "%s", raw)
-		var out map[string]any
-		require.NoError(t, json.Unmarshal(raw, &out))
-		return out
+		return eligibilityRequest(t, env, method, path, body, status, map[string]string{"Authorization": "Bearer " + auth})
 	}
 	grant := ownerGrant()
 	grant["reporter"], grant["reporter_id"] = "db_token", token.ID
@@ -244,6 +268,12 @@ func TestCronEligibilityLiveAccess(t *testing.T) {
 	require.Empty(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"])
 	report["sequence"] = 2
 	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 403)
+	_, _, err = other.DB.SetProjectAccessPolicy(t.Context(), db.ProjectAccessPolicy{ProjectUID: p.UID, Visibility: "all"}, "admin")
+	require.NoError(t, err)
+	require.Empty(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"])
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", confirmation(g, j), 409)
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
+	require.Len(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"], 1)
 }
 
 func TestCronEligibilityForwardFailures(t *testing.T) {
@@ -347,14 +377,7 @@ func TestCronEligibilitySpokeReaderCannotReport(t *testing.T) {
 
 func TestCronEligibilityOwnedWorkflow(t *testing.T) {
 	f := newCronForwardFixture(t, func(_ *cronForwardFixture, cfg *daemon.ServerConfig) { cfg.CronExecution.ReplicaExecute = "owned" })
-	def := cron.WorkflowDefinition{Version: 1, Steps: []cron.WorkflowStep{{Key: "inspect", Kind: "command", Command: "true"}}}
-	w, _, err := f.hub.DB.PutCronWorkflow(t.Context(), db.PutCronWorkflow{ProjectID: f.hp.ID, Name: "Inspect", Actor: "other-member", Definition: def})
-	require.NoError(t, err)
-	d := cronHTTPDefinition(t)
-	d.Action.Prompt = ""
-	d.Action.WorkflowUID = w.UID
-	j, _, err := f.hub.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: f.hp.ID, Name: "Nightly", Actor: "tester", Definition: d})
-	require.NoError(t, err)
+	j, w := eligibilityWorkflow(t, f.hub.DB, f.hp, "other-member")
 	b, err := f.spoke.DB.FederationBindingByProject(t.Context(), f.sp.ID)
 	require.NoError(t, err)
 	require.NoError(t, federation.SyncFederationOnce(t.Context(), f.spoke.DB, b, f.credential))
@@ -370,4 +393,173 @@ func TestCronEligibilityOwnedWorkflow(t *testing.T) {
 	refusal := eligibilityHTTP(t, f.target, "PUT", path+"/confirmation", report, 403)
 	require.Contains(t, refusal["error"].(map[string]any)["message"], w.UID)
 	require.Empty(t, eligibilityHTTP(t, f.hub, "GET", read, nil, 200)["candidates"])
+}
+
+func TestCronEligibilityProjectPause(t *testing.T) {
+	env := testenv.New(t)
+	p := seedProject(t, env, "example-project")
+	j := eligibilityJob(t, env, p)
+	path, read := eligibilityPaths(p, cronHTTPUID(t), j.UID)
+	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", confirmation(g, j), 200)
+	for _, paused := range []bool{true, false} {
+		_, err := env.DB.SetCronProjectPause(t.Context(), db.SetCronProjectPauseIn{ProjectID: p.ID, Actor: "tester", Paused: paused})
+		require.NoError(t, err)
+		result := eligibilityHTTP(t, env, "GET", read, nil, 200)
+		require.Equal(t, "unknown", result["coverage"])
+		if paused {
+			require.Empty(t, result["candidates"])
+			report := confirmation(g, j)
+			report["sequence"] = 2
+			eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 409)
+		} else {
+			require.Len(t, result["candidates"], 1)
+		}
+	}
+}
+
+func TestCronEligibilityAdapterPreferences(t *testing.T) {
+	env := testenv.New(t)
+	p := seedProject(t, env, "example-project")
+	path, _ := eligibilityPaths(p, cronHTTPUID(t), "")
+	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
+	j := eligibilityJob(t, env, p)
+	report := confirmation(g, j)
+	for i, options := range []string{`{"adapter":42}`, `{"adapter":"  "}`, `{"adapter":" example "}`} {
+		d := cronHTTPDefinition(t)
+		d.Options = []byte(options)
+		job, _, err := env.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: p.ID, Name: fmt.Sprintf("Job %d", i), Actor: "tester", Definition: d})
+		require.NoError(t, err)
+		report["sequence"] = i + 1
+		report["selections"] = append(report["selections"].([]any), confirmation(g, job)["selections"].([]any)[0])
+		if i == 2 {
+			eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 409)
+			break
+		}
+		eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
+		_, read := eligibilityPaths(p, "", job.UID)
+		require.Len(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"], 1)
+	}
+}
+
+func eligibilityServer(t *testing.T, store db.Storage) *testenv.Env {
+	t.Helper()
+	server := daemon.NewServer(daemon.ServerConfig{DB: store})
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	endpoint := httptest.NewServer(server.Handler())
+	t.Cleanup(endpoint.Close)
+	return &testenv.Env{URL: endpoint.URL, HTTP: endpoint.Client()}
+}
+
+func confirmedWorkflow(t *testing.T, store db.Storage, env *testenv.Env) (db.CronWorkflow, string, string, map[string]any) {
+	t.Helper()
+	p, err := store.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	j, w := eligibilityWorkflow(t, store, p, "tester")
+	path, read := eligibilityPaths(p, cronHTTPUID(t), j.UID)
+	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
+	report := confirmation(g, j)
+	s := report["selections"].([]any)[0].(map[string]any)
+	s["workflow_uid"], s["workflow_definition_event_uid"] = w.UID, w.DefinitionEventUID
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
+	require.Len(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"], 1)
+	return w, path, read, report
+}
+
+func TestCronEligibilityWrongServerRevoke(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		first, second := eligibilityServer(t, store), eligibilityServer(t, store)
+		_, path, read, report := confirmedWorkflow(t, store, first)
+		eligibilityHTTP(t, second, "DELETE", path+"/grant", nil, 404)
+		require.Len(t, eligibilityHTTP(t, first, "GET", read, nil, 200)["candidates"], 1)
+		report["sequence"] = 2
+		ack := eligibilityHTTP(t, first, "PUT", path+"/confirmation", report, 200)
+		require.Equal(t, []any{ack}, eligibilityHTTP(t, first, "GET", read, nil, 200)["candidates"])
+	})
+}
+
+func TestCronEligibilityHeldWorkflow(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		env := eligibilityServer(t, store)
+		w, path, read, report := confirmedWorkflow(t, store, env)
+		// Older daemons could retain the reserved argv step without an argument vector.
+		q := store.(interface {
+			ExecContext(context.Context, string, ...any) (sql.Result, error)
+		})
+		_, err := q.ExecContext(t.Context(), `UPDATE cron_workflows SET definition_json=$1 WHERE uid=$2`, `{"version":1,"steps":[{"key":"reserved","kind":"argv"}]}`, w.UID)
+		require.NoError(t, err)
+		report["sequence"] = 2
+		eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 400)
+		require.Empty(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"])
+	})
+}
+
+func TestCronEligibilityConfirmationBounds(t *testing.T) {
+	env := testenv.New(t)
+	p := seedProject(t, env, "example-project")
+	j := eligibilityJob(t, env, p)
+	path, _ := eligibilityPaths(p, cronHTTPUID(t), j.UID)
+	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
+	for field, value := range map[string]any{"sequence": 0, "interval_seconds": 9, "selections": make([]cron.RuntimeSelection, 129)} {
+		report := confirmation(g, j)
+		report[field] = value
+		res, raw := envDoRaw(t, env, "PUT", path+"/confirmation", report, nil)
+		require.Equalf(t, 400, res.StatusCode, "%s", raw)
+		require.Contains(t, string(raw), field)
+	}
+}
+
+func TestCronEligibilityExternalNotification(t *testing.T) {
+	env, p, issue, d := nativeCronEnrollmentFixture(t)
+	d.Issue = &cron.IssuePolicy{Kind: "existing", UID: issue.UID}
+	j, _, err := env.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: p.ID, Name: "Notify", Actor: "tester", Definition: d})
+	require.NoError(t, err)
+	path, read := eligibilityPaths(p, cronHTTPUID(t), j.UID)
+	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", confirmation(g, j), 200)
+	require.Len(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"], 1)
+}
+
+func TestCronEligibilityReadonly(t *testing.T) {
+	env := testenv.New(t, testenv.WithInsecureReadonly())
+	p := seedProject(t, env, "example-project")
+	j := eligibilityJob(t, env, p)
+	_, read := eligibilityPaths(p, "", j.UID)
+	eligibilityHTTP(t, env, "GET", read, nil, 200)
+	_, _, err := env.DB.SetProjectAccessPolicy(t.Context(), db.ProjectAccessPolicy{ProjectUID: p.UID, Visibility: "teams"}, "admin")
+	require.NoError(t, err)
+	eligibilityHTTP(t, env, "GET", read, nil, 404)
+}
+
+func TestCronEligibilityReadonlySpoke(t *testing.T) {
+	f := newCronForwardFixture(t, func(_ *cronForwardFixture, cfg *daemon.ServerConfig) { cfg.InsecureReadonly = true })
+	j := eligibilityJob(t, f.hub, f.hp)
+	path, _ := eligibilityPaths(f.hp, cronHTTPUID(t), j.UID)
+	g := eligibilityHTTP(t, f.hub, "PUT", path+"/grant", ownerGrant(), 200)
+	ack := eligibilityHTTP(t, f.hub, "PUT", path+"/confirmation", confirmation(g, j), 200)
+	_, read := eligibilityPaths(f.sp, "", j.UID)
+	result := eligibilityHTTP(t, f.target, "GET", read, nil, 200)
+	require.Equal(t, []any{ack}, result["candidates"])
+	require.Equal(t, j.DefinitionEventUID, result["definition_event_uid"])
+	_, _, err := f.spoke.DB.SetProjectAccessPolicy(t.Context(), db.ProjectAccessPolicy{ProjectUID: f.sp.UID, Visibility: "teams"}, "admin")
+	require.NoError(t, err)
+	eligibilityHTTP(t, f.target, "GET", read, nil, 404)
+}
+
+func TestCronEligibilityObserveAccess(t *testing.T) {
+	env := testenv.New(t)
+	p := seedProject(t, env, "example-project")
+	j := eligibilityJob(t, env, p)
+	path, read := eligibilityPaths(p, cronHTTPUID(t), j.UID)
+	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
+	report := confirmation(g, j)
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200)
+	policy, err := env.DB.CronAccessPolicy(t.Context(), p.UID)
+	require.NoError(t, err)
+	policy.Observe = db.CronGrant{Mode: "teams", TeamUIDs: []string{}}
+	_, _, err = env.DB.SetCronAccessPolicy(t.Context(), policy, "owner")
+	require.NoError(t, err)
+	report["sequence"] = 2
+	eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 403)
+	require.Empty(t, eligibilityHTTP(t, env, "GET", read, nil, 200)["candidates"])
 }
