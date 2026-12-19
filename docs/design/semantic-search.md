@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-16
+last_edited: 2026-12-19
 ---
 
 # Semantic search technical notes
@@ -446,6 +446,12 @@ Fusion is reciprocal rank fusion with k=60 and equal leg weights:
 `score(d) = Σ_legs 1/(60 + rank_leg(d))`. Ties break deterministically
 (`updated_at` desc, then id). `matched_in` keeps its FTS column values and
 gains `"semantic"` when the vector leg contributed the document.
+
+Before applying the result limit, hybrid search reorders only the positions
+occupied by title matches and issues whose only lexical match is in comments.
+Title matches come first, even when the comment match also has a vector hit.
+Each group keeps its fused order. This rule applies only to candidates the
+two legs retrieved. Scores retain their original RRF values.
 
 There is no BM25-probe shortcut (qmd's optimization): the probe exists to
 dodge expensive LLM query-expansion stages this design does not have, and

@@ -42,9 +42,9 @@ func resolveMode(requested string, configured bool) (searchMode, error) {
 }
 
 // mergeRRF fuses two ranked legs with reciprocal rank fusion (k=60, equal
-// weights), deduping by issue UID and unioning matched_in. Ties break by RRF
-// score desc, then updated_at desc, then issue id asc. The resulting Score is
-// the RRF score.
+// weights), deduping by issue UID and unioning matched_in. After sorting by
+// score, updated_at and issue ID, title matches take precedence over matches
+// whose only lexical field is comments. Score remains the raw RRF score.
 func mergeRRF(lexical, vector []db.SearchCandidate, limit int) ([]db.SearchCandidate, error) {
 	type agg struct {
 		issue   db.Issue
@@ -96,6 +96,27 @@ func mergeRRF(lexical, vector []db.SearchCandidate, limit int) ([]db.SearchCandi
 		}
 		return out[i].Issue.ID < out[j].Issue.ID
 	})
+	// Refill only the affected positions so body and semantic-only matches
+	// keep their fused ranks, including at the limit boundary.
+	var positions []int
+	var titles, comments []db.SearchCandidate
+	for i, hit := range out {
+		fields := byID[hit.Issue.UID].matched
+		switch {
+		case fields["title"]:
+			titles = append(titles, hit)
+		case fields["comments"] && !fields["body"]:
+			comments = append(comments, hit)
+		default:
+			continue
+		}
+		positions = append(positions, i)
+	}
+	if len(titles) > 0 && len(comments) > 0 {
+		for i, hit := range append(titles, comments...) {
+			out[positions[i]] = hit
+		}
+	}
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
 	}

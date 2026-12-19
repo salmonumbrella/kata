@@ -1,7 +1,7 @@
 ---
 title: Semantic search
 description: Configure hybrid semantic search and understand embeddings, ranking, fallbacks, and operations.
-last_edited: 2026-12-16
+last_edited: 2026-12-19
 ---
 
 # Semantic search
@@ -33,8 +33,11 @@ search then runs two legs and merges their results:
 - **Vector leg.** Embeds your query and finds issues whose vectors are closest
   to it.
 
-Kata merges both lists with reciprocal rank fusion, so an issue that ranks high
-in either leg surfaces, and an issue that ranks high in both rises to the top.
+Kata merges both lists with reciprocal rank fusion. An issue that ranks high
+in both lists gets a higher score. Among the retrieved issues, title matches
+appear before issues that match the text only in comments, even if those
+issues also match by meaning. Other results keep their positions.
+The score reflects fusion, so you may see a higher score farther down the list.
 
 Kata can run a shared local embeddings server, use an OpenAI-compatible
 `/embeddings` endpoint, or connect to [Vertex AI](../reference/configuration.md#semantic-search).

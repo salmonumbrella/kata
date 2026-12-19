@@ -153,3 +153,41 @@ func TestMergeRRFKeepsSurvivingRowSource(t *testing.T) {
 	}
 	require.Equal(t, map[int64]bool{1: false, 2: true}, got, "the lexical leg's local row wins a shared UID")
 }
+
+func TestMergeRRFTitleBeatsCommentsBeforeLimit(t *testing.T) {
+	lex := []db.SearchCandidate{cand(1, 5, "comments"), cand(2, 4, "title")}
+	vec := []db.SearchCandidate{cand(1, 0.9, "semantic")}
+
+	got, err := mergeRRF(lex, vec, 1)
+	require.NoError(t, err)
+	require.Equal(t, []db.SearchCandidate{cand(2, 1.0/62, "title")}, got)
+}
+
+func TestMergeRRFReordersOnlyTitlesAndCommentOnlyMatches(t *testing.T) {
+	lex := []db.SearchCandidate{
+		cand(1, 5, "comments"),
+		cand(3, 4, "body", "comments"),
+		cand(5, 3, "comments"),
+		cand(6, 2, "title"),
+	}
+	vec := []db.SearchCandidate{
+		cand(1, 0.9, "semantic"),
+		cand(2, 0.8, "semantic"),
+		cand(4, 0.7, "title", "comments"),
+	}
+	vec[2].Remote = true
+
+	// Fusion gives 1, 2, 3, 4, 5, 6. The semantic and body hits stay put.
+	got, err := mergeRRF(lex, vec, 6)
+	require.NoError(t, err)
+	forwarded := cand(4, 1.0/63, "comments", "title")
+	forwarded.Remote = true
+	require.Equal(t, []db.SearchCandidate{
+		forwarded,
+		cand(2, 1.0/62, "semantic"),
+		cand(3, 1.0/62, "body", "comments"),
+		cand(6, 1.0/64, "title"),
+		cand(1, 2.0/61, "comments", "semantic"),
+		cand(5, 1.0/63, "comments"),
+	}, got)
+}
