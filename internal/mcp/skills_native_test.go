@@ -213,3 +213,63 @@ func TestNativeGuidesSayClaimsHaveTTL(t *testing.T) {
 		}
 	}
 }
+
+// Follow the duplicate recipe against two open reports with different evidence.
+func TestNativeDuplicateReports(t *testing.T) {
+	env := testenv.New(t)
+	_, err := env.DB.CreateProject(t.Context(), "spoke-project")
+	require.NoError(t, err)
+	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
+	require.NoError(t, err)
+	session := connectTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
+	create := func(key, title string, blockers ...string) string {
+		t.Helper()
+		args := map[string]any{"project": "spoke-project", "title": title, "idempotency_key": key}
+		if len(blockers) > 0 {
+			args["blocked_by"] = blockers
+		}
+		return callWorkflowTool(t, session, "kata_create", args)["issue"].(map[string]any)["ref"].(string)
+	}
+	show := func(ref string) map[string]any {
+		t.Helper()
+		return callWorkflowTool(t, session, "kata_show", map[string]any{"ref": ref})["issue"].(map[string]any)
+	}
+	blocker := create("parser", "Update the parser")
+	keep := create("csv", "Fix CSV export losing quoted fields")
+	other := create("quotes", "quotes.csv loses the last quoted field", blocker)
+	refs := strings.NewReplacer("spoke-project#csv1", keep, "spoke-project#csv2", other, "spoke-project#dep3", blocker)
+	var preview map[string]any
+	for _, example := range nativeExamples(t, "closing") {
+		ref := example.Arguments["ref"]
+		if ref != "spoke-project#csv1" && ref != "spoke-project#csv2" {
+			continue
+		}
+		var input map[string]any
+		require.NoError(t, json.Unmarshal([]byte(refs.Replace(string(mustJSON(t, example.Arguments)))), &input))
+		if example.Tool == "kata_close" {
+			require.Equal(t, true, input["dry_run"])
+			require.Equal(t, "duplicate", input["reason"])
+			require.Equal(t, other, input["ref"])
+			preview = input
+		}
+		callWorkflowTool(t, session, example.Tool, input)
+	}
+	require.NotNil(t, preview)
+	require.Equal(t, "open", show(keep)["status"])
+	secondary := show(other)
+	require.Equal(t, "open", secondary["status"])
+	delete(preview, "dry_run")
+	preview["revision"] = secondary["revision"]
+	callWorkflowTool(t, session, "kata_close", preview)
+	secondary = show(other)
+	require.Equal(t, "closed", secondary["status"])
+	require.Equal(t, "duplicate", secondary["closed_reason"])
+	require.Equal(t, keep, secondary["successor"].(map[string]any)["qualified_ref"])
+	survivor := show(keep)
+	require.Equal(t, "open", survivor["status"])
+	require.Contains(t, survivor["links"], map[string]any{"type": "blocked_by", "qualified_ref": blocker, "status": "open"})
+	require.Len(t, survivor["comments"], 1)
+	body := survivor["comments"].([]any)[0].(map[string]any)["body"]
+	require.Contains(t, body, other)
+	require.Contains(t, body, "quotes.csv")
+}
