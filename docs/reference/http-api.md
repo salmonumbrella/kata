@@ -2,7 +2,7 @@
 type: Reference
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T16:52:22Z", x-model-estimated: true }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T16:52:22Z" }
 ---
 
 # HTTP API schema

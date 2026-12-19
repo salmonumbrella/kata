@@ -2,7 +2,7 @@
 type: Reference
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:33:46Z", x-model-estimated: true }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:33:46Z" }
 ---
 
 # Model Context Protocol server

@@ -2,7 +2,7 @@
 type: Guide
 title: Diagnosing setup
 description: Diagnose setup with kata doctor.
-generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T16:52:22Z", x-model-estimated: true }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T16:52:22Z" }
 ---
 
 # Diagnosing setup
