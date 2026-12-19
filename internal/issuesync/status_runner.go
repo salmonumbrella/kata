@@ -306,6 +306,11 @@ func (p *statusPass) service(m db.IssueStatusMapping, pending bool) error {
 	}
 	obs, err := p.run.WriteStatus(p.statusCtx, m, desired, p.admission(m))
 	if err != nil {
+		if failure, ok := errors.AsType[*StatusError](err); ok && failure.Observed != nil && blockedStatusError(err) {
+			if saveErr := p.observe(m, *failure.Observed, ""); saveErr != nil {
+				return errors.Join(err, saveErr)
+			}
+		}
 		return err
 	}
 	return p.observe(m, obs, m.PendingEvent.UID)

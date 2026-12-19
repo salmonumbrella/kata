@@ -231,7 +231,12 @@ func (s *clientSession) WriteStatus(ctx context.Context, c Config, t StatusTarge
 			observed.SupersedesPending = true
 			return observed, nil
 		}
-		return zero, blocked("Todoist recurring tasks move to their next date when closed; change them in Todoist")
+		failure := &issuesync.StatusError{Message: "Todoist recurring tasks move to their next date when closed; change them in Todoist", Blocked: true}
+		// An undo lowers the comparison point for a later re-completion.
+		if !row.Checked && !dueTime(row.DueDate).IsZero() {
+			failure.Observed = &observed
+		}
+		return zero, failure
 	}
 	if desired == "closed" {
 		children, err := s.activeTasks(ctx, c, t.ID)

@@ -91,7 +91,7 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 func (a *Adapter) versionObservations(ctx context.Context, binding db.IssueSyncBinding, batch *db.ImportBatchParams, tasks []Task, startedAt time.Time) error {
 	for i, task := range tasks {
 		item := &batch.Items[i]
-		_, recurring := batch.ImportStatusObservations[item.ExternalID]
+		incoming, recurring := batch.ImportStatusObservations[item.ExternalID]
 		if !task.UpdatedAtUnknown && !recurring {
 			continue
 		}
@@ -119,6 +119,11 @@ func (a *Adapter) versionObservations(ctx context.Context, binding db.IssueSyncB
 			}
 			// A replay, undo or reschedule does not supersede local workflow.
 			if prior != nil && prev.date != "" && !prev.advanced(task) {
+				// Advance only the checkpoint on an undo or reschedule. In
+				// particular, the next completion may restore the original count.
+				if !prev.stale(task) && prior.Raw != nil && incoming.Raw != nil && *prior.Raw != *incoming.Raw {
+					item.LegacyStatusRaw = prior.Raw
+				}
 				batch.ImportStatusObservations[item.ExternalID] = *prior
 			} else {
 				obs := observationAfter(task, prior)
