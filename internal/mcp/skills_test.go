@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"pgregory.net/rapid"
 
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/storageadmin"
 )
 
@@ -210,4 +211,42 @@ func TestCronSkillServesTheEmbeddedGuide(t *testing.T) {
 			require.Contains(t, section.description, pointer)
 		}
 	}
+}
+
+// The published weekly recipe must attach a first issue so completing it
+// materializes the next occurrence, not just save a recurrence record.
+func TestSchedulingGuideWeeklySeries(t *testing.T) {
+	f := newCronFixture(t)
+	md, ok := SkillMarkdown("scheduling")
+	require.True(t, ok)
+	blocks := regexp.MustCompile("(?s)```json\\n(.*?)\\n```").FindAllStringSubmatch(md, -1)
+	var args map[string]any
+	for _, block := range blocks {
+		var example struct {
+			Tool      string         `json:"tool"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(block[1]), &example))
+		if example.Tool == "kata_recurrence_update" && example.Arguments["initial_issue_ref"] != nil {
+			args = example.Arguments
+			break
+		}
+	}
+	require.NotNil(t, args, "weekly example must attach its first issue")
+	created := callWorkflowTool(t, f.session, "kata_create", map[string]any{"title": "Weekly review", "idempotency_key": "weekly-review-fixture"})
+	ref := created["issue"].(map[string]any)["qualified_ref"].(string)
+	args["initial_issue_ref"] = ref
+	callAdministrationTool(t, f.session, "kata_recurrence_update", args)
+	callWorkflowTool(t, f.session, "kata_close", map[string]any{
+		"ref": ref, "reason": "done", "message": "Completed the weekly review and recorded the outcome.",
+		"evidence": []any{map[string]any{"type": "test", "command": "fixture review"}},
+	})
+	issues, err := f.store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: f.project.ID})
+	require.NoError(t, err)
+	require.Len(t, issues, 2)
+	for _, issue := range issues {
+		require.NotNil(t, issue.RecurrenceID)
+		require.NotNil(t, issue.OccurrenceKey)
+	}
+	require.NotEqual(t, *issues[0].OccurrenceKey, *issues[1].OccurrenceKey)
 }

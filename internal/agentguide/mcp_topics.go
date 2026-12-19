@@ -194,9 +194,23 @@ Reached schedules/deadlines generate notify.* requests for the current owner,
 or author when unowned. Read them through kata_inbox and clear them with
 kata_notify.
 
-For recurring issues, a cron notification does not create the next issue.
-If recurrence tools are not loaded, call kata_load_recurrence with {} and
-refresh the tool list. In a single-project scope, create a weekly review:
+A notification for an existing issue does not create the next issue. Native
+cron per-run notification jobs can instead create recurring child issues at due
+times, independent of completion; see the cron guide for that workflow.
+
+For a completion-driven weekly series, search for and reuse a suitable open
+first issue in the project, or create one with kata_create and an idempotency
+key. If recurrence tools are not loaded, call kata_load_recurrence with {} and
+refresh the tool list. Replace the example initial_issue_ref with the returned
+issue ref. In a single-project scope:
+` + call("kata_recurrence_update", `{"action":"create","dtstart":"2027-01-04","rrule":"FREQ=WEEKLY","timezone":"UTC","template":{"title":"Weekly review"},"initial_issue_ref":"abc4"}`) + `
+Closing the attached issue as done creates the next occurrence. Before retrying
+a lost create response, inspect the issue and recurrences to avoid a duplicate;
+reuse an existing unattached issue if attachment failed.
+
+The following alternative saves a recurrence record only: it does not create or
+attach a first issue and will not start a series. Do not also run it for the
+same weekly review:
 ` + call("kata_recurrence_update", `{"action":"create","dtstart":"2027-01-04","rrule":"FREQ=WEEKLY","timezone":"UTC","template":{"title":"Weekly review"}}`) + `
 Read the recurrences to find the UID and current revision before patching or
 deleting. Read again after changes or a revision conflict; use the current UID
