@@ -98,12 +98,17 @@ func renderSearch(t *testing.T, mode outputMode, body string) string {
 // which decides whether a closed row's successor prints bare or qualified.
 func renderSearchIn(t *testing.T, mode outputMode, body, project string) string {
 	t.Helper()
+	return renderSearchWithOptions(t, mode, body, project, false)
+}
+
+func renderSearchWithOptions(t *testing.T, mode outputMode, body, project string, webURLs bool) string {
+	t.Helper()
 	resetFlags(t)
 	flags.Mode = mode
 	cmd := &cobra.Command{}
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
-	require.NoError(t, printSearchResults(cmd, []byte(body), project, false))
+	require.NoError(t, printSearchResults(cmd, []byte(body), project, webURLs))
 	return buf.String()
 }
 
@@ -127,7 +132,44 @@ func searchTestContext(t *testing.T, search http.HandlerFunc) context.Context {
 }
 
 func TestSearchShowsWebURLs(t *testing.T) {
-	body := `{"query":"test","mode":"semantic","results":[{"issue":{"id":0,"short_id":"abc1","title":"remote","status":"open"},"web_url":"https://hub.example/kata?issue=abc1","score":0.9,"matched_in":["semantic"]},{"issue":{"id":2,"short_id":"abc2","title":"local","status":"open"},"web_url":"https://spoke.example/kata?issue=abc2","score":0.8,"matched_in":["semantic"]},{"issue":{"id":3,"short_id":"abc3","title":"unlinked","status":"open"},"score":0.7,"matched_in":["semantic"]}]}`
+	const remote = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	const local = "01ARZ3NDEKTSV4RRFFQ69GABC2"
+	const hubURL = "https://hub.example/kata?issue=" + remote + "#direct=1"
+	const localURL = "https://spoke.example/kata?issue=" + local + "#direct=1"
+	const body = `{"query":"test","mode":"semantic","results":[
+		{"issue":{"id":0,"uid":"` + remote + `","short_id":"` + remote + `","title":"remote","status":"open"},"web_url":"` + hubURL + `","score":0.9,"matched_in":["semantic"]},
+		{"issue":{"id":2,"uid":"` + local + `","short_id":"abc2","title":"local","status":"open"},"web_url":"` + localURL + `","score":0.8,"matched_in":["semantic"]}
+	]}`
+	row := func(out, id string) string {
+		t.Helper()
+		for line := range strings.SplitSeq(out, "\n") {
+			if strings.HasPrefix(line, "- issue="+id+" ") {
+				return line
+			}
+		}
+		t.Fatalf("missing issue %s in %q", id, out)
+		return ""
+	}
+
+	defaults := renderSearch(t, outputAgent, body)
+	require.Contains(t, row(defaults, remote), "web_url="+hubURL)
+	require.NotContains(t, row(defaults, "abc2"), "web_url=")
+
+	linked := renderSearchWithOptions(t, outputAgent, body, "", true)
+	require.Contains(t, row(linked, remote), "web_url="+hubURL)
+	require.Contains(t, row(linked, "abc2"), "web_url="+localURL)
+	require.Equal(t, 2, strings.Count(linked, "web_url="))
+
+	const noLinks = `{"query":"test","mode":"semantic","results":[{"issue":{"id":3,"short_id":"abc3","title":"unlinked","status":"open"},"score":0.7,"matched_in":["semantic"]}]}`
+	unlinked := renderSearchWithOptions(t, outputAgent, noLinks, "", true)
+	require.NotContains(t, row(unlinked, "abc3"), "web_url=")
+
+	for _, mode := range []outputMode{outputHuman, outputJSON} {
+		out := renderSearch(t, mode, body)
+		require.Contains(t, out, hubURL)
+		require.Contains(t, out, localURL)
+	}
+
 	t.Setenv("KATA_HOME", t.TempDir())
 	ctx := searchTestContext(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprint(w, body)
@@ -135,18 +177,10 @@ func TestSearchShowsWebURLs(t *testing.T) {
 	args := []string{"search", "test", "--project", "spoke-project", "--agent"}
 	out, stderr, err := executeRootCapture(t, ctx, args...)
 	require.NoError(t, err, stderr)
-	require.Contains(t, out, "web_url=https://hub.example/kata?issue=abc1")
-	require.NotContains(t, out, "https://spoke.example")
+	require.Equal(t, defaults, out)
 	out, stderr, err = executeRootCapture(t, ctx, append(args, "--web-urls")...)
 	require.NoError(t, err, stderr)
-	require.Contains(t, out, "web_url=https://hub.example/kata?issue=abc1")
-	require.Contains(t, out, "web_url=https://spoke.example/kata?issue=abc2")
-	require.Equal(t, 2, strings.Count(out, "web_url="))
-	for _, mode := range []outputMode{outputHuman, outputJSON} {
-		out := renderSearch(t, mode, body)
-		require.Contains(t, out, "https://hub.example/kata?issue=abc1")
-		require.Contains(t, out, "https://spoke.example/kata?issue=abc2")
-	}
+	require.Equal(t, linked, out)
 }
 
 // TestSearch_OutputsShortIDNotNumber pins the JSON wire shape: each search
@@ -671,13 +705,12 @@ func TestSearch_DefaultStatusHint(t *testing.T) {
 	require.NoError(t, err, stderr)
 	assert.Contains(t, out, "needle hidden match")
 
-	_, stderr, err = runCLIWithErr(t, env, dir, "--agent", "search", "needle")
-	require.NoError(t, err)
-	assert.Equal(t, "Hint: "+strings.Replace(got.Hints[0].Message, "--json", "--agent", 1)+"\n", stderr)
-
 	_, stderr, err = runCLIWithErr(t, env, dir, "--agent", "search", "needle", "--web-urls")
 	require.NoError(t, err)
-	assert.Contains(t, stderr, "--web-urls")
+	prefix := "Hint: " + strings.TrimSuffix(got.Hints[0].Message, got.Hints[0].Next)
+	retry, ok := strings.CutPrefix(stderr, prefix)
+	require.True(t, ok, stderr)
+	assert.Equal(t, []string{"search", "--status", "all", "--workspace", dir, "--agent", "--web-urls", "--", "needle"}, retryShellArgs(t, retry))
 
 	// Human output may also carry the search-by-meaning setup hint.
 	_, stderr, err = runCLIWithErr(t, env, dir, "search", "needle")
