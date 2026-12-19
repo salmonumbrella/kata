@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-19
 ---
 
 # Agent output format
@@ -224,6 +224,9 @@ leg matched the row:
 OK search count=1 query="auth redirect duplicates" mode=hybrid
 - issue=abc4 score=0.0312 status=open matched=title,semantic title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect."
 ```
+
+Search rows omit `web_url` for local issues and keep it for hub-only hits.
+Run `kata search login --agent --web-urls` to include local links too.
 
 Search rows append owner, priority, revision, and a body excerpt when present.
 Each excerpt is at most 160 characters and centers the first query match when

@@ -72,7 +72,7 @@ func TestSearch_ContinuationRendering(t *testing.T) {
 			var out, stderr bytes.Buffer
 			cmd.SetOut(&out)
 			cmd.SetErr(&stderr)
-			require.NoError(t, printSearchResults(cmd, []byte(tc.body), ""))
+			require.NoError(t, printSearchResults(cmd, []byte(tc.body), "", false))
 			assert.Equal(t, tc.wantErr, stderr.String())
 			if tc.quiet {
 				assert.Empty(t, out.String())
@@ -102,13 +102,37 @@ func renderSearchIn(t *testing.T, mode outputMode, body, project string) string 
 	cmd := &cobra.Command{}
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
-	require.NoError(t, printSearchResults(cmd, []byte(body), project))
+	require.NoError(t, printSearchResults(cmd, []byte(body), project, false))
 	return buf.String()
 }
 
 func TestSearchShowsWebURLs(t *testing.T) {
-	body := `{"query":"test","mode":"semantic","results":[{"issue":{"id":0,"short_id":"abc1","title":"remote","status":"open"},"web_url":"https://hub.example/kata?issue=abc1","score":0.9,"matched_in":["semantic"]},{"issue":{"id":2,"short_id":"abc2","title":"local","status":"open"},"web_url":"https://spoke.example/kata?issue=abc2","score":0.8,"matched_in":["semantic"]}]}`
-	for _, mode := range []outputMode{outputHuman, outputAgent} {
+	body := `{"query":"test","mode":"semantic","results":[{"issue":{"id":0,"short_id":"abc1","title":"remote","status":"open"},"web_url":"https://hub.example/kata?issue=abc1","score":0.9,"matched_in":["semantic"]},{"issue":{"id":2,"short_id":"abc2","title":"local","status":"open"},"web_url":"https://spoke.example/kata?issue=abc2","score":0.8,"matched_in":["semantic"]},{"issue":{"id":3,"short_id":"abc3","title":"unlinked","status":"open"},"score":0.7,"matched_in":["semantic"]}]}`
+	t.Setenv("KATA_HOME", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/projects/resolve":
+			_, _ = fmt.Fprint(w, `{"project":{"id":1,"name":"spoke-project"}}`)
+		case "/api/v1/projects/1/search":
+			_, _ = fmt.Fprint(w, body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	ctx := contextWithBaseURL(t.Context(), server.URL)
+	args := []string{"search", "test", "--project", "spoke-project", "--agent"}
+	out, stderr, err := executeRootCapture(t, ctx, args...)
+	require.NoError(t, err, stderr)
+	require.Contains(t, out, "web_url=https://hub.example/kata?issue=abc1")
+	require.NotContains(t, out, "https://spoke.example")
+	out, stderr, err = executeRootCapture(t, ctx, append(args, "--web-urls")...)
+	require.NoError(t, err, stderr)
+	require.Contains(t, out, "web_url=https://hub.example/kata?issue=abc1")
+	require.Contains(t, out, "web_url=https://spoke.example/kata?issue=abc2")
+	require.Equal(t, 2, strings.Count(out, "web_url="))
+	for _, mode := range []outputMode{outputHuman, outputJSON} {
 		out := renderSearch(t, mode, body)
 		require.Contains(t, out, "https://hub.example/kata?issue=abc1")
 		require.Contains(t, out, "https://spoke.example/kata?issue=abc2")
@@ -432,7 +456,7 @@ func TestSearchCredentialFallbackIsSilentButLabeled(t *testing.T) {
 			cmd.SetOut(&out)
 			cmd.SetErr(&stderr)
 			body := `{"query":"credential","mode":"lexical","degraded":true,"degraded_reason":"semantic search unavailable: no embedding API key (env EXAMPLE_KEY is unset)","results":[]}`
-			require.NoError(t, printSearchResults(cmd, []byte(body), ""))
+			require.NoError(t, printSearchResults(cmd, []byte(body), "", false))
 			assert.Empty(t, stderr.String())
 			assert.Contains(t, out.String(), "EXAMPLE_KEY")
 			if mode == outputHuman {
@@ -451,7 +475,7 @@ func TestSearchPlainLexicalHasNoFallbackWarning(t *testing.T) {
 	var out, stderr bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&stderr)
-	require.NoError(t, printSearchResults(cmd, []byte(`{"query":"credential","mode":"lexical","results":[]}`), ""))
+	require.NoError(t, printSearchResults(cmd, []byte(`{"query":"credential","mode":"lexical","results":[]}`), "", false))
 	assert.Empty(t, stderr.String())
 }
 
@@ -640,6 +664,10 @@ func TestSearch_DefaultStatusHint(t *testing.T) {
 	_, stderr, err = runCLIWithErr(t, env, dir, "--agent", "search", "needle")
 	require.NoError(t, err)
 	assert.Equal(t, "Hint: "+strings.Replace(got.Hints[0].Message, "--json", "--agent", 1)+"\n", stderr)
+
+	_, stderr, err = runCLIWithErr(t, env, dir, "--agent", "search", "needle", "--web-urls")
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "--web-urls")
 
 	// Human output may also carry the search-by-meaning setup hint.
 	_, stderr, err = runCLIWithErr(t, env, dir, "search", "needle")
