@@ -243,7 +243,9 @@ metadata, merge, archive, restore, and purge) requires the `--all` daemon-wide
 scope; a scoped server can read its projects, but cannot alter or destroy the
 catalog it is bound to.
 
-Tool calls cannot change the startup actor or widen the startup scope.
+Tool calls cannot change the startup/request actor or widen the startup scope.
+Backend authentication may assign a different effective actor; verify it in the
+same session using the `identity` guide before writes.
 Historical issue references keep working as long as both the lookup route and
 the issue's current project remain inside the startup scope, and retained
 references also work as relationship and closure evidence targets. Returned

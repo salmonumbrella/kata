@@ -1,6 +1,6 @@
 package agentguide
 
-const mcpScope = "The connection fixes actor and project scope. Read its server instructions for the actual identity and allowed projects. In multi-project scope, use project#ref for existing issues; create defaults to the linked repository on a local stdio connection when it is in scope, and otherwise requires project. Pass project only when the tool schema permits it. Use listed tools; if a needed tool is absent, call its section loader and refresh the tool list. Examples use placeholder projects and refs; replace them with returned values.\n\n" + MCPCommentRules
+const mcpScope = identityPrerequisite + "The connection fixes project scope and supplies a startup/request actor; backend authentication may override that actor. Read server instructions for allowed projects. In multi-project scope, use project#ref for existing issues; create defaults to the linked repository on a local stdio connection when it is in scope, and otherwise requires project. Pass project only when the tool schema permits it. Use listed tools; if a needed tool is absent, call its section loader and refresh the tool list. Examples use placeholder projects and refs; replace them with returned values.\n\n" + MCPCommentRules
 
 // MCPCronSteps follows the shared cron authoring page in the MCP cron guide.
 // It maps that page's CLI steps to native tools; the page owns the advice.
@@ -42,9 +42,9 @@ func MCPGuide(name string) (string, bool) {
 	const refresh = "\nRefresh the tool list before calling the newly loaded tools.\n"
 	switch name {
 	case "identity":
-		return IdentityGuide, true
+		return MCPIdentityGuide, true
 	case "workflow":
-		return "# Kata agent workflow\n\n" + identityPrerequisite + MCPContract, true
+		return "# Kata agent workflow\n\n" + MCPContract, true
 	case "setup":
 		block, _ := ManagedBlock("mcp")
 		return `# Set up MCP-only repository instructions
@@ -84,7 +84,7 @@ Exact managed text (the historical markers are identifiers, not commands):
 
 ` + block + "\n", true
 	case "quickstart":
-		return "# Kata MCP quickstart\n\n" + identityPrerequisite + scope + `
+		return "# Kata MCP quickstart\n\n" + scope + `
 Use Kata for real changes the user requested. Fetch the workflow guide at session
 start and the setup guide when you need managed repository instructions. Other
 guides cover issues, claiming, closing, teammates, scheduling and events.
@@ -168,7 +168,8 @@ user authorization for that exact issue and action, plus exact confirmation.
 `, true
 	case "teammates":
 		return "# Teammates, inbox and attention\n\n" + scope + `
-The actor comes from server startup. A startup teammate is the default; create
+The request actor comes from server startup; the backend may attribute writes
+to an authenticated actor instead. A startup teammate is the default; create
 and comment accept teammate overrides when agents share a connection. Empty
 teammate suppresses the default. Keep the actor and assign distinct teammates.
 Use kata_comment and kata_set_metadata for attributed comments and attention.

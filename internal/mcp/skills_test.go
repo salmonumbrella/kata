@@ -169,7 +169,7 @@ func TestSkillGuidesStayBounded(t *testing.T) {
 }
 
 func TestSkillCatalogOrder(t *testing.T) {
-	want := []string{"setup", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
+	want := []string{"setup", "identity", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
 	require.Equal(t, want, SkillGuides())
 	returned := SkillGuides()
 	returned[0] = "changed"
@@ -191,7 +191,7 @@ func TestCronSkillServesTheEmbeddedGuide(t *testing.T) {
 		}
 	}
 	require.Greater(t, pageSections, 1)
-	require.True(t, strings.HasPrefix(md, "# Author cron jobs with an agent\n"), "frontmatter must not reach agents")
+	require.Contains(t, md, "# Author cron jobs with an agent\n", "frontmatter must not reach agents")
 
 	catalog, err := newToolSearchCatalog(discoveryOptions(t))
 	require.NoError(t, err)

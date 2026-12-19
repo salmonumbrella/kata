@@ -130,7 +130,7 @@ func TestDaemonMCPIdentityRequests(t *testing.T) {
 	session, err := newMCPHTTPTestClient().Connect(callCtx, transport, &sdkmcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
 	require.NoError(t, err)
 	defer func() { _ = session.Close() }()
-	require.Contains(t, session.InitializeResult().Instructions, "actor member-one.")
+	require.Contains(t, session.InitializeResult().Instructions, "actor is member-one.")
 	for i, actor := range []string{"member-one", "member-two"} {
 		active := session
 		if i == 1 {
@@ -186,7 +186,7 @@ func TestDaemonMCPIdentityRequests(t *testing.T) {
 		require.Equal(t, http.StatusOK, status)
 		require.NotContains(t, discovery, "error", "%v", discovery)
 		result := discovery["result"].(map[string]any)
-		require.Contains(t, result["instructions"], "actor "+grant.actor+".")
+		require.Contains(t, result["instructions"], "actor is "+grant.actor+".")
 	}
 	other := newAuthenticatedMCPHTTPTestTransport(endpoint)
 	other.HTTPClient.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {

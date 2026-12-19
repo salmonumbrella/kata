@@ -18,7 +18,7 @@ type skillGuide struct {
 
 var skillGuides = []skillGuide{
 	{name: "setup", title: "Set up MCP-only instructions", summary: "Get exact managed text and a safe edit plan for your own local file editor."},
-	{name: "identity", title: "Verify setup and identity", summary: "Check the destination, project and effective actor before writing."},
+	{name: "identity", title: "Verify setup and identity", summary: "Check the destination, project and effective actor before writing.", tools: []string{"kata.system", "kata.project_show", "kata.show", "kata.status"}},
 	{name: "quickstart", title: "Kata MCP quickstart", summary: "Follow typed tool examples from search through evidence-backed completion."},
 	{name: "workflow", title: "Kata agent workflow", summary: "Search first, reuse or create one issue, claim it and close with evidence.", tools: []string{"kata.search", "kata.create", "kata.show", "kata.comment", "kata.edit", "kata.set_label", "kata.next", "kata.ready", "kata.claim", "kata.unassign", "kata.status", "kata.set_metadata", "kata.set_schedule", "kata.set_deadline", "kata.close", "kata.reopen", "kata.audit_closes", "kata.delete", "kata.purge", "kata.inbox", "kata.notify", "kata.wait", "kata.events"}},
 	{name: "issues", title: "Find, create and update issues", summary: "Reuse existing work, create with idempotency and connect related issues.", tools: []string{"kata.search", "kata.create", "kata.show", "kata.comment", "kata.set_label", "kata.edit"}},
@@ -46,7 +46,7 @@ func SkillMarkdown(name string) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		return page + "\n" + agentguide.MCPCronSteps, true
+		return "Before any write, follow kata_skills {\"name\":\"identity\"} in this session.\n\n" + page + "\n" + agentguide.MCPCronSteps, true
 	}
 	return agentguide.MCPGuide(name)
 }

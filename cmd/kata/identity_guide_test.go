@@ -9,11 +9,11 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/agentguide"
+	"go.kenn.io/kata/internal/db"
 )
 
 func TestQuickstartIdentityGuide(t *testing.T) {
-	guide, ok := agentguide.MCPGuide("identity")
-	require.True(t, ok)
+	guide := agentguide.IdentityGuide
 	for _, args := range [][]string{{"quickstart"}, {"--agent", "quickstart"}, {"--json", "quickstart"}} {
 		out := string(executeRoot(t, newRootCmd(), args...))
 		if args[0] == "--json" {
@@ -79,4 +79,44 @@ func TestQuickstartIdentityBeforeWrites(t *testing.T) {
 		require.Greater(t, strings.Index(out, "kata create"), identity)
 		require.Greater(t, strings.Index(out, "kata claim"), identity)
 	}
+}
+
+func TestContractRequiresPrewriteIdentity(t *testing.T) {
+	out := string(executeRoot(t, newRootCmd(), "quickstart", "--format", "contract"))
+	prereq := strings.Index(out, "kata quickstart")
+	require.GreaterOrEqual(t, prereq, 0)
+	require.Less(t, prereq, strings.Index(out, "kata create"))
+	require.Contains(t, strings.ToLower(out[:strings.Index(out, "kata create")]), "identity")
+}
+
+// This models an instruction-following client; the server does not enforce the guide.
+func TestIdentityGuideMismatchAndCorrection(t *testing.T) {
+	env, dir := identityModeWhoamiEnv(t)
+	other, err := env.DB.CreateProject(t.Context(), "other-project")
+	require.NoError(t, err)
+	created, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: other.ID, Title: "Identity fixture", Author: "fixture"})
+	require.NoError(t, err)
+	ref := created.ShortID
+	_, _, err = env.DB.CreateAPIToken(t.Context(), db.CreateAPITokenParams{PlaintextToken: "second-fixture-token", Actor: "intended-agent", AdminActor: db.BootstrapActor}) //nolint:gosec // synthetic test token
+	require.NoError(t, err)
+	check := func() whoamiIdentity {
+		t.Helper()
+		require.Contains(t, runCLI(t, env, dir, "show", "other-project#"+ref, "--project", "kata", "--json"), "Identity fixture")
+		var id whoamiIdentity
+		require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "whoami", "--json", "--as", "intended-agent")), &id))
+		return id
+	}
+	require.Equal(t, "operator", check().Actor)
+	issue, err := env.DB.IssueByShortID(t.Context(), other.ID, ref, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	require.Nil(t, issue.Owner)
+	t.Setenv("KATA_AUTH_TOKEN", "second-fixture-token")
+	id := check()
+	require.Equal(t, "daemon", id.Source)
+	require.Equal(t, "intended-agent", id.Actor)
+	runCLI(t, env, dir, "claim", "other-project#"+ref, "--if-unowned", "--ttl", "2h")
+	issue, err = env.DB.IssueByShortID(t.Context(), other.ID, ref, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	require.NotNil(t, issue.Owner)
+	require.Equal(t, "intended-agent", *issue.Owner)
 }

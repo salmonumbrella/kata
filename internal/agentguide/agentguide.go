@@ -8,29 +8,31 @@ import (
 
 // Contract is the marker-free agent workflow contract: the short core every
 // coding agent sees. Coordination detail lives in the quickstart fragments.
-const Contract = `Use kata for changes, not questions, explanations, or no-change reviews.
+const Contract = `Use kata for changes, not questions or no-change reviews.
+
+Before any write, even record-only creation, complete the identity and target
+checks in kata quickstart. Stop on mismatch or uncertainty.
 
 Before a change, search for an issue:
 
     kata search "<one or two distinctive words>" --agent
 
-Search matches every word. Reuse an open issue or create one:
+Search matches every word. Reuse an open issue or create:
 
     kata create "<title>" --body "<what and why>" --idempotency-key <key> --agent
 
 Use --priority, not p0-p4 or priority: labels.
 
-Reuse look-alikes unless the work differs (--force-new).
-Link related work with --related <ref> or its parent with --parent <ref>.
+Reuse look-alikes; --force-new is for different work.
+Link with --related <ref> or --parent <ref>.
 
-` + ClaimRules + `When asked only to record something, create the issue and stop.
+` + ClaimRules + `For record-only requests, create and stop.
 
 ` + CommentRules + `
 ` + CloseRules + `
-Run kata delete or kata purge only when the user asks for that exact action.
+Delete or purge only when explicitly asked for that exact action.
 
-For subagents, inboxes, attention signals, scheduling, and relationship rules,
-run kata quickstart.
+For coordination, run kata quickstart.
 `
 
 // CloseRules describes the evidence needed to close verified work.
@@ -126,7 +128,8 @@ Use kata as the shared issue ledger for this workspace.
       kata cli search "<task>"
 
    Run from the workspace (--workspace overrides; --project picks
-   another). Author = $KATA_AUTHOR > $USER > git user.name.
+   another). Client author = $KATA_AUTHOR > $USER > git user.name; an identity
+   token can override it. Check the effective actor before writing.
    No bound workspace: use <project>#<id> refs or --project <project>.
    Issue refs are short_ids derived from each issue's ULID (e.g. abc4).
    Cross-project: kata#abc4. Full 26-char ULIDs also resolve. Legacy

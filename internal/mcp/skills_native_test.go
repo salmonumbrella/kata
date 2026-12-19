@@ -167,6 +167,9 @@ func TestNativeGuidesSayCommentsCarryFindings(t *testing.T) {
 	for _, guide := range skillGuides {
 		md, ok := SkillMarkdown(guide.name)
 		require.True(t, ok, guide.name)
+		if guide.name == "identity" {
+			continue // This preflight guide does not teach comment or handoff operations.
+		}
 		if guide.name == "workflow" {
 			require.Contains(t, md, "except work.pr_url and work.pr_state")
 		}

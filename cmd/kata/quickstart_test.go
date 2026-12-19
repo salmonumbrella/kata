@@ -146,7 +146,7 @@ func TestQuickstart_PromotesCloseStep(t *testing.T) {
 	out := string(executeRoot(t, newQuickstartCmd()))
 	idx := strings.Index(out, "kata close")
 	require.GreaterOrEqual(t, idx, 0, "quickstart must mention kata close")
-	require.LessOrEqual(t, idx-strings.Index(out, "# kata agent quickstart"), 800,
+	require.LessOrEqual(t, idx-strings.Index(out, "# kata agent quickstart"), 900,
 		"close discipline should appear early in the quickstart")
 	assert.Contains(t, out, "asserts that the work is complete")
 	assert.Contains(t, out, "--evidence")
