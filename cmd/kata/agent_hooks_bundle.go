@@ -17,8 +17,13 @@ import (
 
 func foreignAgentHookReason(entries []agentHookEntry, command string) string {
 	descriptions := make([]string, 0, len(entries))
+	mixed := false
 	for _, entry := range entries {
 		descriptions = append(descriptions, fmt.Sprintf("%s hook managed by %s", entry.Event, entry.ManagedBy))
+		mixed = mixed || entry.MixedForeign
+	}
+	if mixed {
+		return strings.Join(descriptions, "; ") + " left in place; edit the manager's configuration first to preserve the other platform's command"
 	}
 	return strings.Join(descriptions, "; ") + " left in place; " + command + " takes it over"
 }
@@ -48,14 +53,22 @@ func planKitAgentHooks(opts nativeAgentHookOptions, remove bool) (nativeAgentHoo
 	if err != nil {
 		return plan, err
 	}
-	for _, entry := range current {
+	for _, entry := range foreignAgentHookEntries(current) {
 		if selectedForeignAgentHook(opts, entry.ForeignKind) {
 			plan.Foreign = append(plan.Foreign, entry)
 		}
 	}
 	if opts.Replace {
+		for _, entry := range plan.Foreign {
+			if entry.MixedForeign {
+				// Splitting a handler into two registrations would execute both on
+				// each platform; neither codec supplies a proven inert counterpart
+				// that preserves fallback, group metadata, and handler behavior.
+				return plan, fmt.Errorf("%w: %s", agenthook.ErrForeignHook, foreignAgentHookReason([]agentHookEntry{entry}, "--replace"))
+			}
+		}
 		for i := range current {
-			if selectedForeignAgentHook(opts, current[i].ForeignKind) {
+			if !current[i].MixedForeign && selectedForeignAgentHook(opts, current[i].ForeignKind) {
 				current[i].setKind(current[i].ForeignKind)
 			}
 		}

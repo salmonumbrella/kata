@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -32,9 +33,60 @@ type agentHookEntry struct {
 	GroupFields      map[string]any
 	ManagedBy        string
 	ForeignKind      agentHookKind
+	ForeignVariants  []agentHookVariant
+	MixedForeign     bool
 	Kind             agentHookKind
 	Contract         bool
 	Attention        bool
+}
+
+type agentHookVariant struct {
+	Field         string
+	Command       string
+	ParsedCommand string
+	Kind          agentHookKind
+}
+
+// Expand only for reporting and conflict selection, never for mutation.
+func foreignAgentHookEntries(entries []agentHookEntry) []agentHookEntry {
+	var foreign []agentHookEntry
+	for _, entry := range entries {
+		if entry.MixedForeign {
+			for _, variant := range entry.ForeignVariants {
+				variantEntry := entry
+				variantEntry.ForeignKind = variant.Kind
+				variantEntry.ForeignVariants = []agentHookVariant{variant}
+				foreign = append(foreign, variantEntry)
+			}
+		} else if entry.ForeignKind != "" {
+			foreign = append(foreign, entry)
+		}
+	}
+	return foreign
+}
+
+// Keep handler type and argument semantics while isolating one platform's
+// command. A command with a Windows override is the POSIX variant.
+func classifyAgentHookVariantForGOOS(agent agenthook.Agent, handler map[string]any, field, command, goos string) agentHookKind {
+	variant := maps.Clone(handler)
+	for _, name := range agentHookCommandFields {
+		delete(variant, name)
+	}
+	variant[field] = command
+	if field == "command" {
+		if windows, ok := handler["commandWindows"].(string); ok && windows != "" {
+			goos = "linux"
+		}
+	}
+	return classifyAgentHookHandlerForGOOS(agent, variant, goos)
+}
+
+func classifyAgentHookCommentCandidateForGOOS(agent agenthook.Agent, handler map[string]any, field, command, goos string) agentHookKind {
+	kind := classifyAgentHookHandlerForGOOS(agent, map[string]any{field: command}, goos)
+	if kind == "" && (agent == agenthook.AgentCodex || agent == agenthook.AgentCopilot) {
+		kind = classifyAgentHookVariantForGOOS(agent, handler, field, command, goos)
+	}
+	return kind
 }
 
 // Kit validates native structure before these shared ownership and no-op reads.
@@ -144,7 +196,7 @@ func (entry *agentHookEntry) setKind(kind agentHookKind) {
 
 func claimForeignAgentHooks(entries []agentHookEntry) {
 	for i := range entries {
-		if entries[i].ForeignKind != "" {
+		if entries[i].ForeignKind != "" && !entries[i].MixedForeign {
 			entries[i].setKind(entries[i].ForeignKind)
 		}
 	}
@@ -162,6 +214,7 @@ func markForeignAgentHookEntries(agent agenthook.Agent, entries []agentHookEntry
 			continue
 		}
 		kind := e.Kind
+		var cleaned map[string]any
 		if kind == "" {
 			fields := maps.Clone(e.Fields)
 			for _, field := range agentHookCommandFields {
@@ -184,13 +237,44 @@ func markForeignAgentHookEntries(agent agenthook.Agent, entries []agentHookEntry
 					}
 					candidate := maps.Clone(fields)
 					candidate[field] = strings.TrimSpace(command[:pos])
-					if classifyAgentHookHandler(agent, map[string]any{field: candidate[field]}) != "" {
+					candidateCommand := strings.TrimSpace(command[:pos])
+					classify := classifyAgentHookCommentCandidateForGOOS(agent, fields, field, candidateCommand, runtime.GOOS)
+					if classify != "" {
 						fields = candidate
 						break
 					}
 				}
 			}
 			kind = classifyAgentHookHandler(agent, fields)
+			cleaned = fields
+		}
+		if kind == "" && (agent == agenthook.AgentCodex || agent == agenthook.AgentCopilot) {
+			if raw, exists := e.Fields["type"]; exists && raw != "command" {
+				continue
+			}
+			if _, _, execForm, ok := agentHookExecForm(agent, e.Fields); !ok || execForm {
+				continue
+			}
+			fields := []string{"command", "commandWindows"}
+			if agent == agenthook.AgentCopilot {
+				fields = []string{"bash", "powershell"}
+			}
+			for _, field := range fields {
+				command, ok := cleaned[field].(string)
+				if !ok || command == "" {
+					continue
+				}
+				variantKind := classifyAgentHookVariantForGOOS(agent, cleaned, field, command, runtime.GOOS)
+				if variantKind != "" {
+					original, _ := e.Fields[field].(string)
+					e.ForeignVariants = append(e.ForeignVariants, agentHookVariant{Field: field, Command: original, ParsedCommand: command, Kind: variantKind})
+				}
+			}
+			if len(e.ForeignVariants) > 0 {
+				e.ManagedBy = manager
+				e.MixedForeign = true
+				e.ForeignKind = e.ForeignVariants[0].Kind
+			}
 		}
 		if kind != "" {
 			e.ManagedBy = manager
