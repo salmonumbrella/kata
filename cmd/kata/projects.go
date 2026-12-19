@@ -623,6 +623,9 @@ func showWorkspaceProject(cmd *cobra.Command, a daemonAPI, workspace string, res
 		if err := json.Unmarshal(response.Body, &result); err != nil {
 			return err
 		}
+		if result == nil {
+			return &cliError{Message: "daemon returned incomplete workspace resolution details", Kind: kindInternal, ExitCode: ExitInternal}
+		}
 		result["kata_toml_present"] = jsontext.Value("false")
 		if name != "" {
 			result["kata_toml_present"] = jsontext.Value("true")

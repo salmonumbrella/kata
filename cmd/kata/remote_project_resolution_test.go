@@ -471,3 +471,17 @@ func TestProjectsResolveSymlinkWithinGitKeepsLexicalWorkspace(t *testing.T) {
 	assert.Contains(t, out, p.UID)
 	require.NotEmpty(t, recorder.take())
 }
+
+func TestProjectsResolveRejectsNullDaemonResponse(t *testing.T) {
+	env := testenv.New(t)
+	dir := t.TempDir()
+	testfix.WriteKataToml(t, dir, "null-fixture")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `null`)
+	}))
+	t.Cleanup(server.Close)
+	selectProjectResolutionRemote(t, env, dir, server.URL, "workspace")
+	_, err := runCmdOutput(t, nil, "projects", "resolve", dir, "--json")
+	requireCLIError(t, err, ExitInternal)
+}
