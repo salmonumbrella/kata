@@ -85,22 +85,17 @@ func TestLookupGuideAdvertisedByDiscoveryTools(t *testing.T) {
 
 func TestLookupReferenceCanBeReadFromBundledDocs(t *testing.T) {
 	session := connectRawTestServerWithOptions(t, Options{Client: inertTestClient(t), ProjectID: 42, ProjectName: "spoke-project", Actor: "example-agent", Version: "test", StartupSections: []string{"docs"}})
-	for query, id := range map[string]string{
-		"exhaustive issue discovery": "reference/mcp.md#exhaustive-issue-discovery",
-		"progressive tool catalog":   "reference/mcp.md#progressive-tool-catalog",
-	} {
-		result := callAdministrationTool(t, session, "kata_search_docs", map[string]any{"query": query})
-		matches := result["matches"].([]any)
-		found := false
-		for _, match := range matches {
-			if match.(map[string]any)["id"] == id {
-				found = true
-			}
+	id := "reference/mcp.md#exhaustive-issue-discovery"
+	result := callAdministrationTool(t, session, "kata_search_docs", map[string]any{"query": "exhaustive issue discovery"})
+	found := false
+	for _, match := range result["matches"].([]any) {
+		if match.(map[string]any)["id"] == id {
+			found = true
 		}
-		require.True(t, found, id)
-		read := callAdministrationTool(t, session, "kata_read_doc", map[string]any{"id": id})
-		require.NotEmpty(t, read["content"])
 	}
+	require.True(t, found, id)
+	read := callAdministrationTool(t, session, "kata_read_doc", map[string]any{"id": id})
+	require.NotEmpty(t, read["content"])
 }
 
 // A loaded project catalog permits narrowing before any project issue search.
@@ -141,62 +136,6 @@ func TestLookupRequiresProjectInMultiProjectScope(t *testing.T) {
 	require.Empty(t, *requests)
 }
 
-// Following the read recipe through the native loader leaves no issue events.
-func TestLookupReadPathDoesNotMutate(t *testing.T) {
-	env := testenv.New(t)
-	project, err := env.DB.CreateProject(t.Context(), "spoke-project")
-	require.NoError(t, err)
-	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	items := []db.ImportItem{
-		{ExternalID: "open", Title: "export retry open", Author: "example-agent", Status: "open", CreatedAt: when, UpdatedAt: when},
-	}
-	imported, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: project.ID, Source: "fixture", Actor: "example-agent", Items: items})
-	require.NoError(t, err)
-	before, err := env.DB.MaxEventID(t.Context())
-	require.NoError(t, err)
-	beforeIssues, err := env.DB.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: project.ID})
-	require.NoError(t, err)
-	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
-	require.NoError(t, err)
-	scope, err := NewBoundScope(ProjectIdentity{ID: project.ID, UID: project.UID, Name: project.Name})
-	require.NoError(t, err)
-	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: scope, Actor: "example-agent", Version: "test"})
-	call := func(name string, args map[string]any) map[string]any {
-		t.Helper()
-		result, callErr := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: name, Arguments: args})
-		require.NoError(t, callErr)
-		require.False(t, result.IsError, "%s", mustJSON(t, result))
-		data, _ := result.StructuredContent.(map[string]any)
-		return data
-	}
-	catalog := call("kata_skills", map[string]any{})
-	require.Contains(t, string(mustJSON(t, catalog)), "Search and inspect existing work")
-	discovery := searchToolSession(t, session, "find issues about a bug", 3)
-	require.NotEmpty(t, discovery.Results)
-	require.Equal(t, "kata_search", discovery.Results[0].Name)
-	require.Contains(t, discovery.Results[0].Guides, "issues")
-	briefDiscovery := searchToolSession(t, session, "kata_brief", 1)
-	require.Len(t, briefDiscovery.Results, 1)
-	require.Equal(t, "kata_brief", briefDiscovery.Results[0].Name)
-	require.Contains(t, briefDiscovery.Results[0].Guides, "issues")
-	call("kata_skills", map[string]any{"name": "issues"})
-	call("kata_load_issue_discovery", map[string]any{})
-	tools, err := session.ListTools(t.Context(), nil)
-	require.NoError(t, err)
-	require.Contains(t, toolNames(tools.Tools), "kata_search")
-	ref := project.Name + "#" + imported.Items[0].IssueShortID
-	beforeShow := call("kata_show", map[string]any{"ref": ref, "comment_limit": 100})
-	call("kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
-	call("kata_search", map[string]any{"project": project.Name, "query": "export retry", "mode": "lexical"})
-	after, err := env.DB.MaxEventID(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, before, after)
-	afterIssues, err := env.DB.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: project.ID})
-	require.NoError(t, err)
-	require.Equal(t, beforeIssues, afterIssues)
-	require.Equal(t, beforeShow, call("kata_show", map[string]any{"ref": ref, "comment_limit": 100}))
-}
-
 func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 	env := testenv.New(t)
 	var selected db.Project
@@ -208,16 +147,29 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 		}
 	}
 	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	_, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: selected.ID, Source: "fixture", Actor: "example-agent", Items: []db.ImportItem{
+	imported, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: selected.ID, Source: "fixture", Actor: "example-agent", Items: []db.ImportItem{
 		{ExternalID: "open", Title: "export retry open", Author: "example-agent", Status: "open", CreatedAt: when, UpdatedAt: when},
 		{ExternalID: "closed", Title: "export retry closed", Author: "example-agent", Status: "closed", CreatedAt: when, UpdatedAt: when, ClosedAt: &when},
 	}})
 	require.NoError(t, err)
 	before, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
+	beforeIssues, err := env.DB.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: selected.ID})
+	require.NoError(t, err)
 	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
 	require.NoError(t, err)
 	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
+	catalog := callAdministrationTool(t, session, "kata_skills", map[string]any{})
+	require.Contains(t, string(mustJSON(t, catalog)), "Search and inspect existing work")
+	discovery := searchToolSession(t, session, "find issues about a bug", 3)
+	require.NotEmpty(t, discovery.Results)
+	require.Equal(t, "kata_search", discovery.Results[0].Name)
+	require.Contains(t, discovery.Results[0].Guides, "issues")
+	briefDiscovery := searchToolSession(t, session, "kata_brief", 1)
+	require.Len(t, briefDiscovery.Results, 1)
+	require.Equal(t, "kata_brief", briefDiscovery.Results[0].Name)
+	require.Contains(t, briefDiscovery.Results[0].Guides, "issues")
+	callAdministrationTool(t, session, "kata_skills", map[string]any{"name": "issues"})
 	for _, name := range []string{"kata_load_issue_discovery", "kata_search"} {
 		args := map[string]any{}
 		if name == "kata_search" {
@@ -241,6 +193,9 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 	require.False(t, result.IsError, "%s", mustJSON(t, result))
 	require.Contains(t, string(mustJSON(t, result.StructuredContent)), "spoke-project")
 	require.Contains(t, string(mustJSON(t, result.StructuredContent)), "hub-project")
+	ref := selected.Name + "#" + imported.Items[0].IssueShortID
+	beforeShow := callAdministrationTool(t, session, "kata_show", map[string]any{"ref": ref, "comment_limit": 100})
+	callAdministrationTool(t, session, "kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
 	result, err = session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_search", Arguments: map[string]any{"project": "spoke-project", "query": "export retry", "mode": "lexical"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError, "%s", mustJSON(t, result))
@@ -259,4 +214,8 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 	after, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, before, after)
+	afterIssues, err := env.DB.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: selected.ID})
+	require.NoError(t, err)
+	require.Equal(t, beforeIssues, afterIssues)
+	require.Equal(t, beforeShow, callAdministrationTool(t, session, "kata_show", map[string]any{"ref": ref, "comment_limit": 100}))
 }

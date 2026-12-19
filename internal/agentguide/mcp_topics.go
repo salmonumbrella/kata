@@ -151,7 +151,6 @@ report the limitation. This reference is not required for ordinary lookup.
 
 Report candidate refs, URLs, states and comparison evidence, projects and terms
 searched, and scope, continuation and history gaps. A closed match stays closed.
-For lookup-only requests, report and stop without issue writes.
 
 The following examples apply only to separately authorized writes; complete the
 identity checks required for any later write.
