@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -694,6 +695,63 @@ func TestAgentInstructionsFallbackOpenFailureKeepsRenameError(t *testing.T) {
 	var linkErr *os.LinkError
 	require.ErrorAs(t, err, &linkErr)
 	require.ErrorIs(t, err, syscall.EACCES)
+	var output bytes.Buffer
+	emitAgentError(&output, "instructions install", err)
+	require.Contains(t, output.String(), "write it in place")
+	require.Contains(t, output.String(), "permission denied")
+	require.Contains(t, output.String(), "--dry-run --json")
+	require.Contains(t, output.String(), "Muse's file tools")
+}
+
+func TestAgentInstructionsAgentErrorReportsRollbackFailure(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home\nfixture")
+	require.NoError(t, os.Mkdir(home, 0o700))
+	artifacts, err := planInstructionArtifacts(home, "", "example-agent", "install")
+	require.NoError(t, err)
+	calls := 0
+	err = applyInstructionArtifactsWithWriter(artifacts, func(path, content string, keep bool, mode os.FileMode) error {
+		calls++
+		if calls == 1 {
+			return errors.Join(fmt.Errorf("truncate %s: %w", path, syscall.EPERM), errWrittenInPlace)
+		}
+		return errors.New("rollback failed")
+	})
+	require.ErrorIs(t, err, syscall.EPERM)
+	var output bytes.Buffer
+	emitAgentError(&output, "instructions install", err)
+	require.Contains(t, output.String(), "truncate")
+	require.Contains(t, output.String(), "rollback failed")
+	require.Equal(t, 1, strings.Count(output.String(), "\n"))
+}
+
+func TestAgentInstructionsAgentErrorReportsTruncateRefusal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the in-place fallback is Unix-only")
+	}
+	home := t.TempDir()
+	path := filepath.Join(home, "AGENTS.md")
+	require.NoError(t, os.WriteFile(path, []byte("existing\n"), 0o600))
+	artifacts, err := planInstructionArtifacts(home, "", "example-agent", "install")
+	require.NoError(t, err)
+	calls := 0
+	writer := newInstructionWriterWithInPlace(refuseRenameOver("AGENTS.md"), func(path string, data []byte) error {
+		calls++
+		if calls > 1 {
+			return errors.New("rollback refused")
+		}
+		return fmt.Errorf("%w: %w", errWrittenInPlace, &os.PathError{Op: "truncate", Path: path, Err: syscall.EPERM})
+	})
+	err = applyInstructionArtifactsWithWriter(artifacts, writer)
+	require.ErrorIs(t, err, syscall.EPERM)
+	var output bytes.Buffer
+	emitAgentError(&output, "instructions install", err)
+	require.Contains(t, output.String(), "truncate")
+	require.Contains(t, output.String(), "rollback refused")
+	require.Contains(t, output.String(), "inspect affected files before retrying")
+	require.Contains(t, output.String(), "--dry-run --json")
+	data, readErr := os.ReadFile(path)
+	require.NoError(t, readErr)
+	require.Equal(t, "existing\n", string(data))
 }
 
 // Only a refused rename over an existing file falls back. Other failures, and

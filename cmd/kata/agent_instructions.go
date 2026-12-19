@@ -533,11 +533,20 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 					err = errors.Join(err, write(previous.Path, previous.before, previous.exists, previous.mode))
 				}
 			}
-			return err
+			return instructionBatchError{err}
 		}
 	}
 	return nil
 }
+
+// Keep rollback failures visible in the single-line agent error format.
+type instructionBatchError struct{ err error }
+
+func (e instructionBatchError) Error() string {
+	return strings.NewReplacer("\r", " ", "\n", "; ").Replace(e.err.Error())
+}
+
+func (e instructionBatchError) Unwrap() error { return e.err }
 
 // errWrittenInPlace marks an in-place write that failed after truncating the
 // file. Like atomicfile.ErrPublished, it means the file needs restoring.
@@ -558,6 +567,10 @@ func atomicReplaceInstruction(path string, data []byte, mode os.FileMode) error 
 // removing it. Rollback uses it to restore an existing empty preimage;
 // uninstall uses it to retain AGENTS.md.
 func newInstructionWriter(replace func(string, []byte, os.FileMode) error) func(string, string, bool, os.FileMode) error {
+	return newInstructionWriterWithInPlace(replace, writeInstructionInPlace)
+}
+
+func newInstructionWriterWithInPlace(replace func(string, []byte, os.FileMode) error, writeInPlace func(string, []byte) error) func(string, string, bool, os.FileMode) error {
 	inPlace := map[string]bool{}
 	return func(path, content string, keepEmpty bool, mode os.FileMode) error {
 		if content == "" && !keepEmpty {
@@ -568,7 +581,7 @@ func newInstructionWriter(replace func(string, []byte, os.FileMode) error) func(
 			return err
 		}
 		if inPlace[path] {
-			return writeInstructionInPlace(path, []byte(content))
+			return writeInPlace(path, []byte(content))
 		}
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
@@ -578,8 +591,8 @@ func newInstructionWriter(replace func(string, []byte, os.FileMode) error) func(
 			return err
 		}
 		inPlace[path] = true
-		if inPlaceErr := writeInstructionInPlace(path, []byte(content)); inPlaceErr != nil {
-			return errors.Join(err, inPlaceErr)
+		if inPlaceErr := writeInPlace(path, []byte(content)); inPlaceErr != nil {
+			return fmt.Errorf("cannot replace %q (%w) or write it in place (%w); inspect affected files before retrying; --dry-run --json previews changes for Muse's file tools", path, err, inPlaceErr)
 		}
 		return nil
 	}
