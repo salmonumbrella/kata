@@ -17,6 +17,12 @@ GitLab sync runs on the same shared issue sync runner, storage, cursor, and
 status machinery as [GitHub sync](github-sync.md). The commands, presentation
 options, cutoff, and two-way rules match.
 
+
+Kata follows the records created by GitLab scheduled pipelines: each distinct upstream ID
+imports as a separate issue, even when titles match. Sync retries reuse the
+existing issue. Kata does not infer recurrence from titles or install another
+cron job for the external automation.
+
 ## Requirements
 
 The daemon makes every GitLab request and resolves credentials on the daemon

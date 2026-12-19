@@ -2191,3 +2191,35 @@ func TestRunnerCommentWindowsAndFallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestGeneratedRecordsRemainIndependent(t *testing.T) {
+	h := newRunnerHarness(t)
+	h.fetcher.issues = []Issue{testIssue(101, 1, "Weekly task", h.now.Add(-8*24*time.Hour)), testIssue(102, 2, "Weekly task", h.now.Add(-time.Hour))}
+	result, err := h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Import.Created)
+	lookup := func(id string) db.Issue {
+		m, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", id)
+		require.NoError(t, err)
+		i, err := h.db.IssueByID(h.ctx, *m.IssueID)
+		require.NoError(t, err)
+		return i
+	}
+	older, newer := lookup("issue-id:101"), lookup("issue-id:102")
+	require.NotEqual(t, older.ID, newer.ID)
+	h.advance(time.Minute)
+	result, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+	require.Zero(t, result.Import.Created)
+	h.fetcher.issues[0].State = "closed"
+	h.fetcher.issues[0].UpdatedAt = new(h.now)
+	h.fetcher.issues[0].ClosedAt = new(h.now)
+	h.advance(time.Minute)
+	_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", lookup("issue-id:101").Status)
+	require.Equal(t, "open", lookup("issue-id:102").Status)
+	issues, err := h.db.ListIssues(h.ctx, db.ListIssuesParams{ProjectID: h.project.ID})
+	require.NoError(t, err)
+	require.Len(t, issues, 2)
+}

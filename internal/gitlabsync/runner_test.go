@@ -773,3 +773,22 @@ func TestNewerThanImportComparesAtStoredPrecision(t *testing.T) {
 	assert.True(t, newerThanImport(issue, map[string]*time.Time{}), "an unimported issue counts as newer")
 	assert.False(t, newerThanImport(issue, nil), "only rescans compare versions")
 }
+
+func TestGeneratedRecordsRemainIndependent(t *testing.T) {
+	h := newRunnerHarness(t, false, "")
+	h.fake.addIssue(1, "Weekly task", "opened", h.now.Add(-8*24*time.Hour))
+	h.fake.addIssue(2, "Weekly task", "opened", h.now.Add(-time.Hour))
+	result, err := h.run()
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Import.Created)
+	require.NotEqual(t, h.issue(1).ID, h.issue(2).ID)
+	result, err = h.run()
+	require.NoError(t, err)
+	require.Zero(t, result.Import.Created)
+	h.fake.update(1, func(i *Issue) { i.State = "closed"; i.UpdatedAt = new(h.now); i.ClosedAt = new(h.now) })
+	_, err = h.run()
+	require.NoError(t, err)
+	require.Equal(t, "closed", h.issue(1).Status)
+	require.Equal(t, "open", h.issue(2).Status)
+	require.Equal(t, 2, h.count())
+}
