@@ -1,16 +1,19 @@
 package daemon_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -205,6 +208,7 @@ func TestCronReservationSignedForward(t *testing.T) {
 		direct.start(t, "all", false)
 		leaf.start(t, "all", false)
 		var mode string
+		var rootRequests atomic.Int32
 		prev := httpurl.RemoteTransport
 		t.Cleanup(func() { httpurl.RemoteTransport = prev })
 		httpurl.RemoteTransport = httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +216,7 @@ func TestCronReservationSignedForward(t *testing.T) {
 			case "relay.example":
 				mid.ServeHTTP(w, r)
 			case "root.example":
+				rootRequests.Add(1)
 				switch mode {
 				case "lost":
 					hub.ServeHTTP(httptest.NewRecorder(), r)
@@ -231,23 +236,36 @@ func TestCronReservationSignedForward(t *testing.T) {
 		})).Client().Transport
 		time.Sleep(federationsigning.Quarantine)
 		body := api.CronReservationBody{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, OccurrenceKey: "2030-01-02T03:04:05Z", Actor: "worker"}
-		type outcome struct {
+		payload, err := json.Marshal(body)
+		require.NoError(t, err)
+		var results [2]struct {
 			code int
 			raw  []byte
 			run  string
+			err  error
 		}
-		results := make(chan outcome, 2)
 		var wg sync.WaitGroup
-		for _, n := range []*reservationNode{direct, leaf} {
-			run := cronHTTPUID(t)
+		for i, n := range []*reservationNode{direct, leaf} {
+			out := &results[i]
+			out.run = cronHTTPUID(t)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPut, n.URL+reservationPath(n.project.ID, out.run), bytes.NewReader(payload))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
 			wg.Go(func() {
-				resp, raw := envDoRaw(t, n.Env, http.MethodPut, reservationPath(n.project.ID, run), body, nil)
-				results <- outcome{resp.StatusCode, raw, run}
+				resp, err := n.HTTP.Do(req)
+				if err != nil {
+					out.err = err
+					return
+				}
+				defer func() { _ = resp.Body.Close() }()
+				out.code = resp.StatusCode
+				out.raw, out.err = io.ReadAll(resp.Body)
 			})
 		}
 		wg.Wait()
-		require.Len(t, results, 2)
-		winner, loser := <-results, <-results
+		winner, loser := results[0], results[1]
+		require.NoError(t, winner.err)
+		require.NoError(t, loser.err)
 		if loser.code == 200 {
 			winner, loser = loser, winner
 		}
@@ -264,8 +282,10 @@ func TestCronReservationSignedForward(t *testing.T) {
 		rebound := daemon.NewServer(daemon.ServerConfig{DB: rebindAfterAdmission{direct.DB}, FederationCredentials: direct.creds, FederationHubClient: federation.CredentialHTTPClient, CronExecution: config.CronConfig{ReplicaExecute: "all"}})
 		t.Cleanup(func() { require.NoError(t, rebound.Close()) })
 		direct.HTTP = reservationAdapter(t, rebound.Handler())
+		before := rootRequests.Load()
 		changed, detail := envDoRaw(t, direct.Env, http.MethodPut, reservationPath(direct.project.ID, cronHTTPUID(t)), body, nil)
 		assertAPIError(t, changed.StatusCode, detail, 503, "cron_reservation_pending")
+		require.Equal(t, before, rootRequests.Load(), "rebound request reached the former root")
 		binding, err := direct.DB.FederationBindingByProject(ctx, direct.project.ID)
 		require.NoError(t, err)
 		require.False(t, binding.PushEnabled)

@@ -258,13 +258,17 @@ func checkCronReservations(t *testing.T, s db.Storage, b Backend) error {
 	message := in
 	message.RunUID = requestUIDAt(t, now)
 	message.JobUID, message.DefinitionEventUID, message.ProjectUID = notify.UID, notify.DefinitionEventUID, second.UID
-	_, err = s.ReserveCronOccurrence(ctx, second.ID, message, db.CronReservationOptions{})
+	notification, err := s.ReserveCronOccurrence(ctx, second.ID, message, db.CronReservationOptions{})
 	require.NoError(t, err)
 	_, _, err = s.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: p.ID, Actor: "worker", Force: true})
 	require.NoError(t, err)
 	_, err = s.PurgeProject(ctx, db.PurgeProjectParams{ProjectID: p.ID, Actor: "worker"})
 	require.NoError(t, err, "explicit project purge removes root reservations")
-	_, err = s.CronReservation(ctx, p.ID, p.UID, in.RunUID, db.CronReservationOptions{})
-	require.ErrorIs(t, err, db.ErrNotFound)
+	var remaining []db.CronReservationExport
+	for row, err := range s.ExportCronReservations(ctx) {
+		require.NoError(t, err)
+		remaining = append(remaining, row)
+	}
+	require.Equal(t, []db.CronReservationExport{db.CronReservationExport(notification.Grant)}, remaining)
 	return nil
 }

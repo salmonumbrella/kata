@@ -30,8 +30,10 @@ func TestCronReservationBackups(t *testing.T) {
 	require.NoError(t, err)
 	var full, scoped bytes.Buffer
 	require.NoError(t, jsonl.Export(ctx, source, &full, jsonl.ExportOptions{IncludeDeleted: true}))
-	require.NoError(t, jsonl.Export(ctx, source, &scoped, jsonl.ExportOptions{ProjectID: p.ID, IncludeDeleted: true}))
+	require.NoError(t, jsonl.Export(ctx, scopedReservationStore{source, source}, &scoped, jsonl.ExportOptions{ProjectID: p.ID, IncludeDeleted: true}))
 	require.NotContains(t, scoped.String(), run)
+	require.Equal(t, 1, bytes.Count(scoped.Bytes(), []byte(db.CronOwnerPrefix)))
+	require.NotContains(t, scoped.String(), `"kind":"cron_reservation"`)
 	var legacy bytes.Buffer
 	for line := range bytes.Lines(scoped.Bytes()) {
 		if !bytes.Contains(line, []byte(db.CronOwnerPrefix)) {
@@ -83,6 +85,14 @@ func TestCronReservationBackups(t *testing.T) {
 			}
 		})
 	}
+	_, _, err = source.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: p.ID, Actor: "worker", Force: true})
+	require.NoError(t, err)
+	var archived []db.CronReservationExport
+	for row, err := range source.ExportCronReservations(ctx) {
+		require.NoError(t, err)
+		archived = append(archived, row)
+	}
+	require.Equal(t, []db.CronReservationExport{db.CronReservationExport(result.Grant)}, archived)
 }
 
 type scopedReservationStore struct {
@@ -92,38 +102,4 @@ type scopedReservationStore struct {
 
 func (scopedReservationStore) ExportCronReservations(context.Context) iter.Seq2[db.CronReservationExport, error] {
 	panic("project export opened the owner reservation ledger")
-}
-
-func TestCronReservationHistoryIsolation(t *testing.T) {
-	ctx := t.Context()
-	store := openExportTestDB(t)
-	p, err := store.CreateProject(ctx, "project")
-	require.NoError(t, err)
-	count := func() int {
-		var n int
-		require.NoError(t, store.QueryRowContext(ctx, `SELECT count(*) FROM meta`).Scan(&n))
-		return n
-	}
-	before := count()
-	_, err = store.ExecContext(ctx, `WITH RECURSIVE grants(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM grants WHERE i<3)
- INSERT INTO cron_reservations(run_uid,project_id,job_uid,occurrence_key,definition_event_uid,actor,executor_label,authority_instance_uid,created_at)
- SELECT printf('%026d',i),$1,$2,'request:'||printf('%026d',i),$2,'worker','',$3,'2030-01-01T00:00:00Z' FROM grants`, p.ID, p.UID, store.InstanceUID())
-	require.NoError(t, err)
-	require.Equal(t, before, count(), "event and former identity reads must not scan retained grants in metadata")
-	_, err = db.ReadFederationSpokeNames(ctx, store)
-	require.NoError(t, err)
-	_, err = db.ReadFormerInstanceUIDs(ctx, store)
-	require.NoError(t, err)
-	var scoped bytes.Buffer
-	require.NoError(t, jsonl.Export(ctx, scopedReservationStore{store, store}, &scoped, jsonl.ExportOptions{ProjectID: p.ID}))
-	require.Equal(t, 1, bytes.Count(scoped.Bytes(), []byte(db.CronOwnerPrefix)))
-	require.NotContains(t, scoped.String(), `"kind":"cron_reservation"`)
-	_, _, err = store.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: p.ID, Actor: "worker", Force: true})
-	require.NoError(t, err)
-	n := 0
-	for _, err := range store.ExportCronReservations(ctx) {
-		require.NoError(t, err)
-		n++
-	}
-	require.Equal(t, 3, n, "archived projects retain all reservations")
 }

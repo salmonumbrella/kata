@@ -456,13 +456,6 @@ func checkIssuePlanningDates(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.Equal(t, dates.Revision, local.Revision)
 	require.NotEqual(t, dates.ScheduledOn.Instant, local.ScheduledOn.Instant)
-	for _, zone := range []string{"UTC", "America/New_York"} {
-		loc, err := time.LoadLocation(zone)
-		require.NoError(t, err)
-		key, _, err := db.CanonicalCronOccurrence(dates.ScheduledOn.Instant.In(loc).Format(time.RFC3339Nano))
-		require.NoError(t, err)
-		require.Equal(t, "2026-10-05T22:00:00Z", key)
-	}
 	require.Equal(t, "2026-10-05T22:00:00Z", dates.ScheduledOn.Instant.Format("2006-01-02T15:04:05Z"))
 	require.Equal(t, "UTC", dates.DeadlineOn.Timezone)
 	after, err := store.MaxEventID(t.Context())

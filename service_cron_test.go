@@ -104,7 +104,6 @@ func TestServiceCronReservationOwner(t *testing.T) {
 				}
 				t.Cleanup(func() { require.NoError(t, service.Close()) })
 				require.Contains(t, request(http.MethodPut, 200), `"replayed":false`)
-				require.Contains(t, request(http.MethodPut, 200), `"replayed":true`)
 				require.Contains(t, request(http.MethodGet, 200), `"actor":"worker"`)
 			}
 		})

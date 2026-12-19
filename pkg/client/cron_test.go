@@ -67,14 +67,21 @@ func TestCronReservationClient(t *testing.T) {
 	require.NoError(t, err)
 	run, err := client.NewCronUID()
 	require.NoError(t, err)
-	for _, retry := range []bool{false, true} {
-		resp, err := c.ReserveCronOccurrenceWithResponse(t.Context(), &generated.ReserveCronOccurrenceRequestOptions{PathParams: &generated.ReserveCronOccurrencePath{ProjectID: project.ID, RunUID: run}, Body: &generated.CronReservationBody{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, Actor: new("worker"), OccurrenceKey: "2030-01-02T03:04:05Z"}})
-		require.NoError(t, err)
-		require.NotNil(t, resp.JSON200, string(resp.Body))
-		require.Equal(t, retry, resp.JSON200.Replayed)
-		require.NotNil(t, resp.JSON200.Grant)
-		require.Equal(t, run, resp.JSON200.Grant.RunUID)
-	}
+	// A missing replay field would decode to false, so exercise a known replay.
+	const key = "2030-01-02T03:04:05Z"
+	_, err = env.DB.ReserveCronOccurrence(t.Context(), project.ID, db.CronReservation{
+		ProjectUID: project.UID, RunUID: run, JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, Actor: "worker", OccurrenceKey: key,
+	}, db.CronReservationOptions{})
+	require.NoError(t, err)
+	resp, err := c.ReserveCronOccurrenceWithResponse(t.Context(), &generated.ReserveCronOccurrenceRequestOptions{
+		PathParams: &generated.ReserveCronOccurrencePath{ProjectID: project.ID, RunUID: run},
+		Body:       &generated.CronReservationBody{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, Actor: new("worker"), OccurrenceKey: key},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, resp.JSON200, string(resp.Body))
+	require.True(t, resp.JSON200.Replayed)
+	require.NotNil(t, resp.JSON200.Grant)
+	require.Equal(t, run, resp.JSON200.Grant.RunUID)
 	lookup, err := c.ShowCronReservationWithResponse(t.Context(), &generated.ShowCronReservationRequestOptions{PathParams: &generated.ShowCronReservationPath{ProjectID: project.ID, RunUID: run}})
 	require.NoError(t, err)
 	require.NotNil(t, lookup.JSON200, string(lookup.Body))

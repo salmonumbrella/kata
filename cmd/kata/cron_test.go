@@ -1162,16 +1162,15 @@ func TestCronCLIReservations(t *testing.T) {
 		_, _, err := executeCronCLI(t, env.URL, nil, invalid...)
 		require.ErrorContains(t, err, field)
 	}
-	for _, retry := range []bool{false, true} {
-		out, _, err := executeCronCLI(t, env.URL, nil, args...)
-		require.NoError(t, err)
-		var result api.CronReservationResponseBody
-		require.NoError(t, json.Unmarshal([]byte(out), &result))
-		require.Equal(t, retry, result.Replayed)
-		require.NotNil(t, result.Grant)
-		require.Equal(t, run, result.Grant.RunUID)
-	}
-	out, _, err := executeCronCLI(t, env.URL, nil, "run", "reserve", "show", run)
+	out, _, err := executeCronCLI(t, env.URL, nil, args...)
+	require.NoError(t, err)
+	var result api.CronReservationResponseBody
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.False(t, result.Replayed)
+	require.NotNil(t, result.Grant)
+	require.Equal(t, run, result.Grant.RunUID)
+	require.Equal(t, "example", result.Grant.ExecutorLabel)
+	out, _, err = executeCronCLI(t, env.URL, nil, "run", "reserve", "show", run)
 	require.NoError(t, err)
 	require.Contains(t, out, run)
 	args[2] = cronCLIUID(t)
