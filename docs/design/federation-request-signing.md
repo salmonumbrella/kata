@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Native federation request signing
+description: How Kata signs and verifies requests between federation peers.
+generated: { by: human:rodboev, at: "2026-11-26T18:52:49Z" }
+---
+
 # Native federation request signing
 
 Kata adds optional native request signatures to its existing enrollment bearer

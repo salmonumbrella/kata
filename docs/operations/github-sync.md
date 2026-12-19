@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: GitHub sync
 description: Configure GitHub issue synchronization, optional two-way status, credentials, mappings, and operational recovery.
-last_edited: 2026-12-10
+generated: { by: human:rodboev, at: "2026-12-13T15:37:09Z" }
 ---
 
 # GitHub sync

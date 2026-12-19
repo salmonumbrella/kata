@@ -1,5 +1,8 @@
 ---
-last_edited: 2026-12-16
+type: Explanation
+title: Semantic search technical notes
+description: How semantic search combines embeddings with lexical ranking on SQLite and PostgreSQL.
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-17T00:01:42Z" }
 ---
 
 # Semantic search technical notes

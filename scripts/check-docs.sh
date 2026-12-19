@@ -29,8 +29,6 @@ required_files=(
   "docs/zensical-docs.sh"
   "docs/scripts/check_vercel_redirects.py"
   "docs/scripts/check_built_site.py"
-  "docs/scripts/check_frontmatter.py"
-  "docs/scripts/test_check_frontmatter.py"
   "docs/scripts/check_public_markdown_sources.py"
   "docs/llms.txt"
   "docs/overrides/main.html"
@@ -108,8 +106,7 @@ fi
 
 python3 docs/scripts/check_vercel_redirects.py
 python3 -m unittest discover -s docs/screenshots -p test_normalize_ansi.py
-(cd docs && uv run --frozen python -m unittest scripts.test_check_frontmatter)
-(cd docs && uv run --frozen python scripts/check_frontmatter.py)
+go run go.kenn.io/kit/cmd/kennlint@v0.70.1-0.20261218014413-4197a79e73b5 frontmatter
 
 stale_config="docs/.zensical-build.XXXXXX.toml"
 stale_docs="docs/zensical-public-docs.XXXXXX"

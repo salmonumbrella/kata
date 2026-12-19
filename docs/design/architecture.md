@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Architecture and design principles
+description: How the CLI, daemon, stores and web UI share responsibility for tracking issues.
+generated: { by: human:rodboev, at: "2026-12-11T21:26:10Z" }
+---
+
 # Architecture and design principles
 
 This note records why kata is shaped the way it is: the goals it optimizes for,

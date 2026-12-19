@@ -1,7 +1,8 @@
 ---
+type: Reference
 title: Go client
 description: Connect Go programs to a Kata daemon with the typed client, CLI-compatible daemon discovery, and an in-process test server.
-last_edited: 2026-12-11
+generated: { by: omp/claude-opus-5-5, at: "2026-12-13T22:35:34Z" }
 ---
 
 # Go client

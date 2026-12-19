@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Backup and restore
 description: Back up, restore, and move Kata data safely with JSONL export and import workflows.
-last_edited: 2026-12-14
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T16:57:46Z" }
 ---
 
 # Backup and restore

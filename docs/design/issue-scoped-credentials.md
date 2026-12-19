@@ -1,5 +1,8 @@
 ---
-last_edited: 2026-11-18
+type: Explanation
+title: Issue-scoped credentials
+description: Which operations a temporary worker can perform on an assigned issue and its descendants.
+generated: { by: human:rodboev, at: "2026-11-18T18:59:01Z" }
 ---
 
 # Issue-scoped credentials

@@ -1,5 +1,8 @@
 ---
-last_edited: 2026-12-07
+type: Explanation
+title: Dormant native cron storage
+description: How Kata stores job definitions and run observations across machines.
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-07T23:42:45Z" }
 ---
 
 # Dormant native cron storage

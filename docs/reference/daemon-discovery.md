@@ -1,7 +1,8 @@
 ---
+type: Reference
 title: Daemon discovery
 description: Discover and select the same Kata daemon endpoint and transport precedence used by the CLI.
-last_edited: 2026-12-11
+generated: { by: omp/claude-opus-5-5, at: "2026-12-13T22:35:34Z" }
 ---
 
 # Daemon discovery

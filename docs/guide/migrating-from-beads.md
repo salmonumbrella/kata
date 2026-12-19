@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Migrating from Beads
 description: Compare Kata with Beads and migrate Beads projects while preserving supported issue data.
-last_edited: 2026-11-20
+generated: { by: github-copilot/gemini-4-neon, at: "2026-11-23T17:42:15Z" }
 ---
 
 # Migrating from Beads

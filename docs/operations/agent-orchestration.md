@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Agent orchestration
 description: Coordinate agent work through Kata issues, attention metadata, branches, and fan-out/join workflows.
-last_edited: 2026-12-17
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:33:46Z" }
 ---
 
 # Agent orchestration

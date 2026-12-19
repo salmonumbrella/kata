@@ -1,5 +1,8 @@
 ---
-last_edited: 2026-12-16
+type: Guide
+title: Quickstart
+description: Initialize a workspace and track an issue from creation to completion.
+generated: { by: human:salmonumbrella, at: "2026-12-18T00:30:43Z" }
 ---
 
 # Quickstart

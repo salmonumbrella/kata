@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Hosted mode
 description: Run the Kata daemon on hosted platforms that provide a Heroku-style PORT environment variable.
-last_edited: 2026-11-20
+generated: { by: github-copilot/gemini-4-neon, at: "2026-11-23T18:06:42Z" }
 ---
 
 # Hosted mode

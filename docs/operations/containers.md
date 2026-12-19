@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Containers
 description: Run the stock Kata image using environment settings, mounted secrets, and persistent storage.
-last_edited: 2026-12-03
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-03T20:28:37Z" }
 ---
 
 # Containers

@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Sharing models
+description: Choose how to share a Kata workspace and its issues with other people or agents.
+generated: { by: github-copilot/gemini-4-neon, at: "2026-11-23T18:06:40Z" }
+---
+
 # Sharing models
 
 Kata offers three ways to share project state. Pick the smallest setup that fits

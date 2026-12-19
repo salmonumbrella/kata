@@ -1,7 +1,8 @@
 ---
+type: Reference
 title: Connector author contract
 description: Implement external-root connectors with the versioned JSON protocol, Go SDK, and conformance kit.
-last_edited: 2026-11-21
+generated: { by: github-copilot/gemini-4-neon, at: "2026-11-23T18:06:38Z" }
 ---
 
 # Connector author contract

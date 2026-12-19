@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Notion task sync
+description: How Kata maps Notion tasks to issues and tracks changes across syncs.
+generated: { by: claude-code/claude-fable-5-2, at: "2026-12-11T19:49:07Z" }
+---
+
 # Notion task sync
 
 **Status: implemented v1.** The daemon-owned Notion adapter uses the shared

@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Federation request signing
 description: Configure native signed federation and a restricted HTTPS ingress.
-last_edited: 2026-11-20
+generated: { by: unknown/claude-sonnet-5-5, at: "2026-12-13T15:37:09Z" }
 ---
 
 # Federation request signing

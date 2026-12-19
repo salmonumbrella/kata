@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: GitLab sync
 description: Mirror GitLab issues, notes, and task parents into Kata, with optional two-way close and reopen, host-scoped credentials, and recovery.
-last_edited: 2026-12-09
+generated: { by: antigravity/gemini-4-neon-high, at: "2026-12-10T13:18:17Z" }
 ---
 
 # GitLab sync

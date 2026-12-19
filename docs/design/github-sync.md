@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: GitHub Sync
+description: How Kata mirrors GitHub issues and reconciles changes on later imports.
+generated: { by: antigravity/gemini-4-neon-high, at: "2026-12-10T13:18:17Z" }
+---
+
 # GitHub Sync
 
 GitHub sync is a shipped v1 integration for mirroring GitHub issues into a

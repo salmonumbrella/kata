@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Semantic search
 description: Configure hybrid semantic search and understand embeddings, ranking, fallbacks, and operations.
-last_edited: 2026-12-16
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:35:10Z" }
 ---
 
 # Semantic search

@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Diagnosing setup
 description: Diagnose setup with kata doctor.
-last_edited: 2026-11-20
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T16:52:22Z" }
 ---
 
 # Diagnosing setup

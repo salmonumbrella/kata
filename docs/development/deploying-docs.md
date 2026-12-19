@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Deploying docs
+description: Build and validate the documentation site before publication.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:25:50Z" }
+---
+
 # Deploying docs
 
 Production deploys run through the external publishing pipeline, which builds
@@ -7,8 +14,8 @@ and `make docs-check`, then publishes that prebuilt static output with
 
 ## Build and verify locally
 
-Install the Python docs toolchain, hydrate screenshots from the `docs-assets`
-branch, and run the full build and validation suite:
+Use a Git checkout with Go and uv installed. Install the Python docs toolchain,
+hydrate screenshots from the `docs-assets` branch and run the full checks:
 
 ```sh
 make docs-install

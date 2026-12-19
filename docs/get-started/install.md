@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Install
+description: Install Kata and confirm the CLI is available.
+generated: { by: claude-code/claude-opus-5-5, at: "2026-12-13T19:30:21Z" }
+---
+
 # Install
 
 kata ships as a single Go binary. It stores data locally in SQLite and has no

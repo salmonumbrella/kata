@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Remote daemon
 description: Serve Kata to trusted private-network clients with explicit authentication and transport settings.
-last_edited: 2026-12-03
+generated: { by: human:rodboev, at: "2026-12-06T23:37:52Z" }
 ---
 
 # Remote daemon

@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Plane project sync
+description: How Kata imports Plane work items and reconciles project updates.
+generated: { by: human:salmonumbrella, at: "2026-10-01T18:36:41Z" }
+---
+
 # Plane project sync
 
 **Status: implemented v1.** Plane uses the provider-neutral issue-sync runner

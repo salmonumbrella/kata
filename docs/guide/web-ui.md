@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Web UI
 description: Browse and manage Kata projects and issues in the daemon-served browser application.
-last_edited: 2026-12-17
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T16:59:51Z" }
 ---
 
 # Web UI

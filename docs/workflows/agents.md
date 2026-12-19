@@ -1,5 +1,8 @@
 ---
-last_edited: 2026-12-18
+type: Guide
+title: Agent workflows
+description: Coordinate claims, handoffs and progress across agent sessions.
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:30:58Z" }
 ---
 
 # Agent workflows

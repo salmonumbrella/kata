@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-12-16
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:35:10Z" }
 ---
 
 # Federation

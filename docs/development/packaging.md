@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Packaging kata
+description: Prepare Kata packages and understand which release steps run outside the repository.
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-03T22:22:35Z" }
+---
+
 # Packaging kata
 
 ## Release ownership

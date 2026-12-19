@@ -1,3 +1,10 @@
+---
+type: Guide
+title: PostgreSQL migrations
+description: Add a PostgreSQL migration and test upgrades without rewriting migration history.
+generated: { by: claude-code/claude-opus-5-5, at: "2026-12-14T13:49:14Z" }
+---
+
 # PostgreSQL migrations
 
 Kata installs a new PostgreSQL database from the current canonical schema. The

@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Alert on cron run failures
 description: Notify an inbox recipient when a cron run observation reports a failure.
-last_edited: 2026-11-21
+generated: { by: github-copilot/gemini-4-neon, at: "2026-11-23T17:42:16Z" }
 ---
 
 # Alert on cron run failures
