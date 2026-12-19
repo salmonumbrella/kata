@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
@@ -40,11 +39,26 @@ func TestCronEligibilityCapacityAndConcurrentRevoke(t *testing.T) {
 	require.ErrorContains(t, err, "stale")
 	c.Sequence = 3
 	c.Active = true
-	var group sync.WaitGroup
-	group.Go(func() { _, _ = reg.report(t.Context(), cfg, p, id, a, &c) })
-	_, err = reg.change(t.Context(), cfg, p, id, nil)
-	group.Wait()
+	// Start the revoke while the report holds the registry lock, just
+	// before it publishes the new acknowledgement.
+	revoked := make(chan error, 1)
+	reg.clock = func() time.Time {
+		started := make(chan struct{})
+		go func() {
+			close(started)
+			_, err := reg.change(t.Context(), cfg, p, id, nil)
+			revoked <- err
+		}()
+		<-started
+		return time.Now()
+	}
+	ack, err := reg.report(t.Context(), cfg, p, id, a, &c)
+	reg.clock = time.Now
 	require.NoError(t, err)
+	require.NoError(t, <-revoked)
+	require.Equal(t, c.Sequence, ack.Sequence)
+	require.True(t, ack.Active)
+	require.Empty(t, reg.grants)
 	_, err = reg.report(t.Context(), cfg, p, id, a, &c)
 	require.Error(t, err)
 	_, err = reg.change(t.Context(), cfg, p, runtimeRegistryUID(3), &grant)
