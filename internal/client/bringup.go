@@ -28,6 +28,8 @@ type DiscoverRequest struct {
 	// ReadOnly never creates or repairs local runtime metadata and leaves a
 	// local profile's identity check to the caller's first request.
 	ReadOnly bool
+	// VerifyProfile checks a selected local profile identity without changing runtime metadata.
+	VerifyProfile bool
 	// StartWith is a kata executable. When the selected local daemon has no
 	// live runtime, it runs `daemon start`, or `daemon recover` for a pinned
 	// local profile, and discovery looks again. With autostart disabled, it waits
@@ -51,7 +53,11 @@ func DiscoverSelected(ctx context.Context, req DiscoverRequest) (ResolvedDaemon,
 	}
 	var up daemonBringUp = liveDiscovery{scan: liveDaemons, verify: verifyLocalProfileInstance}
 	if req.ReadOnly {
-		up = liveDiscovery{scan: liveDaemonsReadOnly}
+		readOnlyDiscovery := liveDiscovery{scan: liveDaemonsReadOnly}
+		if req.VerifyProfile {
+			readOnlyDiscovery.verify = verifyLocalProfileInstance
+		}
+		up = readOnlyDiscovery
 	}
 	if req.StartWith != "" {
 		up = executableStart{discover: up, executable: req.StartWith, request: req}

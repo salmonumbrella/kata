@@ -382,3 +382,92 @@ func TestLocalProjectResolutionKeepsPathFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectsResolveUsesPathDaemon(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("fixture-token"))
+	p, err := env.DB.CreateProject(t.Context(), "path-fixture")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	testfix.WriteKataToml(t, dir, p.Name)
+	server, recorder := projectResolutionProxy(t, env, "")
+	selectProjectResolutionRemote(t, env, dir, server.URL, "workspace")
+	out := requireCmdOutput(t, nil, "projects", "resolve", dir, "--json")
+	assert.Contains(t, out, p.UID)
+	requests := recorder.take()
+	require.NotEmpty(t, requests)
+	assert.Equal(t, "/api/v1/projects/workspace", requests[0].path)
+}
+
+func TestProjectsResolveRejectsOlderDaemon(t *testing.T) {
+	env := testenv.New(t)
+	dir := t.TempDir()
+	testfix.WriteKataToml(t, dir, "old-fixture")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"project":{"id":1,"uid":"fixture-uid","name":"old-fixture","federation":{"role":"standalone"}}}`)
+	}))
+	t.Cleanup(server.Close)
+	selectProjectResolutionRemote(t, env, dir, server.URL, "workspace")
+	_, err := runCmdOutput(t, nil, "projects", "resolve", dir, "--json")
+	assert.Contains(t, requireCLIError(t, err, ExitInternal).Message, "incomplete workspace resolution")
+}
+
+func TestProjectsResolvePreservesLargeIntegers(t *testing.T) {
+	env := testenv.New(t)
+	dir := t.TempDir()
+	testfix.WriteKataToml(t, dir, "large-fixture")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"project":{"id":9007199254740993,"uid":"fixture-uid","name":"large-fixture","federation":{"role":"standalone"}},"source":"name","alias_attached":false}`)
+	}))
+	t.Cleanup(server.Close)
+	selectProjectResolutionRemote(t, env, dir, server.URL, "workspace")
+	out := requireCmdOutput(t, nil, "projects", "resolve", dir, "--json")
+	assert.Contains(t, out, "9007199254740993")
+}
+
+func TestProjectsResolveSymlinkUsesSameDaemonAsShow(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("fixture-token"))
+	p, err := env.DB.CreateProject(t.Context(), "physical-fixture")
+	require.NoError(t, err)
+	physical := testfix.InitGitRepo(t)
+	testfix.WriteKataToml(t, physical, p.Name)
+	correct, recorder := projectResolutionProxy(t, env, "")
+	selectProjectResolutionRemote(t, env, physical, correct.URL, "workspace")
+	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "wrong daemon", http.StatusInternalServerError)
+	}))
+	t.Cleanup(wrong.Close)
+	parent := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(parent, ".kata.local.toml"), []byte(fmt.Sprintf("version = 1\n[server]\nurl = %q\n", wrong.URL)), 0600))
+	link := filepath.Join(parent, "linked")
+	if err := os.Symlink(physical, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	show := requireCmdOutput(t, nil, "projects", "show", "--workspace", link, "--json")
+	resolved := requireCmdOutput(t, nil, "projects", "resolve", link, "--json")
+	assert.Contains(t, show, p.UID)
+	assert.Contains(t, resolved, p.UID)
+	require.Len(t, recorder.take(), 2)
+}
+
+func TestProjectsResolveSymlinkWithinGitKeepsLexicalWorkspace(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("fixture-token"))
+	p, err := env.DB.CreateProject(t.Context(), "lexical-fixture")
+	require.NoError(t, err)
+	repo := testfix.InitGitRepo(t)
+	workspace := filepath.Join(repo, "workspace")
+	target := filepath.Join(repo, "target")
+	require.NoError(t, os.Mkdir(workspace, 0700))
+	require.NoError(t, os.Mkdir(target, 0700))
+	testfix.WriteKataToml(t, workspace, p.Name)
+	server, recorder := projectResolutionProxy(t, env, "")
+	selectProjectResolutionRemote(t, env, workspace, server.URL, "workspace")
+	link := filepath.Join(workspace, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	out := requireCmdOutput(t, nil, "projects", "resolve", link, "--json")
+	assert.Contains(t, out, p.UID)
+	require.NotEmpty(t, recorder.take())
+}

@@ -7,4 +7,12 @@ export type ReadWorkspaceProjectParams = {
    * Project name from .kata.toml, if present
    */
   name?: string
+  /**
+   * Select the alias when it conflicts with the workspace name
+   */
+  prefer_alias?: boolean
+  /**
+   * Omit federation status from the response
+   */
+  binding_only?: boolean
 }

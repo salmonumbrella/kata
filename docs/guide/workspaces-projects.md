@@ -220,3 +220,12 @@ kata init --project research
 
 The issue model does not depend on Git commits. Git is only one way to derive a
 default project name and one possible source of close evidence.
+
+Use `kata projects resolve [PATH] --json` to inspect the project selected for a
+workspace without changing its binding. PATH defaults to the current workspace.
+The response includes `source` (`git`, `local`, or `name`) and `alias_attached`, which
+reports whether the computed alias selected the project, or `null` if the alias
+could not be derived. `kata_toml_present`
+indicates whether workspace discovery found a project configuration. An unbound
+workspace exits nonzero. The command requires an existing daemon and does not
+start one.

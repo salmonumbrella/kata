@@ -62,6 +62,8 @@ func envHTTPTimeout(def time.Duration) time.Duration {
 //
 // Configured remotes are not pinged before ordinary API requests. Discovery
 // and health commands use discoverDaemonResolved when liveness is the result.
+type workspaceSelectionContextKey struct{}
+
 func ensureDaemonResolved(ctx context.Context) (client.ResolvedDaemon, error) {
 	if flags.Daemon != "" {
 		resolved, err := client.PrepareResolvedNamed(ctx, flags.Daemon)
@@ -71,6 +73,9 @@ func ensureDaemonResolved(ctx context.Context) (client.ResolvedDaemon, error) {
 		return resolved, nil
 	}
 	workspaceStart := workspaceStartForRemote()
+	if path, ok := ctx.Value(workspaceSelectionContextKey{}).(string); ok {
+		workspaceStart = path
+	}
 	resolved, err := client.PrepareResolvedInWorkspace(ctx, workspaceStart)
 	if err != nil {
 		return client.ResolvedDaemon{}, cliDaemonTargetError(err)
@@ -132,13 +137,20 @@ func discoverDaemonResolved(ctx context.Context) (client.ResolvedDaemon, error) 
 	if v, ok := ctx.Value(client.BaseURLKey{}).(string); ok && v != "" {
 		return client.EnsureResolvedInWorkspace(ctx, "")
 	}
+	workspaceStart := workspaceStartForRemote()
+	path, readOnly := ctx.Value(workspaceSelectionContextKey{}).(string)
+	if readOnly {
+		workspaceStart = path
+	}
 	resolved, found, err := client.DiscoverSelected(ctx, client.DiscoverRequest{
-		WorkspaceStart: workspaceStartForRemote(),
+		WorkspaceStart: workspaceStart,
+		ReadOnly:       readOnly,
+		VerifyProfile:  readOnly,
 		Name:           flags.Daemon,
 		ProbeRemote:    flags.Daemon != "",
 	})
 	if err != nil || !found {
-		if resolved.LocalProfile != nil && !errors.Is(err, client.ErrLocalDaemonUnreachable) {
+		if !readOnly && resolved.LocalProfile != nil && !errors.Is(err, client.ErrLocalDaemonUnreachable) {
 			diagnosis, _, _ := diagnoseDaemon(ctx, "")
 			return resolved, diagnosisError(diagnosis)
 		}

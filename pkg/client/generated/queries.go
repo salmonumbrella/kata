@@ -217,6 +217,12 @@ func (r ReadProjectByNameQuery) Validate() error {
 type ReadWorkspaceProjectQuery struct {
 	// Name Project name from .kata.toml, if present
 	Name *string `json:"name,omitempty"`
+
+	// PreferAlias Select the alias when it conflicts with the workspace name
+	PreferAlias *bool `json:"prefer_alias,omitempty"`
+
+	// BindingOnly Omit federation status from the response
+	BindingOnly *bool `json:"binding_only,omitempty"`
 }
 
 type RemoveProjectQuery struct {

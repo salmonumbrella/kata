@@ -153,12 +153,14 @@ func registerProjectsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if err != nil {
 			return nil, err
 		}
-		if err := hostAllowsFederationStatus(ctx, project.ID, project.UID); err != nil {
-			return nil, err
+		if !in.BindingOnly {
+			if err := hostAllowsFederationStatus(ctx, project.ID, project.UID); err != nil {
+				return nil, err
+			}
 		}
 		// A stale name can survive a rename. A different live project with
 		// that name is ambiguous, even though ordinary resolve prefers the alias.
-		if name != "" && name != project.Name {
+		if !in.PreferAlias && name != "" && name != project.Name {
 			if restrictedProjectLookup(ctx) {
 				return nil, projectAccessDenied()
 			}
@@ -170,12 +172,19 @@ func registerProjectsHandlers(humaAPI huma.API, cfg ServerConfig) {
 				return nil, internalAPIError(err)
 			}
 		}
-		project.Federation, err = workspaceFederationSummary(ctx, cfg, project)
-		if err != nil {
-			return nil, internalAPIError(err)
+		if !in.BindingOnly {
+			project.Federation, err = workspaceFederationSummary(ctx, cfg, project)
+			if err != nil {
+				return nil, internalAPIError(err)
+			}
 		}
 		out := &api.ReadWorkspaceProjectResponse{}
 		out.Body.Project = project
+		out.Body.Source = "name"
+		if resolved.Alias.ID != 0 {
+			out.Body.Source = resolved.Alias.AliasKind
+			out.Body.AliasAttached = true
+		}
 		return out, nil
 	})
 

@@ -7635,7 +7635,9 @@ func (r ReachableGraphUnresolvedRef) Validate() error {
 }
 
 type ReadWorkspaceProjectResponseBody struct {
-	Project ProjectOut `json:"project"`
+	AliasAttached bool       `json:"alias_attached"`
+	Project       ProjectOut `json:"project"`
+	Source        string     `json:"source" validate:"required"`
 }
 
 func (r ReadWorkspaceProjectResponseBody) Validate() error {
@@ -7644,6 +7646,9 @@ func (r ReadWorkspaceProjectResponseBody) Validate() error {
 		if err := v.Validate(); err != nil {
 			errors = errors.Append("Project", err)
 		}
+	}
+	if err := typesValidator.Var(r.Source, "required"); err != nil {
+		errors = errors.Append("Source", err)
 	}
 	if len(errors) == 0 {
 		return nil

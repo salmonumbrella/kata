@@ -4,6 +4,8 @@
 import type { ProjectOut } from './projectOut.ts'
 
 export interface ReadWorkspaceProjectResponseBody {
+  alias_attached: boolean
   project: ProjectOut
+  source: string
   [key: string]: unknown
 }

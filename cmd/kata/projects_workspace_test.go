@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
 	"go.kenn.io/kata/internal/testfix"
@@ -216,4 +217,143 @@ func TestProjectsShowWorkspaceTextAndNameFallback(t *testing.T) {
 			assert.Contains(t, out, "unknown")
 		})
 	}
+}
+
+func TestProjectsResolveSource(t *testing.T) {
+	env := testenv.New(t)
+	p, err := env.DB.CreateProject(t.Context(), "resolve-fixture")
+	require.NoError(t, err)
+	dir := testfix.InitGitRepo(t)
+	testfix.RunGit(t, dir, "remote", "add", "origin", "git@example.org:group/fixture.git")
+	testfix.WriteKataToml(t, dir, p.Name)
+	check := func(source string, attached bool) {
+		t.Helper()
+		out := requireCmdOutput(t, env, "projects", "resolve", dir, "--json")
+		var got struct {
+			Source          string `json:"source"`
+			AliasAttached   bool   `json:"alias_attached"`
+			KataTomlPresent bool   `json:"kata_toml_present"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(out), &got))
+		assert.Equal(t, source, got.Source)
+		assert.Equal(t, attached, got.AliasAttached)
+		assert.True(t, got.KataTomlPresent)
+	}
+	check("name", false)
+	_, err = env.DB.AttachAlias(t.Context(), p.ID, "example.org/group/fixture", "git")
+	require.NoError(t, err)
+	check("git", true)
+	before, err := os.ReadFile(filepath.Join(dir, ".kata.toml"))
+	require.NoError(t, err)
+	check("git", true)
+	after, err := os.ReadFile(filepath.Join(dir, ".kata.toml"))
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	require.NoError(t, os.Remove(filepath.Join(dir, ".kata.toml")))
+	out := requireCmdOutput(t, env, "projects", "resolve", dir, "--json")
+	var got struct {
+		KataTomlPresent bool `json:"kata_toml_present"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	assert.False(t, got.KataTomlPresent)
+	_, err = runCmdOutput(t, env, "projects", "resolve", t.TempDir(), "--json")
+	assert.Equal(t, "project_not_initialized", requireCLIError(t, err, ExitNotFound).Code)
+}
+
+func TestProjectsResolveLocalAliasSource(t *testing.T) {
+	env := testenv.New(t)
+	p, err := env.DB.CreateProject(t.Context(), "local-fixture")
+	require.NoError(t, err)
+	dir := testfix.InitGitRepo(t)
+	testfix.WriteKataToml(t, dir, p.Name)
+	disc, err := config.DiscoverPaths(dir)
+	require.NoError(t, err)
+	alias, err := config.ComputeAliasIdentity(t.Context(), disc)
+	require.NoError(t, err)
+	_, err = env.DB.AttachAlias(t.Context(), p.ID, alias.Identity, alias.Kind)
+	require.NoError(t, err)
+	out := requireCmdOutput(t, env, "projects", "resolve", dir, "--json")
+	var result struct {
+		Source        string `json:"source"`
+		AliasAttached bool   `json:"alias_attached"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	assert.Equal(t, "local", result.Source)
+	assert.True(t, result.AliasAttached)
+}
+
+func TestProjectsResolveBrokenAliasFallsBackToName(t *testing.T) {
+	env := testenv.New(t)
+	p, err := env.DB.CreateProject(t.Context(), "broken-alias")
+	require.NoError(t, err)
+	dir := testfix.InitGitRepo(t)
+	testfix.RunGit(t, dir, "remote", "add", "origin", "not-a-valid-remote")
+	testfix.WriteKataToml(t, dir, p.Name)
+	out := requireCmdOutput(t, env, "projects", "resolve", dir, "--json")
+	var result map[string]any
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	assert.Contains(t, result, "alias_attached")
+	assert.Nil(t, result["alias_attached"])
+	assert.Contains(t, out, p.UID)
+}
+
+func TestProjectsResolveDoesNotStartDaemon(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	t.Setenv("KATA_SERVER", "")
+	_, err := runCmdOutput(t, nil, "projects", "resolve", t.TempDir(), "--json")
+	ce := requireCLIError(t, err, ExitDaemonUnavail)
+	assert.Contains(t, ce.Message, "no daemon running")
+	entries, err := os.ReadDir(home)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func TestProjectsResolvePrefersAliasOnNameConflict(t *testing.T) {
+	env := testenv.New(t)
+	first, err := env.DB.CreateProject(t.Context(), "alias-fixture")
+	require.NoError(t, err)
+	second, err := env.DB.CreateProject(t.Context(), "name-fixture")
+	require.NoError(t, err)
+	dir := testfix.InitGitRepo(t)
+	testfix.RunGit(t, dir, "remote", "add", "origin", "git@example.org:group/conflict.git")
+	testfix.WriteKataToml(t, dir, second.Name)
+	_, err = env.DB.AttachAlias(t.Context(), first.ID, "example.org/group/conflict", "git")
+	require.NoError(t, err)
+	out := requireCmdOutput(t, env, "projects", "resolve", dir, "--json")
+	assert.Contains(t, out, first.UID)
+	_, err = runCmdOutput(t, env, "projects", "show", "--workspace", dir, "--json")
+	require.Error(t, err)
+}
+
+func TestProjectsResolveDoesNotRepairRuntime(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	t.Setenv("KATA_SERVER", "")
+	runtimeDir, err := config.RuntimeDir()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(runtimeDir, 0700))
+	require.NoError(t, os.Chmod(runtimeDir, 0755))
+	before, err := os.Stat(runtimeDir)
+	require.NoError(t, err)
+	if before.Mode().Perm() != 0755 {
+		t.Skip("filesystem does not retain directory permissions")
+	}
+	_, _ = runCmdOutput(t, nil, "projects", "resolve", t.TempDir(), "--json")
+	after, err := os.Stat(runtimeDir)
+	require.NoError(t, err)
+	assert.Equal(t, before.Mode().Perm(), after.Mode().Perm())
+	entries, err := os.ReadDir(runtimeDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func TestProjectsResolveAgentOutput(t *testing.T) {
+	env := testenv.New(t)
+	project, err := env.DB.CreateProject(t.Context(), "agent-fixture")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	testfix.WriteKataToml(t, dir, project.Name)
+	out := requireCmdOutput(t, env, "projects", "resolve", dir, "--agent")
+	assert.Equal(t, "OK projects count=1\n- project=agent-fixture uid="+project.UID+" source=name\n", out)
 }

@@ -3796,7 +3796,9 @@ func (c *Client) ReadWorkspaceProject(ctx context.Context, options *ReadWorkspac
 	var err error
 
 	queryEncoding := map[string]runtime.QueryEncoding{
-		"name": {Style: "form", Explode: &[]bool{false}[0]},
+		"binding_only": {Style: "form", Explode: &[]bool{false}[0]},
+		"name":         {Style: "form", Explode: &[]bool{false}[0]},
+		"prefer_alias": {Style: "form", Explode: &[]bool{false}[0]},
 	}
 	reqParams := runtime.RequestOptionsParameters{
 		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/workspace",

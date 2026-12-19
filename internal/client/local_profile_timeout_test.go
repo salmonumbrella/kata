@@ -118,3 +118,29 @@ func TestLocalProfileIdentityProbeDistinguishesAuthenticationFailures(t *testing
 		})
 	}
 }
+
+func TestReadOnlyProfileDiscoveryVerifiesInstanceWhenRequested(t *testing.T) {
+	profile, _ := localProfileFixture(t)
+	ns, err := daemonruntime.NewNamespaceForHome(profile.Home, profile.StorageID)
+	require.NoError(t, err)
+	require.NoError(t, ns.EnsureDirs())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/ping":
+			_, _ = fmt.Fprint(w, `{"ok":true,"service":"kata","version":"test"}`)
+		case "/api/v1/instance":
+			_, _ = fmt.Fprint(w, `{"instance_uid":"01HZZZZZZZZZZZZZZZZZZZZZ99"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	_, err = (kitdaemon.RuntimeStore{Dir: ns.DataDir}).Write(kitdaemon.RuntimeRecord{
+		PID: os.Getpid(), Network: "tcp", Address: strings.TrimPrefix(server.URL, "http://"),
+	})
+	require.NoError(t, err)
+	_, _, err = DiscoverSelected(t.Context(), DiscoverRequest{Name: "work", ReadOnly: true, VerifyProfile: true})
+	var mismatch *LocalProfileIdentityError
+	require.ErrorAs(t, err, &mismatch)
+}

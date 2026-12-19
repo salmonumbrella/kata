@@ -1,9 +1,11 @@
 package daemon_test
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -2057,4 +2059,44 @@ func TestReadWorkspaceProjectAccess(t *testing.T) {
 			require.ErrorIs(t, err, db.ErrNotFound)
 		})
 	})
+}
+
+type workspaceReadWithoutFederation struct{}
+
+func (workspaceReadWithoutFederation) Authorize(_ context.Context, request daemon.HostAccessRequest) (daemon.HostAccessDecision, error) {
+	if request.Operation.ID == "getProjectFederationStatus" {
+		return daemon.HostAccessDecision{}, daemon.ErrHostAccessDenied
+	}
+	return daemon.HostAccessDecision{}, nil
+}
+
+func TestWorkspaceBindingOnlyDoesNotRequireFederationAccess(t *testing.T) {
+	dbh := openTestDB(t)
+	project, err := dbh.db.CreateProject(t.Context(), "binding-fixture")
+	require.NoError(t, err)
+	srv := daemon.NewServer(daemon.ServerConfig{DB: dbh.db, StartedAt: dbh.now, HostAccess: workspaceReadWithoutFederation{}})
+	t.Cleanup(func() { _ = srv.Close() })
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := daemon.WithPrincipal(r.Context(), daemon.Principal{Kind: daemon.PrincipalHost, Subject: "fixture", Actor: "fixture"})
+		srv.Handler().ServeHTTP(w, r.WithContext(ctx))
+	}))
+	t.Cleanup(ts.Close)
+	for _, tc := range []struct {
+		query  string
+		status int
+	}{
+		{"?name=binding-fixture", http.StatusNotFound},
+		{"?name=binding-fixture&binding_only=true", http.StatusOK},
+	} {
+		resp, err := http.Get(ts.URL + "/api/v1/projects/workspace" + tc.query)
+		require.NoError(t, err)
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		assert.Equal(t, tc.status, resp.StatusCode, string(body))
+		if tc.status == http.StatusOK {
+			assert.Contains(t, string(body), project.UID)
+			assert.NotContains(t, string(body), `"federation"`)
+		}
+	}
 }

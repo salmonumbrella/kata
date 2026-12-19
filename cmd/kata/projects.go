@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,7 @@ type shortIDExtensionItem struct {
 
 func newProjectsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "projects", Short: "list and inspect kata projects"}
-	cmd.AddCommand(projectsListCmd(), projectsCreateCmd(), projectsShowCmd(), projectsRenameCmd(),
+	cmd.AddCommand(projectsListCmd(), projectsCreateCmd(), projectsShowCmd(), projectsResolveCmd(), projectsRenameCmd(),
 		projectsMergeCmd(), projectsRemoveCmd(), projectsRestoreCmd(),
 		projectsDetachCmd(), projectsPurgeCmd(), projectsRewriteAuthorCmd(), projectsAccessCmd(), projectsMetaCmd())
 	return cmd
@@ -477,7 +478,7 @@ func projectsShowCmd() *cobra.Command {
 				return err
 			}
 			if len(args) == 0 {
-				return showWorkspaceProject(cmd, a)
+				return showWorkspaceProject(cmd, a, flags.Workspace, false)
 			}
 			project, err := resolveProjectSelectorOrID(a, args[0])
 			var cliErr *cliError
@@ -536,11 +537,35 @@ func resolveProjectSelectorOrID(a daemonAPI, selector string) (projectRef, error
 	return resolveProjectSelector(a, selector)
 }
 
-func showWorkspaceProject(cmd *cobra.Command, a daemonAPI) error {
-	if strings.TrimSpace(flags.Project) != "" {
-		return externalCLIValidation("pass a project as an argument to projects show or omit --project for workspace lookup")
+func projectsResolveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "resolve [path]",
+		Short: "resolve a workspace to its project without changing it",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			start := flags.Workspace
+			if len(args) == 1 {
+				start = args[0]
+			}
+			start, err := resolveStartPath(start)
+			if err != nil {
+				return err
+			}
+			ctx := context.WithValue(cmd.Context(), workspaceSelectionContextKey{}, start)
+			a, err := discoverDaemonAPI(ctx)
+			if err != nil {
+				return err
+			}
+			return showWorkspaceProject(cmd, a, start, true)
+		},
 	}
-	start, err := resolveStartPath(flags.Workspace)
+}
+
+func showWorkspaceProject(cmd *cobra.Command, a daemonAPI, workspace string, resolve bool) error {
+	if strings.TrimSpace(flags.Project) != "" {
+		return externalCLIValidation("omit --project for workspace lookup")
+	}
+	start, err := resolveStartPath(workspace)
 	if err != nil {
 		return err
 	}
@@ -565,6 +590,14 @@ func showWorkspaceProject(cmd *cobra.Command, a daemonAPI) error {
 	response, callErr := apiClient.ReadWorkspaceProjectWithResponse(a.ctx, &generated.ReadWorkspaceProjectRequestOptions{
 		Header: headers,
 		Query:  &generated.ReadWorkspaceProjectQuery{Name: &name},
+	}, func(_ context.Context, req *http.Request) error {
+		if resolve {
+			q := req.URL.Query()
+			q.Set("prefer_alias", "true")
+			q.Set("binding_only", "true")
+			req.URL.RawQuery = q.Encode()
+		}
+		return nil
 	})
 	if response == nil {
 		return externalCLITransportError(response, callErr)
@@ -575,8 +608,41 @@ func showWorkspaceProject(cmd *cobra.Command, a daemonAPI) error {
 	if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
 		return err
 	}
-	if response.JSON200 == nil || response.JSON200.Project.UID == "" || response.JSON200.Project.Federation == nil || response.JSON200.Project.Federation.Role.Validate() != nil {
+	if response.JSON200 == nil || response.JSON200.Project.UID == "" || (!resolve && (response.JSON200.Project.Federation == nil || response.JSON200.Project.Federation.Role.Validate() != nil)) {
 		return &cliError{Message: "daemon returned incomplete workspace project details", Kind: kindInternal, ExitCode: ExitInternal}
+	}
+	if resolve {
+		var contract struct {
+			Source        *string `json:"source"`
+			AliasAttached *bool   `json:"alias_attached"`
+		}
+		if err := json.Unmarshal(response.Body, &contract); err != nil || contract.Source == nil || contract.AliasAttached == nil || (*contract.Source != "name" && *contract.Source != "git" && *contract.Source != "local") || (*contract.AliasAttached != (*contract.Source != "name")) {
+			return &cliError{Message: "daemon returned incomplete workspace resolution details", Kind: kindInternal, ExitCode: ExitInternal}
+		}
+		var result map[string]jsontext.Value
+		if err := json.Unmarshal(response.Body, &result); err != nil {
+			return err
+		}
+		result["kata_toml_present"] = jsontext.Value("false")
+		if name != "" {
+			result["kata_toml_present"] = jsontext.Value("true")
+		}
+		if name != "" && identity == "" {
+			result["alias_attached"] = jsontext.Value("null")
+		}
+		if currentOutputMode() == outputJSON {
+			return emitJSON(cmd.OutOrStdout(), result)
+		}
+		project := response.JSON200.Project
+		if currentOutputMode() == outputAgent {
+			out := cmd.OutOrStdout()
+			if _, err := fmt.Fprintln(out, "OK projects count=1"); err != nil {
+				return err
+			}
+			return writeAgentKVRow(out, agentRowField("project", project.Name), agentRowField("uid", project.UID), agentRowField("source", *contract.Source))
+		}
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "#%d %s uid=%s source=%s\n", project.ID, textsafe.Line(project.Name), textsafe.Line(project.UID), *contract.Source)
+		return err
 	}
 	_, emitted, err := emitPassthrough(cmd, response.Body)
 	if err != nil || emitted {

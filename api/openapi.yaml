@@ -7328,10 +7328,16 @@ components:
     ReadWorkspaceProjectResponseBody:
       additionalProperties: true
       properties:
+        alias_attached:
+          type: boolean
         project:
           $ref: "#/components/schemas/ProjectOut"
+        source:
+          type: string
       required:
         - project
+        - source
+        - alias_attached
       type: object
     ReadyGlobalIssueOut:
       additionalProperties: true
@@ -10159,7 +10165,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.147.0
+  version: 0.148.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -11639,6 +11645,20 @@ paths:
           schema:
             description: Project name from .kata.toml, if present
             type: string
+        - description: Select the alias when it conflicts with the workspace name
+          explode: false
+          in: query
+          name: prefer_alias
+          schema:
+            description: Select the alias when it conflicts with the workspace name
+            type: boolean
+        - description: Omit federation status from the response
+          explode: false
+          in: query
+          name: binding_only
+          schema:
+            description: Omit federation status from the response
+            type: boolean
         - description: Normalized workspace alias identity
           in: header
           name: X-Kata-Project-Alias

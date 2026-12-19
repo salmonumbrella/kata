@@ -362,6 +362,8 @@ type ResolveProjectRequest struct {
 // ReadWorkspaceProjectRequest carries the same client-derived alias as project mutations.
 type ReadWorkspaceProjectRequest struct {
 	Name             string `query:"name" doc:"Project name from .kata.toml, if present"`
+	PreferAlias      bool   `query:"prefer_alias" doc:"Select the alias when it conflicts with the workspace name"`
+	BindingOnly      bool   `query:"binding_only" doc:"Omit federation status from the response"`
 	ProjectAlias     string `header:"X-Kata-Project-Alias" doc:"Normalized workspace alias identity"`
 	ProjectAliasKind string `header:"X-Kata-Project-Alias-Kind" doc:"Workspace alias kind"`
 }
@@ -369,7 +371,9 @@ type ReadWorkspaceProjectRequest struct {
 // ReadWorkspaceProjectResponse reports only the selected project's details.
 type ReadWorkspaceProjectResponse struct {
 	Body struct {
-		Project ProjectOut `json:"project"`
+		Project       ProjectOut `json:"project"`
+		Source        string     `json:"source"`
+		AliasAttached bool       `json:"alias_attached"`
 	}
 }
 
