@@ -202,6 +202,15 @@ func (r ReplaceCronJobPath) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(r))
 }
 
+type ListCronCandidatesPath struct {
+	ProjectID int64  `json:"project_id"`
+	CronUID   string `json:"cron_uid" validate:"required"`
+}
+
+func (l ListCronCandidatesPath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(l))
+}
+
 type ExplainCronJobDispatchPath struct {
 	ProjectID int64  `json:"project_id"`
 	CronUID   string `json:"cron_uid" validate:"required"`
@@ -345,6 +354,42 @@ type BeatCronRuntimePath struct {
 
 func (b BeatCronRuntimePath) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(b))
+}
+
+type ConfirmCronRuntimePath struct {
+	ProjectID  int64  `json:"project_id"`
+	RuntimeUID string `json:"runtime_uid" validate:"required"`
+}
+
+func (c ConfirmCronRuntimePath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
+type RevokeCronRuntimePath struct {
+	ProjectID  int64  `json:"project_id"`
+	RuntimeUID string `json:"runtime_uid" validate:"required"`
+}
+
+func (r RevokeCronRuntimePath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(r))
+}
+
+type GetCronRuntimeGrantPath struct {
+	ProjectID  int64  `json:"project_id"`
+	RuntimeUID string `json:"runtime_uid" validate:"required"`
+}
+
+func (g GetCronRuntimeGrantPath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
+}
+
+type GrantCronRuntimePath struct {
+	ProjectID  int64  `json:"project_id"`
+	RuntimeUID string `json:"runtime_uid" validate:"required"`
+}
+
+func (g GrantCronRuntimePath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
 }
 
 type ListCronWorkflowsPath struct {

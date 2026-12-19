@@ -18,6 +18,9 @@ import (
 // These operation IDs are the explicit restricted-ingress allowlist. Paths
 // come from native registration so ingress cannot drift from actual routes.
 var signingCapabilities = map[string][]string{
+	"confirmCronRuntime":            {"push"},
+	"getCronRuntimeGrant":           {"push"},
+	"listCronCandidates":            {"pull"},
 	"pauseCronJob":                  {"push"},
 	"resumeCronJob":                 {"push"},
 	"createCronJob":                 {"push"},
@@ -103,7 +106,8 @@ func (s *Server) withFederationSigning(next http.Handler, ingress bool) http.Han
 			}
 			// Owner/identity lease and cron writes remain ordinary daemon operations.
 			// Ingress never takes this local-authority path.
-			if slices.Contains(route.capabilities, "claim") || isCronJobWriteOperation(route.operation) {
+			if slices.Contains(route.capabilities, "claim") || isCronJobWriteOperation(route.operation) ||
+				route.operation == "confirmCronRuntime" || route.operation == "getCronRuntimeGrant" || route.operation == "listCronCandidates" {
 				if _, ok := PrincipalFromContext(r.Context()); ok || validLocalBearer(s.cfg.Auth.Token, r.Header.Get("Authorization")) || !hasBearerHeader(r.Header.Get("Authorization")) {
 					next.ServeHTTP(w, r)
 					return

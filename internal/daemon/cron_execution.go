@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -9,6 +10,7 @@ import (
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/config"
+	"go.kenn.io/kata/internal/cron"
 	"go.kenn.io/kata/internal/db"
 )
 
@@ -106,6 +108,8 @@ func checkCronExecution(ctx context.Context, cfg ServerConfig, project db.Projec
 // executionEligible compares exact upstream member identities.
 func executionEligible(mode config.CronExecuteMode, memberActor, author string) bool {
 	switch mode {
+	case config.ModeAll:
+		return true
 	case config.ModeOwned:
 		return memberActor == author
 	default:
@@ -155,4 +159,63 @@ func CronExecutionWarnings(ctx context.Context, store db.Storage, cfg config.Cro
 		}
 	}
 	return warnings, nil
+}
+
+// currentRuntimeSelection also serves candidate reads. Always check revisions,
+// even where execution policy allows all authors or an earlier run exists.
+func currentRuntimeSelection(ctx context.Context, cfg ServerConfig, p db.Project, policy api.CronExecutionPolicy, id string) (cron.RuntimeSelection, string, error) {
+	var s cron.RuntimeSelection
+	job, err := cfg.DB.CronJob(ctx, p.ID, id)
+	if err != nil {
+		return s, "", err
+	}
+	if job.DeletedAt != nil || !job.Definition.Enabled || job.Definition.Action.Kind != "execute" {
+		return s, "", db.ErrNotFound
+	}
+	if !executionEligible(config.CronExecuteMode(policy.Mode), policy.MemberActor, job.Author) {
+		return s, "", cronExecutionRefusal(policy, "job", id)
+	}
+	var options struct {
+		Adapter string `json:"adapter"`
+	}
+	if len(job.Definition.Options) > 0 {
+		if err := json.Unmarshal(job.Definition.Options, &options); err != nil {
+			return s, "", db.ErrNotFound
+		}
+	}
+	s = cron.RuntimeSelection{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, WorkflowUID: job.Definition.Action.WorkflowUID}
+	if s.WorkflowUID != "" {
+		w, err := cfg.DB.CronWorkflowMetadata(ctx, p.ID, s.WorkflowUID)
+		if err != nil {
+			return s, "", err
+		}
+		if w.DeletedAt != nil {
+			return s, "", db.ErrNotFound
+		}
+		if !executionEligible(config.CronExecuteMode(policy.Mode), policy.MemberActor, w.Author) {
+			return s, "", cronExecutionRefusal(policy, "workflow", w.UID)
+		}
+		s.WorkflowDefinitionEventUID = w.DefinitionEventUID
+	}
+	return s, options.Adapter, nil
+}
+
+func checkRuntimeSelections(ctx context.Context, cfg ServerConfig, p db.Project, c cron.RuntimeConfirmation) error {
+	if len(c.Selections) == 0 {
+		return nil
+	}
+	policy, err := cronExecutionPolicy(ctx, cfg, p)
+	if err != nil {
+		return internalAPIError(err)
+	}
+	for _, s := range c.Selections {
+		current, adapter, err := currentRuntimeSelection(ctx, cfg, p, policy, s.JobUID)
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
+			return cronAPIError(ctx, cfg, err, p.ID, s.JobUID, true)
+		}
+		if err != nil || current != s || adapter != "" && adapter != c.Adapter {
+			return eligibilityConflict("selection does not match current definitions or adapter")
+		}
+	}
+	return nil
 }

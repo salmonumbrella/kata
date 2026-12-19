@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cron"
-	"go.kenn.io/kata/internal/uid"
 )
 
 func registerCronRuntimeHandlers(h huma.API, cfg ServerConfig) {
@@ -22,7 +20,7 @@ func registerCronRuntimeHandlers(h huma.API, cfg ServerConfig) {
 		if _, err := activeProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
 			return nil, err
 		}
-		if !uid.Valid(in.RuntimeUID) || strings.ToUpper(in.RuntimeUID) != in.RuntimeUID {
+		if !canonicalRuntimeID(in.RuntimeUID) {
 			return nil, api.NewError(400, "validation", "runtime identity must be a canonical uppercase ULID", "", nil)
 		}
 		runtime, err := cfg.CronRuntimes.Beat(in.ProjectID, in.RuntimeUID, actor, in.Body.RuntimeBeat)

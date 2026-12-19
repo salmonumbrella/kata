@@ -1549,6 +1549,42 @@ func (c CronAccessResponseBody) Validate() error {
 	return errors
 }
 
+type CronCandidates struct {
+	Candidates []RuntimeAcknowledgement `json:"candidates" validate:"required"`
+	Coverage   CronCandidatesCoverage   `json:"coverage" validate:"required"`
+	JobUID     string                   `json:"job_uid" validate:"required"`
+	ProjectUID string                   `json:"project_uid" validate:"required"`
+}
+
+func (c CronCandidates) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(c.Candidates, "required"); err != nil {
+		errors = errors.Append("Candidates", err)
+	}
+	for i, item := range c.Candidates {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Candidates[%d]", i), err)
+			}
+		}
+	}
+	if v, ok := any(c.Coverage).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Coverage", err)
+		}
+	}
+	if err := typesValidator.Var(c.JobUID, "required"); err != nil {
+		errors = errors.Append("JobUID", err)
+	}
+	if err := typesValidator.Var(c.ProjectUID, "required"); err != nil {
+		errors = errors.Append("ProjectUID", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type CronCapabilitiesResponseBody struct {
 	Access          CronAccess                                 `json:"access"`
 	Controls        []string                                   `json:"controls,omitempty"`
@@ -7080,7 +7116,8 @@ func (p ProjectEmbeddingProducer) Validate() error {
 }
 
 type ProjectFederationBody struct {
-	BaselineThroughEventID int64 `json:"baseline_through_event_id"`
+	BaselineThroughEventID   int64 `json:"baseline_through_event_id"`
+	CronRuntimeConfirmations *bool `json:"cron_runtime_confirmations,omitempty"`
 
 	// NativeCronWrites Supports native recurring job writes using direct project-scoped push enrollments.
 	NativeCronWrites *bool           `json:"native_cron_writes,omitempty"`
@@ -8853,6 +8890,115 @@ func (r Runtime) Validate() error {
 	return errors
 }
 
+type RuntimeAcknowledgement struct {
+	Active         bool      `json:"active"`
+	Adapter        string    `json:"adapter" validate:"required"`
+	ConfirmedAt    time.Time `json:"confirmed_at" validate:"required"`
+	Epoch          string    `json:"epoch" validate:"required"`
+	ExecutionActor string    `json:"execution_actor" validate:"required"`
+	ExpiresAt      time.Time `json:"expires_at" validate:"required"`
+	Generation     string    `json:"generation" validate:"required"`
+	ProjectUID     string    `json:"project_uid" validate:"required"`
+	RuntimeUID     string    `json:"runtime_uid" validate:"required"`
+	Sequence       int64     `json:"sequence"`
+}
+
+func (r RuntimeAcknowledgement) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(r))
+}
+
+type RuntimeConfirmation struct {
+	Active          bool               `json:"active"`
+	Adapter         string             `json:"adapter" validate:"required"`
+	Epoch           string             `json:"epoch" validate:"required"`
+	Generation      string             `json:"generation" validate:"required"`
+	IntervalSeconds int64              `json:"interval_seconds" validate:"gte=10,lte=3600"`
+	Selections      []RuntimeSelection `json:"selections" validate:"required"`
+	Sequence        int64              `json:"sequence" validate:"gte=1"`
+}
+
+func (r RuntimeConfirmation) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(r.Adapter, "required"); err != nil {
+		errors = errors.Append("Adapter", err)
+	}
+	if err := typesValidator.Var(r.Epoch, "required"); err != nil {
+		errors = errors.Append("Epoch", err)
+	}
+	if err := typesValidator.Var(r.Generation, "required"); err != nil {
+		errors = errors.Append("Generation", err)
+	}
+	if err := typesValidator.Var(r.IntervalSeconds, "gte=10,lte=3600"); err != nil {
+		errors = errors.Append("IntervalSeconds", err)
+	}
+	if err := typesValidator.Var(r.Selections, "required"); err != nil {
+		errors = errors.Append("Selections", err)
+	}
+	if len(r.Selections) > 128 {
+		errors = errors.Add("Selections", fmt.Sprintf("must have at most 128 items, got %d", len(r.Selections)))
+	}
+	for i, item := range r.Selections {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Selections[%d]", i), err)
+			}
+		}
+	}
+	if err := typesValidator.Var(r.Sequence, "gte=1"); err != nil {
+		errors = errors.Append("Sequence", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type RuntimeGrant struct {
+	Adapter        string               `json:"adapter" validate:"required"`
+	ExecutionActor string               `json:"execution_actor" validate:"required"`
+	Reporter       RuntimeGrantReporter `json:"reporter" validate:"required"`
+	ReporterActor  *string              `json:"reporter_actor,omitempty"`
+	ReporterID     *int64               `json:"reporter_id,omitempty" validate:"omitempty,gte=1"`
+}
+
+func (r RuntimeGrant) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(r.Adapter, "required"); err != nil {
+		errors = errors.Append("Adapter", err)
+	}
+	if err := typesValidator.Var(r.ExecutionActor, "required"); err != nil {
+		errors = errors.Append("ExecutionActor", err)
+	}
+	if v, ok := any(r.Reporter).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Reporter", err)
+		}
+	}
+	if r.ReporterID != nil {
+		if err := typesValidator.Var(r.ReporterID, "omitempty,gte=1"); err != nil {
+			errors = errors.Append("ReporterID", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type RuntimeGrantInfo struct {
+	Adapter        string `json:"adapter" validate:"required"`
+	Epoch          string `json:"epoch" validate:"required"`
+	ExecutionActor string `json:"execution_actor" validate:"required"`
+	Generation     string `json:"generation" validate:"required"`
+	ProjectUID     string `json:"project_uid" validate:"required"`
+	RuntimeUID     string `json:"runtime_uid" validate:"required"`
+	Sequence       int64  `json:"sequence"`
+}
+
+func (r RuntimeGrantInfo) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(r))
+}
+
 type RuntimeInventory struct {
 	DaemonStartedAt time.Time        `json:"daemon_started_at" validate:"required"`
 	Runtimes        []Runtime        `json:"runtimes" validate:"required"`
@@ -8888,6 +9034,17 @@ func (r RuntimeInventory) Validate() error {
 		return nil
 	}
 	return errors
+}
+
+type RuntimeSelection struct {
+	DefinitionEventUID         string  `json:"definition_event_uid" validate:"required"`
+	JobUID                     string  `json:"job_uid" validate:"required"`
+	WorkflowDefinitionEventUID *string `json:"workflow_definition_event_uid,omitempty"`
+	WorkflowUID                *string `json:"workflow_uid,omitempty"`
+}
+
+func (r RuntimeSelection) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(r))
 }
 
 type RuntimeWarning struct {

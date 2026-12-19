@@ -531,6 +531,27 @@ func TestSignedNativeCronEnrollment(t *testing.T) {
 			handler.ServeHTTP(recorder, request)
 			return recorder
 		}
+		{
+			runtime, _ := eligibilityPaths(project, cronHTTPUID(t), cronHTTPUID(t))
+			grant := ownerGrant()
+			grant["reporter"], grant["reporter_id"] = "enrollment", enrollment.Enrollment.ID
+			encoded, err := json.Marshal(grant)
+			require.NoError(t, err)
+			granted := send(server.Handler(), http.MethodPut, runtime+"/grant", "owner-token", false, encoded)
+			require.Equal(t, 200, granted.Code, granted.Body.String())
+			read := send(ingress, http.MethodGet, runtime+"/grant", enrollment.Token, true, nil)
+			require.Equal(t, 200, read.Code, read.Body.String())
+			var info api.RuntimeGrantInfo
+			require.NoError(t, json.Unmarshal(read.Body.Bytes(), &info))
+			body, err := json.Marshal(cron.RuntimeConfirmation{Epoch: info.Epoch, Generation: info.Generation, Sequence: 1, Adapter: "example", IntervalSeconds: 10, Selections: []cron.RuntimeSelection{}})
+			require.NoError(t, err)
+			unsigned := send(ingress, http.MethodPut, runtime+"/confirmation", enrollment.Token, false, body)
+			require.Equal(t, http.StatusPreconditionRequired, unsigned.Code, unsigned.Body.String())
+			before := len(access.snapshot())
+			signed := send(ingress, http.MethodPut, runtime+"/confirmation", enrollment.Token, true, body)
+			require.Equal(t, 200, signed.Code, signed.Body.String())
+			require.Len(t, access.snapshot(), before+1, "reuse the signed request's enrollment decision")
+		}
 		for _, handler := range []http.Handler{server.Handler(), ingress} {
 			unsigned := send(handler, http.MethodPost, path, enrollment.Token, false, payload)
 			require.Equal(t, http.StatusPreconditionRequired, unsigned.Code, unsigned.Body.String())

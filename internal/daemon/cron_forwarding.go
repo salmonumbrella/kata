@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"go.kenn.io/kata/internal/api"
@@ -273,4 +275,75 @@ func cronHubRequest(ctx context.Context, client *http.Client, method, path strin
 		return cronForwardUnavailable("hub response is invalid; outcome may be unknown; re-read the hub or retry with the same job UID")
 	}
 	return nil
+}
+
+// forwardRuntime does no replication or queuing. A report is useful only
+// when the current root has acknowledged these exact revisions.
+func forwardRuntime(ctx context.Context, cfg ServerConfig, p db.Project, b db.FederationBinding, a runtimeAuthority, suffix string, c *cron.RuntimeConfirmation, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	release, err := federationcoord.TryBeginSync(ctx, federationcoord.Key(cfg.DB.InstanceUID(), p.ID), cfg.DB, p.ID)
+	if err != nil {
+		return cronForwardUnavailable("federation endpoint is busy")
+	}
+	defer release()
+	reporting := strings.HasPrefix(suffix, "/runtimes/")
+	checkBinding := func() error {
+		current, err := cfg.DB.FederationBindingByProject(ctx, p.ID)
+		if err != nil || !current.IsDirectSpoke() || !current.Enabled || reporting && !current.PushEnabled ||
+			current.HubURL != b.HubURL || current.HubProjectID != b.HubProjectID || current.HubProjectUID != p.UID || current.Actor != b.Actor || current.AllowInsecure != b.AllowInsecure {
+			return cronForwardUnavailable("direct runtime forwarding is unavailable or the binding changed")
+		}
+		return nil
+	}
+	if err := checkBinding(); err != nil {
+		return err
+	}
+	_, cred, client, origin, err := cronFederationTransport(ctx, cfg, p.ID, b)
+	if err != nil {
+		return err
+	}
+	capability := "pull"
+	if reporting {
+		capability = "push"
+	}
+	if cred.Actor == "" || cred.Actor != b.Actor || !slices.Contains(strings.Split(cred.Capabilities, ","), capability) {
+		return cronForwardUnavailable("runtime credential does not match the required actor or scope")
+	}
+	path := fmt.Sprintf("%s/api/v1/projects/%d", origin, b.HubProjectID)
+	var meta api.ProjectFederationBody
+	if err := cronHubRequest(ctx, client, http.MethodGet, path+"/federation/metadata", nil, &meta, p.ID); err != nil {
+		return err
+	}
+	if meta.ProjectUID != p.UID || meta.ProjectID != b.HubProjectID || meta.Relay != nil {
+		return cronForwardUnavailable("root project does not match direct binding")
+	}
+	if !meta.CronRuntimeConfirmations {
+		return api.NewError(409, "cron_runtime_unsupported", "root does not support runtime confirmations", "Upgrade the root.", nil)
+	}
+	method := http.MethodGet
+	var body any
+	if c != nil {
+		if err := checkRuntimeSelections(ctx, cfg, p, *c); err != nil {
+			return err
+		}
+		method = http.MethodPut
+		body = c
+	}
+	if a.kind == string(PrincipalDBToken) {
+		ctx, _, err = cronWriteContext(ctx, a.actor)
+		if err != nil {
+			return err
+		}
+	}
+	if err := checkRuntimeActor(ctx, cfg, p, a); err != nil {
+		return err
+	}
+	if err := cronForwardAdmission(ctx, cfg.DB, p.ID, p.UID); err != nil {
+		return runtimeDenied()
+	}
+	if err := checkBinding(); err != nil {
+		return err
+	}
+	return cronHubRequest(ctx, client, method, path+"/cron"+suffix, body, out, p.ID)
 }

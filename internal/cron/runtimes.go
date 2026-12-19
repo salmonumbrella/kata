@@ -49,6 +49,12 @@ type RuntimeInventory struct {
 
 var runtimeToken = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
 
+// ValidRuntimeAdapter checks the portable adapter name shared by beats,
+// grants and confirmations.
+func ValidRuntimeAdapter(adapter string) bool { return runtimeToken.MatchString(adapter) }
+
+func validRuntimeInterval(seconds int) bool { return seconds >= 10 && seconds <= 3600 }
+
 // NormalizeRuntimeBeat validates a runtime heartbeat and applies defaults.
 func NormalizeRuntimeBeat(b RuntimeBeat) (RuntimeBeat, error) {
 	invalid := func(field string) (RuntimeBeat, error) {
@@ -57,7 +63,7 @@ func NormalizeRuntimeBeat(b RuntimeBeat) (RuntimeBeat, error) {
 	if len(b.Label) > 256 || strings.TrimSpace(b.Label) == "" || !utf8.ValidString(b.Label) {
 		return invalid("label")
 	}
-	if !runtimeToken.MatchString(b.Adapter) {
+	if !ValidRuntimeAdapter(b.Adapter) {
 		return invalid("adapter")
 	}
 	if len(b.AdapterVersion) > 64 {
@@ -71,7 +77,7 @@ func NormalizeRuntimeBeat(b RuntimeBeat) (RuntimeBeat, error) {
 	if b.IntervalSeconds == 0 {
 		b.IntervalSeconds = 60
 	}
-	if b.IntervalSeconds < 10 || b.IntervalSeconds > 3600 {
+	if !validRuntimeInterval(b.IntervalSeconds) {
 		return invalid("interval_seconds")
 	}
 	if b.State == "" {
@@ -126,4 +132,42 @@ func EvaluateRuntimes(entries []Runtime, now, startedAt time.Time) RuntimeInvent
 		return cmp.Compare(a.Adapter, b.Adapter)
 	})
 	return out
+}
+
+// RuntimeSelection pins both documents the installation evaluated.
+type RuntimeSelection struct {
+	JobUID                     string `json:"job_uid"`
+	DefinitionEventUID         string `json:"definition_event_uid"`
+	WorkflowUID                string `json:"workflow_uid,omitempty"`
+	WorkflowDefinitionEventUID string `json:"workflow_definition_event_uid,omitempty"`
+}
+
+// RuntimeConfirmation replaces the entire selection, including on withdrawal.
+type RuntimeConfirmation struct {
+	Epoch           string             `json:"epoch"`
+	Generation      string             `json:"generation"`
+	Sequence        int64              `json:"sequence" minimum:"1"`
+	Adapter         string             `json:"adapter"`
+	Active          bool               `json:"active"`
+	IntervalSeconds int                `json:"interval_seconds" minimum:"10" maximum:"3600"`
+	Selections      []RuntimeSelection `json:"selections" maxItems:"128"`
+}
+
+// Validate checks the complete replacement before either daemon evaluates it.
+func (c RuntimeConfirmation) Validate() error {
+	if !validUID(c.Epoch) || !validUID(c.Generation) || c.Sequence < 1 ||
+		!ValidRuntimeAdapter(c.Adapter) || !validRuntimeInterval(c.IntervalSeconds) ||
+		len(c.Selections) > 128 || (!c.Active && len(c.Selections) > 0) {
+		return fmt.Errorf("%w: invalid runtime confirmation", ErrInvalid)
+	}
+	seen := map[string]bool{}
+	for _, s := range c.Selections {
+		hasWorkflow := s.WorkflowUID != "" || s.WorkflowDefinitionEventUID != ""
+		if seen[s.JobUID] || !validUID(s.JobUID) || !validUID(s.DefinitionEventUID) ||
+			hasWorkflow && (!validUID(s.WorkflowUID) || !validUID(s.WorkflowDefinitionEventUID)) {
+			return fmt.Errorf("%w: invalid or duplicate runtime selection", ErrInvalid)
+		}
+		seen[s.JobUID] = true
+	}
+	return nil
 }

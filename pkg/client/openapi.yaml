@@ -1195,6 +1195,26 @@ components:
       required:
         - policy
       type: object
+    CronCandidates:
+      properties:
+        candidates:
+          items:
+            $ref: "#/components/schemas/RuntimeAcknowledgement"
+          type: array
+        coverage:
+          enum:
+            - unknown
+          type: string
+        job_uid:
+          type: string
+        project_uid:
+          type: string
+      required:
+        - project_uid
+        - job_uid
+        - coverage
+        - candidates
+      type: object
     CronCapabilitiesResponseBody:
       properties:
         access:
@@ -6483,6 +6503,8 @@ components:
         baseline_through_event_id:
           format: int64
           type: integer
+        cron_runtime_confirmations:
+          type: boolean
         native_cron_writes:
           description: Supports native recurring job writes using direct project-scoped push enrollments.
           type: boolean
@@ -8309,6 +8331,129 @@ components:
         - label
         - adapter
       type: object
+    RuntimeAcknowledgement:
+      properties:
+        active:
+          type: boolean
+        adapter:
+          type: string
+        confirmed_at:
+          format: date-time
+          type: string
+        epoch:
+          type: string
+        execution_actor:
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        generation:
+          type: string
+        project_uid:
+          type: string
+        runtime_uid:
+          type: string
+        sequence:
+          format: int64
+          type: integer
+      required:
+        - confirmed_at
+        - expires_at
+        - active
+        - epoch
+        - generation
+        - runtime_uid
+        - project_uid
+        - adapter
+        - execution_actor
+        - sequence
+      type: object
+    RuntimeConfirmation:
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        adapter:
+          type: string
+        epoch:
+          type: string
+        generation:
+          type: string
+        interval_seconds:
+          format: int64
+          maximum: 3600
+          minimum: 10
+          type: integer
+        selections:
+          items:
+            $ref: "#/components/schemas/RuntimeSelection"
+          maxItems: 128
+          type: array
+        sequence:
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - epoch
+        - generation
+        - sequence
+        - adapter
+        - active
+        - interval_seconds
+        - selections
+      type: object
+    RuntimeGrant:
+      additionalProperties: false
+      properties:
+        adapter:
+          type: string
+        execution_actor:
+          type: string
+        reporter:
+          enum:
+            - owner
+            - static_token
+            - db_token
+            - trusted_proxy
+            - enrollment
+          type: string
+        reporter_actor:
+          type: string
+        reporter_id:
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - reporter
+        - execution_actor
+        - adapter
+      type: object
+    RuntimeGrantInfo:
+      properties:
+        adapter:
+          type: string
+        epoch:
+          type: string
+        execution_actor:
+          type: string
+        generation:
+          type: string
+        project_uid:
+          type: string
+        runtime_uid:
+          type: string
+        sequence:
+          format: int64
+          type: integer
+      required:
+        - epoch
+        - generation
+        - runtime_uid
+        - project_uid
+        - adapter
+        - execution_actor
+        - sequence
+      type: object
     RuntimeInventory:
       properties:
         daemon_started_at:
@@ -8326,6 +8471,21 @@ components:
         - daemon_started_at
         - runtimes
         - warnings
+      type: object
+    RuntimeSelection:
+      additionalProperties: false
+      properties:
+        definition_event_uid:
+          type: string
+        job_uid:
+          type: string
+        workflow_definition_event_uid:
+          type: string
+        workflow_uid:
+          type: string
+      required:
+        - job_uid
+        - definition_event_uid
       type: object
     RuntimeWarning:
       properties:
@@ -9772,7 +9932,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:
@@ -11817,6 +11977,38 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
           description: Error
+  /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/candidates:
+    get:
+      operationId: listCronCandidates
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: cron_uid
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CronCandidates"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
   /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/dispatch:
     get:
       operationId: explainCronJobDispatch
@@ -12560,6 +12752,132 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BeatCronRuntimeResponseBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/cron/runtimes/{runtime_uid}/confirmation:
+    put:
+      operationId: confirmCronRuntime
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: runtime_uid
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuntimeConfirmation"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeAcknowledgement"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/cron/runtimes/{runtime_uid}/grant:
+    delete:
+      operationId: revokeCronRuntime
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: runtime_uid
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+    get:
+      operationId: getCronRuntimeGrant
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: runtime_uid
+          required: true
+          schema:
+            type: string
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeGrantInfo"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+    put:
+      operationId: grantCronRuntime
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: runtime_uid
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RuntimeGrant"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeGrantInfo"
           description: OK
         default:
           content:

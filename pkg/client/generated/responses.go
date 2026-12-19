@@ -303,6 +303,10 @@ type ReplaceCronJobResponse = CronJobResponseBody
 
 type ReplaceCronJobErrorResponse = ErrorEnvelope
 
+type ListCronCandidatesResponse = CronCandidates
+
+type ListCronCandidatesErrorResponse = ErrorEnvelope
+
 type ExplainCronJobDispatchResponse = CronDispatchExplanation
 
 type ExplainCronJobDispatchErrorResponse = ErrorEnvelope
@@ -382,6 +386,20 @@ type ListCronRuntimesErrorResponse = ErrorEnvelope
 type BeatCronRuntimeResponse = BeatCronRuntimeResponseBody
 
 type BeatCronRuntimeErrorResponse = ErrorEnvelope
+
+type ConfirmCronRuntimeResponse = RuntimeAcknowledgement
+
+type ConfirmCronRuntimeErrorResponse = ErrorEnvelope
+
+type RevokeCronRuntimeErrorResponse = ErrorEnvelope
+
+type GetCronRuntimeGrantResponse = RuntimeGrantInfo
+
+type GetCronRuntimeGrantErrorResponse = ErrorEnvelope
+
+type GrantCronRuntimeResponse = RuntimeGrantInfo
+
+type GrantCronRuntimeErrorResponse = ErrorEnvelope
 
 type ListCronWorkflowsResponse = ListCronWorkflowsResponseBody
 
@@ -1379,6 +1397,14 @@ type ReplaceCronJobResp struct {
 	JSONDefault  *ReplaceCronJobErrorResponse
 }
 
+type ListCronCandidatesResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ListCronCandidatesResponse
+	JSONDefault  *ListCronCandidatesErrorResponse
+}
+
 type ExplainCronJobDispatchResp struct {
 	HTTPResponse *http.Response
 	Body         []byte
@@ -1537,6 +1563,37 @@ type BeatCronRuntimeResp struct {
 	StatusCode   int
 	JSON200      *BeatCronRuntimeResponse
 	JSONDefault  *BeatCronRuntimeErrorResponse
+}
+
+type ConfirmCronRuntimeResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ConfirmCronRuntimeResponse
+	JSONDefault  *ConfirmCronRuntimeErrorResponse
+}
+
+type RevokeCronRuntimeResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSONDefault  *RevokeCronRuntimeErrorResponse
+}
+
+type GetCronRuntimeGrantResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetCronRuntimeGrantResponse
+	JSONDefault  *GetCronRuntimeGrantErrorResponse
+}
+
+type GrantCronRuntimeResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GrantCronRuntimeResponse
+	JSONDefault  *GrantCronRuntimeErrorResponse
 }
 
 type ListCronWorkflowsResp struct {
