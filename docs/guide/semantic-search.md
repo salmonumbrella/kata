@@ -332,17 +332,23 @@ prefer a local endpoint such as Ollama on loopback so issue text never leaves
 the host. Kata sends the embedding API key only to the configured `base_url`
 origin.
 
+For private and unshared projects, the local daemon sends issue text to its
+configured embedding endpoint. A shared project can use one producer to
+generate and share vectors. A root with a configured encoder selects itself by
+default when its worker first needs shared-project vectors. An owner can select
+an enrolled relay instead through `federation_embedding` project metadata.
+Only the selected producer generates missing shared vectors. Replicas can
+reuse its portable artifacts only when the input and recipe match exactly.
+See [Sharing embedding vectors](../operations/federation.md#sharing-embedding-vectors).
+
 The search index is local derived state, and it is not copied to a direct
-spoke. A direct spoke searches shared projects by meaning through its hub and
-embeds only its local projects. The spoke sends the query text to the hub,
-which sends it to its configured embedding provider. Each search costs the hub
-one query embedding. If the hub is unavailable or too old, automatic search
-returns word matches with a reason, and explicit semantic or hybrid search
-returns an error. Relays can reuse vectors from one selected producer when the
-recipe matches, and only that producer generates missing shared vectors; see
-[Sharing embedding vectors](../operations/federation.md#sharing-embedding-vectors).
-An all-project MCP semantic or hybrid search returns available results and
-names local projects without embeddings.
+spoke. A direct spoke searches shared projects by meaning through its hub. The
+spoke sends the query text to the hub, which sends it to its configured
+embedding provider. Each search costs the hub one query embedding. If the hub is
+unavailable or too old, automatic search returns word matches with a reason,
+and explicit semantic or hybrid search returns an error. An all-project MCP
+semantic or hybrid search returns available results and names local projects
+without embeddings.
 
 SQLite stores the vectors in a sidecar database, and PostgreSQL stores them in
 pgvector tables in its selected Kata schema when that optional extension is
