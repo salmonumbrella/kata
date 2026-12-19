@@ -23,6 +23,13 @@ func planInitCodexHooks(ctx context.Context, opts nativeAgentHookOptions) (nativ
 	if err != nil {
 		return nativeAgentHookPlan{}, err
 	}
+	mixedUserPath := ""
+	if userPath == "" && opts.Contract {
+		mixedUserPath, err = codexMixedUserContractPath(opts.ConfigPath)
+		if err != nil {
+			return nativeAgentHookPlan{}, err
+		}
+	}
 	tracked := false
 	if userPath != "" {
 		tracked, err = codexHookFileTracked(ctx, opts.Dir)
@@ -43,6 +50,9 @@ func planInitCodexHooks(ctx context.Context, opts nativeAgentHookOptions) (nativ
 	}
 	defer func() { _ = root.Close() }()
 	plan.Warnings = append(plan.Warnings, codexConfigHooksWarnings(root)...)
+	if mixedUserPath != "" {
+		plan.Warnings = append(plan.Warnings, codexMixedUserContractWarning(mixedUserPath))
+	}
 	if userPath == "" || len(plan.Foreign) > 0 {
 		return plan, nil
 	}
@@ -100,6 +110,15 @@ func applyCodexHooks(ctx context.Context, dir string) (bool, []string, error) {
 		return false, nil, err
 	}
 	warnings := codexConfigHooksWarnings(root)
+	if userPath == "" {
+		mixedUserPath, err := codexMixedUserContractPath(configPath)
+		if err != nil {
+			return false, nil, err
+		}
+		if mixedUserPath != "" {
+			warnings = append(warnings, codexMixedUserContractWarning(mixedUserPath))
+		}
+	}
 	entries, err := inspectAgentHookEntries(agenthook.AgentCodex, configPath)
 	if err != nil {
 		return false, nil, err
@@ -117,6 +136,10 @@ func applyCodexHooks(ctx context.Context, dir string) (bool, []string, error) {
 		return applyCodexUserContract(ctx, dir, configPath, userPath, warnings)
 	}
 	return installCodexWorkspaceHooks(configPath, warnings)
+}
+
+func codexMixedUserContractWarning(path string) string {
+	return fmt.Sprintf("%s may run a contract on this platform; a workspace contract can cause duplicate injection when both run; edit its manager's configuration if needed", path)
 }
 
 func applyCodexUserContract(ctx context.Context, dir, configPath, userPath string, warnings []string) (bool, []string, error) {

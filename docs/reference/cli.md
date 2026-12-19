@@ -244,6 +244,11 @@ that up, normalize the user config with `kata agent-hook install codex` and
 rerun `kata init --with-codex-hooks`. Init then removes an untracked duplicate
 and keeps a tracked workspace hook for teammates.
 
+For a manager-tagged hook whose platform commands differ, init keeps the
+portable workspace contract and warns if the user hook also runs it on the
+current platform. Edit the other manager's configuration to resolve the
+duplicate; Kata cannot safely take over just one command in that handler.
+
 When `.codex/hooks.json` is untracked, `kata init` installs the selected
 attention hooks, removes the workspace contract hook, and reports the user
 config path supplying it. When the file is tracked, init installs or updates the

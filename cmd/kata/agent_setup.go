@@ -103,7 +103,7 @@ func portableAgentSetupExecutables(opts nativeAgentHookOptions) map[agentHookKin
 func healthyAgentSetupDuplicates(opts nativeAgentHookOptions, entries []agentHookEntry, portable map[agentHookKind]string) (map[agentHookKind]bool, error) {
 	healthy := make(map[agentHookKind]bool)
 	foreign := make(map[agentHookKind]bool)
-	for _, entry := range entries {
+	for _, entry := range foreignAgentHookEntries(entries) {
 		if entry.ForeignKind != "" {
 			foreign[entry.ForeignKind] = true
 		}
@@ -188,7 +188,7 @@ func agentSetupItemsWithWarnings(name, workspace string, mcp bool, warn func(str
 		}
 		repairOpts := opts
 		repairOpts.SkipKinds = make(map[agentHookKind]bool)
-		for _, entry := range entries {
+		for _, entry := range foreignAgentHookEntries(entries) {
 			if entry.ForeignKind != "" && healthy[entry.ForeignKind] {
 				repairOpts.SkipKinds[entry.ForeignKind] = true
 			}
@@ -198,7 +198,7 @@ func agentSetupItemsWithWarnings(name, workspace string, mcp bool, warn func(str
 			return err
 		}
 		if len(plan.Foreign) > 0 {
-			return fmt.Errorf("%w: hook managed by %s; use %s --replace", agenthook.ErrForeignHook, plan.Foreign[0].ManagedBy, offlineAgentInstallCommand(agentHookCapability{Name: name, Contract: true}, opts.Contract, false))
+			return fmt.Errorf("%w: %s", agenthook.ErrForeignHook, foreignAgentHookReason(plan.Foreign, offlineAgentInstallCommand(agentHookCapability{Name: name, Contract: true}, opts.Contract, false)+" --replace"))
 		}
 		if _, err := publishNativeAgentHookPlan(plan); err != nil {
 			return err
@@ -315,7 +315,18 @@ func checkAgentSetupWithOptions(ctx context.Context, name, workspace string, opt
 	}
 	var absentKinds []agentHookKind
 	var entries []agentHookEntry
-	if status.ConfigPath != "" && (status.HookCount > 0 || len(missingKinds) > 0 || len(foreignKinds) > 0) {
+	mixedOutdated := false
+	if status.ConfigPath != "" && status.HookCount == 0 && len(missingKinds) == 0 && len(foreignKinds) == 0 && len(outdatedKinds) > 0 {
+		var err error
+		entries, err = inspectAgentHookEntries(agenthook.Agent(name), status.ConfigPath)
+		if err == nil {
+			mixedOutdated = slices.ContainsFunc(entries, func(entry agentHookEntry) bool { return entry.MixedForeign })
+		}
+		if !mixedOutdated {
+			entries = nil
+		}
+	}
+	if status.ConfigPath != "" && (status.HookCount > 0 || len(missingKinds) > 0 || len(foreignKinds) > 0 || mixedOutdated) {
 		var err error
 		entries, err = inspectAgentHookEntries(agenthook.Agent(name), status.ConfigPath)
 		if err != nil {
@@ -356,10 +367,14 @@ func checkAgentSetupWithOptions(ctx context.Context, name, workspace string, opt
 	} else {
 		absentKinds = missingKinds
 	}
-	for _, entry := range entries {
+	for _, entry := range foreignAgentHookEntries(entries) {
 		if entry.ForeignKind != "" && (slices.Contains(absentKinds, entry.ForeignKind) || slices.Contains(outdatedKinds, entry.ForeignKind)) {
 			cmd := offlineAgentInstallCommand(agentHookCapability{Name: name, Contract: true}, opts.Contract, false) + " --replace"
-			return agentsetup.Status{State: agentsetup.StateForeign, Reason: fmt.Sprintf("%s hook managed by %s", entry.Event, entry.ManagedBy), NextStep: cmd, ConfigPath: opts.ConfigPath}, nil
+			reason := fmt.Sprintf("%s hook managed by %s", entry.Event, entry.ManagedBy)
+			if entry.MixedForeign {
+				cmd = "edit the manager's configuration first to preserve the other platform's command"
+			}
+			return agentsetup.Status{State: agentsetup.StateForeign, Reason: reason, NextStep: cmd, ConfigPath: opts.ConfigPath}, nil
 		}
 	}
 	if len(outdatedKinds) > 0 {
@@ -468,7 +483,11 @@ func inspectOfflineAgentSetupWithPrefs(ctx context.Context, capability agentHook
 	repairCmd := offlineAgentInstallCommand(capability, wantContract, needsAttention)
 	moved := agentHookUsesKit(capability.Name) && offlineKitEntriesMissingExecutable(user.Entries, wantContract, capability)
 	if entry, ok := offlineBlockingForeignHook(plan.Foreign, required, absent, moved || needsAttention); ok {
-		return agentsetup.Status{State: agentsetup.StateForeign, Reason: fmt.Sprintf("%s hook managed by %s", entry.Event, entry.ManagedBy), NextStep: repairCmd + " --replace", ConfigPath: plan.Path, HookCount: hookCount}, true, nil
+		next := repairCmd + " --replace"
+		if entry.MixedForeign {
+			next = "edit the manager's configuration first to preserve the other platform's command"
+		}
+		return agentsetup.Status{State: agentsetup.StateForeign, Reason: fmt.Sprintf("%s hook managed by %s", entry.Event, entry.ManagedBy), NextStep: next, ConfigPath: plan.Path, HookCount: hookCount}, true, nil
 	}
 	if hookCount > 0 && moved {
 		return agentsetup.Status{

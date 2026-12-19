@@ -27,6 +27,9 @@ type agentHookStatusEntry struct {
 	ExecutableExists bool   `json:"executable_exists"`
 	Kind             string `json:"kind"`
 	ManagedBy        string `json:"managed_by,omitempty"`
+	Field            string `json:"field,omitempty"`
+	VariantKind      string `json:"variant_kind,omitempty"`
+	Effective        *bool  `json:"effective,omitempty"`
 }
 
 type agentHookUserStatus struct {
@@ -68,6 +71,10 @@ type agentHookStatusReport struct {
 }
 
 func readAgentHookStatus(agent agenthook.Agent, path, workspace string) (agentHookUserStatus, error) {
+	return readAgentHookStatusForGOOS(agent, path, workspace, runtime.GOOS)
+}
+
+func readAgentHookStatusForGOOS(agent agenthook.Agent, path, workspace, goos string) (agentHookUserStatus, error) {
 	status := agentHookUserStatus{ConfigPath: path, Entries: []agentHookStatusEntry{}}
 	entries, err := inspectAgentHookEntries(agent, path)
 	if err != nil {
@@ -76,6 +83,32 @@ func readAgentHookStatus(agent agenthook.Agent, path, workspace string) (agentHo
 	claimForeignAgentHooks(entries)
 	status.Present = hasAgentHookContract(agent, entries)
 	for _, entry := range entries {
+		if entry.MixedForeign {
+			status.Present = status.Present || mixedAgentHookContractPresentForGOOS(agent, entry, goos)
+			selected := agentHookPlatformField(agent, entry, goos)
+			for _, variant := range entry.ForeignVariants {
+				effective := selected == variant.Field
+				kind := "attention"
+				if variant.Kind == contractHook {
+					kind = "contract"
+				}
+				parseGOOS := goos
+				powershell := variant.Field == "powershell" || (variant.Field == "commandWindows" && strings.HasPrefix(strings.TrimSpace(variant.ParsedCommand), "& "))
+				if variant.Field == "bash" || (variant.Field == "command" && agentHookPlatformField(agent, entry, "windows") != "command") {
+					parseGOOS = "linux"
+				} else if variant.Field == "commandWindows" {
+					parseGOOS = "windows"
+				}
+				executable, parseErr := agentHookCommandExecutable(variant.ParsedCommand, parseGOOS, powershell)
+				exists := agentHookExecutableExists(executable, parseErr, workspace)
+				status.Entries = append(status.Entries, agentHookStatusEntry{
+					Event: entry.Event, GroupIndex: entry.GroupIndex, HandlerIndex: entry.HandlerIndex,
+					Matcher: entry.Matcher, Command: variant.Command, Kind: kind, ManagedBy: entry.ManagedBy,
+					Field: variant.Field, VariantKind: string(variant.Kind), Effective: &effective, Executable: executable, ExecutableExists: exists,
+				})
+			}
+			continue
+		}
 		if !entry.Contract && !entry.Attention {
 			continue
 		}
@@ -83,34 +116,62 @@ func readAgentHookStatus(agent agenthook.Agent, path, workspace string) (agentHo
 		if entry.Contract {
 			kind = "contract"
 		}
-		goos := runtime.GOOS
 		command, powershell := agentHookCommandForPlatform(agent, entry, goos)
 		executable, parseErr := agentHookCommandExecutable(command, goos, powershell)
 		if execExecutable, _, execForm, _ := agentHookExecForm(agent, entry.Fields); execForm {
 			executable, parseErr = execExecutable, nil
 		}
-		exists := false
-		if parseErr == nil {
-			path := executable
-			var lookupErr error
-			if !filepath.IsAbs(path) {
-				if strings.ContainsAny(path, "/\\") {
-					path = filepath.Join(workspace, path)
-				} else {
-					path, lookupErr = exec.LookPath(path)
-				}
-			}
-			if lookupErr == nil {
-				info, err := os.Stat(path)
-				exists = err == nil && info != nil && info.Mode().IsRegular()
-			}
-		}
+		exists := agentHookExecutableExists(executable, parseErr, workspace)
 		status.Entries = append(status.Entries, agentHookStatusEntry{
 			Event: entry.Event, GroupIndex: entry.GroupIndex, HandlerIndex: entry.HandlerIndex,
 			Matcher: entry.Matcher, Command: command, Executable: executable, ExecutableExists: exists, Kind: kind, ManagedBy: entry.ManagedBy,
 		})
 	}
 	return status, nil
+}
+
+func agentHookExecutableExists(executable string, parseErr error, workspace string) bool {
+	if parseErr != nil || executable == "" {
+		return false
+	}
+	path := executable
+	var lookupErr error
+	if !filepath.IsAbs(path) {
+		if strings.ContainsAny(path, "/\\") {
+			path = filepath.Join(workspace, path)
+		} else {
+			path, lookupErr = exec.LookPath(path)
+		}
+	}
+	if lookupErr != nil {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info != nil && info.Mode().IsRegular()
+}
+
+func agentHookPlatformField(agent agenthook.Agent, entry agentHookEntry, goos string) string {
+	has := func(field string) bool { value, _ := entry.Fields[field].(string); return value != "" }
+	if goos == "windows" {
+		if agent == agenthook.AgentCopilot && has("powershell") {
+			return "powershell"
+		}
+		if has("commandWindows") {
+			return "commandWindows"
+		}
+		if has("powershell") {
+			return "powershell"
+		}
+	} else if agent == agenthook.AgentCopilot && has("bash") {
+		return "bash"
+	}
+	if has("command") {
+		return "command"
+	}
+	if has("bash") {
+		return "bash"
+	}
+	return ""
 }
 
 func agentHookCommandForPlatform(agent agenthook.Agent, entry agentHookEntry, goos string) (string, bool) {
@@ -284,6 +345,11 @@ func printAgentHookScope(cmd *cobra.Command, scope, harness string, status agent
 					return err
 				}
 			}
+			if entry.Field != "" {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), " field=%s variant_kind=%s effective=%t", agentValue(entry.Field), agentValue(entry.VariantKind), *entry.Effective); err != nil {
+					return err
+				}
+			}
 			if _, err := fmt.Fprintln(cmd.OutOrStdout()); err != nil {
 				return err
 			}
@@ -292,6 +358,11 @@ func printAgentHookScope(cmd *cobra.Command, scope, harness string, status agent
 		} else if entry.ManagedBy != "" {
 			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "      managed by %s, not written by kata\n", textsafe.Line(entry.ManagedBy)); err != nil {
 				return err
+			}
+			if entry.Field != "" {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "      Platform field: %s (%s, effective: %t)\n", textsafe.Line(entry.Field), textsafe.Line(entry.VariantKind), *entry.Effective); err != nil {
+					return err
+				}
 			}
 		}
 	}
