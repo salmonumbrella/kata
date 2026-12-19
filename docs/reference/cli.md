@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-19
 ---
 
 # CLI reference
@@ -535,6 +535,23 @@ an API mismatch, uninstall the existing bundle before choosing another API.
 Automatic setup can skip a failed probe while configuring other agents. Amp
 supports user or project installations and detects conflicts across recorded
 project scopes.
+
+OpenCode v1 and v2 plugins can check which hooks are active in the same
+process. Pass the session’s absolute working directory on each request so
+the result reflects adapter loads, scope changes and unloads.
+
+```js
+const query = globalThis[Symbol.for("kata.opencode.capabilities.v1")];
+const active = typeof query === "function" ? query(directory) : undefined;
+```
+
+The function returns a fresh object. `contract` covers the contract and
+lead inbox. `attention` covers attention start. Each boolean reports a
+registered handler for that directory, regardless of the adapter filename.
+Session checks still apply. A relative path throws. If the function is
+missing (including older installations), treat coverage as unknown and
+leave existing hooks alone. Reinstall the adapter and restart OpenCode
+to pick up the function. CLI status still reports files on disk.
 
 Muse native attention requires user managed-hook environment forwarding. Passing
 `--managed-attention` grants that permission explicitly and implies attention.
