@@ -75,13 +75,22 @@
   let transcriptURL = $state<string | undefined>()
   let generation = 0
 
+  let transcriptKey = ''
+  let transcriptReloads = 0
+
   $effect(() => {
     const run = selected
     void cursor
+    const explicitReload = reloads !== transcriptReloads
+    transcriptReloads = reloads
+    const key = run?.issue_uid ? `${run.project_id}:${run.uid}:${run.issue_uid}` : ''
+    const changed = key !== transcriptKey
+    transcriptKey = key
+    if (changed) transcriptURL = undefined
     const controller = new AbortController()
     let active = true
-    transcriptURL = undefined
-    if (run?.issue_uid) {
+    const lookup = () => {
+      if (!run?.issue_uid) return
       readIssueTranscript(run.project_id, run.issue_uid, controller.signal).then(
         (url) => {
           if (active) transcriptURL = url
@@ -89,8 +98,11 @@
         () => {},
       )
     }
+    // Coalesce bursts of unrelated events; an explicit refresh retries immediately.
+    const timer = setTimeout(lookup, changed || explicitReload ? 0 : 200)
     return () => {
       active = false
+      clearTimeout(timer)
       controller.abort()
     }
   })
@@ -268,8 +280,9 @@
     }
   }
 
+  let lastReadKey = ''
   $effect(() => {
-    void readKey
+    const key = readKey
     void reloads
     const controller = new AbortController()
     const current = ++generation
@@ -281,7 +294,8 @@
       partial = false
       held = false
       historyUnavailable = false
-      selected = undefined
+      if (key !== lastReadKey) selected = undefined
+      lastReadKey = key
       read(current, controller.signal)
         .catch((error: unknown) => {
           if (current === generation) failure = describeFailure(error)

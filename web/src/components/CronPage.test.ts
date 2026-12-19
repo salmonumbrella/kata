@@ -547,3 +547,47 @@ it('ignores a transcript lookup after its drawer closes', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run detail' })).toBeNull())
   expect(screen.queryByRole('link', { name: 'Open in AgentsView' })).toBeNull()
 })
+
+it('keeps the last link after a refresh fails and clears it after authoritative absence', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
+  )
+  vi.mocked(readIssueTranscript)
+    .mockResolvedValueOnce('https://agentsview.example/session')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(undefined)
+  const page = renderPage({ route: runsRoute, cursor: 1 })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  await screen.findByRole('link', { name: 'Open in AgentsView' })
+  await page.rerender({ cursor: 2 })
+  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(2))
+  expect(screen.getByRole('link', { name: 'Open in AgentsView' })).toBeTruthy()
+  await page.rerender({ cursor: 3 })
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Open in AgentsView' })).toBeNull())
+})
+
+it('retries a failed transcript lookup on explicit Refresh', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
+  )
+  vi.mocked(readIssueTranscript)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce('https://agentsview.example/session')
+  renderPage({ route: runsRoute })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(1))
+  await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  expect(await screen.findByRole('link', { name: 'Open in AgentsView' })).toBeTruthy()
+})
+
+it('coalesces a burst of snapshot changes into one transcript refresh', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
+  )
+  const page = renderPage({ route: runsRoute, cursor: 1 })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(1))
+  await page.rerender({ cursor: 2 })
+  await page.rerender({ cursor: 3 })
+  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(2))
+})

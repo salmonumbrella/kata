@@ -4,7 +4,7 @@
   import { formatTimestamp } from '@kenn-io/kit-ui/utils/time'
 
   import { closingAttachments } from '../lib/history/attachments'
-  import { safeTranscriptURL } from '../lib/history/transcript'
+  import { closingSession } from '../lib/history/transcript'
 
   import { describeKataEvent } from '../lib/history/format'
 
@@ -34,29 +34,6 @@
     if (Number.isNaN(parsed.getTime())) return undefined
     return { short: formatTimestamp(value), full: fullTimestamp.format(parsed) }
   }
-
-  function closingSession(event: KataTaskEvent): { label: string; url?: string } | undefined {
-    if (event.type !== 'issue.closed') return undefined
-    const value = event.payload?.transcript
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-    const ref = value as Record<string, unknown>
-    if (
-      typeof ref.agent !== 'string' ||
-      ref.agent.length > 32 ||
-      !/^[a-z0-9][a-z0-9-]*$/.test(ref.agent) ||
-      typeof ref.session_id !== 'string' ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(ref.session_id)
-    ) {
-      return undefined
-    }
-
-    const session: { label: string; url?: string } = {
-      label: `Session: ${ref.agent} ${ref.session_id}`,
-    }
-    const link = safeTranscriptURL(event.transcript_url ?? ref.url)
-    if (link) session.url = link
-    return session
-  }
 </script>
 
 <DetailSection
@@ -73,7 +50,10 @@
         {@const descriptor = describeKataEvent(event)}
         {@const EventIcon = descriptor.icon}
         {@const time = eventTime(event.created_at)}
-        {@const session = closingSession(event)}
+        {@const session =
+          event.type === 'issue.closed'
+            ? closingSession(event.payload?.transcript, event.transcript_url)
+            : undefined}
         <li class="event-row" data-tone={descriptor.tone}>
           <span class="event-icon" aria-hidden="true">
             <EventIcon size={14} strokeWidth={1.8} />

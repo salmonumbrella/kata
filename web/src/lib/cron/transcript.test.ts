@@ -16,7 +16,10 @@ const event = (link = url) => ({
   payload: JSON.stringify({ transcript: { agent: 'pi', session_id: 'example', url: link } }),
 })
 const snapshot = (status: string, close: unknown = event()) =>
-  ok({ selected: { issue: { uid: issue, status }, effective_close_event: close } })
+  ok({
+    contract_version: '3',
+    selected: { issue: { uid: issue, status }, effective_close_event: close, history: [] },
+  })
 beforeEach(() => vi.resetAllMocks())
 describe('issue transcript', () => {
   it('makes no issue read when integration is off', async () => {
@@ -29,7 +32,7 @@ describe('issue transcript', () => {
     vi.mocked(readUISnapshot).mockResolvedValueOnce(snapshot('closed'))
     expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(url)
     expect(readUISnapshot).toHaveBeenCalledWith(
-      { selected_issue_uid: issue, include_history: true },
+      { selected_issue_uid: issue, include_history: true, limit: 1 },
       expect.anything(),
     )
   })
@@ -42,4 +45,44 @@ describe('issue transcript', () => {
     for (let n = 0; n < 3; n++)
       expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBeUndefined()
   })
+})
+
+it('prefers the projected URL for the effective close and falls back to the recorded one', async () => {
+  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
+  const data = {
+    contract_version: '3',
+    selected: {
+      issue: { uid: issue, status: 'closed' },
+      effective_close_event: event(),
+      history: [{ uid: 'close', transcript_url: 'https://new.example/session' }],
+    },
+  }
+  vi.mocked(readUISnapshot)
+    .mockResolvedValueOnce(ok(data))
+    .mockResolvedValueOnce(ok({ ...data, selected: { ...data.selected, history: [] } }))
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(
+    'https://new.example/session',
+  )
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(url)
+})
+
+it('rejects an incompatible snapshot contract', async () => {
+  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
+  vi.mocked(readUISnapshot).mockResolvedValueOnce(
+    ok({
+      contract_version: '999',
+      selected: { issue: { uid: issue, status: 'closed' }, effective_close_event: event() },
+    }),
+  )
+  await expect(readIssueTranscript(1, issue, new AbortController().signal)).rejects.toThrow()
+})
+
+it('accepts producer-valid spaces in URL paths', async () => {
+  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
+  vi.mocked(readUISnapshot).mockResolvedValueOnce(
+    snapshot('closed', event('https://agentsview.example/a session')),
+  )
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(
+    'https://agentsview.example/a session',
+  )
 })

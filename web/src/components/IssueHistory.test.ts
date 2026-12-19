@@ -59,6 +59,24 @@ describe('IssueHistory', () => {
     expect(link.getAttribute('rel')).toContain('noreferrer')
   })
 
+  it('keeps a producer-valid path with a space clickable', async () => {
+    const url = 'https://agentsview.example/sessions/pi/a session'
+    await renderHistory({
+      props: {
+        events: [
+          {
+            ...event('close-space', '2026-08-01T12:00:00Z'),
+            type: 'issue.closed',
+            payload: { transcript: { agent: 'pi', session_id: 'session-1', url } },
+          },
+        ],
+      },
+    })
+    expect(screen.getByRole('link', { name: 'Session: pi session-1' }).getAttribute('href')).toBe(
+      url,
+    )
+  })
+
   it('uses the display link while retaining the recorded session locator', async () => {
     const closed = {
       ...event('close-display', '2026-08-01T12:00:00Z'),
