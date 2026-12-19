@@ -39,7 +39,8 @@ if(api==='amp'){
 }else if(api==='v1'){
  registrations.push(await user.KataPlugin({directory:workspace,client:v1Client}));if(mode!=='project-unloaded')registrations.push(await project.KataPlugin({directory:workspace,client:v1Client}));
 }else{
- for(const mod of mode==='project-unloaded'?[user]:[user,project]){
+ const modules=mode==='project-unloaded'?[user]:mode==='project-attention'?[project,user]:[user,project];
+ for(const mod of modules){
   const hooks=new Map();const setup=mod.default.setup({location:{directory:'/wrong/location'},session:{get:async({sessionID})=>{
    if(mod===project&&mode==='project-context-lookup-failure')throw new Error('native lookup failed');
    return sessionInfo(sessionID);
@@ -47,9 +48,19 @@ if(api==='amp'){
    if(mod===project&&mode==='project-pending-context'&&name==='context')await new Promise(resolve=>releaseContext=resolve);
    hooks.set(name,fn);return{dispose:async()=>hooks.delete(name)}}}});
   if(mod===project&&mode==='project-pending-context'){pendingSetup=setup;await new Promise(resolve=>setImmediate(resolve));}else cleanup=await setup;
+  if(mod===project&&mode==='project-attention'){
+   const query=globalThis[Symbol.for('kata.opencode.capabilities.v1')];
+   assert.deepEqual(query(workspace), {contract:false, attention:true});
+  }
   registrations.push(hooks)
  }
 
+}
+const capabilities = globalThis[Symbol.for('kata.opencode.capabilities.v1')];
+if(api==='amp') assert.equal(capabilities, undefined);
+else {
+ assert.deepEqual(capabilities(workspace), {contract:true, attention:true});
+ assert.deepEqual(capabilities(otherWorkspace), {contract:api==='v2', attention:api==='v2'});
 }
 async function start(id){
  for(const h of registrations){if(api==='amp')await h.get('session.start')?.({thread:{id}},{$:async()=>({exitCode:0,stdout:workspace+'\n',stderr:''}),system:{}});
