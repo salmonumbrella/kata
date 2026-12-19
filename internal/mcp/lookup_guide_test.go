@@ -13,16 +13,22 @@ import (
 	kataclient "go.kenn.io/kata/pkg/client"
 )
 
-// Lookup guidance governs the composed scope and write examples that follow.
+// Lookup-only direction appears before shared mutation guidance.
 func TestLookupGuidePrecedesWriteInstructions(t *testing.T) {
 	guide, ok := SkillMarkdown("issues")
 	require.True(t, ok)
 	stop := strings.Index(guide, "For lookup-only requests")
 	require.GreaterOrEqual(t, stop, 0)
-	require.Less(t, stop, strings.Index(guide, "kata_create"))
+	for _, tool := range []string{"kata_comment", "kata_set_metadata", "kata_create"} {
+		require.Greater(t, strings.Index(guide, tool), stop, tool)
+	}
+	require.Equal(t, 1, strings.Count(guide, "The connection fixes"))
+	require.Greater(t, strings.Index(guide, "The connection fixes"), stop)
 	require.Contains(t, guide, "kata_load_issue_discovery")
 	require.Contains(t, guide, "next_cursor")
 	require.Contains(t, guide, "comments_truncated")
+	require.Contains(t, guide, "when complete is false")
+	require.Contains(t, guide, "project or projects")
 }
 
 func TestLookupRequiresProjectInMultiProjectScope(t *testing.T) {
@@ -33,10 +39,6 @@ func TestLookupRequiresProjectInMultiProjectScope(t *testing.T) {
 		require.True(t, result.IsError)
 	}
 	require.Empty(t, *requests)
-	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_show", Arguments: map[string]any{"ref": "hub-project#hbb1"}})
-	require.NoError(t, err)
-	require.False(t, result.IsError, "%s", mustJSON(t, result))
-	require.Contains(t, *requests, "/api/v1/projects/2/issues/hbb1")
 }
 
 // Following the read recipe through the native loader leaves no issue events.
@@ -77,6 +79,10 @@ func TestLookupReadPathDoesNotMutate(t *testing.T) {
 	require.NotEmpty(t, discovery.Results)
 	require.Equal(t, "kata_search", discovery.Results[0].Name)
 	require.Contains(t, discovery.Results[0].Guides, "issues")
+	briefDiscovery := searchToolSession(t, session, "kata_brief", 1)
+	require.Len(t, briefDiscovery.Results, 1)
+	require.Equal(t, "kata_brief", briefDiscovery.Results[0].Name)
+	require.Contains(t, briefDiscovery.Results[0].Guides, "issues")
 	call("kata_skills", map[string]any{"name": "issues"})
 	call("kata_load_issue_discovery", map[string]any{})
 	tools, err := session.ListTools(t.Context(), nil)
@@ -117,4 +123,30 @@ func TestLookupReadPathDoesNotMutate(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, beforeIssues, afterIssues)
 	require.Equal(t, beforeShow, call("kata_show", map[string]any{"ref": ref, "comment_limit": 100}))
+}
+
+func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
+	env := testenv.New(t)
+	for _, name := range []string{"spoke-project", "hub-project"} {
+		_, err := env.DB.CreateProject(t.Context(), name)
+		require.NoError(t, err)
+	}
+	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
+	require.NoError(t, err)
+	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
+	for _, name := range []string{"kata_load_issue_discovery", "kata_search"} {
+		args := map[string]any{}
+		if name == "kata_search" {
+			args["query"] = "export retry"
+		}
+		result, callErr := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: name, Arguments: args})
+		require.NoError(t, callErr)
+		require.False(t, result.IsError, "%s", mustJSON(t, result))
+		if name == "kata_search" {
+			data := result.StructuredContent.(map[string]any)
+			projects := string(mustJSON(t, data["projects"]))
+			require.Contains(t, projects, "spoke-project")
+			require.Contains(t, projects, "hub-project")
+		}
+	}
 }

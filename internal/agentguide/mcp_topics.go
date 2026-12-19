@@ -109,11 +109,19 @@ work.attention_msg and set needs-review with kata_set_label. Never delete or
 purge without the user's explicit authorization for that exact action and issue.
 `, true
 	case "issues":
-		return "# Find, create and update issues\n\n" + scope + `
+		return `# Find, create and update issues
+
 For lookup-only requests, search and inspect, report findings and limitations,
 then stop without issue writes. Do not invoke or load mutation tools solely for
-lookup; they may already be available. Choose each relevant permitted project;
-if scope is unknown or inaccessible, ask or report the limitation.
+lookup; they may already be available. The shared write, comment and attention
+directions below apply to separately authorized writes. Scope and authorization
+also govern reads, and any later write requires its identity checks.
+
+` + scope + `
+Choose each relevant permitted project. If the visible project scope is unknown,
+call kata_search with a query and omit project; inspect its project or projects
+field, then search relevant accessible projects separately. If scope is
+unavailable or inaccessible, ask or report the limitation.
 
 Call kata_skills with name "issues" for this guide. If needed, call
 kata_load_issue_discovery, then refresh the tool list. Search one or two
@@ -125,10 +133,11 @@ separately. Compare reproduction input and actual versus expected behavior rathe
 than treating rank as proof. Explicit single-project lexical search requires daemon API 0.27.0
 or newer. Check complete, next_cursor, truncation, degradation and errors. Follow
 the opaque cursor with the same query, daemon, authorization, project and
-filters until complete. The default limit is 20, maximum 100. If unsupported,
-degraded, bounded or missing a usable cursor, report incomplete coverage. Ranked
-and multi-project results do not promise a usable cursor. Pages and totals are
-live, not snapshots: restart after membership, filter, deletion or imported-time
+filters until complete. The default limit is 20, maximum 100. Report incomplete
+coverage if search is unsupported, degraded or bounded, or when complete is false
+and no usable cursor is available. Ranked and multi-project results do not promise
+a usable cursor. Pages and totals are live, not snapshots: restart after
+membership, filter, deletion or imported-time
 changes; concurrent changes can affect a walk. Completion covers only visible
 matches for the selected scope and terms.
 
