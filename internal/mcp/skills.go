@@ -18,6 +18,7 @@ type skillGuide struct {
 
 var skillGuides = []skillGuide{
 	{name: "setup", title: "Set up MCP-only instructions", summary: "Get exact managed text and a safe edit plan for your own local file editor."},
+	{name: "identity", title: "Verify setup and identity", summary: "Check the destination, project and effective actor before writing.", tools: []string{"kata.system", "kata.project_show", "kata.show", "kata.status"}},
 	{name: "quickstart", title: "Kata MCP quickstart", summary: "Follow typed tool examples from search through evidence-backed completion."},
 	{name: "workflow", title: "Kata agent workflow", summary: "Search first, reuse or create one issue, claim it and close with evidence.", tools: []string{"kata.search", "kata.create", "kata.show", "kata.comment", "kata.edit", "kata.set_label", "kata.next", "kata.ready", "kata.claim", "kata.unassign", "kata.status", "kata.set_metadata", "kata.set_schedule", "kata.set_deadline", "kata.close", "kata.reopen", "kata.audit_closes", "kata.delete", "kata.purge", "kata.inbox", "kata.notify", "kata.wait", "kata.events"}},
 	{name: "issues", title: "Find, create and update issues", summary: "Reuse existing work, create with idempotency and connect related issues.", tools: []string{"kata.search", "kata.create", "kata.show", "kata.comment", "kata.set_label", "kata.edit"}},
@@ -45,7 +46,7 @@ func SkillMarkdown(name string) (string, bool) {
 		if err != nil {
 			return "", false
 		}
-		return page + "\n" + agentguide.MCPCronSteps, true
+		return "Before any write, follow kata_skills {\"name\":\"identity\"} in this session.\n\n" + page + "\n" + agentguide.MCPCronSteps, true
 	}
 	return agentguide.MCPGuide(name)
 }
@@ -69,7 +70,7 @@ type SkillsOutput struct {
 }
 
 func registerSkillsTool(server *sdkmcp.Server) {
-	addTool(server, "kata.skills", "Kata how-to guides", `Native guides for this server's Kata tools. Use name=setup for exact MCP-only managed instructions and a caller-side edit plan (no files are read/written); quickstart for typed examples; workflow before your first write. Other topics: issues, claiming, closing, teammates, scheduling, events, and cron before writing a cron job. Omit name for the catalog. Fixed content only; no arbitrary files or paths.`, toolHints(true, false, false), toolHandlers{}.skills)
+	addTool(server, "kata.skills", "Kata how-to guides", `Native guides for this server's Kata tools. Use name=setup for exact MCP-only managed instructions and a caller-side edit plan (no files are read/written); identity to verify destination and actor; quickstart for typed examples; workflow before your first write. Other topics: issues, claiming, closing, teammates, scheduling, events, and cron before writing a cron job. Omit name for the catalog. Fixed content only; no arbitrary files or paths.`, toolHints(true, false, false), toolHandlers{}.skills)
 }
 
 func (toolHandlers) skills(_ context.Context, _ *sdkmcp.CallToolRequest, input SkillsInput) (*sdkmcp.CallToolResult, SkillsOutput, error) {

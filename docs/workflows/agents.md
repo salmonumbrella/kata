@@ -485,7 +485,10 @@ issue, claim it, and close it with evidence. It points agents to
 `kata quickstart` for subagents, inboxes, `work.*` attention signals (see
 [agent orchestration](../operations/agent-orchestration.md)), and planning
 dates. Rerunning refreshes only Kata's block, so a repository initialized with
-an older version of Kata gets the current contract on the next run. If a target
+an older version of Kata gets the current contract on the next run. After
+upgrading, rerun `kata init --with-agents` to install the identity preflight in
+existing static guidance. For MCP-only guidance, retain its mode with
+`kata init --with-agents --agent-mode=mcp`. If a target
 file still carries a Beads integration block, Kata leaves it untouched and
 writes a `<file>.kata-proposed` sidecar for you to adopt or discard; see
 [`--with-agents`](../get-started/quickstart.md#initialize-a-workspace). If

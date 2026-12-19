@@ -1,10 +1,12 @@
 package agentguide
 
-const mcpScope = "The connection fixes actor and project scope. Read its server instructions for the actual identity and allowed projects. In multi-project scope, use project#ref for existing issues; create defaults to the linked repository on a local stdio connection when it is in scope, and otherwise requires project. Pass project only when the tool schema permits it. Use listed tools; if a needed tool is absent, call its section loader and refresh the tool list. Examples use placeholder projects and refs; replace them with returned values.\n\n" + MCPCommentRules
+const mcpScope = identityPrerequisite + mcpScopeDetails
+
+const mcpScopeDetails = "The connection fixes project scope and supplies a startup/request actor; backend authentication may override that actor. Read server instructions for allowed projects. In multi-project scope, use project#ref for existing issues; create defaults to the linked repository on a local stdio connection when it is in scope, and otherwise requires project. Pass project only when the tool schema permits it. Use listed tools; if a needed tool is absent, call its section loader and refresh the tool list. Examples use placeholder projects and refs; replace them with returned values.\n\n" + MCPCommentRules
 
 // MCPCronSteps follows the shared cron authoring page in the MCP cron guide.
 // It maps that page's CLI steps to native tools; the page owns the advice.
-const MCPCronSteps = "## Follow these steps through MCP\n\n" + mcpScope + `
+const MCPCronSteps = "## Follow these steps through MCP\n\n" + mcpScopeDetails + `
 Call kata_load_cron first. Use these tools for the commands above:
 
 - kata cron capabilities: ` + "`kata_cron_capabilities`" + `.
@@ -26,6 +28,11 @@ Call kata_load_cron first. Use these tools for the commands above:
   kata cron job next.
 `
 
+const identityPrerequisite = `Before any write, call kata_skills {"name":"identity"} and follow it in this
+session. Check the backend with kata_system and stop on mismatch or uncertainty.
+
+`
+
 // MCPGuide returns fixed, native tool guidance. It is independent of local
 // files and the server's actor/project binding; that authority stays on the
 // connection and is never copied into persistent instructions.
@@ -36,6 +43,8 @@ func MCPGuide(name string) (string, bool) {
 	const scope = mcpScope
 	const refresh = "\nRefresh the tool list before calling the newly loaded tools.\n"
 	switch name {
+	case "identity":
+		return MCPIdentityGuide, true
 	case "workflow":
 		return "# Kata agent workflow\n\n" + MCPContract, true
 	case "setup":
@@ -161,7 +170,8 @@ user authorization for that exact issue and action, plus exact confirmation.
 `, true
 	case "teammates":
 		return "# Teammates, inbox and attention\n\n" + scope + `
-The actor comes from server startup. A startup teammate is the default; create
+The request actor comes from server startup; the backend may attribute writes
+to an authenticated actor instead. A startup teammate is the default; create
 and comment accept teammate overrides when agents share a connection. Empty
 teammate suppresses the default. Keep the actor and assign distinct teammates.
 Use kata_comment and kata_set_metadata for attributed comments and attention.
