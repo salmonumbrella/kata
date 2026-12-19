@@ -14,6 +14,9 @@ import (
 )
 
 func pgReplayMeta(ctx context.Context, tx *sql.Tx, meta *db.MetaKV, opts db.ImportOptions, targetUID string) error {
+	if meta.Key == db.LocalAttributionGenerationMetaKey {
+		return errors.New("reserved local attribution generation metadata")
+	}
 	if strings.HasPrefix(meta.Key, db.IssuePublicationMetaPrefix) {
 		return nil
 	}

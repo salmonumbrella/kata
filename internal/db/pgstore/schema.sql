@@ -335,6 +335,11 @@ CREATE TABLE events (
   hlc_counter         BIGINT NOT NULL,
   content_hash        TEXT NOT NULL,
   created_at          TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  model_lookup        TEXT,
+  model_lookup_due    TEXT,
+  model               TEXT,
+  harness             TEXT,
+  matched_by          TEXT,
   CHECK (length(trim(actor)) > 0),
   CHECK ((payload)::jsonb IS NOT NULL),
   CHECK (length(uid) = 26),
@@ -343,6 +348,7 @@ CREATE TABLE events (
   CHECK (hlc_counter >= 0),
   CHECK (length(content_hash) = 64)
 );
+CREATE INDEX idx_events_model_lookup_due ON events(model_lookup_due) WHERE model_lookup_due IS NOT NULL;
 CREATE INDEX idx_events_project ON events(project_id, id);
 CREATE INDEX idx_events_issue   ON events(issue_id, id) WHERE issue_id IS NOT NULL;
 CREATE INDEX idx_events_related ON events(related_issue_id, id) WHERE related_issue_id IS NOT NULL;

@@ -1,0 +1,1 @@
+Add local verified model attribution fields and lookup queue index.

@@ -226,6 +226,9 @@ func printEventsHuman(cmd *cobra.Command, bs []byte) error {
 			IssueShortID       *string `json:"issue_short_id"`
 			Actor              string  `json:"actor"`
 			AttributedTeammate string  `json:"attributed_teammate,omitempty"`
+			Model              string  `json:"model,omitempty"`
+			Harness            string  `json:"harness,omitempty"`
+			MatchedBy          string  `json:"matched_by,omitempty"`
 			CreatedAt          string  `json:"created_at"`
 		} `json:"events"`
 		NextAfterID int64 `json:"next_after_id"`
@@ -251,6 +254,11 @@ func printEventsHuman(cmd *cobra.Command, bs []byte) error {
 			e.EventID, e.Type, e.ProjectID, issueStr, commentAttribution(e.Actor, db.LegacyDisplayContribution(e.AttributedTeammate)), e.CreatedAt); err != nil {
 			return err
 		}
+		if e.Model != "" {
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "  model=%s harness=%s matched_by=%s\n", e.Model, e.Harness, e.MatchedBy); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -266,6 +274,9 @@ func printEventsAgent(cmd *cobra.Command, bs []byte) error {
 			IssueShortID       *string `json:"issue_short_id"`
 			Actor              string  `json:"actor"`
 			AttributedTeammate string  `json:"attributed_teammate,omitempty"`
+			Model              string  `json:"model,omitempty"`
+			Harness            string  `json:"harness,omitempty"`
+			MatchedBy          string  `json:"matched_by,omitempty"`
 		} `json:"events"`
 		NextAfterID int64 `json:"next_after_id"`
 	}
@@ -293,6 +304,9 @@ func printEventsAgent(cmd *cobra.Command, bs []byte) error {
 			agentOptionalRowField("project", &project),
 			agentOptionalRowField("issue", e.IssueShortID),
 			agentRowField("actor", authorname.Display(e.Actor)),
+			agentOptionalRowField("model", &e.Model),
+			agentOptionalRowField("harness", &e.Harness),
+			agentOptionalRowField("matched_by", &e.MatchedBy),
 			agentOptionalRowField("attributed_teammate", new(db.LegacyDisplayContribution(e.AttributedTeammate))),
 		); err != nil {
 			return err

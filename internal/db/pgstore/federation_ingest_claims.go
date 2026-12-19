@@ -151,7 +151,7 @@ func (s *Store) annotateClaimWorkMutationTx(
 		events = append(events, violation)
 	}
 	if input.EventType == "issue.closed" {
-		_, released, err := s.releaseClaimTx(ctx, tx, input.Project, input.Issue, live,
+		_, released, err := s.releaseClaimTx(db.WithoutModelLookupInvocation(ctx), tx, input.Project, input.Issue, live,
 			"claim.released", input.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err

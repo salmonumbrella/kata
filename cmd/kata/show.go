@@ -162,6 +162,7 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	if err := json.Unmarshal(bs, &b); err != nil {
 		return err
 	}
+	mergeShowLocalAttribution(ctx, apiClient, &b)
 	var responseFields map[string]jsontext.Value
 	if err := json.Unmarshal(bs, &responseFields); err != nil {
 		return err
@@ -287,7 +288,7 @@ func printShowHuman(
 			if err := printCommentAnnotations(out, c); err != nil {
 				return err
 			}
-			prefix := showCommentPrefix(showCommentIdentity(c, b.Issue.UID), c.Author, db.CommentDisplayContribution(c.AttributedTeammate, c.Teammate))
+			prefix := showCommentPrefix(showCommentIdentity(c, b.Issue.UID), c.Author, showLocalContribution(db.CommentDisplayContribution(c.AttributedTeammate, c.Teammate), c.LocalAttribution))
 			if rendered != nil {
 				if err := writeRenderedPrefixedLines(out, prefix, rendered.comments[i]); err != nil {
 					return err
@@ -433,7 +434,9 @@ type showResponseForCLI struct {
 }
 
 type cliShowComment struct {
-	AttributedTeammate *string `json:"attributed_teammate,omitempty"`
+	LocalAttribution      *db.CommentLocalAttribution `json:"local_attribution,omitempty"`
+	ReplyLocalAttribution *db.CommentLocalAttribution `json:"reply_local_attribution,omitempty"`
+	AttributedTeammate    *string                     `json:"attributed_teammate,omitempty"`
 	db.AttributionView
 	UID                string            `json:"uid"`
 	Author             string            `json:"author"`
@@ -442,6 +445,7 @@ type cliShowComment struct {
 	EditedAt           string            `json:"edited_at,omitempty"`
 	Handle             string            `json:"handle,omitempty"`
 	IssueUID           string            `json:"issue_uid,omitempty"`
+	ProjectID          int64             `json:"project_id,omitempty"`
 	IssueShortID       string            `json:"issue_short_id,omitempty"`
 	Reply              *commentref.Link  `json:"reply,omitempty"`
 	Backlinks          []commentref.Link `json:"backlinks,omitempty"`
@@ -470,6 +474,9 @@ func printCommentAnnotations(w io.Writer, c cliShowComment) error {
 		author := ""
 		if r.Author != "" {
 			author = " (" + commentAttribution(r.Author, db.CommentDisplayContribution(r.AttributedTeammate, r.Teammate)) + ")"
+			if c.ReplyLocalAttribution != nil {
+				author += " [" + textsafe.Line(c.ReplyLocalAttribution.Harness) + "/" + textsafe.Line(c.ReplyLocalAttribution.Model) + "]"
+			}
 		}
 		if r.Status != "" && r.Handle != "" {
 			author += " (" + r.Status + ")"
@@ -553,6 +560,17 @@ func renderAndPrintShowHuman(
 
 func showCommentPrefix(uid, author, teammate string) string {
 	return textsafe.Line(uid) + " " + textsafe.Line(commentAttribution(author, teammate)) + ": "
+}
+
+func showLocalContribution(teammate string, local *db.CommentLocalAttribution) string {
+	if local == nil {
+		return teammate
+	}
+	label := local.Model + " (" + local.Harness + ")"
+	if teammate != "" && teammate != local.Harness {
+		return teammate + " · " + label
+	}
+	return label
 }
 
 // The daemon verifies stored receipts. Pending and legacy source labels never
@@ -682,6 +700,9 @@ func printShowAgent(w io.Writer, b showResponseForCLI, subjectProject, operation
 			fields := []agentField{
 				agentRowField("uid", c.UID),
 				agentRowField("author", authorname.Display(c.Author)),
+			}
+			if c.LocalAttribution != nil {
+				fields = append(fields, agentRowField("model", c.LocalAttribution.Model), agentRowField("harness", c.LocalAttribution.Harness), agentRowField("matched_by", c.LocalAttribution.MatchedBy))
 			}
 			if c.Handle != "" {
 				fields = append(fields, agentRowField("handle", commentref.HandleForIssue(c.Handle, c.IssueUID, c.IssueShortID, b.Issue.UID)))

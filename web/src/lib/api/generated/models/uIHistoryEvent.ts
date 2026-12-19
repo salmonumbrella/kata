@@ -7,12 +7,15 @@ export interface UIHistoryEvent {
   attributed_teammate?: string
   content_hash: string
   created_at: string
+  harness?: string
   hlc_counter: number
   hlc_physical_ms: number
   id: number
   issue_id?: number
   issue_short_id?: string
   issue_uid?: string
+  matched_by?: string
+  model?: string
   origin_instance_uid: string
   payload: string
   project_id: number

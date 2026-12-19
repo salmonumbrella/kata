@@ -156,6 +156,8 @@ export interface KataCommentReplyIntent {
 }
 
 export interface KataComment extends KataCreationAttributionWire {
+  local_attribution?: { model: string; harness: string; matched_by: string }
+  reply_local_attribution?: { model: string; harness: string; matched_by: string }
   attributed_teammate?: string | null
   uid?: string
   handle?: string
@@ -214,6 +216,9 @@ export interface KataTaskDetail {
 export type KataWorkspaceTarget = Record<string, unknown>
 
 export interface KataTaskEvent {
+  model?: string
+  harness?: string
+  matched_by?: string
   transcript_url?: string
   attributed_teammate?: string
   event_id: number

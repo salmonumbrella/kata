@@ -1913,7 +1913,7 @@ func (d *Store) closeIssueGuarded(
 		}
 		events = append(events, generated...)
 	}
-	unlabeled, err := d.detachLabelTx(ctx, tx, issue, projectName, "issue.unlabeled", "needs-review", p.Actor, closedAt)
+	unlabeled, err := d.detachLabelTx(db.WithoutModelLookupInvocation(ctx), tx, issue, projectName, "issue.unlabeled", "needs-review", p.Actor, closedAt)
 	if err != nil && !errors.Is(err, db.ErrNotFound) {
 		return db.Issue{}, nil, false, err
 	}
@@ -2870,19 +2870,24 @@ func (d *Store) insertEventTx(ctx context.Context, tx *sql.Tx, in eventInsert) (
 			return db.Event{}, fmt.Errorf("content hash: %w", err)
 		}
 	}
+	lookupNow, err := modelLookupClockTx(ctx, tx)
+	if err != nil {
+		return db.Event{}, err
+	}
+	lookup, lookupDue := db.PendingModelLookup(ctx, in.Type, in.UID == "" && in.OriginInstanceUID == "" && in.ContentHash == "" && in.HLC == nil && in.CreatedAt == "", lookupNow)
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO events(
 		   uid, origin_instance_uid, project_id, project_name,
 		   issue_id, issue_uid, related_issue_id, related_issue_uid,
-		   type, actor, payload, hlc_physical_ms, hlc_counter, content_hash, created_at
+		   type, actor, payload, hlc_physical_ms, hlc_counter, content_hash, created_at, model_lookup, model_lookup_due
 		 )
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		eventUID, originInstanceUID,
 		in.ProjectID, projectName,
 		in.IssueID, stringPtrValue(issueUID),
 		in.RelatedIssueID, stringPtrValue(relatedIssueUID),
 		in.Type, eventActor, in.Payload,
-		eventHLC.PhysicalMS, eventHLC.Counter, contentHash, createdAt)
+		eventHLC.PhysicalMS, eventHLC.Counter, contentHash, createdAt, lookup, lookupDue)
 	if err != nil {
 		return db.Event{}, fmt.Errorf("insert event: %w", err)
 	}

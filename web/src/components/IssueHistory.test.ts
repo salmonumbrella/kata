@@ -27,6 +27,21 @@ async function renderHistory(options: Parameters<typeof render<typeof IssueHisto
 afterEach(cleanup)
 
 describe('IssueHistory', () => {
+  it('shows attribution alongside the explicit teammate', async () => {
+    const { container } = await renderHistory({
+      props: { events: [{ ...event('attribution', '2026-08-01T12:00:00Z'),
+        attributed_teammate: 'writer', harness: 'codex', model: 'example-model', matched_by: 'window' }] },
+    })
+    expect(container.querySelector('.event-label')?.textContent).toContain('user-a / writer')
+    expect(screen.getByTitle('Matched by window').textContent).toContain('example-model (codex)')
+  })
+  it('omits incomplete attribution and retains the actor', async () => {
+    const { container } = await renderHistory({
+      props: { events: [{ ...event('partial', '2026-08-01T12:00:00Z'), model: 'example-model' }] },
+    })
+    expect(container.querySelector('.event-label')?.textContent).toContain('user-a')
+    expect(container.querySelector('.event-label')?.textContent).not.toContain('example-model')
+  })
   it('prefixes retained contribution on the existing description line', async () => {
     const { container } = await renderHistory({
       props: {

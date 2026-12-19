@@ -1218,6 +1218,7 @@ func (c *Client) ListComments(
 	if err != nil {
 		return nil, err
 	}
+	c.mergeCommentLocalAttribution(ctx, body)
 	return body.Comments, nil
 }
 

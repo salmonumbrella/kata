@@ -998,6 +998,16 @@ func (c CommentLink) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(c))
 }
 
+type CommentLocalAttribution struct {
+	Harness   string `json:"harness" validate:"required"`
+	MatchedBy string `json:"matched_by" validate:"required"`
+	Model     string `json:"model" validate:"required"`
+}
+
+func (c CommentLocalAttribution) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
 type CommentOut struct {
 	AccountableActor   *string                 `json:"accountable_actor,omitempty"`
 	AttributedTeammate *string                 `json:"attributed_teammate,omitempty"`
@@ -9933,6 +9943,90 @@ func (u UICapabilities) Validate() error {
 	return errors
 }
 
+type UIComment struct {
+	AccountableActor      *string                  `json:"accountable_actor,omitempty"`
+	AttributedTeammate    *string                  `json:"attributed_teammate,omitempty"`
+	Author                string                   `json:"author" validate:"required"`
+	AuthorityUID          *string                  `json:"authority_uid,omitempty"`
+	Backlinks             []CommentLink            `json:"backlinks,omitempty"`
+	BacklinksTruncated    *bool                    `json:"backlinks_truncated,omitempty"`
+	Body                  string                   `json:"body" validate:"required"`
+	CreatedAt             time.Time                `json:"created_at" validate:"required"`
+	EditedAt              *time.Time               `json:"edited_at,omitempty"`
+	Handle                *string                  `json:"handle,omitempty"`
+	ID                    int64                    `json:"id"`
+	IssueID               int64                    `json:"issue_id"`
+	IssueShortID          *string                  `json:"issue_short_id,omitempty"`
+	IssueUID              *string                  `json:"issue_uid,omitempty"`
+	LocalAttribution      *CommentLocalAttribution `json:"local_attribution,omitempty"`
+	ProjectID             *int64                   `json:"project_id,omitempty"`
+	ProjectName           *string                  `json:"project_name,omitempty"`
+	ProjectUID            *string                  `json:"project_uid,omitempty"`
+	Reply                 *CommentLink             `json:"reply,omitempty"`
+	ReplyKind             *string                  `json:"reply_kind,omitempty"`
+	ReplyLocalAttribution *CommentLocalAttribution `json:"reply_local_attribution,omitempty"`
+	ReplyToUID            *string                  `json:"reply_to_uid,omitempty"`
+	SourceActor           *string                  `json:"source_actor,omitempty"`
+	Teammate              *string                  `json:"teammate,omitempty"`
+	UID                   string                   `json:"uid" validate:"required"`
+	Verification          *UICommentVerification   `json:"verification,omitempty"`
+}
+
+func (u UIComment) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(u.Author, "required"); err != nil {
+		errors = errors.Append("Author", err)
+	}
+	for i, item := range u.Backlinks {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Backlinks[%d]", i), err)
+			}
+		}
+	}
+	if err := typesValidator.Var(u.Body, "required"); err != nil {
+		errors = errors.Append("Body", err)
+	}
+	if err := typesValidator.Var(u.CreatedAt, "required"); err != nil {
+		errors = errors.Append("CreatedAt", err)
+	}
+	if u.LocalAttribution != nil {
+		if v, ok := any(u.LocalAttribution).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("LocalAttribution", err)
+			}
+		}
+	}
+	if u.Reply != nil {
+		if v, ok := any(u.Reply).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Reply", err)
+			}
+		}
+	}
+	if u.ReplyLocalAttribution != nil {
+		if v, ok := any(u.ReplyLocalAttribution).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("ReplyLocalAttribution", err)
+			}
+		}
+	}
+	if err := typesValidator.Var(u.UID, "required"); err != nil {
+		errors = errors.Append("UID", err)
+	}
+	if u.Verification != nil {
+		if v, ok := any(u.Verification).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Verification", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type UIDescendants struct {
 	// Issues Every readable descendant of a collection issue that is not itself in collection, whatever its status. An issue the principal cannot read hides its own descendants too.
 	Issues []UIIssue `json:"issues" validate:"required"`
@@ -10087,12 +10181,15 @@ type UIHistoryEvent struct {
 	AttributedTeammate  *string   `json:"attributed_teammate,omitempty"`
 	ContentHash         string    `json:"content_hash" validate:"required"`
 	CreatedAt           time.Time `json:"created_at" validate:"required"`
+	Harness             *string   `json:"harness,omitempty"`
 	HlcCounter          int64     `json:"hlc_counter"`
 	HlcPhysicalMs       int64     `json:"hlc_physical_ms"`
 	ID                  int64     `json:"id"`
 	IssueID             *int64    `json:"issue_id,omitempty"`
 	IssueShortID        *string   `json:"issue_short_id,omitempty"`
 	IssueUID            *string   `json:"issue_uid,omitempty"`
+	MatchedBy           *string   `json:"matched_by,omitempty"`
+	Model               *string   `json:"model,omitempty"`
 	OriginInstanceUID   string    `json:"origin_instance_uid" validate:"required"`
 	Payload             string    `json:"payload" validate:"required"`
 	ProjectID           int64     `json:"project_id"`
@@ -10353,7 +10450,7 @@ func (u UIReferencesResponseBody) Validate() error {
 }
 
 type UISelectedAuthority struct {
-	Comments            []CommentOut     `json:"comments" validate:"required"`
+	Comments            []UIComment      `json:"comments" validate:"required"`
 	EffectiveCloseEvent *Event           `json:"effective_close_event,omitempty"`
 	History             []UIHistoryEvent `json:"history" validate:"required"`
 	Issue               *UIIssue         `json:"issue,omitempty"`

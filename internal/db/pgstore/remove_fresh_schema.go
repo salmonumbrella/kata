@@ -162,7 +162,7 @@ func validateFreshSchema(
 			COALESCE(MAX(value) FILTER (WHERE key='schema_version'), ''),
  COALESCE(MAX(value) FILTER (WHERE key='project_access_revision'), ''),
  COUNT(*) FILTER(WHERE key NOT IN ('instance_uid','schema_version','created_by_version','project_access_revision'))
-		FROM meta WHERE key<>$1`, db.MetaKeyInstanceCreatedAt).Scan(&metaRows, &instanceUID, &schemaVersion, &policyRevision, &unknownKeys); err != nil {
+		FROM meta WHERE key<>$1 AND key<>$2`, db.MetaKeyInstanceCreatedAt, db.LocalAttributionGenerationMetaKey).Scan(&metaRows, &instanceUID, &schemaVersion, &policyRevision, &unknownKeys); err != nil {
 		return fmt.Errorf("inspect fresh schema metadata: %w", mapSQLError(err, nil))
 	}
 	if metaRows != 4 || unknownKeys != 0 || policyRevision != "1" || instanceUID != expectedInstanceUID ||

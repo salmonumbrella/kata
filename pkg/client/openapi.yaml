@@ -727,6 +727,19 @@ components:
       required:
         - kind
       type: object
+    CommentLocalAttribution:
+      properties:
+        harness:
+          type: string
+        matched_by:
+          type: string
+        model:
+          type: string
+      required:
+        - model
+        - harness
+        - matched_by
+      type: object
     CommentOut:
       properties:
         accountable_actor:
@@ -3010,6 +3023,8 @@ components:
           type: integer
         event_uid:
           type: string
+        harness:
+          type: string
         hlc_counter:
           format: int64
           type: integer
@@ -3022,6 +3037,10 @@ components:
         issue_short_id:
           type: string
         issue_uid:
+          type: string
+        matched_by:
+          type: string
+        model:
           type: string
         origin_instance_uid:
           type: string
@@ -9180,6 +9199,80 @@ components:
         - updates
         - actor_policy
       type: object
+    UIComment:
+      properties:
+        accountable_actor:
+          type: string
+        attributed_teammate:
+          nullable: true
+          type: string
+        author:
+          type: string
+        authority_uid:
+          type: string
+        backlinks:
+          items:
+            $ref: "#/components/schemas/CommentLink"
+          type: array
+        backlinks_truncated:
+          type: boolean
+        body:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        edited_at:
+          format: date-time
+          type: string
+        handle:
+          type: string
+        id:
+          format: int64
+          type: integer
+        issue_id:
+          format: int64
+          type: integer
+        issue_short_id:
+          type: string
+        issue_uid:
+          type: string
+        local_attribution:
+          $ref: "#/components/schemas/CommentLocalAttribution"
+        project_id:
+          format: int64
+          type: integer
+        project_name:
+          type: string
+        project_uid:
+          type: string
+        reply:
+          $ref: "#/components/schemas/CommentLink"
+        reply_kind:
+          type: string
+        reply_local_attribution:
+          $ref: "#/components/schemas/CommentLocalAttribution"
+        reply_to_uid:
+          type: string
+        source_actor:
+          type: string
+        teammate:
+          type: string
+        uid:
+          type: string
+        verification:
+          enum:
+            - verified
+            - pending
+            - legacy
+          type: string
+      required:
+        - id
+        - uid
+        - issue_id
+        - author
+        - body
+        - created_at
+      type: object
     UIDescendants:
       properties:
         issues:
@@ -9287,6 +9380,8 @@ components:
         created_at:
           format: date-time
           type: string
+        harness:
+          type: string
         hlc_counter:
           format: int64
           type: integer
@@ -9302,6 +9397,10 @@ components:
         issue_short_id:
           type: string
         issue_uid:
+          type: string
+        matched_by:
+          type: string
+        model:
           type: string
         origin_instance_uid:
           type: string
@@ -9594,7 +9693,7 @@ components:
       properties:
         comments:
           items:
-            $ref: "#/components/schemas/CommentOut"
+            $ref: "#/components/schemas/UIComment"
           type: array
         effective_close_event:
           $ref: "#/components/schemas/Event"

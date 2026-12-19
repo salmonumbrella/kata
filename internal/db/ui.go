@@ -11,7 +11,7 @@ import (
 )
 
 // UIEventCursorSQL reads the latest visible event or retained reset cursor.
-const UIEventCursorSQL = `SELECT MAX(cursor) FROM (
+const UIEventCursorSQL = `SELECT MAX(cursor) AS cursor FROM (
  SELECT COALESCE(MAX(id),0) AS cursor FROM events
  UNION ALL SELECT COALESCE(MAX(purge_reset_after_event_id),0) FROM purge_log
  UNION ALL SELECT COALESCE(MAX(purge_reset_after_event_id),0) FROM project_purge_log
@@ -19,9 +19,19 @@ const UIEventCursorSQL = `SELECT MAX(cursor) FROM (
  UNION ALL SELECT COALESCE(MAX(CAST(value AS BIGINT)),0) FROM meta WHERE substr(key,1,length('project_stream_reset.'))='project_stream_reset.'
 ) AS cursors`
 
+// UIValidator identifies the event cursor and local attribution state from one snapshot.
+type UIValidator struct {
+	Cursor                int64
+	AttributionGeneration string
+}
+
+// UIValidatorSQL captures both validator components in a single statement.
+const UIValidatorSQL = `SELECT cursor, COALESCE((SELECT value FROM meta WHERE key = 'local.attribution_generation'), '') FROM (` + UIEventCursorSQL + `) AS ui_cursor`
+
 // UIStore is the narrow coherent-read contract used by the browser API.
 type UIStore interface {
 	UIEventCursor(context.Context) (int64, error)
+	UIEventValidator(context.Context) (UIValidator, error)
 	ReadUISnapshot(context.Context, UISnapshotQuery) (UISnapshotData, error)
 	ReadUIReferenceHydration(context.Context, UIReferencesQuery) (UIReferenceHydration, error)
 	ReadUIReferences(context.Context, UIReferencesQuery) (UIReferencesData, error)
@@ -67,7 +77,8 @@ type UISnapshotQuery struct {
 	IssueScope      *APITokenScope
 	// ReuseAuthorityCursor asks the store to omit catalog and collection rows
 	// only when its consistent read observes this exact durable cursor.
-	ReuseAuthorityCursor *int64
+	ReuseAuthorityCursor     *int64
+	ReuseAuthorityGeneration *string
 }
 
 // UIProject combines active project identity with its collection statistics.
@@ -170,10 +181,11 @@ type UIGraphUnresolvedRef struct {
 
 // UISnapshotData is captured wholly inside one backend read transaction.
 type UISnapshotData struct {
-	CommentGraph CommentGraphData `json:"-"`
-	Cursor       int64            `json:"cursor"`
-	Projects     []UIProject      `json:"projects"`
-	Issues       []UIIssue        `json:"issues"`
+	AttributionGeneration string           `json:"-"`
+	CommentGraph          CommentGraphData `json:"-"`
+	Cursor                int64            `json:"cursor"`
+	Projects              []UIProject      `json:"projects"`
+	Issues                []UIIssue        `json:"issues"`
 	// ClosedTotal counts matching closed issues when ClosedLimit is set.
 	ClosedTotal         *int                   `json:"closed_total,omitempty"`
 	CollectionLinks     []UILink               `json:"collection_links"`

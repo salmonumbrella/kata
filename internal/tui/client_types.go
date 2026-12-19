@@ -474,11 +474,15 @@ type ProjectSummaryWithStats struct {
 
 // CommentEntry is the per-comment projection rendered in the comments tab.
 type CommentEntry struct {
-	depth              int
-	leaves             []commentLeaf
-	AttributedTeammate *string `json:"attributed_teammate,omitempty"`
+	LocalAttribution      *db.CommentLocalAttribution `json:"local_attribution,omitempty"`
+	ReplyLocalAttribution *db.CommentLocalAttribution `json:"reply_local_attribution,omitempty"`
+	ProjectID             int64                       `json:"project_id,omitempty"`
+	depth                 int
+	leaves                []commentLeaf
+	AttributedTeammate    *string `json:"attributed_teammate,omitempty"`
 	db.AttributionView
 	UID                string            `json:"uid"`
+	IssueUID           string            `json:"issue_uid,omitempty"`
 	Handle             string            `json:"handle"`
 	EditedAt           *time.Time        `json:"edited_at,omitempty"`
 	Reply              *commentref.Link  `json:"reply,omitempty"`
@@ -496,6 +500,9 @@ type CommentEntry struct {
 // IssueUID is the canonical reference and survives short_id cutovers.
 type EventLogEntry struct {
 	AttributedTeammate  string         `json:"attributed_teammate,omitempty"`
+	Model               string         `json:"model,omitempty"`
+	Harness             string         `json:"harness,omitempty"`
+	MatchedBy           string         `json:"matched_by,omitempty"`
 	ID                  int64          `json:"event_id"`
 	UID                 string         `json:"event_uid,omitempty"`
 	Type                string         `json:"type"`

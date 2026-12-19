@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -11,6 +12,16 @@ func TestAgentsViewConfigDisabledDoesNotResolveSecret(t *testing.T) {
 	got, err := (AgentsViewConfig{TokenFile: "/missing/secret", BrowserURL: "invalid"}).Resolve(t.Context(), false)
 	require.NoError(t, err)
 	require.False(t, got.Enabled())
+}
+
+func TestAgentsViewCallIDEnvFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	content := "[agentsview.call_id_env]\npi = \"EXPLICIT_CALL\"\n[close.transcript.call_id_env]\ncodex = \"IGNORED_OLD_SETTING\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(content), 0600))
+	cfg, err := ReadInvocationConfig()
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"pi": "EXPLICIT_CALL"}, cfg.CallIDEnv)
 }
 
 func TestAgentsViewCredentialSelectorsAreNotDisclosed(t *testing.T) {
@@ -87,4 +98,22 @@ func TestAgentsViewFormerURLValidation(t *testing.T) {
 	require.EqualError(t, err, "[agentsview] former_urls requires browser_url or url")
 	_, err = (AgentsViewConfig{BrowserURL: "https://new.example", FormerURLs: []string{"not a URL"}}).Resolve(t.Context(), false)
 	require.EqualError(t, err, "[agentsview] invalid former URL")
+}
+
+func TestVerifyModelsDefaultAndOverride(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value *bool
+		want  bool
+	}{
+		{name: "default", want: true},
+		{name: "disabled", value: new(false), want: false},
+		{name: "enabled", value: new(true), want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := (AgentsViewConfig{URL: "https://agentsview.example", VerifyModels: tc.value}).Resolve(t.Context(), false)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg.VerifyModels)
+		})
+	}
 }

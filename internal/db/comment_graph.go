@@ -260,6 +260,10 @@ func ReadCommentGraphTx(
 	if err := HydrateCommentDisplays(ctx, tx.QueryContext, pointers, bind, commentUIDExpr); err != nil {
 		return data, err
 	}
+	if err := HydrateCommentLocalAttributionTx(ctx, tx, pointers, bind, commentUIDExpr); err != nil {
+		return data, err
+	}
+
 	return data, nil
 }
 

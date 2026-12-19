@@ -335,6 +335,9 @@ func purgeCascade(
 	reason *string,
 	originInstanceUID string,
 ) (int64, error) {
+	if err := rotateAttributionGeneration(ctx, c); err != nil {
+		return 0, fmt.Errorf("rotate attribution generation: %w", err)
+	}
 	// Step 2: capture the events.id range about to be cascade-deleted so the
 	// audit row records what the SSE reset cursor is reserving past. The
 	// where clause matches per-link events (issue.linked / unlinked) via

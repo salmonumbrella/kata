@@ -27,8 +27,10 @@ type SessionUsage struct {
 
 // Client reads usage from a credential-pinned AgentsView endpoint.
 type Client struct {
-	base string
-	http *http.Client
+	base         string
+	http         *http.Client
+	cfg          config.ResolvedAgentsView
+	trustPrivate bool
 }
 
 // NewClient pins its credential to the validated origin and refuses redirects.
@@ -37,7 +39,7 @@ func NewClient(cfg config.ResolvedAgentsView, trustPrivate bool) (*Client, error
 	if err := (config.BearerPolicy{TrustPrivateNetwork: trustPrivate}).ConfigureClient(h, cfg.URL, cfg.Token); err != nil {
 		return nil, err
 	}
-	return &Client{base: strings.TrimRight(cfg.URL, "/"), http: h}, nil
+	return &Client{base: strings.TrimRight(cfg.URL, "/"), http: h, cfg: cfg, trustPrivate: trustPrivate}, nil
 }
 
 func (c *Client) lookup(ctx context.Context, id string, expectedAgent *string) (SessionUsage, int) {
@@ -141,7 +143,7 @@ func (c *Client) versionState(ctx context.Context) string {
 	var v struct {
 		APIVersion *int `json:"api_version"`
 	}
-	if json.Unmarshal(body, &v) != nil || v.APIVersion == nil || (*v.APIVersion != 15 && *v.APIVersion != 29) {
+	if json.Unmarshal(body, &v) != nil || v.APIVersion == nil || (*v.APIVersion != 15 && *v.APIVersion != 29 && *v.APIVersion != 81) {
 		return "unsupported_version"
 	}
 	return ""

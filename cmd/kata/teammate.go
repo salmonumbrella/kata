@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 
+	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/hooks"
 	"go.kenn.io/kata/internal/teammate"
 	"go.kenn.io/kata/internal/teammate/selection"
@@ -77,6 +80,23 @@ func resolveTeammate(cmd *cobra.Command) (string, error) {
 		contribution = inferredHarness()
 	}
 	ctx = selection.WithRequest(ctx, contribution)
+	if err == nil && inferenceAllowed(cmd) && (override == nil || *override != "") && (override != nil || !present || fallback != "") {
+		cfg, configErr := config.ReadInvocationConfig()
+		if configErr == nil {
+			quiet := &cobra.Command{}
+			quiet.SetErr(io.Discard)
+			if ref := closeTranscript(quiet, cfg); ref != nil {
+				now := time.Now().UTC()
+				invocation := transcript.Invocation{Agent: ref.Agent, SessionID: ref.SessionID, WrittenAt: now.Format("2006-01-02T15:04:05.000000000Z07:00")}
+				if env := cfg.CallIDEnv[ref.Agent]; env != "" {
+					invocation.CallID = os.Getenv(env)
+				}
+				if _, formatErr := transcript.FormatInvocation(invocation, now); formatErr == nil {
+					ctx = transcript.WithInvocation(ctx, &invocation)
+				}
+			}
+		}
+	}
 	cmd.SetContext(ctx)
 	return value, err
 }

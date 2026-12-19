@@ -31,6 +31,7 @@ type CloseTranscriptConfig struct {
 	Mode          CloseTranscriptMode
 	AgentsViewURL string
 	SessionIDEnv  map[string]string
+	CallIDEnv     map[string]string
 	Project       map[string]CloseTranscriptTarget
 	override      *CloseTranscriptMode
 }
@@ -131,6 +132,11 @@ func ReadCloseTranscriptConfig() (CloseTranscriptConfig, error) {
 	return cfg, nil
 }
 
+// ReadInvocationConfig reads session mappings independently of close attachment enablement.
+func ReadInvocationConfig() (CloseTranscriptConfig, error) {
+	return readCloseTranscriptFile()
+}
+
 func readCloseTranscriptFile() (CloseTranscriptConfig, error) {
 	path, err := DaemonConfigPath()
 	if err != nil {
@@ -144,7 +150,8 @@ func readCloseTranscriptFile() (CloseTranscriptConfig, error) {
 		return CloseTranscriptConfig{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	var file struct {
-		Close struct {
+		AgentsView AgentsViewConfig `toml:"agentsview"`
+		Close      struct {
 			Transcript closeTranscriptFile `toml:"transcript"`
 		} `toml:"close"`
 	}
@@ -152,7 +159,7 @@ func readCloseTranscriptFile() (CloseTranscriptConfig, error) {
 		return CloseTranscriptConfig{}, fmt.Errorf("parse %s: %w", path, err)
 	}
 	raw := file.Close.Transcript
-	cfg := CloseTranscriptConfig{AgentsViewURL: raw.AgentsViewURL, SessionIDEnv: raw.SessionIDEnv}
+	cfg := CloseTranscriptConfig{AgentsViewURL: raw.AgentsViewURL, SessionIDEnv: raw.SessionIDEnv, CallIDEnv: file.AgentsView.CallIDEnv}
 	if mode, err := fileCloseTranscriptMode(path, "close.transcript.enabled", raw.Enabled); err != nil {
 		return CloseTranscriptConfig{}, err
 	} else if mode != nil {
@@ -194,6 +201,11 @@ func fileCloseTranscriptMode(path, key string, value any) (*CloseTranscriptMode,
 // checkSessionIDEnv rejects agent names the API would refuse. Only the client
 // checks them, so a typo here never stops the daemon.
 func checkSessionIDEnv(path string, cfg CloseTranscriptConfig) (CloseTranscriptConfig, error) {
+	for agent := range cfg.CallIDEnv {
+		if !transcript.ValidAgent(agent) {
+			return CloseTranscriptConfig{}, fmt.Errorf("%s: invalid agentsview.call_id_env key %q", path, agent)
+		}
+	}
 	for agent := range cfg.SessionIDEnv {
 		if !transcript.ValidAgent(agent) {
 			return CloseTranscriptConfig{}, fmt.Errorf("%s: close.transcript.session_id_env key %q must be a lowercase alphanumeric or hyphen token starting with a letter or digit, at most 32 characters", path, agent)

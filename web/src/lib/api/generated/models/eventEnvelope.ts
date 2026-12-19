@@ -10,11 +10,14 @@ export interface EventEnvelope {
   created_at: string
   event_id: number
   event_uid: string
+  harness?: string
   hlc_counter: number
   hlc_physical_ms: number
   issue_id?: number
   issue_short_id?: string
   issue_uid?: string
+  matched_by?: string
+  model?: string
   origin_instance_uid: string
   origin_spoke_name?: string
   payload?: unknown

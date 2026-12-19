@@ -41,6 +41,11 @@ func (s *countingUIStore) UIEventCursor(context.Context) (int64, error) {
 	return s.cursor, nil
 }
 
+func (s *countingUIStore) UIEventValidator(ctx context.Context) (db.UIValidator, error) {
+	cursor, err := s.UIEventCursor(ctx)
+	return db.UIValidator{Cursor: cursor, AttributionGeneration: s.snapshot.AttributionGeneration}, err
+}
+
 func (s *countingUIStore) ReadUISnapshot(_ context.Context, query db.UISnapshotQuery) (db.UISnapshotData, error) {
 	s.snapshotReads++
 	s.lastSnapshot = query
@@ -49,7 +54,7 @@ func (s *countingUIStore) ReadUISnapshot(_ context.Context, query db.UISnapshotQ
 		data = projectSnapshot
 	}
 	data.Cursor = s.snapshotCursor
-	if query.ReuseAuthorityCursor != nil && *query.ReuseAuthorityCursor == data.Cursor {
+	if query.ReuseAuthorityCursor != nil && *query.ReuseAuthorityCursor == data.Cursor && query.ReuseAuthorityGeneration != nil && *query.ReuseAuthorityGeneration == data.AttributionGeneration {
 		data.Projects = nil
 		data.Issues = nil
 		data.CollectionLinks = nil

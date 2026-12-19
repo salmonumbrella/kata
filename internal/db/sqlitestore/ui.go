@@ -22,6 +22,19 @@ func (d *Store) UIEventCursor(ctx context.Context) (int64, error) {
 	return maxUIEventID(ctx, d)
 }
 
+// UIEventValidator captures the cursor and attribution generation atomically.
+func (d *Store) UIEventValidator(ctx context.Context) (db.UIValidator, error) {
+	return readUIValidator(ctx, d)
+}
+
+func readUIValidator(ctx context.Context, queryer uiQueryer) (db.UIValidator, error) {
+	var validator db.UIValidator
+	if err := queryer.QueryRowContext(ctx, db.UIValidatorSQL).Scan(&validator.Cursor, &validator.AttributionGeneration); err != nil {
+		return db.UIValidator{}, fmt.Errorf("read UI validator: %w", err)
+	}
+	return validator, nil
+}
+
 // ReadUISnapshot captures browser projection rows and their cursor in one
 // read-only transaction. Projection shaping starts only after every row has
 // been collected from that transaction.
@@ -31,17 +44,22 @@ func (d *Store) ReadUISnapshot(ctx context.Context, query db.UISnapshotQuery) (d
 		return db.UISnapshotData{}, fmt.Errorf("begin UI snapshot read: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	ctx, err = commentAttributionAuthority(ctx, tx, query.IssueScope, query.AllowedIssueIDs)
+	if err != nil {
+		return db.UISnapshotData{}, err
+	}
 	query.AllowedIssueIDs, err = readIssueScopeIDs(ctx, tx, query.IssueScope, query.AllowedIssueIDs)
 	if err != nil {
 		return db.UISnapshotData{}, err
 	}
 
-	cursor, err := maxUIEventID(ctx, tx)
+	validator, err := readUIValidator(ctx, tx)
 	if err != nil {
 		return db.UISnapshotData{}, err
 	}
+	cursor := validator.Cursor
 
-	reuseAuthority := query.ReuseAuthorityCursor != nil && *query.ReuseAuthorityCursor == cursor
+	reuseAuthority := query.ReuseAuthorityCursor != nil && *query.ReuseAuthorityCursor == cursor && query.ReuseAuthorityGeneration != nil && *query.ReuseAuthorityGeneration == validator.AttributionGeneration
 	projects := []db.UIProject{}
 	var projectNames map[int64]string
 	if reuseAuthority {
@@ -58,11 +76,12 @@ func (d *Store) ReadUISnapshot(ctx context.Context, query db.UISnapshotQuery) (d
 		}
 	}
 	data := db.UISnapshotData{
-		Cursor:          cursor,
-		Projects:        []db.UIProject{},
-		Issues:          []db.UIIssue{},
-		CollectionLinks: []db.UILink{},
-		Comments:        []db.Comment{}, SelectedLabels: []db.IssueLabel{},
+		AttributionGeneration: validator.AttributionGeneration,
+		Cursor:                cursor,
+		Projects:              []db.UIProject{},
+		Issues:                []db.UIIssue{},
+		CollectionLinks:       []db.UILink{},
+		Comments:              []db.Comment{}, SelectedLabels: []db.IssueLabel{},
 		SelectedLinks: []db.UILink{}, Recurrences: []db.Recurrence{},
 		History: []db.Event{}, GraphIssues: []db.UIIssue{}, GraphLinks: []db.UILink{},
 		GraphEdges: []db.UIGraphEdge{}, GraphUnresolvedRefs: []db.UIGraphUnresolvedRef{},
@@ -1165,21 +1184,21 @@ func readUIRecurrences(ctx context.Context, tx *sql.Tx, projectUID string) ([]db
 func readUIHistory(ctx context.Context, tx *sql.Tx, issueUID string) ([]db.Event, error) {
 	args := []any{issueUID, issueUID}
 	// #nosec G202 -- Authorization predicates use fixed SQL identifiers and generated placeholders; all identities remain bound values.
-	statement := `SELECT e.id, e.uid, e.origin_instance_uid, e.project_id, p.uid, e.project_name,
+	statement := localEventSelect(`SELECT e.id, e.uid, e.origin_instance_uid, e.project_id, p.uid, e.project_name,
 		e.issue_id, e.issue_uid, i.short_id, e.related_issue_id, e.related_issue_uid, ri.short_id,
 		e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.content_hash, e.created_at
 		FROM events e
 		JOIN projects p ON p.id = e.project_id
 		LEFT JOIN issues i ON i.id = e.issue_id OR (e.issue_id IS NULL AND e.issue_uid IS NOT NULL AND i.uid = e.issue_uid)
 		LEFT JOIN issues ri ON ri.id = e.related_issue_id OR (e.related_issue_id IS NULL AND e.related_issue_uid IS NOT NULL AND ri.uid = e.related_issue_uid)
-		WHERE (e.issue_uid = ? OR e.related_issue_uid = ?) AND ` + authorizedEventPredicate(ctx, &args) + ` ORDER BY e.id DESC LIMIT 500`
+		WHERE (e.issue_uid = ? OR e.related_issue_uid = ?) AND ` + authorizedEventPredicate(ctx, &args) + ` ORDER BY e.id DESC LIMIT 500`)
 	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read UI history: %w", err)
 	}
 	history := []db.Event{}
 	for rows.Next() {
-		event, err := scanEvent(rows)
+		event, err := scanLocalEvent(rows)
 		if err != nil {
 			return nil, err
 		}

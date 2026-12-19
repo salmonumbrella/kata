@@ -243,7 +243,14 @@ func eventChunkLines(e EventLogEntry, width int, isCursor bool, current map[stri
 	// Type is daemon-authored; Actor and description interpolate
 	// agent-authored payload fields — sanitize both.
 	actor := authorname.Display(e.Actor)
-	if contribution := db.LegacyDisplayContribution(e.AttributedTeammate); contribution != "" {
+	contribution := db.LegacyDisplayContribution(e.AttributedTeammate)
+	if e.Model != "" && e.Harness != "" {
+		label := e.Model + " (" + e.Harness + ")"
+		if contribution != "" && contribution != e.Harness {
+			label = contribution + " · " + label
+		}
+		actor += " / " + label
+	} else if contribution != "" {
 		actor += " / " + contribution
 	}
 	head := fmt.Sprintf("[%s] %s %s — %s",

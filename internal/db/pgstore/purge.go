@@ -90,6 +90,10 @@ func (s *Store) PurgeIssue(ctx context.Context, issueID int64, actor string, rea
 WHERE related_issue_id = $1 AND type = 'issue.commented'`, issue.ID); err != nil {
 			return mapSQLError(err, nil)
 		}
+		// Verification locks an event before rotating the generation too.
+		if err := rotateAttributionGeneration(ctx, tx); err != nil {
+			return err
+		}
 		// Signed receipts stay: their per-project sequence is a relay cursor, and
 		// removing one would let the next receipt reuse a delivered sequence.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_entity_provenance

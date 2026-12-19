@@ -564,3 +564,19 @@ func (d *Store) ExportProjectAccess(ctx context.Context) iter.Seq2[db.ImportReco
 		}
 	}
 }
+
+// ProjectAccessReadTransactionCheck checks visibility without acquiring a mutation lock.
+func (d *Store) ProjectAccessReadTransactionCheck(ctx context.Context, tx db.Transaction, actor, projectUID string) error {
+	if actor != "" && db.ValidateTokenActor(actor) != nil {
+		return db.ErrNotFound
+	}
+	var allowed int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM projects p LEFT JOIN project_access_policies a ON a.project_uid=p.uid WHERE p.uid=? AND p.uid<>? AND (COALESCE(a.visibility,'all')='all' OR EXISTS(SELECT 1 FROM project_access_teams pat JOIN team_memberships tm ON tm.team_uid=pat.team_uid WHERE pat.project_uid=p.uid AND tm.actor=? AND tm.actor<>''))`, projectUID, db.SystemProjectUID, strings.TrimSpace(actor)).Scan(&allowed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("project access read: %w", err)
+	}
+	return nil
+}

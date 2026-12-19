@@ -1026,6 +1026,24 @@ func (u UICapabilitiesUpdates) Validate() error {
 	}
 }
 
+type UICommentVerification string
+
+const (
+	UICommentVerificationLegacy   UICommentVerification = "legacy"
+	UICommentVerificationPending  UICommentVerification = "pending"
+	UICommentVerificationVerified UICommentVerification = "verified"
+)
+
+// Validate checks if the UICommentVerification value is valid
+func (u UICommentVerification) Validate() error {
+	switch u {
+	case UICommentVerificationLegacy, UICommentVerificationPending, UICommentVerificationVerified:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid UICommentVerification value, got: %v", u))
+	}
+}
+
 type UIIssueVerification string
 
 const (

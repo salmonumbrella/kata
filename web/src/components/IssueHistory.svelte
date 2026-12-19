@@ -96,6 +96,10 @@
             >{event.actor === selfActor ? 'You' : event.actor}{event.attributed_teammate
               ? ` / ${event.attributed_teammate}`
               : ''}
+            {#if typeof event.harness === 'string' && event.harness.trim() && typeof event.model === 'string' && event.model.trim() && typeof event.matched_by === 'string' && event.matched_by.trim()}<span
+                title={event.matched_by ? `Matched by ${event.matched_by}` : undefined}
+                >{event.attributed_teammate ? ' · ' : ' / '}{event.model} ({event.harness})</span
+              >{/if}
             {descriptor.label}</span
           >
           {#if time}

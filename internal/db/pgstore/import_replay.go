@@ -30,6 +30,9 @@ func (s *Store) ImportReplay(ctx context.Context, records []db.ImportRecord, opt
 		if err := s.importReplayTx(ctx, tx, db.OrderImportRecords(records), opts); err != nil {
 			return err
 		}
+		if err := rotateAttributionGeneration(ctx, tx); err != nil {
+			return err
+		}
 		if err := tx.QueryRowContext(ctx,
 			`SELECT value FROM meta WHERE key='instance_uid'`).Scan(&finalInstanceUID); err != nil {
 			return fmt.Errorf("read restored instance_uid: %w", mapSQLError(err, nil))

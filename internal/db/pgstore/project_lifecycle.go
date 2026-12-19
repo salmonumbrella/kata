@@ -445,6 +445,9 @@ func (s *Store) hardDeleteProject(ctx context.Context, projectID int64) (int64, 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE project_id = $1`, project.ID); err != nil {
 			return mapSQLError(err, nil)
 		}
+		if err := rotateAttributionGeneration(ctx, tx); err != nil {
+			return err
+		}
 		if err := deleteProjectRelayMetadataTx(ctx, tx, project.UID); err != nil {
 			return err
 		}
@@ -515,6 +518,10 @@ func deleteProjectScopedTx(ctx context.Context, tx *sql.Tx, project db.Project) 
 		if _, err := tx.ExecContext(ctx, statement, projectID); err != nil {
 			return mapSQLError(err, nil)
 		}
+	}
+	// Acquire all affected event locks before the generation lock, as verification does.
+	if err := rotateAttributionGeneration(ctx, tx); err != nil {
+		return err
 	}
 	statements := []string{
 		`DELETE FROM comments WHERE issue_id IN (SELECT id FROM issues WHERE project_id = $1)`,

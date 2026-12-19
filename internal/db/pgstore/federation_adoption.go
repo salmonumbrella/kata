@@ -157,6 +157,10 @@ func (s *Store) AdoptProjectIntoFederation(
 			return fmt.Errorf("delete pre-adoption local events: %w", mapSQLError(err, nil))
 		}
 
+		if err := rotateAttributionGeneration(ctx, tx); err != nil {
+			return err
+		}
+
 		pullCursor := max(params.ReplayHorizonEventID-1, 0)
 		allowInsecure := 0
 		if params.AllowInsecure {

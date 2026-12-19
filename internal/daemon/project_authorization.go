@@ -278,7 +278,8 @@ func withProjectAuthorization(store db.Storage, hosted, trustedCaller bool, tran
 		}
 		owner := projectOwnerAuthority(r.Context())
 		if owner && fixedUIDs == nil && !transportRoutes.matches(r) {
-			next.ServeHTTP(w, r)
+			ctx := db.WithProjectAccessReadTransactionCheck(r.Context(), func(context.Context, db.Transaction, string) error { return nil })
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 		if store == nil || (!strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/openapi.")) {
@@ -358,6 +359,25 @@ func withProjectAuthorization(store db.Storage, hosted, trustedCaller bool, tran
 				return nil
 			}
 			err := store.ProjectAccessTransactionFence(decision.Actor, []string{projectUID})(checkCtx, tx)
+			if errors.Is(err, db.ErrNotFound) {
+				return projectAccessDenied()
+			}
+			return err
+		})
+		ctx = db.WithProjectAccessReadTransactionCheck(ctx, func(checkCtx context.Context, tx db.Transaction, projectUID string) error {
+			if decision.fixedUIDs != nil && !slices.Contains(decision.fixedUIDs, projectUID) {
+				return projectAccessDenied()
+			}
+			if decision.owner {
+				return nil
+			}
+			checker, ok := store.(interface {
+				ProjectAccessReadTransactionCheck(context.Context, db.Transaction, string, string) error
+			})
+			if !ok {
+				return projectAccessDenied()
+			}
+			err := checker.ProjectAccessReadTransactionCheck(checkCtx, tx, decision.Actor, projectUID)
 			if errors.Is(err, db.ErrNotFound) {
 				return projectAccessDenied()
 			}

@@ -216,6 +216,9 @@ func (d *Store) importReplay(ctx context.Context, recs []db.ImportRecord, opts d
 	if err := validateBeforeCommit(ctx, tx); err != nil {
 		return err
 	}
+	if err := rotateAttributionGeneration(ctx, tx); err != nil {
+		return fmt.Errorf("rotate attribution generation: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit import: %w", err)
 	}
@@ -445,7 +448,7 @@ func validateFreshReplayTarget(
 		       COALESCE(MAX(CASE WHEN key='schema_version' THEN value END), ''),
  COALESCE(MAX(CASE WHEN key='project_access_revision' THEN value END), ''),
  COALESCE(SUM(CASE WHEN key NOT IN ('instance_uid','schema_version','created_by_version','project_access_revision') THEN 1 ELSE 0 END),0)
-		FROM meta WHERE key<>?`, db.MetaKeyInstanceCreatedAt).Scan(&metaRows, &instanceUID, &schemaVersion, &policyRevision, &unknownKeys); err != nil {
+		FROM meta WHERE key<>? AND key<>?`, db.MetaKeyInstanceCreatedAt, db.LocalAttributionGenerationMetaKey).Scan(&metaRows, &instanceUID, &schemaVersion, &policyRevision, &unknownKeys); err != nil {
 		return fmt.Errorf("inspect fresh import metadata: %w", err)
 	}
 	if metaRows != 4 || unknownKeys != 0 || policyRevision != "1" || instanceUID != expectedInstanceUID ||
@@ -602,6 +605,9 @@ func importRecord(ctx context.Context, tx *sql.Tx, r db.ImportRecord, opts db.Im
 }
 
 func importMeta(ctx context.Context, tx *sql.Tx, m *db.MetaKV, opts db.ImportOptions) error {
+	if m.Key == db.LocalAttributionGenerationMetaKey {
+		return fmt.Errorf("reserved local attribution generation metadata")
+	}
 	if strings.HasPrefix(m.Key, db.IssuePublicationMetaPrefix) {
 		return nil
 	}

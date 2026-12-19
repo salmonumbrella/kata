@@ -439,6 +439,7 @@ type IssueContent struct {
 
 // Comment mirrors a row in comments.
 type Comment struct {
+	LocalAttribution *CommentLocalAttribution `json:"-"`
 	// AttributedTeammate is the display-only creation contributor.
 	AttributedTeammate *string `json:"attributed_teammate,omitzero"`
 	AttributionView
@@ -460,6 +461,9 @@ type Comment struct {
 // merge, federation merge) — UIDs remain canonical, short_ids are display
 // snapshots resolved on every read.
 type Event struct {
+	Model               string    `json:"-"`
+	Harness             string    `json:"-"`
+	MatchedBy           string    `json:"-"`
 	ReadyParentID       int64     `json:"-"` // Close-time advisory, never persisted or replicated.
 	OriginSpokeName     string    `json:"-"` // Hub-local response label; never persisted or replicated.
 	ID                  int64     `json:"id"`
