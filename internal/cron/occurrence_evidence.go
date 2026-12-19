@@ -16,13 +16,32 @@ type OccurrenceWindow struct {
 	AsOf  time.Time `json:"as_of"`
 }
 
-// Validate rules out future evidence, unbounded enumeration and empty ranges.
-func (w OccurrenceWindow) Validate() error {
-	if w.Since.IsZero() || w.Until.IsZero() || w.AsOf.IsZero() || !w.Since.Before(w.Until) ||
-		w.Until.After(w.AsOf) || w.Until.Sub(w.Since) > 24*time.Hour {
-		return invalid("require since < until <= as_of and a window of at most 24 hours")
+// ParseOccurrenceWindow checks the client-supplied bounds without relying on
+// the client's clock. The serving daemon fills in AsOf before the store read.
+func ParseOccurrenceWindow(since, until string) (OccurrenceWindow, error) {
+	start, okStart := occurrenceInstant(&since)
+	end, okEnd := occurrenceInstant(&until)
+	if !okStart || !okEnd {
+		return OccurrenceWindow{}, invalid("since and until must both be RFC 3339 instants")
+	}
+	w := OccurrenceWindow{Since: start, Until: end}
+	return w, w.validateBounds()
+}
+
+func (w OccurrenceWindow) validateBounds() error {
+	if w.Since.IsZero() || w.Until.IsZero() || w.Since.UTC().Year() < 1 || w.Until.UTC().Year() > 9999 ||
+		!w.Since.Before(w.Until) || w.Until.Sub(w.Since) > 24*time.Hour {
+		return invalid("since must precede until by at most 24 hours")
 	}
 	return nil
+}
+
+// Validate rules out future evidence, unbounded enumeration and empty ranges.
+func (w OccurrenceWindow) Validate() error {
+	if w.AsOf.IsZero() || w.Until.After(w.AsOf) {
+		return invalid("until cannot be later than the server clock")
+	}
+	return w.validateBounds()
 }
 
 // OccurrenceInput describes a single job in a consistent store snapshot.

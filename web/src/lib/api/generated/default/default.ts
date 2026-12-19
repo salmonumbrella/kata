@@ -149,6 +149,8 @@ import type {
   GetCronAccessPathParameters,
   GetCronCapabilitiesPathParameters,
   GetCronJobInputsPathParameters,
+  GetCronJobOccurrencesParams,
+  GetCronJobOccurrencesPathParameters,
   GetCronRunStatsParams,
   GetCronRunStatsPathParameters,
   GetCronRunUsagePathParameters,
@@ -247,6 +249,7 @@ import type {
   ObserveCronRunBody,
   ObserveCronRunPathParameters,
   ObserveCronRunResponseBody,
+  OccurrenceReport,
   OfferRelayDeliveriesParams,
   OfferRelayDeliveriesPathParameters,
   PatchIssueMetadataPathParameters,
@@ -3464,6 +3467,63 @@ export const getCronJobInputs = async (
     ...options,
     method: 'GET',
   })
+}
+
+export type getCronJobOccurrencesResponse200 = {
+  data: OccurrenceReport
+  status: 200
+}
+
+export type getCronJobOccurrencesResponseDefault = {
+  data: ErrorEnvelope
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getCronJobOccurrencesResponseSuccess = getCronJobOccurrencesResponse200 & {
+  headers: Headers
+}
+export type getCronJobOccurrencesResponseError = getCronJobOccurrencesResponseDefault & {
+  headers: Headers
+}
+
+export type getCronJobOccurrencesResponse =
+  | getCronJobOccurrencesResponseSuccess
+  | getCronJobOccurrencesResponseError
+
+export const getGetCronJobOccurrencesUrl = (
+  { projectId, cronUid }: GetCronJobOccurrencesPathParameters,
+  params: GetCronJobOccurrencesParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(projectId))}/cron/jobs/${encodeURIComponent(String(cronUid))}/occurrences?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(projectId))}/cron/jobs/${encodeURIComponent(String(cronUid))}/occurrences`
+}
+
+/**
+ * @summary Compare an adapter job's scheduled times with retained reports
+ */
+export const getCronJobOccurrences = async (
+  { projectId, cronUid }: GetCronJobOccurrencesPathParameters,
+  params: GetCronJobOccurrencesParams,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<getCronJobOccurrencesResponse> => {
+  return orvalFetch<getCronJobOccurrencesResponse>(
+    getGetCronJobOccurrencesUrl({ projectId, cronUid }, params),
+    {
+      ...options,
+      method: 'GET',
+    },
+  )
 }
 
 export type pauseCronJobResponse200 = {

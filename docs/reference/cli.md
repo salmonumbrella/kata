@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-19
 ---
 
 # CLI reference
@@ -3280,6 +3280,7 @@ kata cron job list [--all] [--include-deleted] [--status <status>[,<status>...]]
 kata cron job show <job-uid> [--why] --json
 kata cron job inputs <job-uid> --json
 kata cron job next <job-uid> --count 5 --json
+kata cron job occurrences <job-uid> --since <time> --until <time> [--agent]
 kata cron job edit <job-uid>
 kata cron workflow edit <workflow-uid>
 kata cron job history <job-uid> [--diff] [--limit 20] [--before-event-uid <event-uid>] --json
@@ -3335,6 +3336,14 @@ refuses older daemons with an upgrade message. See
 [run summaries](cron.md#structured-run-summaries) for the reason grammar.
 See [Run statistics](cron.md#run-statistics) for window and truncation rules.
 The planning-date read returns native resolved dates without changing readiness.
+
+`kata cron job occurrences` compares an adapter job’s scheduled times with
+retained reports on daemon API `0.147.0` or later. Both RFC 3339 bounds are
+required. The window includes `--since`, excludes `--until`, spans at most
+24 hours and ends no later than the daemon’s clock. JSON shows all matching
+attempts. Use `--agent` for one row per slot with up to three attempts.
+“No report recorded” describes missing evidence after grace. It cannot
+tell you whether the process ran. See [Scheduled run evidence](cron.md#scheduled-run-evidence).
 
 `run reap` acts on one stale running run. By default it previews the decision
 and writes nothing. `--apply` records an `unknown` outcome, and `--force`

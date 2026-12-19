@@ -722,6 +722,43 @@ func (o ObserveCronRunBodyStatus) Validate() error {
 	}
 }
 
+type OccurrenceReportCoverage string
+
+const (
+	Complete    OccurrenceReportCoverage = "complete"
+	Incomplete  OccurrenceReportCoverage = "incomplete"
+	Unsupported OccurrenceReportCoverage = "unsupported"
+)
+
+// Validate checks if the OccurrenceReportCoverage value is valid
+func (o OccurrenceReportCoverage) Validate() error {
+	switch o {
+	case Complete, Incomplete, Unsupported:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid OccurrenceReportCoverage value, got: %v", o))
+	}
+}
+
+type OccurrenceSlotState string
+
+const (
+	OccurrenceSlotStateUnknown OccurrenceSlotState = "unknown"
+	Reported                   OccurrenceSlotState = "reported"
+	Unreported                 OccurrenceSlotState = "unreported"
+	WithinGrace                OccurrenceSlotState = "within_grace"
+)
+
+// Validate checks if the OccurrenceSlotState value is valid
+func (o OccurrenceSlotState) Validate() error {
+	switch o {
+	case OccurrenceSlotStateUnknown, Reported, Unreported, WithinGrace:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid OccurrenceSlotState value, got: %v", o))
+	}
+}
+
 type ReachableGraphEdgeKind string
 
 const (
