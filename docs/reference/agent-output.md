@@ -64,17 +64,21 @@ structure:
 
 ### Version
 
-The current agent format version is `1`, and a breaking change bumps this
+The current agent format version is `2`, and a breaking change bumps this
 integer. To check the version without parsing JSON, run:
 
 ```text
 $ kata version --agent
-OK version version=0.0.0 agent_format=1
+OK version version=0.0.0 agent_format=2
 ```
 
 `kata version --json` reports the same value in `agent_format`. For the
 complete JSON schema, see the [CLI reference](cli.md#daemon-and-diagnostics).
 Ordinary command output leaves out the version to keep transcripts small.
+
+In version 2, `kata search --agent` omits `web_url` for local issues by
+default. If your tool relies on version 1's local links, pass `--web-urls`
+on version 2. Hub-only hits still include available links.
 
 ## Errors
 
@@ -232,9 +236,8 @@ Search rows append owner, priority, revision, and a body excerpt when present.
 Each excerpt is at most 160 characters and centers the first query match when
 possible, folding case and diacritics the same way lexical search does.
 `kata show <ref> --agent` remains the complete record and prints `Revision:`
-after `Priority:`, while list rows append revision after title. Existing fields
-keep their names, positions, and meanings, so `agent_format` stays `1`. A
-daemon without `[search.embeddings]` reports `mode=lexical`, omits
+after `Priority:`, while list rows append revision after title. A daemon
+without `[search.embeddings]` reports `mode=lexical`, omits
 `degraded=`, and includes the same added issue context.
 
 #### Teams, project access, bridges and root keys

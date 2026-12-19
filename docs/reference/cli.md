@@ -2544,7 +2544,7 @@ needing a workspace or a running daemon. It prints a single JSON object:
   "go": "go1.27.0",
   "os": "linux",
   "arch": "amd64",
-  "agent_format": 1
+  "agent_format": 2
 }
 ```
 

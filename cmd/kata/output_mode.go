@@ -21,7 +21,7 @@ const (
 	outputAgent    outputMode = "agent"
 	outputContract outputMode = "contract"
 
-	agentFormatVersion = 1
+	agentFormatVersion = 2
 )
 
 type agentIssueMutation struct {

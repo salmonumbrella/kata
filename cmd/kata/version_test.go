@@ -85,7 +85,7 @@ func TestVersion_AgentIncludesFormatVersion(t *testing.T) {
 	resetFlags(t)
 	stubDistribution(t, "homebrew")
 	out := string(executeRoot(t, newRootCmd(), "--agent", "version"))
-	assert.Equal(t, "OK version version="+agentValue(version.Version)+" agent_format=1\n", out)
+	assert.Equal(t, "OK version version="+agentValue(version.Version)+" agent_format=2\n", out)
 }
 
 func TestVersion_JSONIncludesAgentFormat(t *testing.T) {
@@ -144,7 +144,7 @@ func TestVersion_RootFlagHonorsOutputMode(t *testing.T) {
 
 	agentOut := string(executeRoot(t, newRootCmd(), "--version", "--agent"))
 	assert.Contains(t, agentOut, "OK version version=v0.0.1-test")
-	assert.Contains(t, agentOut, "agent_format=1")
+	assert.Contains(t, agentOut, "agent_format=2")
 }
 
 // Wiring RunE onto the root command to serve --version must not swallow the
