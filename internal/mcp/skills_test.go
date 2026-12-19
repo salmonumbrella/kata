@@ -233,9 +233,18 @@ func TestSchedulingGuideWeeklySeries(t *testing.T) {
 		}
 	}
 	require.NotNil(t, args, "weekly example must attach its first issue")
-	created := callWorkflowTool(t, f.session, "kata_create", map[string]any{"title": "Weekly review", "idempotency_key": "weekly-review-fixture"})
+	created := callWorkflowTool(t, f.session, "kata_create", map[string]any{
+		"title": "Review reports", "body": "Check the weekly reports", "priority": 2,
+		"labels": []string{"review"}, "idempotency_key": "weekly-review-fixture",
+	})
 	ref := created["issue"].(map[string]any)["qualified_ref"].(string)
+	callWorkflowTool(t, f.session, "kata_set_metadata", map[string]any{
+		"ref": ref, "patch": map[string]any{"scheduled_on": "2027-02-01", "timezone": "America/Vancouver"},
+	})
 	args["initial_issue_ref"] = ref
+	args["dtstart"] = "2027-02-01"
+	args["timezone"] = "America/Vancouver"
+	args["template"] = map[string]any{"title": "Review reports", "body": "Check the weekly reports", "priority": 2, "labels": []string{"review"}}
 	callAdministrationTool(t, f.session, "kata_recurrence_update", args)
 	callWorkflowTool(t, f.session, "kata_close", map[string]any{
 		"ref": ref, "reason": "done", "message": "Completed the weekly review and recorded the outcome.",
@@ -248,5 +257,19 @@ func TestSchedulingGuideWeeklySeries(t *testing.T) {
 		require.NotNil(t, issue.RecurrenceID)
 		require.NotNil(t, issue.OccurrenceKey)
 	}
-	require.NotEqual(t, *issues[0].OccurrenceKey, *issues[1].OccurrenceKey)
+	for _, issue := range issues {
+		require.Equal(t, "Review reports", issue.Title)
+		require.Equal(t, "Check the weekly reports", issue.Body)
+		require.NotNil(t, issue.Priority)
+		require.EqualValues(t, 2, *issue.Priority)
+		labels, err := f.store.LabelsByIssue(t.Context(), issue.ID)
+		require.NoError(t, err)
+		require.Len(t, labels, 1)
+		require.Equal(t, "review", labels[0].Label)
+		var metadata map[string]any
+		require.NoError(t, json.Unmarshal([]byte(issue.Metadata), &metadata))
+		require.Equal(t, "America/Vancouver", metadata["timezone"])
+		require.Equal(t, *issue.OccurrenceKey, metadata["scheduled_on"])
+	}
+	require.ElementsMatch(t, []string{"2027-02-01", "2027-02-08"}, []string{*issues[0].OccurrenceKey, *issues[1].OccurrenceKey})
 }

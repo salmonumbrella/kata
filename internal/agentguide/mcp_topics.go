@@ -200,12 +200,24 @@ times, independent of completion; see the cron guide for that workflow.
 
 For a completion-driven weekly series, search for and reuse a suitable open
 first issue in the project, or create one with kata_create and an idempotency
-key. If recurrence tools are not loaded, call kata_load_recurrence with {} and
-refresh the tool list. Replace the example initial_issue_ref with the returned
-issue ref. In a single-project scope:
+key. Inspect it with kata_show before reuse. If its metadata has a
+cron.progress.* key, choose a separate issue: closing a native recurring cron
+parent pauses its job. Inspect existing scheduled_on and timezone; attaching
+replaces them with the recurrence's first occurrence and timezone, affecting
+readiness. Choose the requested start date and IANA timezone (or clarify if
+unknown), rather than copying the example values.
+
+Future issues use the recurrence template, not the initial issue's fields.
+Populate the template with the intended recurring title, body, priority, labels,
+and, when appropriate, owner and metadata; inspect the initial issue and its
+labels to choose them. If recurrence tools are not loaded, call
+kata_load_recurrence with {} and refresh the tool list. Replace the example
+initial_issue_ref with the returned issue ref and adapt the schedule and template
+to the request. This example is for a single-project scope:
 ` + call("kata_recurrence_update", `{"action":"create","dtstart":"2027-01-04","rrule":"FREQ=WEEKLY","timezone":"UTC","template":{"title":"Weekly review"},"initial_issue_ref":"abc4"}`) + `
-Closing the attached issue as done creates the next occurrence. Before retrying
-a lost create response, inspect the issue and recurrences to avoid a duplicate;
+Closing the attached issue as done creates the next occurrence; inspect the new
+issue to verify its schedule and recurring details. Before retrying a lost create
+response, inspect the issue and recurrences to avoid a duplicate;
 reuse an existing unattached issue if attachment failed.
 
 The following alternative saves a recurrence record only: it does not create or
