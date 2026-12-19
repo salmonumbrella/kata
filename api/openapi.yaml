@@ -8678,7 +8678,6 @@ components:
         selections:
           items:
             $ref: "#/components/schemas/RuntimeSelection"
-          maxItems: 128
           type: array
         sequence:
           format: int64

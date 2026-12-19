@@ -8940,9 +8940,6 @@ func (r RuntimeConfirmation) Validate() error {
 	if err := typesValidator.Var(r.Selections, "required"); err != nil {
 		errors = errors.Append("Selections", err)
 	}
-	if len(r.Selections) > 128 {
-		errors = errors.Add("Selections", fmt.Sprintf("must have at most 128 items, got %d", len(r.Selections)))
-	}
 	for i, item := range r.Selections {
 		if v, ok := any(item).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {

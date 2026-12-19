@@ -494,13 +494,79 @@ func TestCronEligibilityHeldWorkflow(t *testing.T) {
 	})
 }
 
+func TestCronEligibilityCompleteSelection(t *testing.T) {
+	f := newCronForwardFixture(t, func(_ *cronForwardFixture, cfg *daemon.ServerConfig) {
+		cfg.CronExecution.ReplicaExecute = "all"
+	})
+	d := cronHTTPDefinition(t)
+	d.Options = []byte(`{"adapter":"example"}`)
+	selections := make([]cron.RuntimeSelection, 129)
+	var job db.CronJob
+	for i := range selections {
+		j, _, err := f.hub.DB.PutCronJob(t.Context(), db.PutCronJob{
+			ProjectID: f.hp.ID, Name: fmt.Sprintf("Job %d", i), Actor: "tester", Definition: d,
+		})
+		require.NoError(t, err)
+		selections[i] = cron.RuntimeSelection{JobUID: j.UID, DefinitionEventUID: j.DefinitionEventUID}
+		job = j
+	}
+	b, err := f.spoke.DB.FederationBindingByProject(t.Context(), f.sp.ID)
+	require.NoError(t, err)
+	require.NoError(t, federation.SyncFederationOnce(t.Context(), f.spoke.DB, b, f.credential))
+
+	for _, route := range []string{"root", "spoke"} {
+		t.Run(route, func(t *testing.T) {
+			id := cronHTTPUID(t)
+			root, read := eligibilityPaths(f.hp, id, job.UID)
+			env, path, candidates := f.hub, root, read
+			grant := ownerGrant()
+			if route == "spoke" {
+				env = f.target
+				path, candidates = eligibilityPaths(f.sp, id, job.UID)
+				grant["reporter"], grant["reporter_id"] = "enrollment", f.enrollmentID
+			}
+			g := eligibilityHTTP(t, f.hub, "PUT", root+"/grant", grant, 200)
+			report := confirmation(g, job)
+			report["selections"] = selections
+			putConfirmation := func(report map[string]any, size, status int) []byte {
+				t.Helper()
+				raw, err := json.Marshal(report)
+				require.NoError(t, err)
+				require.LessOrEqual(t, len(raw), size)
+				body := string(raw) + strings.Repeat(" ", size-len(raw))
+				req, err := http.NewRequestWithContext(t.Context(), "PUT", env.URL+path+"/confirmation", strings.NewReader(body))
+				require.NoError(t, err)
+				req.Header.Set("Content-Type", "application/json")
+				res, err := env.HTTP.Do(req) //nolint:gosec // test request to loopback URL
+				require.NoError(t, err)
+				data := readClose(t, res)
+				require.Equalf(t, status, res.StatusCode, "%s", data)
+				return data
+			}
+			const limit = 64 << 10
+			data := putConfirmation(report, limit, 200)
+			var ack map[string]any
+			require.NoError(t, json.Unmarshal(data, &ack))
+			require.Equal(t, []any{ack}, eligibilityHTTP(t, f.hub, "GET", read, nil, 200)["candidates"])
+
+			next := confirmation(g, job)
+			next["sequence"] = 2
+			putConfirmation(next, limit+1, http.StatusRequestEntityTooLarge)
+			require.Equal(t, ack, eligibilityHTTP(t, env, "PUT", path+"/confirmation", report, 200))
+			require.Equal(t, []any{ack}, eligibilityHTTP(t, env, "GET", candidates, nil, 200)["candidates"])
+			res, data := envDoRaw(t, f.hub, "DELETE", root+"/grant", nil, nil)
+			require.Equal(t, 204, res.StatusCode, string(data))
+		})
+	}
+}
+
 func TestCronEligibilityConfirmationBounds(t *testing.T) {
 	env := testenv.New(t)
 	p := seedProject(t, env, "example-project")
 	j := eligibilityJob(t, env, p)
 	path, _ := eligibilityPaths(p, cronHTTPUID(t), j.UID)
 	g := eligibilityHTTP(t, env, "PUT", path+"/grant", ownerGrant(), 200)
-	for field, value := range map[string]any{"sequence": 0, "interval_seconds": 9, "selections": make([]cron.RuntimeSelection, 129)} {
+	for field, value := range map[string]any{"sequence": 0, "interval_seconds": 9} {
 		report := confirmation(g, j)
 		report[field] = value
 		res, raw := envDoRaw(t, env, "PUT", path+"/confirmation", report, nil)

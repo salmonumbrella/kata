@@ -150,7 +150,7 @@ type RuntimeConfirmation struct {
 	Adapter         string             `json:"adapter"`
 	Active          bool               `json:"active"`
 	IntervalSeconds int                `json:"interval_seconds" minimum:"10" maximum:"3600"`
-	Selections      []RuntimeSelection `json:"selections" maxItems:"128"`
+	Selections      []RuntimeSelection `json:"selections"`
 }
 
 // Validate checks identifiers and cross-field constraints after HTTP schema validation.

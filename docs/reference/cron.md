@@ -109,7 +109,10 @@ local to the receiving daemon and never updates the candidate list.
 }
 ```
 
-Use 10–3600 seconds between reports and at most 128 distinct jobs per report.
+Use 10–3600 seconds between reports. The complete request body must fit
+within 64 KiB. Each confirmation replaces the entire selection, so you
+cannot split a larger selection across confirmations.
+
 The root returns the accepted sequence, `confirmed_at` and `expires_at`.
 Refresh before three intervals elapse and whenever activation, selection,
 policy or definitions change. Increase the sequence for every change or
