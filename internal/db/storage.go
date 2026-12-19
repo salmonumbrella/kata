@@ -24,6 +24,7 @@ type Storage interface {
 	RequestCron(context.Context, RequestCronIn) (RequestCronOut, error)
 	SetCronProjectPause(context.Context, SetCronProjectPauseIn) (PatchProjectMetadataOut, error)
 	ResumeCronJob(context.Context, ResumeCronJobIn) (ResumeCronJobOut, error)
+	ReadOccurrenceEvidence(context.Context, OccurrenceQuery) ([]cron.OccurrenceInput, error)
 	CronJobControlRead(context.Context, int64, string) (CronJobControlRead, error)
 	ListCronJobControlReads(context.Context, int64, bool) ([]CronJobControlRead, error)
 	// Local cron grants; the audit event is returned exactly as committed.

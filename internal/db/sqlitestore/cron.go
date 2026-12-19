@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"go.kenn.io/kata/internal/cron"
 	"go.kenn.io/kata/internal/db"
 )
 
@@ -123,6 +124,11 @@ func (d *Store) SweepCronRequests(ctx context.Context, id int64, now time.Time) 
 // ResumeCronJob enables a job with an optional retained delivery cutoff.
 func (d *Store) ResumeCronJob(ctx context.Context, in db.ResumeCronJobIn) (db.ResumeCronJobOut, error) {
 	return d.cronSQL().ResumeJob(ctx, in)
+}
+
+// ReadOccurrenceEvidence reads one snapshot of controls and run evidence.
+func (d *Store) ReadOccurrenceEvidence(ctx context.Context, q db.OccurrenceQuery) ([]cron.OccurrenceInput, error) {
+	return d.cronSQL().ReadOccurrenceEvidence(ctx, q)
 }
 
 // CronJobControlRead returns definition and effective cutoff in one snapshot.
