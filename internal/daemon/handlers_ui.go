@@ -104,10 +104,11 @@ type uiPolicy struct {
 }
 
 type uiETagBasis struct {
-	ContractVersion string   `json:"contract_version"`
-	Intent          any      `json:"intent"`
-	Cursor          int64    `json:"cursor"`
-	Policy          uiPolicy `json:"policy"`
+	RepresentationVersion int      `json:"representation_version"`
+	ContractVersion       string   `json:"contract_version"`
+	Intent                any      `json:"intent"`
+	Cursor                int64    `json:"cursor"`
+	Policy                uiPolicy `json:"policy"`
 }
 
 func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
@@ -991,10 +992,11 @@ func effectiveUIPolicy(ctx context.Context, cfg ServerConfig, anyEnabledSpoke bo
 
 func makeUIETag(intent any, cursor int64, policy uiPolicy) (string, error) {
 	encoded, err := json.Marshal(uiETagBasis{
-		ContractVersion: api.UISnapshotContractVersion,
-		Intent:          intent,
-		Cursor:          cursor,
-		Policy:          policy,
+		RepresentationVersion: 2,
+		ContractVersion:       api.UISnapshotContractVersion,
+		Intent:                intent,
+		Cursor:                cursor,
+		Policy:                policy,
 	})
 	if err != nil {
 		return "", err

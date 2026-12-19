@@ -1159,7 +1159,8 @@ either direction. Traversal stays within issues the caller can read, and the
 graph is empty if no selected issue is available.
 
 You can count a parent's open and total children from the snapshot alone,
-without a second `GET /api/v1/issues` request. `collection_links` includes
+without a second `GET /api/v1/issues` request. Readable link endpoints include
+their current `from_title` and `to_title` when available. `collection_links` includes
 every link between two issues the principal can read (non-deleted issues in
 non-archived projects) that has at least one endpoint in `collection`,
 regardless of the collection's view, project_uid, status, owner, label,

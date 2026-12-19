@@ -73,6 +73,7 @@ describe('IssueLinks', () => {
         to: {
           ...selected.links[0]!.to,
           qualified_id: 'example-workspace#parent-1',
+          title: 'Closed parent title',
           status: 'closed',
         },
       },
@@ -89,6 +90,7 @@ describe('IssueLinks', () => {
     expect(closed.open).toBe(false)
     await fireEvent.click(within(closed).getByText('1 closed'))
     expect(closed.open).toBe(true)
+    expect(within(closed).getByRole('button', { name: 'Parent example-workspace#parent-1 Closed parent title closed' })).toBeTruthy()
 
     await view.rerender({ linkFilters: createKataLinkFilters('open') })
     expect(screen.queryByRole('button', { name: /example-workspace#parent-1/ })).toBeNull()

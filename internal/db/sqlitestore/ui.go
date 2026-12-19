@@ -1338,7 +1338,7 @@ func readUICollectionLinks(
 
 const uiLinkSelect = `SELECT l.id, l.from_issue_id, l.from_issue_uid,
 	l.to_issue_id, l.to_issue_uid, l.type, l.author, l.created_at,
-	fp.name, fi.short_id, fi.status, tp.name, ti.short_id, ti.status
+	fp.name, fi.short_id, fi.status, fi.title, tp.name, ti.short_id, ti.status, ti.title
 	FROM links l
 	JOIN issues fi ON fi.id = l.from_issue_id
 	JOIN projects fp ON fp.id = fi.project_id
@@ -1354,7 +1354,7 @@ func collectUIDetailedLinks(rows *sql.Rows) ([]db.UILink, error) {
 		if err := rows.Scan(
 			&link.ID, &link.FromIssueID, &link.FromIssueUID,
 			&link.ToIssueID, &link.ToIssueUID, &link.Type, &link.Author, &link.CreatedAt,
-			&fromProject, &fromShort, &link.FromStatus, &toProject, &toShort, &link.ToStatus,
+			&fromProject, &fromShort, &link.FromStatus, &link.FromTitle, &toProject, &toShort, &link.ToStatus, &link.ToTitle,
 		); err != nil {
 			return nil, fmt.Errorf("scan detailed UI link: %w", err)
 		}
