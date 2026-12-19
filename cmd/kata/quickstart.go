@@ -89,7 +89,7 @@ The managed contract format stays static.
 				_, err := fmt.Fprint(cmd.OutOrStdout(), agentContractText)
 				return err
 			}
-			full := agentguide.Quickstart() + optionalSetupText
+			full := agentguide.Quickstart() + optionalSetupText + "\n" + agentguide.IdentityGuide
 			switch currentOutputMode() {
 			case outputJSON:
 				var buf bytes.Buffer
@@ -101,7 +101,7 @@ The managed contract format stays static.
 				_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 				return err
 			case outputAgent:
-				_, err := fmt.Fprint(cmd.OutOrStdout(), "OK quickstart\n"+agentQuickstartCompactText+optionalSetupText)
+				_, err := fmt.Fprint(cmd.OutOrStdout(), "OK quickstart\n"+agentQuickstartCompactText+optionalSetupText+"\n"+agentguide.IdentityGuide)
 				return err
 			}
 			_, err := fmt.Fprint(cmd.OutOrStdout(), full)

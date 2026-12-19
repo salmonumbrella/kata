@@ -31,7 +31,7 @@ func TestSkillsLookupOutcomes(t *testing.T) {
 	previousChecks := flag.Lookup("rapid.checks").Value.String()
 	require.NoError(t, flag.Set("rapid.checks", "1000"))
 	defer func() { require.NoError(t, flag.Set("rapid.checks", previousChecks)) }()
-	names := []string{"setup", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
+	names := []string{"setup", "identity", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
 	gen := rapid.OneOf(rapid.String(), rapid.SampledFrom(names), mutatedNameGen(names), rapid.SampledFrom([]string{"", "\t\n\u2003", "/tmp/guide.md", "..", "workflow\x00"}))
 	rapid.Check(t, func(rt *rapid.T) {
 		raw := gen.Draw(rt, "name")

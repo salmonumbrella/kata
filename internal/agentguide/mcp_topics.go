@@ -36,6 +36,8 @@ func MCPGuide(name string) (string, bool) {
 	const scope = mcpScope
 	const refresh = "\nRefresh the tool list before calling the newly loaded tools.\n"
 	switch name {
+	case "identity":
+		return IdentityGuide, true
 	case "workflow":
 		return "# Kata agent workflow\n\n" + MCPContract, true
 	case "setup":
