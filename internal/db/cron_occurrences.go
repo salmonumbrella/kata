@@ -136,18 +136,24 @@ func (a CronSQL) occurrenceHistory(ctx context.Context, q OccurrenceQuery) (occu
 	return h, rows.Err()
 }
 
-// occurrenceSecondSQL receives a key with its validated fraction removed.
-// NULL keeps invalid dates and unfamiliar spellings for the exact matcher.
-// Neither backend may normalize February 30 into another day.
+// After separating fractional seconds, interpret the wall clock at UTC and
+// subtract the numeric offset. The two databases reject different subsets of
+// valid RFC 3339 offsets. Leave malformed keys NULL for the exact Go matcher.
 func (a CronSQL) occurrenceSecondSQL() string {
+	// Reject dates such as February 30 even if SQLite can normalize them.
+	valid := `strftime('%Y-%m-%dT%H:%M:%S',substr(whole,1,19),'+0 seconds')=substr(whole,1,19)
+		AND (substr(whole,20)='Z' OR (substr(whole,20) GLOB '[+-][0-9][0-9]:[0-5][0-9]' AND substr(whole,21,2)<='23'))`
+	epoch := `unixepoch(substr(whole,1,19))`
 	if a.Postgres {
-		return `CASE WHEN whole ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-][0-9]{2}:[0-5][0-9])$'
-			AND pg_input_is_valid(whole,'timestamptz')
-			THEN EXTRACT(EPOCH FROM whole::timestamptz)::bigint END`
+		valid = `whole ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'
+			AND pg_input_is_valid(substr(whole,1,19),'timestamp')`
+		epoch = `EXTRACT(EPOCH FROM substr(whole,1,19)::timestamp)::bigint`
 	}
-	return `CASE WHEN strftime('%Y-%m-%dT%H:%M:%S',substr(whole,1,19),'+0 seconds')=substr(whole,1,19)
-		AND (substr(whole,20)='Z' OR substr(whole,20) GLOB '[+-][0-9][0-9]:[0-5][0-9]')
-		THEN unixepoch(whole) END`
+	return `CASE WHEN ` + valid + ` THEN ` + epoch + ` -
+		CASE WHEN substr(whole,20)='Z' THEN 0 ELSE
+			(CASE WHEN substr(whole,20,1)='-' THEN -1 ELSE 1 END) *
+			(CAST(substr(whole,21,2) AS INTEGER)*3600 + CAST(substr(whole,24,2) AS INTEGER)*60)
+		END END`
 }
 
 // Rank candidates separately per job before fetching the evidence. A busy
