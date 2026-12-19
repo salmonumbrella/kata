@@ -218,13 +218,15 @@ configured but could not serve a query, the search falls back to lexical and
 adds `degraded=<reason>` after `mode=`. When the query runs without
 fallback, Kata omits `degraded=`. Result rows carry `matched=` listing the
 contributing FTS column names, and add `semantic` to that list when the vector
-leg matched the row:
+leg matched the row.
 
 Hybrid rows end with `relative=`. Kata divides each unrounded score by the
-first returned score, then rounds the ratio to two
-decimal places. For example, `relative=0.88` means the hit scored about 88%
-of the first result's score. A later result can have a higher score, so the
-ratio can exceed 1.00. It is not a probability.
+first returned score, then rounds the ratio to two decimal places. For example,
+`relative=0.88` means the hit scored about 88% of the first result's score. A
+later result can have a higher score, so the ratio can exceed 1.00. It is not a
+probability.
+
+The following is one result row, shown after the required `OK search` header:
 
 ```text
 - issue=abc4 score=0.03 status=open matched=body,semantic title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect." relative=1.00
