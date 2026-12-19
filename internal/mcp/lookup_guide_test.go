@@ -1,0 +1,120 @@
+package mcpserver
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/testenv"
+	kataclient "go.kenn.io/kata/pkg/client"
+)
+
+// Lookup guidance governs the composed scope and write examples that follow.
+func TestLookupGuidePrecedesWriteInstructions(t *testing.T) {
+	guide, ok := SkillMarkdown("issues")
+	require.True(t, ok)
+	stop := strings.Index(guide, "For lookup-only requests")
+	require.GreaterOrEqual(t, stop, 0)
+	require.Less(t, stop, strings.Index(guide, "kata_create"))
+	require.Contains(t, guide, "kata_load_issue_discovery")
+	require.Contains(t, guide, "next_cursor")
+	require.Contains(t, guide, "comments_truncated")
+}
+
+func TestLookupRequiresProjectInMultiProjectScope(t *testing.T) {
+	session, requests := connectMultiProjectServer(t, nil)
+	for _, ref := range []string{"hbb1", "01ARZ3NDEKTSV4RRFFQ69G5FAV"} {
+		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_show", Arguments: map[string]any{"ref": ref}})
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+	}
+	require.Empty(t, *requests)
+	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_show", Arguments: map[string]any{"ref": "hub-project#hbb1"}})
+	require.NoError(t, err)
+	require.False(t, result.IsError, "%s", mustJSON(t, result))
+	require.Contains(t, *requests, "/api/v1/projects/2/issues/hbb1")
+}
+
+// Following the read recipe through the native loader leaves no issue events.
+func TestLookupReadPathDoesNotMutate(t *testing.T) {
+	env := testenv.New(t)
+	project, err := env.DB.CreateProject(t.Context(), "spoke-project")
+	require.NoError(t, err)
+	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	items := []db.ImportItem{
+		{ExternalID: "open", Title: "export retry open", Author: "example-agent", Status: "open", CreatedAt: when, UpdatedAt: when},
+		{ExternalID: "closed", Title: "export retry closed", Author: "example-agent", Status: "closed", CreatedAt: when, UpdatedAt: when, ClosedAt: &when},
+	}
+	for i := range 22 {
+		items[0].Comments = append(items[0].Comments, db.ImportComment{ExternalID: fmt.Sprintf("comment-%d", i), Author: "example-agent", Body: fmt.Sprintf("finding %d", i), CreatedAt: when.Add(time.Duration(i) * time.Second)})
+	}
+	imported, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: project.ID, Source: "fixture", Actor: "example-agent", Items: items})
+	require.NoError(t, err)
+	before, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	beforeIssues, err := env.DB.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: project.ID})
+	require.NoError(t, err)
+	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
+	require.NoError(t, err)
+	scope, err := NewBoundScope(ProjectIdentity{ID: project.ID, UID: project.UID, Name: project.Name})
+	require.NoError(t, err)
+	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: scope, Actor: "example-agent", Version: "test"})
+	call := func(name string, args map[string]any) map[string]any {
+		t.Helper()
+		result, callErr := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: name, Arguments: args})
+		require.NoError(t, callErr)
+		require.False(t, result.IsError, "%s", mustJSON(t, result))
+		data, _ := result.StructuredContent.(map[string]any)
+		return data
+	}
+	catalog := call("kata_skills", map[string]any{})
+	require.Contains(t, string(mustJSON(t, catalog)), "Search and inspect existing work")
+	discovery := searchToolSession(t, session, "find issues about a bug", 3)
+	require.NotEmpty(t, discovery.Results)
+	require.Equal(t, "kata_search", discovery.Results[0].Name)
+	require.Contains(t, discovery.Results[0].Guides, "issues")
+	call("kata_skills", map[string]any{"name": "issues"})
+	call("kata_load_issue_discovery", map[string]any{})
+	tools, err := session.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	require.Contains(t, toolNames(tools.Tools), "kata_search")
+	ref := project.Name + "#" + imported.Items[0].IssueShortID
+	beforeShow := call("kata_show", map[string]any{"ref": ref, "comment_limit": 100})
+	firstBrief := call("kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
+	require.Equal(t, true, firstBrief["comments_truncated"])
+	offset := firstBrief["next_comment_offset"]
+	require.NotNil(t, offset)
+	lastBrief := call("kata_brief", map[string]any{"ref": ref, "comment_limit": 20, "comment_offset": offset})
+	require.NotContains(t, lastBrief, "next_comment_offset")
+	seen := map[string]bool{}
+	cursor := ""
+	for i := range 2 {
+		args := map[string]any{"project": project.Name, "query": "export retry", "mode": "lexical", "limit": 1}
+		if cursor != "" {
+			args["cursor"] = cursor
+		}
+		page := call("kata_search", args)
+		hits := page["results"].([]any)
+		require.Len(t, hits, 1)
+		issue := hits[0].(map[string]any)["issue"].(map[string]any)
+		seen[fmt.Sprint(issue["status"])] = true
+		call("kata_show", map[string]any{"ref": issue["uid"]})
+		require.Equal(t, i == 1, page["complete"])
+		cursor, _ = page["next_cursor"].(string)
+		if i == 0 {
+			require.NotEmpty(t, cursor)
+		}
+	}
+	require.Equal(t, map[string]bool{"open": true, "closed": true}, seen)
+	after, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	afterIssues, err := env.DB.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: project.ID})
+	require.NoError(t, err)
+	require.Equal(t, beforeIssues, afterIssues)
+	require.Equal(t, beforeShow, call("kata_show", map[string]any{"ref": ref, "comment_limit": 100}))
+}

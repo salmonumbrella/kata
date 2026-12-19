@@ -110,6 +110,54 @@ purge without the user's explicit authorization for that exact action and issue.
 `, true
 	case "issues":
 		return "# Find, create and update issues\n\n" + scope + `
+For lookup-only requests, search and inspect, report findings and limitations,
+then stop without issue writes. Do not invoke or load mutation tools solely for
+lookup; they may already be available. Choose each relevant permitted project;
+if scope is unknown or inaccessible, ask or report the limitation.
+
+Call kata_skills with name "issues" for this guide. If needed, call
+kata_load_issue_discovery, then refresh the tool list. Search one or two
+distinctive words and alternatives; every word must match, and an empty search
+does not prove no match exists. Omit status to include open and closed issues:
+` + call("kata_search", `{"project":"spoke-project","query":"export retry","mode":"lexical"}`) + `
+Replace placeholders with actual values; search each relevant accessible project
+separately. Compare reproduction input and actual versus expected behavior rather
+than treating rank as proof. Explicit single-project lexical search requires daemon API 0.27.0
+or newer. Check complete, next_cursor, truncation, degradation and errors. Follow
+the opaque cursor with the same query, daemon, authorization, project and
+filters until complete. The default limit is 20, maximum 100. If unsupported,
+degraded, bounded or missing a usable cursor, report incomplete coverage. Ranked
+and multi-project results do not promise a usable cursor. Pages and totals are
+live, not snapshots: restart after membership, filter, deletion or imported-time
+changes; concurrent changes can affect a walk. Completion covers only visible
+matches for the selected scope and terms.
+
+Use each result's actual project#short_id and returned web_url; a full UID can
+be used in a bound scope. Multi-project issue reads require project#short_id;
+a bare full UID does not satisfy that requirement. Qualify a suffix only with
+its actual returned project; do not invent or guess an ambiguous ref. Resolve
+ambiguity or report it. Read kata_show and, where
+useful and supported, kata_brief; compare body, status, links, close reason,
+successor and discussion, not just excerpts. Inspect a visible successor where
+possible; a withheld successor is not proof none exists. kata_show defaults to
+the newest 20 comments (maximum 100); check comments_truncated. kata_brief
+supports comment_limit and comment_offset; use next_comment_offset for another
+available older window. comments_truncated may remain true solely because offset
+is positive, even on the last window. Absence of a next offset does not prove
+complete history: upstream truncation or visibility limits can remain. Windows
+can shift as comments arrive; thread and since selectors can focus inspection,
+but threads are bounded. Report inaccessible, truncated, unsupported or changing
+history. Brief context is not proof of a finding.
+
+Report actual candidate refs and URLs, states and comparison evidence, projects
+and terms searched, and scope, continuation and history gaps. A closed match
+stays closed. For lookup-only requests, report and stop without creating,
+editing, commenting, claiming, scheduling, setting metadata or attention,
+reopening, closing or otherwise mutating issues.
+
+The following examples apply only to separately authorized writes; complete the
+identity checks required for any later write.
+
 If needed, load kata_load_issue_discovery for search/show or
 kata_load_issue_mutation for create/edit/comment/labels/metadata.
 Search matches every word; use fewer words after an empty result. Reuse matching
