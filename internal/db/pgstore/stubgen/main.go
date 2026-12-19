@@ -47,6 +47,7 @@ var alreadyImplemented = map[string]bool{
 	"RecurringCronDelivery":            true, // cron.go
 	"DispatchRecurringCron":            true, // cron.go
 	"ListRecurringCronJobs":            true, // cron.go
+	"ReadOccurrenceEvidence":           true, // cron.go
 	"CronJobControlRead":               true, // cron.go
 	"ListCronJobControlReads":          true, // cron.go
 	"ResumeCronJob":                    true, // cron.go
