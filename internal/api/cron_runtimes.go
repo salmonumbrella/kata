@@ -43,11 +43,13 @@ type RuntimeGrant struct {
 	Adapter        string `json:"adapter"`
 }
 
+// GrantCronRuntimeRequest creates or replaces a runtime grant at the project root.
 type GrantCronRuntimeRequest struct {
 	CronRuntimeRequest
 	Body RuntimeGrant
 }
 
+// RuntimeGrantInfo identifies a grant and its last accepted sequence.
 type RuntimeGrantInfo struct {
 	Epoch          string `json:"epoch"`
 	Generation     string `json:"generation"`
@@ -58,18 +60,22 @@ type RuntimeGrantInfo struct {
 	Sequence       int64  `json:"sequence"`
 }
 
+// RuntimeGrantResponse returns the current grant to its administrator or reporter.
 type RuntimeGrantResponse struct{ Body RuntimeGrantInfo }
 
+// RuntimeReporterRequest carries the reporter credentials for a runtime.
 type RuntimeReporterRequest struct {
 	CronRuntimeRequest
 	Authorization string `header:"Authorization"`
 }
 
+// ConfirmCronRuntimeRequest submits a runtime's complete selection to the root.
 type ConfirmCronRuntimeRequest struct {
 	RuntimeReporterRequest
 	Body cron.RuntimeConfirmation
 }
 
+// RuntimeAcknowledgement records when the root accepted a confirmation and when it expires.
 type RuntimeAcknowledgement struct {
 	RuntimeGrantInfo
 	ConfirmedAt time.Time `json:"confirmed_at"`
@@ -77,13 +83,16 @@ type RuntimeAcknowledgement struct {
 	Active      bool      `json:"active"`
 }
 
+// ConfirmCronRuntimeResponse returns the root's acknowledgement to the reporter.
 type ConfirmCronRuntimeResponse struct{ Body RuntimeAcknowledgement }
 
+// CronCandidatesRequest identifies the job whose eligible runtimes to list.
 type CronCandidatesRequest struct {
 	CronDefinitionRequest
 	Authorization string `header:"Authorization"`
 }
 
+// CronCandidates lists confirmed runtimes for a job revision with unknown overall coverage.
 type CronCandidates struct {
 	ProjectUID string `json:"project_uid"`
 	cron.RuntimeSelection
@@ -91,4 +100,5 @@ type CronCandidates struct {
 	Candidates []RuntimeAcknowledgement `json:"candidates"`
 }
 
+// CronCandidatesResponse returns the root's candidate list to a project reader.
 type CronCandidatesResponse struct{ Body CronCandidates }

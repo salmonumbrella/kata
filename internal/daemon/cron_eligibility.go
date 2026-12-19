@@ -197,12 +197,13 @@ func (es *runtimeEnrollments) checkRuntimeGrant(ctx context.Context, cfg ServerC
 	return cronForwardAdmission(ctx, cfg.DB, p.ID, p.UID)
 }
 
+func runtimeGrantRevoked(err error) bool {
+	return errors.Is(err, errRuntimeRevoked) && !errors.Is(err, db.ErrTransactionFinalizationFailed)
+}
+
 // Caller holds mu. A slow authorization check must never invalidate a
 // replacement or a more recent confirmation. Preserve the sequence fence.
-func (r *cronEligibility) invalidate(key cronRuntimeKey, ack api.RuntimeAcknowledgement, err error) {
-	if !errors.Is(err, errRuntimeRevoked) || errors.Is(err, db.ErrTransactionFinalizationFailed) {
-		return
-	}
+func (r *cronEligibility) invalidate(key cronRuntimeKey, ack api.RuntimeAcknowledgement) {
 	g := r.grants[key]
 	if g.ack.Generation == ack.Generation && g.ack.Sequence == ack.Sequence {
 		g.ack.Active = false
@@ -294,7 +295,9 @@ func (r *cronEligibility) report(ctx context.Context, cfg ServerConfig, p db.Pro
 	}
 	var es runtimeEnrollments
 	if err := es.checkRuntimeGrant(ctx, cfg, p, g, c != nil); err != nil {
-		r.invalidate(key, g.ack, err)
+		if runtimeGrantRevoked(err) {
+			r.invalidate(key, g.ack)
+		}
 		return api.RuntimeAcknowledgement{}, runtimeDenied()
 	}
 	if c == nil || c.Sequence == g.ack.Sequence {
@@ -347,8 +350,11 @@ func (r *cronEligibility) candidates(ctx context.Context, cfg ServerConfig, p db
 			return nil, err
 		}
 		if err := es.checkRuntimeGrant(ctx, cfg, p, g, false); err != nil {
+			if !runtimeGrantRevoked(err) {
+				return nil, cronForwardUnavailable("runtime authorization unavailable")
+			}
 			r.mu.Lock()
-			r.invalidate(cronRuntimeKey{p.ID, g.ack.RuntimeUID}, g.ack, err)
+			r.invalidate(cronRuntimeKey{p.ID, g.ack.RuntimeUID}, g.ack)
 			r.mu.Unlock()
 		} else {
 			out.Candidates = append(out.Candidates, g.ack)

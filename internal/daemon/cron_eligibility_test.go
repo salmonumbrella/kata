@@ -307,7 +307,7 @@ func TestCronEligibilityForwardFailures(t *testing.T) {
 						}
 						switch kind {
 						case "redirect":
-							http.Redirect(w, r, "/other", 307)
+							http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
 							return
 						case "timeout":
 							<-r.Context().Done()

@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -93,14 +95,19 @@ func TestCronEligibilityEnrollmentRead(t *testing.T) {
 		_, err = reg.report(ctx, cfg, p, id, runtimeEnrollment(e.Enrollment), &cron.RuntimeConfirmation{Epoch: reg.epoch, Generation: g.Body.Generation, Sequence: 1, Adapter: "example", IntervalSeconds: 10, Active: true, Selections: []cron.RuntimeSelection{{JobUID: j.UID, DefinitionEventUID: j.DefinitionEventUID}}})
 		require.NoError(t, err)
 	}
-	counted := &runtimeEnrollmentStore{Store: store, failure: context.DeadlineExceeded}
+	counted := &runtimeEnrollmentStore{Store: store}
 	cfg := ServerConfig{DB: counted}
-	out, err := reg.candidates(ctx, cfg, p, j.UID)
-	require.NoError(t, err)
-	require.Empty(t, out.Body.Candidates)
+	for _, failure := range []error{context.DeadlineExceeded, errors.Join(errRuntimeRevoked, db.ErrTransactionFinalizationFailed)} {
+		counted.failure = failure
+		out, err := reg.candidates(ctx, cfg, p, j.UID)
+		var apiErr *api.APIError
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusServiceUnavailable, apiErr.Status)
+		require.Nil(t, out)
+	}
 	counted.failure = nil
 	counted.lists = 0
-	out, err = reg.candidates(ctx, cfg, p, j.UID)
+	out, err := reg.candidates(ctx, cfg, p, j.UID)
 	require.NoError(t, err)
 	require.Len(t, out.Body.Candidates, 2)
 	require.Equal(t, 1, counted.lists)
