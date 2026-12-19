@@ -850,6 +850,9 @@ function register(location = "", route = "") {
 }
 function selected(adapter, cwd, capability) {
   if (registry.adapters.get(adapter.key) !== adapter) return false;
+  return selectedAdapter(cwd, capability) === adapter;
+}
+function selectedAdapter(cwd, capability) {
   let winner;
   for (const candidate of registry.adapters.values()) {
     if (!candidate.enabled[capability] || (candidate.route && candidate.route !== cwd)) continue;
@@ -860,7 +863,13 @@ function selected(adapter, cwd, capability) {
       }
     } else if (!winner) winner = candidate;
   }
-  return winner === adapter;
+  return winner;
+}
+if (options.agent === "opencode") {
+  globalThis[Symbol.for("kata.opencode.capabilities.v1")] = directory => {
+    const cwd = nativeDirectory(directory);
+    return { contract: !!selectedAdapter(cwd, "contract"), attention: !!selectedAdapter(cwd, "attention") };
+  };
 }
 function nativeDirectory(value) {
   if (typeof value !== "string" || !path.isAbsolute(value)) throw new Error("native workspace unavailable");
