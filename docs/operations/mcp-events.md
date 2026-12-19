@@ -2,7 +2,7 @@
 type: Guide
 title: MCP Events webhook delivery
 description: Run daemon-owned inbox subscriptions that survive restarts, and receive signed webhooks safely.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/claude-opus-5-5, at: "2026-12-09T06:44:36Z" }
 ---
 
 # MCP Events webhook delivery

@@ -2,7 +2,7 @@
 type: Guide
 title: PostgreSQL operations
 description: Operate Kata on PostgreSQL with split migration and runtime roles, backups, upgrades, and health checks.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:35:10Z" }
 ---
 
 # PostgreSQL operations

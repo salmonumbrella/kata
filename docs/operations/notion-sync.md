@@ -2,7 +2,7 @@
 type: Guide
 title: Notion sync
 description: Mirror a Notion task data source into Kata with workflow groups, optional two-way status, and bounded polling.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: claude-code/claude-fable-5-2, at: "2026-12-11T19:49:07Z" }
 ---
 
 # Notion sync

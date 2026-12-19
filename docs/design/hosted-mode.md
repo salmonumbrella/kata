@@ -2,7 +2,7 @@
 type: Explanation
 title: Kata hosted mode and the PORT convention
 description: How setting PORT changes daemon startup and network access.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-08-21T18:26:58Z" }
 ---
 
 # Kata hosted mode (`$PORT` convention)

@@ -2,7 +2,7 @@
 type: Guide
 title: Twenty sync
 description: Mirror Twenty workspace tasks into native Kata issues with self-hosted support and optional two-way status sync.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: claude-code/claude-fable-5-2, at: "2026-12-11T19:49:07Z" }
 ---
 
 # Twenty sync

@@ -2,7 +2,7 @@
 type: Explanation
 title: Architecture and design principles
 description: How the CLI, daemon, stores and web UI share responsibility for tracking issues.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-12-11T21:26:10Z" }
 ---
 
 # Architecture and design principles

@@ -2,7 +2,7 @@
 type: Explanation
 title: Dormant native cron storage
 description: How Kata stores job definitions and run observations across machines.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-07T23:42:45Z" }
 ---
 
 # Dormant native cron storage

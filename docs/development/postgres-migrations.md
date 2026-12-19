@@ -2,7 +2,7 @@
 type: Guide
 title: PostgreSQL migrations
 description: Add a PostgreSQL migration and test upgrades without rewriting migration history.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: claude-code/claude-opus-5-5, at: "2026-12-14T13:49:14Z" }
 ---
 
 # PostgreSQL migrations

@@ -2,7 +2,7 @@
 type: Reference
 title: Metadata
 description: Reference Kata's issue and project metadata model, reserved keys, scheduling fields, and update rules.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:33:46Z", x-model-estimated: true }
 ---
 
 # Metadata

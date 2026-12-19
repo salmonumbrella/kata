@@ -2,7 +2,7 @@
 type: Guide
 title: Alert on cron run failures
 description: Notify an inbox recipient when a cron run observation reports a failure.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: github-copilot/gemini-4-neon, at: "2026-11-23T17:42:16Z" }
 ---
 
 # Alert on cron run failures

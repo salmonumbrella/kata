@@ -2,7 +2,7 @@
 type: Explanation
 title: Federation architecture
 description: How hubs, relays and spokes exchange project data and enforce access boundaries.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-12-07T04:14:04Z" }
 ---
 
 # Federation architecture

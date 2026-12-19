@@ -2,7 +2,7 @@
 type: Reference
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T00:30:41Z" }
 ---
 
 # Agent output format

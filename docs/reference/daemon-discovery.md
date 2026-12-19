@@ -2,7 +2,7 @@
 type: Reference
 title: Daemon discovery
 description: Discover and select the same Kata daemon endpoint and transport precedence used by the CLI.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: omp/claude-opus-5-5, at: "2026-12-13T22:35:34Z" }
 ---
 
 # Daemon discovery

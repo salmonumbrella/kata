@@ -2,7 +2,7 @@
 type: Explanation
 title: Sharing models
 description: Choose how to share a Kata workspace and its issues with other people or agents.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: github-copilot/gemini-4-neon, at: "2026-11-23T18:06:40Z" }
 ---
 
 # Sharing models

@@ -2,7 +2,7 @@
 type: Guide
 title: Operate cron across a team
 description: Set up shared cron projects, choose adapter runtimes, and inspect delivery and run evidence across hubs and devices.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-08T14:23:52Z" }
 ---
 
 # Operate cron across a team

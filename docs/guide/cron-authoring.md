@@ -2,7 +2,7 @@
 type: Guide
 title: Author cron jobs with an agent
 description: Choose cron job settings, verify delivery, and report the schedule and execution owner.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-08T14:23:52Z" }
 ---
 
 # Author cron jobs with an agent

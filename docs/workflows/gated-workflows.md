@@ -2,7 +2,7 @@
 type: Guide
 title: Gated workflows
 description: Coordinate agent steps and human approval with issue dependencies.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-12-18T00:30:43Z" }
 ---
 
 # Gated workflows

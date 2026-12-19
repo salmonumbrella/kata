@@ -2,7 +2,7 @@
 type: Guide
 title: Plane sync
 description: Mirror a Plane project into native Kata issues with daemon-owned API credentials and optional two-way status sync.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: claude-code/claude-fable-5-2, at: "2026-12-11T19:49:07Z" }
 ---
 
 # Plane sync

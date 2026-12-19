@@ -2,7 +2,7 @@
 type: Guide
 title: The Kata workflow in nine steps
 description: Follow nine steps for tracking work with a coding agent in Kata.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-08T02:29:30Z" }
 ---
 
 # The kata: a nine-stop tour of the operating loop

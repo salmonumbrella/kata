@@ -2,7 +2,7 @@
 type: Guide
 title: Remote daemon
 description: Serve Kata to trusted private-network clients with explicit authentication and transport settings.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-12-06T23:37:52Z" }
 ---
 
 # Remote daemon

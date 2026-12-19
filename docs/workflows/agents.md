@@ -2,7 +2,7 @@
 type: Guide
 title: Agent workflows
 description: Coordinate claims, handoffs and progress across agent sessions.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T15:30:58Z", x-model-estimated: true }
 ---
 
 # Agent workflows

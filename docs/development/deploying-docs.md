@@ -2,7 +2,7 @@
 type: Guide
 title: Deploying docs
 description: Build and validate the documentation site before publication.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6, at: "2026-12-19T08:25:50Z" }
 ---
 
 # Deploying docs

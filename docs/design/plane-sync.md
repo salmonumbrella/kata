@@ -2,7 +2,7 @@
 type: Explanation
 title: Plane project sync
 description: How Kata imports Plane work items and reconciles project updates.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-10-01T18:36:41Z" }
 ---
 
 # Plane project sync

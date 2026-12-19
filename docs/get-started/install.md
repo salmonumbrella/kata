@@ -2,7 +2,7 @@
 type: Guide
 title: Install
 description: Install Kata and confirm the CLI is available.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: claude-code/claude-opus-5-5, at: "2026-12-13T19:30:21Z" }
 ---
 
 # Install

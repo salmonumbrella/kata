@@ -2,7 +2,7 @@
 type: Guide
 title: Workspaces and projects
 description: Understand how workspaces resolve Kata projects and configure local or remote daemon targets.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-12-16T20:02:11Z" }
 ---
 
 # Workspaces and projects

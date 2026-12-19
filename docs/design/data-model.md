@@ -2,7 +2,7 @@
 type: Explanation
 title: Data model and durability
 description: How Kata stores issues and preserves their history through writes, exports and recovery.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6.3-astra, at: "2026-12-18T18:22:40Z" }
 ---
 
 # Data model and durability

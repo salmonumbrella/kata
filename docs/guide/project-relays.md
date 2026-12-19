@@ -2,7 +2,7 @@
 type: Guide
 title: Share projects between hubs
 description: Connect a selected project to another Kata daemon, relay it to your devices, and understand sync and recovery.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-07T23:42:45Z" }
 ---
 
 # Share projects between hubs

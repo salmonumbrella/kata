@@ -2,7 +2,7 @@
 type: Guide
 title: Quickstart
 description: Initialize a workspace and track an issue from creation to completion.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: unknown/unknown, at: "2026-12-18T00:30:43Z" }
 ---
 
 # Quickstart

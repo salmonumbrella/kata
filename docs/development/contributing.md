@@ -2,7 +2,7 @@
 type: Guide
 title: Contributing
 description: Set up a checkout, test changes and prepare a contribution to Kata.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6, at: "2026-12-19T08:25:50Z" }
 ---
 
 # Contributing

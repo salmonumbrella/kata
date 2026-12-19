@@ -2,7 +2,7 @@
 type: Explanation
 title: Two-way issue status sync for Notion, GitHub, and Plane
 description: How Kata synchronizes closing and reopening issues with Notion, GitHub and Plane.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: claude-code/claude-fable-5-2, at: "2026-12-11T19:49:07Z" }
 ---
 
 # Two-way issue status sync for Notion, GitHub, and Plane

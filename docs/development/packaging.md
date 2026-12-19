@@ -2,7 +2,7 @@
 type: Guide
 title: Packaging kata
 description: Prepare Kata packages and understand which release steps run outside the repository.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: antigravity/gemini-4-neon, at: "2026-12-03T22:22:35Z" }
 ---
 
 # Packaging kata

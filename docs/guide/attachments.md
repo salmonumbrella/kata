@@ -2,7 +2,7 @@
 type: Guide
 title: Issue attachments
 description: Attach files through Docbank and view images and videos in Kata.
-generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+generated: { by: codex/gpt-6.1-sol, at: "2026-12-17T23:11:03Z" }
 ---
 
 # Issue attachments
