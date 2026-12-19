@@ -65,6 +65,7 @@ func TestSearch_ContinuationRendering(t *testing.T) {
 		{"json", outputJSON, false, `{"complete":false,"next_cursor":"next","results":[]}`, "", ""},
 		{"agent", outputAgent, false, `{"complete":false,"next_cursor":"next","results":[]}`, "", "complete=false next_cursor=next"},
 		{"agent ranked", outputAgent, false, `{"query":"plane","mode":"hybrid","complete":false,"results":[]}`, "", "mode=hybrid complete=false reason=unstable-order"},
+		{"agent degraded", outputAgent, false, `{"query":"plane","mode":"lexical","complete":false,"degraded":true,"degraded_reason":"offline","results":[]}`, "", "complete=false degraded=offline reason=unstable-order"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			resetFlags(t)
