@@ -391,15 +391,19 @@ describe('normalizeKataUISnapshot', () => {
       {
         ...link('issue-child', 'c1', 'open', 'issue-parent', 'p1', 'closed', 'parent'),
         to_qualified_id: 'example-workspace#p1',
+        from_title: 'Child title',
+        to_title: 'Parent title',
       },
     ]
 
     const projection = normalizeKataUISnapshot(authority)
 
+    expect(projection.selected_detail?.links[0]?.from.title).toBe('Child title')
     expect(projection.selected_detail?.links[0]?.to).toEqual({
       uid: 'issue-parent',
       short_id: 'p1',
       qualified_id: 'example-workspace#p1',
+      title: 'Parent title',
       status: 'closed',
     })
   })

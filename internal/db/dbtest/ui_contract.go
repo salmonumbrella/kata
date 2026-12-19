@@ -73,8 +73,11 @@ func RunUISnapshotGraphReachContract(t *testing.T, open func(*testing.T) db.Stor
 			snapshot, err := store.(db.UIStore).ReadUISnapshot(tc.ctx, tc.query)
 			require.NoError(t, err)
 			require.ElementsMatch(t, tc.issues, uiIssueUIDs(snapshot.GraphIssues))
+			titles := map[string]string{source.UID: source.Title, a.UID: a.Title, b.UID: b.Title, p.UID: p.Title, q.UID: q.Title}
 			links := make([][3]string, 0, len(snapshot.GraphLinks))
 			for _, link := range snapshot.GraphLinks {
+				require.Equal(t, titles[link.FromIssueUID], link.FromTitle)
+				require.Equal(t, titles[link.ToIssueUID], link.ToTitle)
 				links = append(links, [3]string{link.FromIssueUID, link.ToIssueUID, link.Type})
 			}
 			require.ElementsMatch(t, tc.links, links)
@@ -484,7 +487,9 @@ func RunUISnapshotChildLinkContract(t *testing.T, open func(*testing.T) db.Stora
 					continue
 				}
 				fromUIDs = append(fromUIDs, link.FromIssueUID)
+				require.Equal(t, parent.Title, link.ToTitle)
 				if link.FromIssueUID == closedChild.UID {
+					require.Equal(t, closedChild.Title, link.FromTitle)
 					require.Equal(t, "closed", link.FromStatus)
 				}
 			}
@@ -505,14 +510,51 @@ func RunUISnapshotChildLinkContract(t *testing.T, open func(*testing.T) db.Stora
 		})
 	}
 
+	t.Run("selected", func(t *testing.T) {
+		snap, readErr := uiStore.ReadUISnapshot(ctx, db.UISnapshotQuery{View: "all-open", SelectedIssueUID: parent.UID})
+		require.NoError(t, readErr)
+		for _, link := range snap.SelectedLinks {
+			require.Equal(t, parent.Title, link.ToTitle)
+			if link.FromIssueUID == closedChild.UID {
+				require.Equal(t, closedChild.Title, link.FromTitle)
+			}
+		}
+		require.Len(t, snap.SelectedLinks, 3)
+	})
+
+	t.Run("renamed peer", func(t *testing.T) {
+		before, readErr := uiStore.ReadUISnapshot(ctx, db.UISnapshotQuery{View: "all-open", SelectedIssueUID: parent.UID})
+		require.NoError(t, readErr)
+		title := "Renamed closed child"
+		_, _, _, editErr := store.EditIssue(ctx, db.EditIssueParams{IssueID: closedChild.ID, Title: &title, Actor: "user-a"})
+		require.NoError(t, editErr)
+		snap, readErr := uiStore.ReadUISnapshot(ctx, db.UISnapshotQuery{View: "all-open", SelectedIssueUID: parent.UID})
+		require.NoError(t, readErr)
+		require.Greater(t, snap.Cursor, before.Cursor)
+		for _, link := range snap.SelectedLinks {
+			if link.FromIssueUID == closedChild.UID {
+				require.Equal(t, title, link.FromTitle)
+				return
+			}
+		}
+		t.Fatal("renamed child link missing")
+	})
+
 	t.Run("restricted", func(t *testing.T) {
 		scoped := db.WithAuthorizedProjects(ctx, []string{primary.UID})
-		snap, readErr := uiStore.ReadUISnapshot(scoped, intents["label"])
+		query := intents["label"]
+		query.SelectedIssueUID = parent.UID
+		snap, readErr := uiStore.ReadUISnapshot(scoped, query)
 		require.NoError(t, readErr)
 		scopedRels, relErr := store.RelationshipsByIssues(scoped, []int64{parent.ID, lonelyParent.ID})
 		require.NoError(t, relErr)
 		require.Contains(t, uiIssueUIDs(snap.Issues), parent.UID)
 		require.Contains(t, uiIssueUIDs(snap.Issues), lonelyParent.UID)
+		for _, link := range snap.SelectedLinks {
+			require.NotEqual(t, spokeChild.UID, link.FromIssueUID)
+			require.NotEqual(t, "Spoke child", link.FromTitle)
+		}
+		require.Len(t, snap.SelectedLinks, 2)
 		want := db.ChildCounts{Open: 1, Total: 2}
 		require.Equal(t, want, scopedRels[parent.ID].Children)
 		require.Equal(t, want, uiParentLinkCounts(snap.CollectionLinks, parent.UID))

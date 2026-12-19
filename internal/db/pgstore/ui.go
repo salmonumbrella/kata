@@ -1039,18 +1039,18 @@ func collectUILinks(rows *sql.Rows) ([]db.Link, error) {
 func enrichUILinks(ctx context.Context, tx *sql.Tx, links []db.Link) ([]db.UILink, error) {
 	enriched := make([]db.UILink, 0, len(links))
 	for _, link := range links {
-		var fromProject, fromShort, fromStatus, toProject, toShort, toStatus string
+		var fromProject, fromShort, fromStatus, fromTitle, toProject, toShort, toStatus, toTitle string
 		if err := tx.QueryRowContext(ctx, `
-			SELECT fp.name, fi.short_id, fi.status, tp.name, ti.short_id, ti.status
+			SELECT fp.name, fi.short_id, fi.status, fi.title, tp.name, ti.short_id, ti.status, ti.title
 			FROM issues fi JOIN projects fp ON fp.id = fi.project_id
 			JOIN issues ti ON ti.id = $1 JOIN projects tp ON tp.id = ti.project_id
 			WHERE fi.id = $2`, link.ToIssueID, link.FromIssueID).Scan(
-			&fromProject, &fromShort, &fromStatus, &toProject, &toShort, &toStatus); err != nil {
+			&fromProject, &fromShort, &fromStatus, &fromTitle, &toProject, &toShort, &toStatus, &toTitle); err != nil {
 			return nil, fmt.Errorf("enrich UI link: %w", mapSQLError(err, nil))
 		}
 		enriched = append(enriched, db.UILink{
-			Link: link, FromQualifiedID: fromProject + "#" + fromShort, FromStatus: fromStatus,
-			ToQualifiedID: toProject + "#" + toShort, ToStatus: toStatus,
+			Link: link, FromQualifiedID: fromProject + "#" + fromShort, FromStatus: fromStatus, FromTitle: fromTitle,
+			ToQualifiedID: toProject + "#" + toShort, ToStatus: toStatus, ToTitle: toTitle,
 		})
 	}
 	db.RecordExposedUILinks(ctx, enriched)
@@ -1261,7 +1261,7 @@ func uiPostgresIssueAllowlist(args *[]any, column string, issueIDs []int64) stri
 
 const uiLinkSelect = `SELECT l.id, l.from_issue_id, l.from_issue_uid,
 	l.to_issue_id, l.to_issue_uid, l.type, l.author, l.created_at,
-	fp.name, fi.short_id, fi.status, tp.name, ti.short_id, ti.status
+	fp.name, fi.short_id, fi.status, fi.title, tp.name, ti.short_id, ti.status, ti.title
 	FROM links l
 	JOIN issues fi ON fi.id = l.from_issue_id
 	JOIN projects fp ON fp.id = fi.project_id
@@ -1278,7 +1278,7 @@ func collectUIDetailedLinks(rows *sql.Rows) ([]db.UILink, error) {
 		if err := rows.Scan(
 			&link.ID, &link.FromIssueID, &link.FromIssueUID,
 			&link.ToIssueID, &link.ToIssueUID, &link.Type, &link.Author, &createdAt,
-			&fromProject, &fromShort, &link.FromStatus, &toProject, &toShort, &link.ToStatus,
+			&fromProject, &fromShort, &link.FromStatus, &link.FromTitle, &toProject, &toShort, &link.ToStatus, &link.ToTitle,
 		); err != nil {
 			return nil, fmt.Errorf("scan detailed UI link: %w", mapSQLError(err, nil))
 		}

@@ -296,14 +296,19 @@ func TestReadUISnapshotConsistent(t *testing.T) {
 	require.NoError(t, err)
 	var afterCursor int64
 	store.uiReadStage = func(ctx context.Context) error {
-		created, event, err := store.CreateIssue(ctx, db.CreateIssueParams{
+		created, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
 			ProjectID: first.ID, Title: "Concurrent issue", Author: "user-a",
 		})
 		if err != nil {
 			return err
 		}
 		require.NotEmpty(t, created.UID)
-		afterCursor = event.ID
+		title := "Renamed child"
+		_, renameEvent, _, err := store.EditIssue(ctx, db.EditIssueParams{IssueID: child.ID, Title: &title, Actor: "user-a"})
+		if err != nil {
+			return err
+		}
+		afterCursor = renameEvent.ID
 		return nil
 	}
 
@@ -324,10 +329,16 @@ func TestReadUISnapshotConsistent(t *testing.T) {
 	require.Len(t, snapshot.Comments, 1)
 	assert.Equal(t, "ready", snapshot.SelectedLabels[0].Label)
 	require.Len(t, snapshot.SelectedLinks, 1)
+	wantTitle := "Child issue"
+	if after {
+		wantTitle = "Renamed child"
+	}
+	assert.Equal(t, wantTitle, snapshot.SelectedLinks[0].FromTitle)
 	require.Len(t, snapshot.Recurrences, 1)
 	assert.NotEmpty(t, snapshot.History)
 	assert.NotEmpty(t, snapshot.GraphIssues)
-	assert.NotEmpty(t, snapshot.GraphLinks)
+	require.Len(t, snapshot.GraphLinks, 1)
+	assert.Equal(t, wantTitle, snapshot.GraphLinks[0].FromTitle)
 }
 
 func TestReadUISnapshotPreservesUnresolvedGraphEndpoints(t *testing.T) {

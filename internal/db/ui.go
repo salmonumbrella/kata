@@ -146,8 +146,10 @@ func selectedZonedScheduleDate(raw JSONBlob, date string) string {
 type UILink struct {
 	Link
 	FromQualifiedID string `json:"from_qualified_id"`
+	FromTitle       string `json:"from_title,omitempty" doc:"Current title of the from_issue_uid issue."`
 	FromStatus      string `json:"from_status" doc:"Current status of the from_issue_uid issue."`
 	ToQualifiedID   string `json:"to_qualified_id"`
+	ToTitle         string `json:"to_title,omitempty" doc:"Current title of the to_issue_uid issue."`
 	ToStatus        string `json:"to_status" doc:"Current status of the to_issue_uid issue."`
 }
 
