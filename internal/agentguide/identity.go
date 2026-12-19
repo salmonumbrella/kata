@@ -68,8 +68,7 @@ the intended endpoint and have the operator confirm the selected bootstrap
 credential and administrative operation, then use kata tokens list as an
 authenticated administrative read. Bootstrap has no actor and cannot make
 attributed issue writes; do not treat a whoami client fallback as its identity.
-Use kata tokens create, list or revoke only as authorized, following
-https://katatracker.com/docs/operations/remote-daemon/#identity-tokens. Protect
+Follow https://katatracker.com/docs/operations/remote-daemon/#identity-tokens. Protect
 issued credentials. Switch to the intended identity token, reconnect and repeat
 the ordinary preflight before any issue write.
 
@@ -77,16 +76,12 @@ the ordinary preflight before any issue write.
 
 For an explicitly authorized identity-mode enrollment, verify with the operator
 the intended hub endpoint and instance, hub project, account actor and spoke
-instance. Keep the intended spoke selected as the default daemon. Enable the hub
-project first with kata federation enable and an account token. Use the hub's bootstrap credential with
-kata federation enroll via --hub-token-env or a same-origin catalog credential;
-the local daemon's global token is not sent to the hub. The selected actor must
-have an unscoped hub API token. The issued enrollment token is a separate spoke
-transport credential: deliver it securely to the intended spoke, join, and
-verify both endpoints and the reported hub actor before issue writes. Stop on
-mismatch or uncertainty; never expose credentials. See
-https://katatracker.com/docs/operations/federation/#worked-example-direct-token-auth-hub
-and https://katatracker.com/docs/operations/remote-daemon/#identity-tokens.
+instance. Follow the identity-mode kata federation enroll instructions at
+https://katatracker.com/docs/operations/remote-daemon/#identity-tokens. The hub
+bootstrap credential and issued spoke transport credential are separate; deliver
+the latter securely to the intended spoke and verify both endpoints and the
+reported hub actor before issue writes. Stop on mismatch or uncertainty; never
+expose credentials.
 
 ` + identityTopology
 

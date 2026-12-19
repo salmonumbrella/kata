@@ -135,7 +135,8 @@ func TestIdentityGuideFreshSetupAndBootstrap(t *testing.T) {
 	guide := agentguide.IdentityGuide
 	require.Contains(t, guide, "https://katatracker.com/docs/get-started/quickstart/")
 	require.Contains(t, guide, "bootstrap")
-	require.Contains(t, guide, "kata tokens create")
+	require.NotContains(t, guide, "Use kata tokens create, list or revoke")
+	require.Contains(t, guide, "https://katatracker.com/docs/operations/remote-daemon/#identity-tokens")
 }
 
 func TestIdentityGuideBootstrapCreatesFirstToken(t *testing.T) {
