@@ -456,3 +456,40 @@ func TestClientCapsSharedRetryAfterCooldown(t *testing.T) {
 		require.Equal(t, 20*time.Minute, c.cooldown.Sub(now))
 	}
 }
+
+// Plane v1 exposes generated items as ordinary work items. These two runs
+// straddle a DST change in the project timezone. The schedule changed from
+// weekly to fortnightly and ended on the second run, all outside the item API.
+func TestPlaneGeneratedItemsKeepDistinctIdentities(t *testing.T) {
+	const secondID = "55555555-5555-4555-8555-555555555555"
+	first, second := wireItem(), wireItem()
+	second["id"], second["sequence_id"] = secondID, 43
+	first["created_at"], first["updated_at"] = "2026-03-02T00:05:00-08:00", "2026-03-02T00:05:00-08:00"
+	second["created_at"], second["updated_at"] = "2026-03-16T00:05:00-07:00", "2026-03-16T00:05:00-07:00"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/workspaces/example-workspace/projects/"+testProjectID+"/work-items/" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		sendPlaneJSON(t, w, wirePage([]map[string]any{first, second}, false, ""))
+	}))
+	defer server.Close()
+	c := testConfig()
+	c.APIOrigin = server.URL
+	c.TitlePrefix = new(false)
+	session, err := planeTestClient(server.URL).ForRun(t.Context(), c)
+	require.NoError(t, err)
+	items, err := session.WorkItems(t.Context(), c)
+	require.NoError(t, err)
+	source := newAdapterSession()
+	batch, err := BuildImportBatch(c.SourceKey(), c, source.project, source.states, items)
+	require.NoError(t, err)
+	require.Len(t, batch.Items, 2)
+	for i, id := range []string{testItemID, secondID} {
+		got := batch.Items[i]
+		require.Equal(t, "Source task", got.Title)
+		require.Equal(t, "work-item:"+id, got.ExternalID)
+		require.Equal(t, "Complete content\n---\nImported from Plane: https://app.plane.so/example-workspace/projects/"+testProjectID+"/issues/"+id+"/", got.Body)
+	}
+}
