@@ -129,10 +129,17 @@ checks fence disabled bindings, changed settings, and superseded intent before
 dispatch.
 
 Complete recurring tasks in Todoist. Kata blocks outbound changes to these
-tasks because closing one can advance its due date. In either sync mode, when
-Todoist reports a later due date on the same active recurring task, Kata
-reopens the same issue. In two-way mode this clears the queued close for the
-previous occurrence. Replaying that date leaves a new local close pending.
+tasks because closing one can advance its due date. In either sync mode, Kata
+reopens the same issue for the next active occurrence, even if completing it
+early moves the date backwards. In two-way mode this clears only the queued
+close for the previous occurrence.
+
+Kata uses Todoist's completion and postponement counts to distinguish a
+completion from a reschedule or undo. When both counts are zero or absent
+on both reads, Kata treats a changed due date as a new occurrence. In that
+case a manual reschedule can also reopen the issue. For an older mapping
+without a recorded due date, the first sync saves a baseline and keeps any
+local close. Kata can detect subsequent changes from that baseline.
 
 Kata also blocks closing tasks that have
 active subtasks, reopening subtasks, and reopening tasks in an archived section,

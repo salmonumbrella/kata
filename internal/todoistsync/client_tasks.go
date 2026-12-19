@@ -17,6 +17,7 @@ const pageLimit = 200
 // other known timestamps, and to floor when none are known.
 func taskFrom(v todoistapi.ItemSyncView, floor time.Time) Task {
 	t := Task{
+		CompletedCount: v.CompletedCount, PostponedCount: v.PostponedCount,
 		ID: v.ID, ProjectID: v.ProjectID, ParentID: v.ParentID, SectionID: v.SectionID,
 		Content: v.Content, Description: v.Description, AddedBy: v.AddedByUID, Assignee: v.ResponsibleUID,
 		Labels: v.Labels, Priority: v.Priority, Checked: v.Checked, Deleted: v.IsDeleted,

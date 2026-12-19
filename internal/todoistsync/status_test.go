@@ -162,3 +162,17 @@ func TestStatusReopenDuringHistoryReadWins(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "open", got.Status)
 }
+
+// A downgraded worker must not replace an unfamiliar occurrence checkpoint
+// with one it understands, or clear a pending edit using that checkpoint.
+func TestStatusRejectsFutureRecurringCheckpoint(t *testing.T) {
+	f := newAPIFixture(t)
+	f.row.Recurring = true
+	session, c := statusSession(t, f)
+	target := StatusTarget{ID: f.row.ID, Prior: &db.IssueStatusObservation{Raw: new("open:recurring:v2:future"), Version: f.row.UpdatedAt}}
+	_, err := session.ReadStatus(t.Context(), c, target)
+	require.ErrorContains(t, err, "checkpoint")
+	_, err = session.WriteStatus(t.Context(), c, target, "closed", admitAll)
+	require.ErrorContains(t, err, "checkpoint")
+	require.Empty(t, f.posts)
+}

@@ -113,8 +113,12 @@ func (a *Adapter) versionObservations(ctx context.Context, binding db.IssueSyncB
 				return err
 			}
 			prior := current.State.Observed
-			// Repeated or earlier occurrences do not supersede local workflow.
-			if prior != nil && prior.Raw != nil && strings.HasPrefix(*prior.Raw, recurringOpen) && !nextOccurrence(prior, task) {
+			prev, err := priorOccurrence(prior)
+			if err != nil {
+				return err
+			}
+			// A replay, undo or reschedule does not supersede local workflow.
+			if prior != nil && prev.date != "" && !prev.advanced(task) {
 				batch.ImportStatusObservations[item.ExternalID] = *prior
 			} else {
 				obs := observationAfter(task, prior)

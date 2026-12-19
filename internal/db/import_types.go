@@ -158,9 +158,11 @@ type IssueSyncImportGuard struct {
 // source-side identifier used for upsert via import_mappings; CreatedAt and
 // UpdatedAt drive timestamp fidelity and source-vs-local conflict resolution.
 type ImportItem struct {
-	// InitialStatusObservation seeds a new mapping before its first separate
-	// status pass. Existing mappings stay under the status worker's control.
+	// InitialStatusObservation seeds a new mapping. LegacyStatusRaw also
+	// permits a claimed import to upgrade a missing or matching checkpoint
+	// without applying a status change or acknowledging a pending event.
 	InitialStatusObservation *IssueStatusObservation `json:"-"`
+	LegacyStatusRaw          *string                 `json:"-"`
 	ExternalID               string
 	// LegacyExternalIDs are alternate keys a prior version may have used for
 	// this same object. When no mapping exists under ExternalID, import upsert

@@ -88,6 +88,30 @@ func (s *clientSession) currentTask(ctx context.Context, c Config, t StatusTarge
 }
 
 const recurringOpen = "open:recurring:"
+const occurrenceFormat = recurringOpen + "v1:%d:%d:%d:%s"
+
+// The store's monotonic version can advance by milliseconds when updated_at
+// repeats. Compare stale reads against Todoist's original timestamp instead.
+type occurrence struct {
+	completed, postponed int
+	updated              int64
+	date                 string
+}
+
+func priorOccurrence(prior *db.IssueStatusObservation) (occurrence, error) {
+	var prev occurrence
+	if prior == nil || prior.Raw == nil || !strings.HasPrefix(*prior.Raw, recurringOpen) {
+		return prev, nil
+	}
+	if _, err := fmt.Sscanf(*prior.Raw, occurrenceFormat, &prev.completed, &prev.postponed, &prev.updated, &prev.date); err != nil || dueTime(prev.date).IsZero() {
+		return occurrence{}, blocked("unsupported Todoist recurrence checkpoint")
+	}
+	return prev, nil
+}
+
+func (prev occurrence) stale(row Task) bool {
+	return prev.updated != 0 && !row.UpdatedAtUnknown && row.UpdatedAt.UnixMilli() < prev.updated
+}
 
 // Todoist supplies a calendar date, floating date-time or zoned instant.
 // Use its actual next date even for schedules relative to completion.
@@ -100,13 +124,19 @@ func dueTime(date string) time.Time {
 	return time.Time{}
 }
 
-func nextOccurrence(prior *db.IssueStatusObservation, row Task) bool {
-	if prior == nil || prior.Raw == nil || !row.Recurring || row.Checked {
+func (prev occurrence) advanced(row Task) bool {
+	after := dueTime(row.DueDate)
+	if prev.date == "" || after.IsZero() || prev.stale(row) {
 		return false
 	}
-	date, ok := strings.CutPrefix(*prior.Raw, recurringOpen)
-	before := dueTime(date)
-	return ok && !before.IsZero() && dueTime(row.DueDate).After(before)
+	// Todoist increments completed_count on completion and decrements it
+	// on undo. A reschedule increments only postponed_count. The generated
+	// client decodes omitted counters as zero, so for older responses use
+	// the active date, which can move backwards after an early completion.
+	if prev.completed != 0 || prev.postponed != 0 || row.CompletedCount != 0 || row.PostponedCount != 0 {
+		return row.CompletedCount > prev.completed
+	}
+	return !after.Equal(dueTime(prev.date))
 }
 
 func observation(row Task) issuesync.StatusObservation {
@@ -121,7 +151,11 @@ func observation(row Task) issuesync.StatusObservation {
 		}
 	}
 	if row.Recurring && !row.Checked && !dueTime(row.DueDate).IsZero() {
-		raw = recurringOpen + row.DueDate
+		var updated int64
+		if !row.UpdatedAtUnknown {
+			updated = row.UpdatedAt.UnixMilli()
+		}
+		raw = fmt.Sprintf(occurrenceFormat, row.CompletedCount, row.PostponedCount, updated, row.DueDate)
 	}
 	o.RawStatus = &raw
 	return o
@@ -146,6 +180,10 @@ func observationAfter(row Task, prior *db.IssueStatusObservation) issuesync.Stat
 // completed and deleted tasks, so a task last seen closed reuses that result
 // without another history scan only while its Kata issue is closed too.
 func (s *clientSession) ReadStatus(ctx context.Context, c Config, t StatusTarget) (issuesync.StatusObservation, error) {
+	prev, err := priorOccurrence(t.Prior)
+	if err != nil {
+		return issuesync.StatusObservation{}, err
+	}
 	row, found, err := s.activeTask(ctx, c, t.ID)
 	if err != nil {
 		return issuesync.StatusObservation{}, err
@@ -159,6 +197,10 @@ func (s *clientSession) ReadStatus(ctx context.Context, c Config, t StatusTarget
 			return issuesync.StatusObservation{}, err
 		}
 	}
+	if row.Recurring && prev.stale(row) {
+		// Retain the old timestamp so the store rejects this stale sweep.
+		return observation(row), nil
+	}
 	return observationAfter(row, t.Prior), nil
 }
 
@@ -169,16 +211,23 @@ func (s *clientSession) ReadStatus(ctx context.Context, c Config, t StatusTarget
 // stays ambiguous; the next attempt starts with reads.
 func (s *clientSession) WriteStatus(ctx context.Context, c Config, t StatusTarget, desired string, admit func() error) (issuesync.StatusObservation, error) {
 	var zero issuesync.StatusObservation
+	prev, err := priorOccurrence(t.Prior)
+	if err != nil {
+		return zero, err
+	}
 	row, err := s.currentTask(ctx, c, t)
 	if err != nil {
 		return zero, err
+	}
+	if row.Recurring && prev.stale(row) {
+		return zero, blocked("stale Todoist recurring task observation")
 	}
 	observed := observationAfter(row, t.Prior)
 	if observed.Status == desired {
 		return observed, nil
 	}
 	if row.Recurring {
-		if desired == "closed" && nextOccurrence(t.Prior, row) {
+		if desired == "closed" && prev.advanced(row) {
 			observed.SupersedesPending = true
 			return observed, nil
 		}

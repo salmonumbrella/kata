@@ -35,9 +35,9 @@ func BuildImportBatch(c Config, tasks []Task) (db.ImportBatchParams, error) {
 		if t.Recurring && !t.Checked && !dueTime(t.DueDate).IsZero() {
 			obs := observation(t)
 			checkpoint := db.IssueStatusObservation{Raw: obs.RawStatus, Version: obs.Version}
-			if c.StatusSync == "two-way" {
-				item.InitialStatusObservation = &checkpoint
-			} else {
+			item.InitialStatusObservation = &checkpoint
+			item.LegacyStatusRaw = new("open")
+			if c.StatusSync != "two-way" {
 				if b.ImportStatusObservations == nil {
 					b.ImportStatusObservations = make(map[string]db.IssueStatusObservation)
 				}

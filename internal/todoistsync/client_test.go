@@ -25,6 +25,8 @@ type apiFixture struct {
 	now             time.Time
 	row             Task
 	due             map[string]any
+	completed       int
+	postponed       int
 	history         []any
 	account         string
 	fail            int
@@ -99,6 +101,10 @@ func (f *apiFixture) serve(w http.ResponseWriter, r *http.Request) {
 	task := taskJSON(f.row, f.nullFields...)
 	if f.due != nil {
 		task["due"] = f.due
+		if f.completed+f.postponed > 0 {
+			task["completed_count"] = f.completed
+			task["postponed_count"] = f.postponed
+		}
 	}
 	inProject := f.row.ProjectID == testConfig().ProjectID
 	switch r.URL.Path {

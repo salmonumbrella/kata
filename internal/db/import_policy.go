@@ -24,6 +24,9 @@ func ValidateImportBatch(params ImportBatchParams) error {
 		if strings.ContainsRune(item.Title, '\x00') {
 			return fmt.Errorf("%w: title must not contain NUL bytes", ErrImportValidation)
 		}
+		if item.InitialStatusObservation != nil && item.InitialStatusObservation.Version.IsZero() {
+			return fmt.Errorf("%w: initial observation timestamp is required", ErrImportValidation)
+		}
 		if item.CreatedAt.IsZero() || item.UpdatedAt.IsZero() {
 			return fmt.Errorf("%w: created_at and updated_at are required", ErrImportValidation)
 		}
@@ -85,6 +88,27 @@ func ValidateImportBatch(params ImportBatchParams) error {
 		}
 	}
 	return nil
+}
+
+// PlanImportStatusObservation separates baseline creation from workflow
+// updates. A legacy mapping may have a local close for the same occurrence.
+func (item *ImportItem) PlanImportStatusObservation(current *IssueStatusObservation, incoming IssueStatusObservation) (save *IssueStatusObservation, apply bool, err error) {
+	if item.InitialStatusObservation != nil && item.LegacyStatusRaw != nil && (current == nil || equalImportOptionalString(current.Raw, item.LegacyStatusRaw)) {
+		seed := *item.InitialStatusObservation
+		if current != nil && !seed.Version.After(current.Version) {
+			seed.Version = current.Version.Add(time.Millisecond)
+		}
+		return &seed, false, nil
+	}
+	// A separate status pass owns existing, already upgraded mappings.
+	if incoming.Version.IsZero() {
+		return nil, false, nil
+	}
+	newer, err := IsNewImportStatusObservation(current, incoming)
+	if err != nil || !newer {
+		return nil, false, err
+	}
+	return &incoming, true, nil
 }
 
 // IsNewImportStatusObservation reports whether incoming advances the durable

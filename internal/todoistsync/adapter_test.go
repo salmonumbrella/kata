@@ -393,3 +393,101 @@ func TestRunnerRecurringRollover(t *testing.T) {
 		})
 	}
 }
+
+// A date change can be an early completion or an ordinary reschedule. The
+// latter must leave a local close in place, including across an upgrade.
+func TestRunnerRecurringChanges(t *testing.T) {
+	for _, mode := range []string{"one-way", "two-way"} {
+		for _, kind := range []string{"early", "postpone", "undo", "stale", "stale sweep", "upgrade", "same date"} {
+			t.Run(mode+"/"+kind, func(t *testing.T) {
+				ctx := t.Context()
+				store, binding, f := newRunnerFixture(t, mode)
+				date := func(day string) { f.due = map[string]any{"is_recurring": true, "date": day, "string": "every! 3 days"} }
+				if kind != "upgrade" {
+					date("2026-10-20")
+				}
+				if kind == "undo" {
+					f.completed = 2
+				}
+				f.row.UpdatedAt = f.now.Add(-time.Hour)
+				run := func(wantBlocked bool) {
+					t.Helper()
+					_, err := f.runner(store).RunOnce(ctx, binding.ID)
+					if wantBlocked && mode == "two-way" {
+						require.True(t, issuesync.IsBlockedStatusWarning(err), "%v", err)
+					} else {
+						require.NoError(t, err)
+					}
+					require.Empty(t, f.posts)
+				}
+				run(false)
+				if kind == "upgrade" {
+					// A second pass seeds the legacy two-way "open" checkpoint.
+					run(false)
+				}
+				if kind == "stale sweep" {
+					date("2026-10-19")
+					f.row.UpdatedAt = f.now.Add(-2 * time.Hour)
+					run(false)
+				}
+				mapping, err := store.ImportMappingBySource(ctx, binding.ProjectID, binding.SourceKey, "issue", "task:"+f.row.ID)
+				require.NoError(t, err)
+				id := *mapping.IssueID
+				_, _, _, err = store.CloseIssueWithEvents(ctx, id, "done", "worker", "Completed this occurrence", nil)
+				require.NoError(t, err)
+				check := func(status string) {
+					t.Helper()
+					issue, err := store.IssueByID(ctx, id)
+					require.NoError(t, err)
+					require.Equal(t, status, issue.Status)
+					pending, err := store.CountPendingIssueStatuses(ctx, binding.ID)
+					require.NoError(t, err)
+					require.Equal(t, mode == "two-way" && status == "closed", pending == 1)
+				}
+				f.row.UpdatedAt = f.now
+				switch kind {
+				case "upgrade", "stale sweep":
+					date("2026-10-20")
+				case "postpone":
+					date("2026-10-22")
+					f.postponed = 1
+				case "undo":
+					date("2026-10-17")
+					f.completed = 1
+				case "stale":
+					date("2026-10-16")
+					f.row.UpdatedAt = f.now.Add(-2 * time.Hour)
+				}
+				if kind != "early" && kind != "same date" {
+					run(true)
+					check("closed")
+				}
+				if kind == "same date" {
+					f.completed = 1
+				} else {
+					date("2026-10-15")
+				}
+				f.row.UpdatedAt = f.now.Add(time.Hour)
+				if kind == "postpone" {
+					f.completed = 1
+				}
+				if kind == "undo" {
+					f.completed = 3
+				}
+				run(false)
+				check("open")
+				run(false)
+				check("open")
+				if kind == "early" {
+					for _, d := range []string{"2026-10-18", "2026-10-21"} {
+						_, _, _, err = store.CloseIssueWithEvents(ctx, id, "done", "worker", "Completed another occurrence", nil)
+						require.NoError(t, err)
+						date(d)
+						run(false)
+						check("open")
+					}
+				}
+			})
+		}
+	}
+}
