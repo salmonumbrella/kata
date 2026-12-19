@@ -73,6 +73,9 @@ func ValidateImportRecords(records []ImportRecord) error {
 			return fmt.Errorf("import record %d: %w", i, err)
 		}
 	}
+	if err := validateReservationBackup(records); err != nil {
+		return err
+	}
 	if err := validateSpokeNameReplay(records); err != nil {
 		return err
 	}
@@ -281,7 +284,7 @@ func validateReplayBindingScopedMappings(records []ImportRecord) error {
 
 func validateImportRecord(record ImportRecord) error {
 	switch rec := record.(type) {
-	case *CronJobExport, *CronWorkflowExport, *CronRunExport:
+	case *CronJobExport, *CronWorkflowExport, *CronRunExport, *CronReservationExport:
 		return ValidateCronRecord(record)
 	case *MCPEventSubscriptionExport:
 		if rec == nil {
@@ -459,7 +462,7 @@ func OrderImportRecords(records []ImportRecord) []ImportRecord {
 
 func importReplayRank(kind string) int {
 	switch kind {
-	case ImportKindCronJob, ImportKindCronWorkflow, ImportKindCronRun:
+	case ImportKindCronJob, ImportKindCronWorkflow, ImportKindCronRun, ImportKindCronReservation:
 		return 2
 	case ImportKindMeta:
 		return 0

@@ -83,13 +83,13 @@ func (a CronSQL) SetProjectPause(ctx context.Context, in SetCronProjectPauseIn) 
 
 // openCronRootProject locks a live project whose cron policy this instance owns.
 func (a CronSQL) openCronRootProject(ctx context.Context, tx *sql.Tx, projectID int64) (Project, error) {
-	if err := LockCronProject(ctx, tx, projectID); err != nil {
+	if err := lockUnfencedCronProject(ctx, tx, projectID); err != nil {
 		return Project{}, err
 	}
 	if err := requireCronRootTx(ctx, tx, projectID); err != nil {
 		return Project{}, err
 	}
-	return a.openCronProject(ctx, tx, projectID)
+	return a.openLockedCronProject(ctx, tx, projectID)
 }
 
 // cronMetadataValues decodes project metadata. A null value is absent.

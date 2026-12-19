@@ -348,6 +348,11 @@ func (d *Store) hardDeleteProject(ctx context.Context, projectID int64) (int64, 
 	if err != nil {
 		return 0, err
 	}
+	// A failed init leaves only the minted owner pin. Keep the foreign-key
+	// checks on cron jobs and run evidence intact.
+	if _, err := conn.ExecContext(ctx, `DELETE FROM meta WHERE key=$1`, db.CronOwnerPrefix+project.UID); err != nil {
+		return 0, err
+	}
 	if _, err := conn.ExecContext(ctx, `DELETE FROM projects WHERE id = ?`, project.ID); err != nil {
 		return 0, fmt.Errorf("delete orphan project: %w", err)
 	}

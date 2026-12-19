@@ -15,6 +15,14 @@ func TestReadDaemonCronExecution(t *testing.T) {
 		want           CronConfig
 	}{
 		{name: "default"},
+		{name: "legacy owner", document: `[[cron.reservation_owner]]
+ project_uid="01ARZ3NDEKTSV4RRFFQ69G5FAV"
+ instance_uid="01ARZ3NDEKTSV4RRFFQ69G5FAW"`, want: CronConfig{ReservationOwners: []CronReservationOwner{{ProjectUID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", InstanceUID: "01ARZ3NDEKTSV4RRFFQ69G5FAW"}}}},
+		{name: "lowercase owner UID", document: `[[cron.reservation_owner]]
+ project_uid="01arz3ndektsv4rrffq69g5fav"
+ instance_uid="01ARZ3NDEKTSV4RRFFQ69G5FAW"`, wantErr: "uppercase"},
+		{name: "missing owner UID", document: `[[cron.reservation_owner]]
+ project_uid="01ARZ3NDEKTSV4RRFFQ69G5FAV"`, wantErr: "cron.reservation_owner"},
 		{name: "mode trim, exact project name", want: CronConfig{ReplicaExecute: "owned", Projects: []CronProjectConfig{{Name: " spoke-project ", Execute: "all"}}}, document: "[cron]\nreplica_execute = ' owned '\n[[cron.project]]\nname = ' spoke-project '\nexecute = ' all '\n"},
 		{name: "none", document: "[cron]\nreplica_execute = 'none'", want: CronConfig{ReplicaExecute: "none"}},
 		{name: "all", document: "[cron]\nreplica_execute = 'all'", want: CronConfig{ReplicaExecute: "all"}},

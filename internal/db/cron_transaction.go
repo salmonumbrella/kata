@@ -23,3 +23,11 @@ func (a CronSQL) transactProject(ctx context.Context, projectID int64, run func(
 	})
 	return a.Transact(ctx, run)
 }
+
+// transactProject already took this lock before applying any caller fences.
+func lockUnfencedCronProject(ctx context.Context, tx *sql.Tx, id int64) error {
+	if HasTransactionFence(ctx) {
+		return nil
+	}
+	return LockCronProject(ctx, tx, id)
+}

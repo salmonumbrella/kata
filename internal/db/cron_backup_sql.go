@@ -87,6 +87,7 @@ func (s cronOptionalTime) Scan(value any) error {
 	*s.target = &parsed
 	return nil
 }
+
 // cronTimeValue formats optional run timestamps as UTC time.RFC3339Nano.
 // CronSQL.RunStats relies on this exact UTC format and the 4-digit UTC year
 // enforced by validateCronRun when padding started_at in SQL.
@@ -98,6 +99,15 @@ func cronTimeValue(t *time.Time) any {
 }
 
 const cronRunColumns = `id,uid,project_id,job_uid,definition_event_uid,workflow_uid,workflow_definition_event_uid,occurrence_key,issue_uid,actor,teammate,executor_label,status,summary_json,revision,created_at,started_at,ended_at,updated_at`
+
+// ExportCronReservationsSQL includes archived projects. Like owner pins,
+// reservations survive a restore even when deleted jobs are omitted.
+func ExportCronReservationsSQL(ctx context.Context, query CronQuery) iter.Seq2[CronReservationExport, error] {
+	return cronExport(ctx, query, ExportFilter{IncludeDeleted: true}, "cron_reservations", reservationColumns, false, func(rows *sql.Rows) (CronReservationExport, error) {
+		r, err := scanReservation(rows)
+		return CronReservationExport(r), err
+	})
+}
 
 // ExportCronRunsSQL streams attributed observations within the export scope.
 func ExportCronRunsSQL(ctx context.Context, query CronQuery, filter ExportFilter) iter.Seq2[CronRunExport, error] {
@@ -222,6 +232,8 @@ func ExportCronWorkflowsSQL(ctx context.Context, query CronQuery, filter ExportF
 // transaction. No execution permission is stored or restored.
 func ReplayCronRecord(ctx context.Context, tx *sql.Tx, record ImportRecord, postgres bool) error {
 	switch value := record.(type) {
+	case *CronReservationExport:
+		return insertReservation(ctx, tx, CronReservation(*value))
 	case *CronRunExport:
 		return replayCronRun(ctx, tx, value, postgres)
 	case *CronJobExport:

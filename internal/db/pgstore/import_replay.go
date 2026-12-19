@@ -77,6 +77,9 @@ func (s *Store) importReplayTx(
 		}
 	}
 
+	if opts.NewInstance && !opts.MergeProject {
+		records = db.CronCopyRecords(records)
+	}
 	var missingPeers, duplicates, skippedMappings, skippedUndeliverable, skippedCycles, skippedSecondParents int
 	skippedLinkIDs := make(map[int64]struct{})
 	sequenceFloors := make(map[string]int64)
@@ -259,7 +262,7 @@ func (s *Store) importReplayRecord(
 	sequenceFloors map[string]int64,
 ) (replayLinkSkip, error) {
 	switch rec := record.(type) {
-	case *db.CronJobExport, *db.CronWorkflowExport, *db.CronRunExport:
+	case *db.CronJobExport, *db.CronWorkflowExport, *db.CronRunExport, *db.CronReservationExport:
 		return replayLinkInserted, db.ReplayCronRecord(ctx, tx, rec, true)
 	case *db.MCPEventSubscriptionExport:
 		if opts.MergeProject {

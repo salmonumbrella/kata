@@ -119,6 +119,9 @@ func (s *Store) UpsertFederationBinding(ctx context.Context, input db.Federation
 			return err
 		}
 		if input.Role == db.FederationRoleSpoke {
+			if err := db.MarkCronReplica(ctx, tx, input.ProjectID, ""); err != nil {
+				return err
+			}
 			if err := publications.EnsureNoPending(ctx, tx, input.ProjectID, 0); err != nil {
 				return err
 			}

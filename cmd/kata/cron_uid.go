@@ -10,8 +10,8 @@ import (
 func newCronNewUIDCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:     "new-uid",
-		Short:   "generate a fresh ULID for a cron request without contacting the daemon",
-		Long:    "Generate a fresh uppercase ULID locally. Retain it and pass it as --request-uid, reusing it after a lost response. Generation submits no request.",
+		Short:   "generate a fresh ULID for a cron request or reservation offline",
+		Long:    "Generate a fresh uppercase ULID locally. Save it as the run UID for cron run reserve or pass it as --request-uid for a runtime request. Retry unchanged after a lost response. Generation submits no request.",
 		Example: "  kata cron new-uid --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

@@ -19,6 +19,7 @@ import (
 // Each backend supplies its own retry/isolation, authorization fence, and event
 // writer. SQL uses numbered placeholders supported by SQLite and PostgreSQL.
 type CronSQL struct {
+	Audit                func(context.Context, *sql.Tx, string, string, any) (Event, error)
 	PruneGate            func(context.Context, *sql.Tx, Project) error
 	ReserveResetCursor   func(context.Context, *sql.Tx) (int64, error)
 	RecurringChild       func(context.Context, int64, string) (*RecurringChild, error)
@@ -541,6 +542,10 @@ func (a CronSQL) openCronProject(ctx context.Context, tx *sql.Tx, projectID int6
 	if err := LockCronProject(ctx, tx, projectID); err != nil {
 		return Project{}, err
 	}
+	return a.openLockedCronProject(ctx, tx, projectID)
+}
+
+func (a CronSQL) openLockedCronProject(ctx context.Context, tx *sql.Tx, projectID int64) (Project, error) {
 	project, err := readCronProject(ctx, tx, projectID)
 	if err != nil {
 		return Project{}, err

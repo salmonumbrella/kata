@@ -1,7 +1,7 @@
 ---
 title: Operate cron across a team
 description: Set up shared cron projects, choose adapter runtimes, and inspect delivery and run evidence across hubs and devices.
-last_edited: 2026-12-08
+last_edited: 2026-12-18
 ---
 
 # Operate cron across a team
@@ -123,6 +123,11 @@ does not reserve the occurrence. Keep an explicit runtime assignment in your
 operating procedure and check each adapter's local status. See
 [Adapter responsibilities](../reference/cron.md#adapter-responsibilities) for
 selection, activation, overlap, credentials and refresh requirements.
+
+Keep one executing installation unless all adapters [reserve occurrences](../reference/cron.md#reserve-an-occurrence-before-launch).
+Upgrade every hop. Each needs signed enrollment, `push` to reserve, `pull`
+to look up a grant and the project's observe permission. Relays must serve
+downstream peers.
 
 ## Watch delivery and runs
 

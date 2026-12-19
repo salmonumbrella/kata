@@ -679,3 +679,14 @@ sufficient, and runtime credentials cannot migrate. SQLite upgrades in place by
 building the index. Start the matching schema 62 binary after migration. Older
 binaries cannot open schema 62; rollback requires the pre-upgrade backup and
 matching older binary.
+
+## Schema 63: cron reservations
+
+The 62→63 migration creates the empty `cron_reservations` table and its
+unique indexes. It leaves existing projects unmarked. Before enabling
+reservations on a legacy root, [configure its owner](../operations/backup-restore.md).
+
+Stop the daemon, back up the database and run `kata storage postgres migrate`
+as the schema owner. Apply [runtime grants](../operations/postgres.md#prepare-the-schema)
+and start the matching binary. To roll back, restore the backup with the older binary
+and reconcile any launches made after the backup before restarting adapters.

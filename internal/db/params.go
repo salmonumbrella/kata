@@ -578,10 +578,12 @@ type DetachAliasParams struct {
 // MergeProjectsParams identifies a source project to fold into a surviving
 // target project. The target keeps its id.
 type MergeProjectsParams struct {
-	SourceProjectID int64
-	TargetProjectID int64
-	TargetName      *string
-	Actor           string
+	// ReservationOwner checks the locked target against configured legacy owners.
+	ReservationOwner func(projectUID, instanceUID string) bool
+	SourceProjectID  int64
+	TargetProjectID  int64
+	TargetName       *string
+	Actor            string
 	// Access is the caller's cron authority. When it enforces, the merge
 	// requires the target's grants for the source's executable definitions
 	// and run reports. The zero value checks nothing, as for other cron writes.

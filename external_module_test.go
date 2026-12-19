@@ -61,6 +61,9 @@ func TestMountedServiceLifecycle(t *testing.T) {
 	service, err := kata.New(context.Background(), kata.Config{
 		DSN:  filepath.Join(t.TempDir(), "kata.db"),
 		Auth: kata.AuthConfig{TrustCallerAuthentication: true},
+        CronExecution: kata.CronExecutionConfig{ReservationOwners: []kata.CronReservationOwner{{
+            ProjectUID: "01HZNQ7VFPK1XGD8R5MABCD4EX", InstanceUID: "01HZNQ7VFPK1XGD8R5MABCD4EY",
+        }}},
 	})
 	if err != nil {
 		t.Fatal(err)

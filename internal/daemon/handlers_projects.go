@@ -353,14 +353,18 @@ func registerProjectsHandlers(humaAPI huma.API, cfg ServerConfig) {
 			namePtr = &targetName
 		}
 		merged, err := cfg.DB.MergeProjects(ctx, db.MergeProjectsParams{
-			SourceProjectID: in.Body.SourceProjectID,
-			TargetProjectID: in.ProjectID,
-			TargetName:      namePtr,
-			Actor:           actor,
-			Access:          cronRequestAccess(ctx),
+			ReservationOwner: cfg.CronExecution.ReservationOwner,
+			SourceProjectID:  in.Body.SourceProjectID,
+			TargetProjectID:  in.ProjectID,
+			TargetName:       namePtr,
+			Actor:            actor,
+			Access:           cronRequestAccess(ctx),
 		})
 		if errors.Is(err, db.ErrCronPermissionDenied) {
 			return nil, cronPermissionAPIError(err, 403)
+		}
+		if errors.Is(err, db.ErrCronReservationPending) {
+			return nil, api.NewError(409, "project_merge_cron_reservations", "target cannot own the source cron reservations", "Choose a target owned by this daemon or configure its legacy reservation owner before merging.", nil)
 		}
 		if errors.Is(err, db.ErrProjectMergeSameProject) {
 			return nil, api.NewError(400, "validation", "cannot merge a project into itself", "", nil)

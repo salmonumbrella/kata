@@ -16,7 +16,20 @@ import (
 // runCronProjectCommand resolves the selected project, sends one request, and
 // prints the daemon's raw response. honorQuiet lets --quiet suppress it.
 func runCronProjectCommand(cmd *cobra.Command, honorQuiet, write bool, call func(context.Context, *kataclient.Client, int64, string) ([]byte, error)) error {
-	daemon, err := dialDaemon(cmd.Context())
+	return runCronControl(cmd, honorQuiet, write, cronControlOptions{version: cron.APIVersionControls, feature: "cron pause, discard, and runtime requests"}, call)
+}
+
+type cronControlOptions struct {
+	version, feature string
+	forwarded        bool
+}
+
+func runCronControl(cmd *cobra.Command, honorQuiet, write bool, options cronControlOptions, call func(context.Context, *kataclient.Client, int64, string) ([]byte, error)) error {
+	dial := dialDaemon
+	if options.forwarded {
+		dial = dialDaemonForHub
+	}
+	daemon, err := dial(cmd.Context())
 	if err != nil {
 		return err
 	}
@@ -24,7 +37,7 @@ func runCronProjectCommand(cmd *cobra.Command, honorQuiet, write bool, call func
 	if err != nil {
 		return err
 	}
-	if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, cron.APIVersionControls, "cron pause, discard, and runtime requests"); err != nil {
+	if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, options.version, options.feature); err != nil {
 		return err
 	}
 	actor, _ := resolveActor(cmd.Context(), flags.As, nil)

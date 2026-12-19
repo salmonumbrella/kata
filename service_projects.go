@@ -101,7 +101,7 @@ func (s *Service) EnsureProject(ctx context.Context, spec ProjectSpec) (EnsurePr
 	}
 
 	created, event, createErr := s.store.CreateProjectWithUIDAndEvent(
-		callCtx, spec.Name, spec.UID, db.SystemActor,
+		callCtx, spec.Name, spec.UID, db.SystemActor, db.HostProjectUID,
 	)
 	if createErr == nil {
 		s.publish.Event(created.ID, event)

@@ -33,7 +33,8 @@ func newCronCmd() *cobra.Command {
 		Long: `Store a project's shared job and workflow definitions and record run evidence.
 The daemon schedules recurring issue jobs to create child issues and inbox
 requests. External adapters schedule other jobs. Before each execution, they
-read kata cron capabilities, record a fresh running observation with kata cron
+read kata cron capabilities. Participating adapters reserve the occurrence with
+kata cron run reserve. All adapters record a fresh running observation with kata cron
 run observe, and wait for admission before launching processes. They report
 results on the same run.
 Results are JSON; kata cron guide prints Markdown unless --json is set.
@@ -70,7 +71,7 @@ Agents: run kata cron guide before writing a job.`,
 	for _, action := range []string{"list", "show", "observe", "stats"} {
 		runs.AddCommand(newCronOperationCmd("run", action))
 	}
-	runs.AddCommand(newCronReapCmd(), newCronRequestWriteCmd(true), newCronUsageCmd(), newCronRunPruneCmd())
+	runs.AddCommand(newCronReapCmd(), newCronRequestWriteCmd(true), newCronUsageCmd(), newCronRunPruneCmd(), newCronReserveCmd())
 	requests := &cobra.Command{Use: "request", Short: "inspect advisory runtime requests"}
 	requests.AddCommand(newCronRequestListCmd())
 	command.AddCommand(requests)
@@ -1185,7 +1186,7 @@ func cronCapabilitiesCLIResponse(raw []byte, header string) ([]byte, error) {
 		return nil, err
 	}
 	body["event_features"] = encoded
-	body["cli_features"] = jsontext.Value(`["` + db.CronRunSummaryV2Feature + `","` + db.CronRunSessionsEventFeature + `"]`)
+	body["cli_features"] = jsontext.Value(`["` + db.CronRunSummaryV2Feature + `","` + db.CronRunSessionsEventFeature + `","` + api.CronReservationsFeature + `"]`)
 	return json.Marshal(body)
 }
 

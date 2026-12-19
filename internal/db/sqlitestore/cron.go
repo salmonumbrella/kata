@@ -9,7 +9,7 @@ import (
 )
 
 func (d *Store) cronSQL() db.CronSQL {
-	return db.CronSQL{PruneGate: func(ctx context.Context, tx *sql.Tx, project db.Project) error {
+	return db.CronSQL{Audit: d.projectAccessAudit, PruneGate: func(ctx context.Context, tx *sql.Tx, project db.Project) error {
 		return rejectPendingRelayResetTx(ctx, tx, project)
 	}, ReserveResetCursor: func(ctx context.Context, tx *sql.Tx) (int64, error) {
 		cursor, err := reserveEventSequence(ctx, tx, true)
@@ -134,6 +134,7 @@ func (d *Store) CronJobControlRead(ctx context.Context, pid int64, id string) (d
 func (d *Store) ListCronJobControlReads(ctx context.Context, pid int64, includeDeleted bool) ([]db.CronJobControlRead, error) {
 	return d.cronSQL().JobControlReads(ctx, pid, includeDeleted)
 }
+
 // ListAllCronJobs lists jobs across active authorized projects.
 func (d *Store) ListAllCronJobs(ctx context.Context, in db.CronAllList) ([]db.CronFleetJob, error) {
 	return d.cronSQL().AllJobs(ctx, in)
@@ -180,4 +181,19 @@ func recurringChildQuery(ctx context.Context, parentID int64, jobUID string) (st
 	//nolint:gosec // The authorization predicate is generated from fixed SQL and bound parameters.
 	query := `SELECT i.id, i.uid, json_extract(i.metadata,'$."cron.occurrence"') FROM links l JOIN issues i ON i.id=l.from_issue_id JOIN projects p ON p.id=i.project_id WHERE l.to_issue_id=? AND l.type='parent' AND i.deleted_at IS NULL AND p.deleted_at IS NULL AND json_extract(i.metadata,'$."cron.occurrence".job_uid')=? AND ` + authorizedLinkPredicate(ctx, "l.", &args) + ` ORDER BY i.id DESC`
 	return query, args
+}
+
+// ReserveCronOccurrence compares or grants one attempt at the project root.
+func (d *Store) ReserveCronOccurrence(ctx context.Context, id int64, r db.CronReservation, o db.CronReservationOptions) (db.CronReservationResult, error) {
+	return d.cronSQL().ReserveOccurrence(ctx, id, r, o)
+}
+
+// CronReservation looks up an attempt at its root.
+func (d *Store) CronReservation(ctx context.Context, id int64, p, run string, o db.CronReservationOptions) (db.CronReservation, error) {
+	return d.cronSQL().Reservation(ctx, id, p, run, o)
+}
+
+// AdmitCronReservationForward validates permissions before upstream I/O.
+func (d *Store) AdmitCronReservationForward(ctx context.Context, id int64, p string, access db.CronAccessCheck) error {
+	return d.cronSQL().AdmitReservationForward(ctx, id, p, access)
 }

@@ -48,6 +48,7 @@ const (
 	KindCronJob                 Kind = "cron_job"
 	KindCronWorkflow            Kind = "cron_workflow"
 	KindCronRun                 Kind = "cron_run"
+	KindCronReservation         Kind = "cron_reservation"
 	KindEvent                   Kind = "event"
 	KindPurgeLog                Kind = "purge_log"
 	KindProjectPurgeLog         Kind = "project_purge_log"
@@ -70,6 +71,7 @@ var kindOrder = map[Kind]int{
 	KindRelayOutbox: 35, KindRelayInbox: 36, KindRelayCursors: 37,
 	KindEmbeddingArtifact:    38,
 	KindMCPEventSubscription: 39,
+	KindCronReservation:      40,
 	KindMeta:                 0,
 	KindProject:              1,
 	KindProjectAlias:         2,

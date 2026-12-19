@@ -74,13 +74,13 @@ func TestCronProjectPauseHTTP(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(raw, &read))
 			require.Equal(t, out.Pause, read.Pause)
-			require.Equal(t, []string{"job_pause", "project_pause", "run_request", "cancel_request", "resume_discard_missed"}, read.Controls)
+			require.Equal(t, []string{"job_pause", "cron_reservations_v1", "project_pause", "run_request", "cancel_request", "resume_discard_missed"}, read.Controls)
 			require.Contains(t, string(raw), `"project_pause":`)
 		}
 	}
 }
 
-// A replica offers only job pause, which it forwards to the hub. Project
+// A replica advertises only controls that can reach the hub. Project
 // pause, discard, and runtime requests belong to the root, so a replica that
 // offered them would send the TUI and CLI into federated_read_only errors.
 func TestCronControlsOnReplicaAreForwardableOnly(t *testing.T) {
@@ -99,7 +99,7 @@ func TestCronControlsOnReplicaAreForwardableOnly(t *testing.T) {
 			Controls []string `json:"controls"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &read))
-		require.Equal(t, []string{"job_pause"}, read.Controls)
+		require.Equal(t, []string{"job_pause", "cron_reservations_v1"}, read.Controls)
 	}
 }
 

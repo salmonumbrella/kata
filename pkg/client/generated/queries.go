@@ -310,6 +310,14 @@ func (l ListCronRequestsQuery) Validate() error {
 	return errors
 }
 
+type ShowCronReservationQuery struct {
+	ProjectUID *string `json:"project_uid,omitempty"`
+}
+
+type ReserveCronOccurrenceQuery struct {
+	ProjectUID *string `json:"project_uid,omitempty"`
+}
+
 type ListCronRunsQuery struct {
 	// Reason Structured reason code, or an exact legacy reason first line
 	Reason    *string `json:"reason,omitempty"`

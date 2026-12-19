@@ -68,7 +68,7 @@ func buildHostAccessRules() map[string]hostAccessRule {
 		"createCronJob", "replaceCronJob", "archiveCronJob", "restoreCronJob", "pauseCronJob", "resumeCronJob")
 	registerHostAccessRules(rules, hostAccessRule{
 		SelfAuthenticated: true, AcceptsFederationBearer: true, URLProjectAuthority: true,
-	}, "pollFederationProjectEvents", "watchFederationProjectEvents")
+	}, "pollFederationProjectEvents", "watchFederationProjectEvents", "reserveCronOccurrence", "showCronReservation")
 	registerHostAccessRules(rules, hostAccessRule{SelfAuthenticated: true},
 		"forceReleaseIssueLease")
 	registerHostAccessRules(rules, hostAccessRule{ResolvedByHandler: true},

@@ -1,7 +1,7 @@
 ---
 title: Backup and restore
 description: Back up, restore, and move Kata data safely with JSONL export and import workflows.
-last_edited: 2026-12-14
+last_edited: 2026-12-18
 ---
 
 # Backup and restore
@@ -273,6 +273,30 @@ overwritten, even with `--force`.
 Shared cron definitions and independent run observations are portable backup
 data. A run with `running` or `unknown` status does not block an explicitly
 requested replacement.
+
+A full owner backup retains cron reservation grants and ownership pins,
+including those of archived projects. **Retire the original daemon before
+restoring its identity.** Reconcile any launches after the backup before
+reactivating adapters. Restore rejects duplicate attempts, competing winners
+and grants without a matching owner. Project exports, file merges,
+`--new-instance` and standalone copies cannot become reservation authorities.
+Detaching a replica also preserves its non-owner status. A same-owner local
+project merge moves reservations with the jobs. Hard purge removes them.
+
+For a legacy project without an ownership pin, first confirm that this is the
+only authoritative installation for the project UID. Configure both UIDs in
+the owning daemon's `config.toml` and restart it.
+
+```toml
+[[cron.reservation_owner]]
+project_uid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+instance_uid = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+```
+
+The first grant or a merge that brings in grants pins ownership. This setting
+cannot override a foreign pin or replica marker. Locally generated UIDs
+already have a pin. See [host-managed projects](../development/embedding.md#host-managed-projects)
+for UIDs supplied by an embedded service.
 
 Full backups also carry MCP Events subscriptions and the `mcp_events_key_check`
 metadata row that proves which Events key sealed them. Like the root signing

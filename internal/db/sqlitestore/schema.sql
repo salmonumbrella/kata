@@ -925,3 +925,16 @@ CREATE TABLE mcp_event_subscriptions (
 CREATE INDEX idx_mcp_event_subscriptions_due ON mcp_event_subscriptions(state, next_attempt_at);
 CREATE INDEX idx_mcp_event_subscriptions_principal_callback ON mcp_event_subscriptions(principal_key, callback_url);
 CREATE INDEX idx_mcp_event_subscriptions_ended ON mcp_event_subscriptions(state, ended_at);
+
+CREATE TABLE cron_reservations (
+  run_uid TEXT PRIMARY KEY NOT NULL,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  job_uid TEXT NOT NULL,
+  occurrence_key TEXT NOT NULL,
+  definition_event_uid TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  executor_label TEXT NOT NULL,
+  authority_instance_uid TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, job_uid, occurrence_key)
+);

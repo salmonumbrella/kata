@@ -259,17 +259,18 @@ func TestHubForwardingCommandsSendBudgetThatOutlivesHubRequest(t *testing.T) {
 	require.NoError(t, err)
 	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 	for _, tc := range []struct {
-		name, pathSuffix string
-		args             []string
+		name, method, pathSuffix string
+		args                     []string
 	}{
-		{"bridge connect", "/federation/bridges", []string{"federation", "bridge", "connect", "--project", "kata", "--hub-daemon", "hub", "--hub-project", "hub-project"}},
-		{"bridge disconnect", "/disconnect", []string{"federation", "bridge", "disconnect", "--project", "kata"}},
-		{"rebind", "/actions/rebind", []string{"federation", "rebind", "kata", "--hub", "hub"}},
+		{"cron reservation", http.MethodGet, "/cron/reservations/01HZNQ7VFPK1XGD8R5MABCD4EX", []string{"cron", "run", "reserve", "show", "01HZNQ7VFPK1XGD8R5MABCD4EX", "--project", "kata"}},
+		{"bridge connect", http.MethodPost, "/federation/bridges", []string{"federation", "bridge", "connect", "--project", "kata", "--hub-daemon", "hub", "--hub-project", "hub-project"}},
+		{"bridge disconnect", http.MethodPost, "/disconnect", []string{"federation", "bridge", "disconnect", "--project", "kata"}},
+		{"rebind", http.MethodPost, "/actions/rebind", []string{"federation", "rebind", "kata", "--hub", "hub"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var budget atomic.Value
 			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, tc.pathSuffix) {
+				if r.Method == tc.method && strings.HasSuffix(r.URL.Path, tc.pathSuffix) {
 					budget.Store(r.Header.Get(api.RequestTimeoutHeader))
 				}
 				proxy.ServeHTTP(w, r)

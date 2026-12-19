@@ -343,6 +343,40 @@ type ListCronRequestsResponse = CronRequestListResponseBody
 
 type ListCronRequestsErrorResponse = ErrorEnvelope
 
+type ShowCronReservationResponse = CronReservationResponseBody
+
+type ShowCronReservationErrorResponse = ErrorEnvelope
+
+type ShowCronReservationErrorResponseJSON = ErrorEnvelope
+
+type ShowCronReservationErrorResponseJSON403 = ErrorEnvelope
+
+type ShowCronReservationErrorResponseJSON404 = ErrorEnvelope
+
+type ShowCronReservationErrorResponseJSON422 = ErrorEnvelope
+
+type ShowCronReservationErrorResponseJSON500 = ErrorEnvelope
+
+type ShowCronReservationErrorResponseJSON503 = ErrorEnvelope
+
+type ReserveCronOccurrenceResponse = CronReservationResponseBody
+
+type ReserveCronOccurrenceErrorResponse = ErrorEnvelope
+
+type ReserveCronOccurrenceErrorResponseJSON = ErrorEnvelope
+
+type ReserveCronOccurrenceErrorResponseJSON403 = ErrorEnvelope
+
+type ReserveCronOccurrenceErrorResponseJSON404 = ErrorEnvelope
+
+type ReserveCronOccurrenceErrorResponseJSON409 = ErrorEnvelope
+
+type ReserveCronOccurrenceErrorResponseJSON422 = ErrorEnvelope
+
+type ReserveCronOccurrenceErrorResponseJSON500 = ErrorEnvelope
+
+type ReserveCronOccurrenceErrorResponseJSON503 = ErrorEnvelope
+
 type ListCronRunsResponse = CronRunsResponseBody
 
 type ListCronRunsErrorResponse = ErrorEnvelope
@@ -1457,6 +1491,35 @@ type ListCronRequestsResp struct {
 	StatusCode   int
 	JSON200      *ListCronRequestsResponse
 	JSONDefault  *ListCronRequestsErrorResponse
+}
+
+type ShowCronReservationResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ShowCronReservationResponse
+	JSON400      *ShowCronReservationErrorResponse
+	JSON401      *ShowCronReservationErrorResponseJSON
+	JSON403      *ShowCronReservationErrorResponseJSON403
+	JSON404      *ShowCronReservationErrorResponseJSON404
+	JSON422      *ShowCronReservationErrorResponseJSON422
+	JSON500      *ShowCronReservationErrorResponseJSON500
+	JSON503      *ShowCronReservationErrorResponseJSON503
+}
+
+type ReserveCronOccurrenceResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ReserveCronOccurrenceResponse
+	JSON400      *ReserveCronOccurrenceErrorResponse
+	JSON401      *ReserveCronOccurrenceErrorResponseJSON
+	JSON403      *ReserveCronOccurrenceErrorResponseJSON403
+	JSON404      *ReserveCronOccurrenceErrorResponseJSON404
+	JSON409      *ReserveCronOccurrenceErrorResponseJSON409
+	JSON422      *ReserveCronOccurrenceErrorResponseJSON422
+	JSON500      *ReserveCronOccurrenceErrorResponseJSON500
+	JSON503      *ReserveCronOccurrenceErrorResponseJSON503
 }
 
 type ListCronRunsResp struct {

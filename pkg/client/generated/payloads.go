@@ -70,6 +70,8 @@ type ResumeCronProjectBody = CronProjectPauseBody
 
 type PauseCronProjectBody = CronProjectPauseBody
 
+type ReserveCronOccurrenceBody = CronReservationBody
+
 type RequestCronRunCancelBody = CronRequestBody
 
 type CreateCronWorkflowBody = PutCronWorkflowBody

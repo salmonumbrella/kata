@@ -77,6 +77,8 @@ import type {
   CronRequestBody,
   CronRequestListResponseBody,
   CronRequestResponseBody,
+  CronReservationBody,
+  CronReservationResponseBody,
   CronRunPruneResult,
   CronRunResponseBody,
   CronRunStatsResponseBody,
@@ -334,6 +336,8 @@ import type {
   ReplaceCronWorkflowPathParameters,
   RequestCronJobRunPathParameters,
   RequestCronRunCancelPathParameters,
+  ReserveCronOccurrenceParams,
+  ReserveCronOccurrencePathParameters,
   ResolveExternalCommentPathParameters,
   ResolveExternalCommentRequestBody,
   ResolveExternalFieldPathParameters,
@@ -381,6 +385,8 @@ import type {
   ShowCronJobParams,
   ShowCronJobPathParameters,
   ShowCronJobResponseBody,
+  ShowCronReservationParams,
+  ShowCronReservationPathParameters,
   ShowCronRunPathParameters,
   ShowCronWorkflowPathParameters,
   ShowIssueByUIDParams,
@@ -3874,6 +3880,207 @@ export const listCronRequests = async (
     ...options,
     method: 'GET',
   })
+}
+
+export type showCronReservationResponse200 = {
+  data: CronReservationResponseBody
+  status: 200
+}
+
+export type showCronReservationResponse400 = {
+  data: ErrorEnvelope
+  status: 400
+}
+
+export type showCronReservationResponse401 = {
+  data: ErrorEnvelope
+  status: 401
+}
+
+export type showCronReservationResponse403 = {
+  data: ErrorEnvelope
+  status: 403
+}
+
+export type showCronReservationResponse404 = {
+  data: ErrorEnvelope
+  status: 404
+}
+
+export type showCronReservationResponse422 = {
+  data: ErrorEnvelope
+  status: 422
+}
+
+export type showCronReservationResponse500 = {
+  data: ErrorEnvelope
+  status: 500
+}
+
+export type showCronReservationResponse503 = {
+  data: ErrorEnvelope
+  status: 503
+}
+
+export type showCronReservationResponseSuccess = showCronReservationResponse200 & {
+  headers: Headers
+}
+export type showCronReservationResponseError = (
+  | showCronReservationResponse400
+  | showCronReservationResponse401
+  | showCronReservationResponse403
+  | showCronReservationResponse404
+  | showCronReservationResponse422
+  | showCronReservationResponse500
+  | showCronReservationResponse503
+) & {
+  headers: Headers
+}
+
+export type showCronReservationResponse =
+  | showCronReservationResponseSuccess
+  | showCronReservationResponseError
+
+export const getShowCronReservationUrl = (
+  { projectId, runUid }: ShowCronReservationPathParameters,
+  params?: ShowCronReservationParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(projectId))}/cron/reservations/${encodeURIComponent(String(runUid))}?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(projectId))}/cron/reservations/${encodeURIComponent(String(runUid))}`
+}
+
+export const showCronReservation = async (
+  { projectId, runUid }: ShowCronReservationPathParameters,
+  params?: ShowCronReservationParams,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<showCronReservationResponse> => {
+  return orvalFetch<showCronReservationResponse>(
+    getShowCronReservationUrl({ projectId, runUid }, params),
+    {
+      ...options,
+      method: 'GET',
+    },
+  )
+}
+
+export type reserveCronOccurrenceResponse200 = {
+  data: CronReservationResponseBody
+  status: 200
+}
+
+export type reserveCronOccurrenceResponse400 = {
+  data: ErrorEnvelope
+  status: 400
+}
+
+export type reserveCronOccurrenceResponse401 = {
+  data: ErrorEnvelope
+  status: 401
+}
+
+export type reserveCronOccurrenceResponse403 = {
+  data: ErrorEnvelope
+  status: 403
+}
+
+export type reserveCronOccurrenceResponse404 = {
+  data: ErrorEnvelope
+  status: 404
+}
+
+export type reserveCronOccurrenceResponse409 = {
+  data: ErrorEnvelope
+  status: 409
+}
+
+export type reserveCronOccurrenceResponse422 = {
+  data: ErrorEnvelope
+  status: 422
+}
+
+export type reserveCronOccurrenceResponse500 = {
+  data: ErrorEnvelope
+  status: 500
+}
+
+export type reserveCronOccurrenceResponse503 = {
+  data: ErrorEnvelope
+  status: 503
+}
+
+export type reserveCronOccurrenceResponseSuccess = reserveCronOccurrenceResponse200 & {
+  headers: Headers
+}
+export type reserveCronOccurrenceResponseError = (
+  | reserveCronOccurrenceResponse400
+  | reserveCronOccurrenceResponse401
+  | reserveCronOccurrenceResponse403
+  | reserveCronOccurrenceResponse404
+  | reserveCronOccurrenceResponse409
+  | reserveCronOccurrenceResponse422
+  | reserveCronOccurrenceResponse500
+  | reserveCronOccurrenceResponse503
+) & {
+  headers: Headers
+}
+
+export type reserveCronOccurrenceResponse =
+  | reserveCronOccurrenceResponseSuccess
+  | reserveCronOccurrenceResponseError
+
+export const getReserveCronOccurrenceUrl = (
+  { projectId, runUid }: ReserveCronOccurrencePathParameters,
+  params?: ReserveCronOccurrenceParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(projectId))}/cron/reservations/${encodeURIComponent(String(runUid))}?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(projectId))}/cron/reservations/${encodeURIComponent(String(runUid))}`
+}
+
+export const reserveCronOccurrence = async (
+  { projectId, runUid }: ReserveCronOccurrencePathParameters,
+  cronReservationBody: CronReservationBody,
+  params?: ReserveCronOccurrenceParams,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<reserveCronOccurrenceResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {}
+    if (h instanceof Headers) return Object.fromEntries(h.entries())
+    if (Array.isArray(h)) return Object.fromEntries(h)
+    return h
+  }
+  return orvalFetch<reserveCronOccurrenceResponse>(
+    getReserveCronOccurrenceUrl({ projectId, runUid }, params),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+      body: JSON.stringify(cronReservationBody),
+    },
+  )
 }
 
 export type listCronRunsResponse200 = {

@@ -441,6 +441,11 @@ therefore retry after an interrupted catalog update without creating a second
 project. Archived projects are returned as `kata.ProjectArchived` and are not
 silently reactivated.
 
+A host-supplied UID gives no implicit [cron reservation](../reference/cron.md#reserve-an-occurrence-before-launch)
+authority. Set `Config.CronExecution.ReservationOwners` to a slice of
+`kata.CronReservationOwner` with matching `ProjectUID` and `InstanceUID` on
+the owning service. The first grant pins ownership. Replica markers still apply.
+
 `ArchiveProject` retains that same UID, numeric identity, tasks, and events
 while removing the project from ordinary active reads. It is idempotent and
 requires an actor for the retained event history. These methods are in-process

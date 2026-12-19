@@ -48,24 +48,24 @@ func (s *Store) CreateProjectAndEvent(ctx context.Context, name, actor string) (
 	if err != nil {
 		return db.Project{}, db.Event{}, fmt.Errorf("generate project uid: %w", err)
 	}
-	return s.createProjectWithUID(ctx, name, projectUID, actor)
+	return s.createProjectWithUID(ctx, name, projectUID, actor, db.LocalProjectUID)
 }
 
 // CreateProjectWithUID inserts a project with a caller-supplied stable UID.
 func (s *Store) CreateProjectWithUID(ctx context.Context, name, projectUID string) (db.Project, error) {
-	project, _, err := s.CreateProjectWithUIDAndEvent(ctx, name, projectUID, db.SystemActor)
+	project, _, err := s.CreateProjectWithUIDAndEvent(ctx, name, projectUID, db.SystemActor, db.ReplicaProjectUID)
 	return project, err
 }
 
 // CreateProjectWithUIDAndEvent inserts a stable-UID project and returns its committed event.
-func (s *Store) CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string) (db.Project, db.Event, error) {
+func (s *Store) CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string, source db.ProjectUIDSource) (db.Project, db.Event, error) {
 	if actor == "" {
 		actor = db.SystemActor
 	}
-	return s.createProjectWithUID(ctx, name, projectUID, actor)
+	return s.createProjectWithUID(ctx, name, projectUID, actor, source)
 }
 
-func (s *Store) createProjectWithUID(ctx context.Context, name, projectUID, actor string) (db.Project, db.Event, error) {
+func (s *Store) createProjectWithUID(ctx context.Context, name, projectUID, actor string, source db.ProjectUIDSource) (db.Project, db.Event, error) {
 	if name == db.SystemProjectName {
 		return db.Project{}, db.Event{}, fmt.Errorf("create project: reserved project name %q", name)
 	}
@@ -86,6 +86,9 @@ func (s *Store) createProjectWithUID(ctx context.Context, name, projectUID, acto
 				`RETURNING id, uid, name, metadata, revision, created_at, deleted_at`,
 			projectUID, name))
 		if err != nil {
+			return err
+		}
+		if err := db.InitCronOwner(ctx, tx, projectUID, s.InstanceUID(), source); err != nil {
 			return err
 		}
 		payload, err := json.Marshal(struct {

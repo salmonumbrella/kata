@@ -21,6 +21,9 @@ type Storage interface {
 	ListCronRequests(context.Context, CronRequestList) ([]CronRequest, error)
 	ListCronRequestProjects(context.Context) ([]int64, error)
 	SweepCronRequests(context.Context, int64, time.Time) (*Event, error)
+	ReserveCronOccurrence(context.Context, int64, CronReservation, CronReservationOptions) (CronReservationResult, error)
+	CronReservation(context.Context, int64, string, string, CronReservationOptions) (CronReservation, error)
+	AdmitCronReservationForward(context.Context, int64, string, CronAccessCheck) error
 	RequestCron(context.Context, RequestCronIn) (RequestCronOut, error)
 	SetCronProjectPause(context.Context, SetCronProjectPauseIn) (PatchProjectMetadataOut, error)
 	ResumeCronJob(context.Context, ResumeCronJobIn) (ResumeCronJobOut, error)
@@ -179,7 +182,7 @@ type Storage interface {
 	CreateProject(ctx context.Context, name string) (Project, error)
 	CreateProjectAndEvent(ctx context.Context, name, actor string) (Project, Event, error)
 	CreateProjectWithUID(ctx context.Context, name, projectUID string) (Project, error)
-	CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string) (Project, Event, error)
+	CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string, source ProjectUIDSource) (Project, Event, error)
 	ProjectByID(ctx context.Context, id int64) (Project, error)
 	ProjectByName(ctx context.Context, name string) (Project, error)
 	ProjectByNameIncludingArchived(ctx context.Context, name string) (Project, error)
@@ -499,6 +502,7 @@ type Storage interface {
 
 	// export (JSONL)
 	ExportMeta(ctx context.Context) iter.Seq2[MetaKV, error]
+	ExportCronReservations(context.Context) iter.Seq2[CronReservationExport, error]
 	ExportProjects(ctx context.Context, f ExportFilter) iter.Seq2[ProjectExport, error]
 	ExportProjectAliases(ctx context.Context, f ExportFilter) iter.Seq2[AliasExport, error]
 	ExportIssueSyncBindings(ctx context.Context, f ExportFilter) iter.Seq2[IssueSyncBindingExport, error]

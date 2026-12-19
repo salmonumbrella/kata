@@ -2231,6 +2231,74 @@ func (c CronRequestResponseBody) Validate() error {
 	return errors
 }
 
+type CronReservation struct {
+	Actor                string    `json:"actor" validate:"required"`
+	AuthorityInstanceUID string    `json:"authority_instance_uid" validate:"required"`
+	CreatedAt            time.Time `json:"created_at" validate:"required"`
+	DefinitionEventUID   string    `json:"definition_event_uid" validate:"required"`
+	ExecutorLabel        *string   `json:"executor_label,omitempty"`
+	JobUID               string    `json:"job_uid" validate:"required"`
+	OccurrenceKey        string    `json:"occurrence_key" validate:"required"`
+	ProjectUID           string    `json:"project_uid" validate:"required"`
+	RunUID               string    `json:"run_uid" validate:"required"`
+}
+
+func (c CronReservation) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
+type CronReservationBody struct {
+	Actor              *string `json:"actor,omitempty"`
+	CompareOnly        *bool   `json:"compare_only,omitempty"`
+	DefinitionEventUID string  `json:"definition_event_uid" validate:"required"`
+	ExecutorLabel      *string `json:"executor_label,omitempty"`
+	JobUID             string  `json:"job_uid" validate:"required"`
+	OccurrenceKey      string  `json:"occurrence_key" validate:"required"`
+	OriginActor        *string `json:"origin_actor,omitempty"`
+}
+
+func (c CronReservationBody) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
+type CronReservationResponseBody struct {
+	AuthorityInstanceUID string                            `json:"authority_instance_uid" validate:"required"`
+	Grant                *CronReservation                  `json:"grant,omitempty"`
+	ProjectUID           string                            `json:"project_uid" validate:"required"`
+	Replayed             bool                              `json:"replayed"`
+	RunUID               string                            `json:"run_uid" validate:"required"`
+	Status               CronReservationResponseBodyStatus `json:"status" validate:"required"`
+}
+
+func (c CronReservationResponseBody) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(c.AuthorityInstanceUID, "required"); err != nil {
+		errors = errors.Append("AuthorityInstanceUID", err)
+	}
+	if c.Grant != nil {
+		if v, ok := any(c.Grant).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Grant", err)
+			}
+		}
+	}
+	if err := typesValidator.Var(c.ProjectUID, "required"); err != nil {
+		errors = errors.Append("ProjectUID", err)
+	}
+	if err := typesValidator.Var(c.RunUID, "required"); err != nil {
+		errors = errors.Append("RunUID", err)
+	}
+	if v, ok := any(c.Status).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Status", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type CronResolvedInput struct {
 	Description *string                  `json:"description,omitempty"`
 	Max         *int64                   `json:"max,omitempty"`

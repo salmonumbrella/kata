@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-18
 ---
 
 # HTTP API schema
@@ -14,6 +14,26 @@ To find the endpoint and transport with the same selection rules as the CLI, use
 [`kata daemon locate`](daemon-discovery.md). If you write in Go, you can use the
 generated [Go client](go-client.md), which includes discovery. For job and
 workflow resources, see [Cron](cron.md).
+
+## Cron reservations
+
+From API `0.147.0`, use `PUT /api/v1/projects/{project_id}/cron/reservations/{run_uid}`
+with `job_uid`, `definition_event_uid` and `occurrence_key`. Supply `actor`
+when authentication provides no actor. The optional `executor_label` must
+be nonblank and at most 256 bytes. HTTP 200 returns `status: granted`, the `grant` and
+`replayed`. GET on the same path returns the stored grant or explicit
+`status: absent`. Both responses identify the project, run and root instance.
+Both operations check the observe grant. A signed forward includes the
+portable `project_uid` query parameter. A replica can restrict PUT to retained
+comparisons with `compare_only`. Only serving relays can pass `origin_actor`.
+
+HTTP 409 distinguishes `cron_occurrence_reserved` (see `error.data.winner`)
+from `cron_reservation_identity_conflict`. A 409 with
+`cron_reservation_stale_definition` requires a job refresh and a new eligibility
+check. Skip an occurrence rejected with 409 `cron_occurrence_discarded`.
+HTTP 503
+`cron_reservation_pending` leaves the result uncertain. Follow the
+[adapter recovery rules](cron.md#recover-an-uncertain-attempt).
 
 ## Cron run usage
 
@@ -472,6 +492,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.147.0` | Adds [cron occurrence reservations](#cron-reservations) and lookup by run UID. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |

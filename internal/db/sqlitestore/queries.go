@@ -64,7 +64,7 @@ func (d *Store) CreateProjectAndEvent(ctx context.Context, name, actor string) (
 		return db.Project{}, db.Event{}, fmt.Errorf("generate project uid: %w", err)
 	}
 	return retryWrite2(ctx, d, func() (db.Project, db.Event, error) {
-		return d.createProjectWithUID(ctx, name, projectUID, actor)
+		return d.createProjectWithUID(ctx, name, projectUID, actor, db.LocalProjectUID)
 	})
 }
 
@@ -72,21 +72,21 @@ func (d *Store) CreateProjectAndEvent(ctx context.Context, name, actor string) (
 // Live local callers should use CreateProject; federation replica setup uses
 // this to make the local spoke project carry the hub project UID.
 func (d *Store) CreateProjectWithUID(ctx context.Context, name, projectUID string) (db.Project, error) {
-	project, _, err := d.CreateProjectWithUIDAndEvent(ctx, name, projectUID, db.SystemActor)
+	project, _, err := d.CreateProjectWithUIDAndEvent(ctx, name, projectUID, db.SystemActor, db.ReplicaProjectUID)
 	return project, err
 }
 
 // CreateProjectWithUIDAndEvent inserts a stable-UID project and returns its committed event.
-func (d *Store) CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string) (db.Project, db.Event, error) {
+func (d *Store) CreateProjectWithUIDAndEvent(ctx context.Context, name, projectUID, actor string, source db.ProjectUIDSource) (db.Project, db.Event, error) {
 	if actor == "" {
 		actor = db.SystemActor
 	}
 	return retryWrite2(ctx, d, func() (db.Project, db.Event, error) {
-		return d.createProjectWithUID(ctx, name, projectUID, actor)
+		return d.createProjectWithUID(ctx, name, projectUID, actor, source)
 	})
 }
 
-func (d *Store) createProjectWithUID(ctx context.Context, name, projectUID, actor string) (db.Project, db.Event, error) {
+func (d *Store) createProjectWithUID(ctx context.Context, name, projectUID, actor string, source db.ProjectUIDSource) (db.Project, db.Event, error) {
 	if projectUID == db.SystemProjectUID {
 		return db.Project{}, db.Event{}, fmt.Errorf("create project: reserved project uid %q", projectUID)
 	}
@@ -110,6 +110,9 @@ func (d *Store) createProjectWithUID(ctx context.Context, name, projectUID, acto
 	}
 	project, err := projectByIDTx(ctx, tx, id)
 	if err != nil {
+		return db.Project{}, db.Event{}, err
+	}
+	if err := db.InitCronOwner(ctx, tx, projectUID, d.InstanceUID(), source); err != nil {
 		return db.Project{}, db.Event{}, err
 	}
 	payload, err := json.Marshal(struct {

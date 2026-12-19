@@ -22,6 +22,9 @@ type cronEventQuery interface {
 
 // DeleteCronProject removes the project's cron projections during purge.
 func DeleteCronProject(ctx context.Context, q cronLifecycleQuery, projectID int64) error {
+	if _, err := q.ExecContext(ctx, `DELETE FROM meta WHERE key=$1||(SELECT uid FROM projects WHERE id=$2)`, CronOwnerPrefix, projectID); err != nil {
+		return err
+	}
 	for _, table := range []string{"cron_runs", "cron_jobs", "cron_workflows"} {
 		if _, err := q.ExecContext(ctx, "DELETE FROM "+table+" WHERE project_id=$1", projectID); err != nil {
 			return err
@@ -34,14 +37,17 @@ func DeleteCronProject(ctx context.Context, q cronLifecycleQuery, projectID int6
 // moved job keeps its effective discard cutoff as a target job cutoff, so a
 // merge never delivers occurrences an operator discarded on the source.
 // It returns the target's metadata event when it carried any cutoff.
-func (a CronSQL) MergeProjects(ctx context.Context, tx *sql.Tx, source, target Project, actor string) (*Event, error) {
+func (a CronSQL) MergeProjects(ctx context.Context, tx *sql.Tx, source, target Project, params MergeProjectsParams) (*Event, error) {
 	for _, project := range []*Project{&source, &target} {
 		if err := LockCronProject(ctx, tx, project.ID); err != nil {
 			return nil, err
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT metadata,revision FROM projects WHERE id=$1`, project.ID).Scan(&project.Metadata, &project.Revision); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT uid,metadata,revision FROM projects WHERE id=$1`, project.ID).Scan(&project.UID, &project.Metadata, &project.Revision); err != nil {
 			return nil, err
 		}
+	}
+	if err := a.mergeReservationOwners(ctx, tx, source, target, params.ReservationOwner); err != nil {
+		return nil, err
 	}
 	patch, err := mergedCronPassovers(ctx, tx, source, target)
 	if err != nil {
@@ -50,7 +56,7 @@ func (a CronSQL) MergeProjects(ctx context.Context, tx *sql.Tx, source, target P
 	if err := rebindCronEventProjectUIDs(ctx, tx, source, target); err != nil {
 		return nil, err
 	}
-	for _, table := range []string{"cron_jobs", "cron_workflows", "cron_runs"} {
+	for _, table := range []string{"cron_jobs", "cron_workflows", "cron_runs", "cron_reservations"} {
 		//nolint:gosec // Table identifier comes from the fixed three-table list; values are bound.
 		if _, err := tx.ExecContext(ctx, "UPDATE "+table+" SET project_id=$1 WHERE project_id=$2", target.ID, source.ID); err != nil {
 			return nil, err
@@ -59,7 +65,7 @@ func (a CronSQL) MergeProjects(ctx context.Context, tx *sql.Tx, source, target P
 	if len(patch) == 0 {
 		return nil, nil
 	}
-	out, err := a.writeCronProjectMetadataTx(ctx, tx, target, actor, patch)
+	out, err := a.writeCronProjectMetadataTx(ctx, tx, target, params.Actor, patch)
 	if err != nil || !out.Changed {
 		return nil, err
 	}

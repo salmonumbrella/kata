@@ -10,7 +10,7 @@ import (
 	"go.kenn.io/kata/internal/uid"
 )
 
-// A merge moves the source's executable definitions and run reports into the
+// A merge moves the source's definitions, reservations and run reports into the
 // target, so a caller needs the target's own define and observe grants for
 // whatever the source holds. The source's grants are not consulted for this.
 func checkCronAccessMergeCaller(t *testing.T, store db.Storage) error {
@@ -75,21 +75,34 @@ func checkCronAccessMergeCaller(t *testing.T, store db.Storage) error {
 	// The owner, and a caller that builds no check, are not constrained.
 	require.NoError(t, merge(source, target, db.CronAccessCheck{}))
 
-	// Define alone does not cover run reports; observe is the second grant.
-	source, target = pair("reported", member, nobody)
-	job, _ := nativeFederationDefinitionsAs(t, store, source, "owner")
-	runUID, err := uid.New()
-	require.NoError(t, err)
-	_, err = store.ObserveCronRun(ctx, db.ObserveCronRun{ProjectID: source.ID, UID: runUID, JobUID: &job.UID, DefinitionEventUID: &job.DefinitionEventUID, Actor: "worker", Status: "running", Summary: cron.Summary{Version: 1}})
-	require.NoError(t, err)
-	denied(merge(source, target, ordinary), "observe")
-	stillThere(source)
-	policy, err := store.CronAccessPolicy(ctx, target.UID)
-	require.NoError(t, err)
-	policy.Observe = member
-	_, _, err = store.SetCronAccessPolicy(ctx, policy, "owner")
-	require.NoError(t, err)
-	require.NoError(t, merge(source, target, ordinary))
+	// A reservation needs observe even before the first run report.
+	for _, name := range []string{"reported", "reserved"} {
+		source, target := pair(name, member, nobody)
+		job, _, err := store.PutCronJob(ctx, db.PutCronJob{ProjectID: source.ID, Name: "Review", Actor: "owner", Definition: cronValidationJob()})
+		require.NoError(t, err)
+		runUID, err := uid.New()
+		require.NoError(t, err)
+		var reservation db.CronReservationResult
+		if name == "reserved" {
+			reservation, err = store.ReserveCronOccurrence(ctx, source.ID, db.CronReservation{ProjectUID: source.UID, RunUID: runUID, JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, Actor: "worker", OccurrenceKey: "2030-01-02T03:04:05Z"}, db.CronReservationOptions{})
+		} else {
+			_, err = store.ObserveCronRun(ctx, db.ObserveCronRun{ProjectID: source.ID, UID: runUID, JobUID: &job.UID, DefinitionEventUID: &job.DefinitionEventUID, Actor: "worker", Status: "running", Summary: cron.Summary{Version: 1}})
+		}
+		require.NoError(t, err)
+		denied(merge(source, target, ordinary), "observe")
+		stillThere(source)
+		if name == "reserved" {
+			got, err := store.CronReservation(ctx, source.ID, source.UID, runUID, db.CronReservationOptions{})
+			require.NoError(t, err)
+			require.Equal(t, reservation.Grant, got)
+		}
+		policy, err := store.CronAccessPolicy(ctx, target.UID)
+		require.NoError(t, err)
+		policy.Observe = member
+		_, _, err = store.SetCronAccessPolicy(ctx, policy, "owner")
+		require.NoError(t, err)
+		require.NoError(t, merge(source, target, ordinary))
+	}
 
 	// With the grants on the target, the merge is allowed.
 	source, target = pair("granted", member, member)
