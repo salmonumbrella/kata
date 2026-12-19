@@ -216,7 +216,8 @@ Use one delivery point in a federation. On the daemon host, configure
 Reload the selected home with `kata daemon reload` and check the daemon log.
 An MCP session alone cannot install a host hook.
 
-Verify with an authorized test job and a fresh run UID. Check both
-`kata daemon logs --hooks` and the recipient's inbox for delivery of that
-run UID. Report unverified delivery as pending. Identical retries emit no
-event. A job that never reports cannot trigger this hook.
+Use an authorized test job and a fresh run UID. Check the local event ID
+in `kata daemon logs --hooks` and look for the run UID in the recipient's
+inbox. A filtered event can exit successfully without sending anything.
+Report delivery as pending until the request arrives. Identical retries
+emit no event. A job that never reports cannot trigger this hook.

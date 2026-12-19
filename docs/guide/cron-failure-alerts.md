@@ -121,7 +121,9 @@ result on the daemon host, select its `KATA_HOME` and run
 `kata daemon logs --hooks`. Daemon administration uses the current home, not
 `--daemon`. Compare the configured project and recipient values exactly. A
 different project is filtered out, and a different valid recipient has a
-separate inbox.
+separate inbox. The hook log identifies the local event by `event_id` and
+the hook by index. A successful exit can also mean the script filtered out
+the event. Confirm delivery by finding the run UID in the inbox message.
 
 ## Delivery and federation
 
