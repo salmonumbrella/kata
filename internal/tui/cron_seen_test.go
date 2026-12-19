@@ -18,6 +18,15 @@ import (
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
+type cronSeenInstanceAPI struct {
+	KataAPI
+	instance string
+}
+
+func (a cronSeenInstanceAPI) GetInstance(context.Context) (InstanceInfo, error) {
+	return InstanceInfo{InstanceUID: a.instance}, nil
+}
+
 func TestCronSeenWatermarkAndFallback(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 123, time.UTC)
 	ended := at.Add(time.Nanosecond)
@@ -197,6 +206,7 @@ func TestCronSeenUnreadableDisablesSessionWrites(t *testing.T) {
 func TestCronSeenIdentityArrivesAfterFailure(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
 	m := cronFixture(t)
+	m.api = cronSeenInstanceAPI{KataAPI: m.api, instance: "daemon-a"}
 	data := *m.cron.data
 	data.runs = slices.Clone(data.runs)
 	data.runs[0].Status = "failed"
@@ -217,6 +227,138 @@ func TestCronSeenIdentityArrivesAfterFailure(t *testing.T) {
 	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
 	require.NoError(t, err)
 	require.Contains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
+}
+
+func TestCronSeenReturningToScopeResolvesOriginalAcknowledgement(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	m := cronFixture(t)
+	m.api = cronSeenInstanceAPI{KataAPI: m.api, instance: "daemon-a"}
+	data := *m.cron.data
+	data.runs = slices.Clone(data.runs)
+	data.runs[0].Status = "failed"
+	m = m.cronLoaded(cronLoadedMsg(data))
+	m = sendRune(m, '3')
+	m = sendKey(m, tea.KeyEnter)
+	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
+	m.projectsCursor = 0
+	m, _ = m.applyProjectsViewSelection([]projectsRow{{projectID: 8, name: "other"}})
+	m.projectsCursor = 0
+	m, _ = m.applyProjectsViewSelection([]projectsRow{{projectID: 7, name: "original"}})
+	m.projectUIDByID = map[int64]string{7: "project-a"}
+	m.view = viewCron
+	m, _ = m.cronSync()
+	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	state, message := m.cronSeenState()
+	require.Empty(t, message)
+	require.True(t, cronRunSeen(state, data.runs[0]))
+	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
+	require.NoError(t, err)
+	require.Contains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
+}
+
+func TestCronSeenReturningDaemonRequiresMatchingInstance(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	m := cronFixture(t)
+	m.api = cronSeenInstanceAPI{KataAPI: m.api, instance: "daemon-a"}
+	data := *m.cron.data
+	data.runs = slices.Clone(data.runs)
+	data.runs[0].Status = "failed"
+	m = m.cronLoaded(cronLoadedMsg(data))
+	m = sendRune(m, '3')
+	m = sendKey(m, tea.KeyEnter)
+	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
+	// A different daemon with the same numeric project ID must not inherit it.
+	m.connGen++
+	m.scopeGen++
+	m.api = cronSeenInstanceAPI{KataAPI: m.api, instance: "daemon-b"}
+	m.projectUIDByID = map[int64]string{7: "project-b"}
+	m, _ = m.cronSync()
+	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
+	state, _ := m.cronSeenState()
+	require.False(t, cronRunSeen(state, data.runs[0]))
+	// Returning to the original daemon resolves the stranded entry through the UI sync.
+	m.connGen++
+	m.scopeGen++
+	m.api = cronSeenInstanceAPI{KataAPI: m.api, instance: "daemon-a"}
+	m.projectUIDByID = map[int64]string{7: "project-a"}
+	m, _ = m.cronSync()
+	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	state, _ = m.cronSeenState()
+	require.True(t, cronRunSeen(state, data.runs[0]))
+	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
+	require.NoError(t, err)
+	require.Contains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
+	require.NotContains(t, file.Projects["project-b"].Runs, data.runs[0].UID)
+}
+
+func TestCronSeenMissingOriginInstanceStaysUnsaved(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	m := cronFixture(t)
+	m.api = cronSeenInstanceAPI{KataAPI: m.api}
+	data := *m.cron.data
+	data.runs = slices.Clone(data.runs)
+	data.runs[0].Status = "failed"
+	m = m.cronLoaded(cronLoadedMsg(data))
+	m = sendRune(m, '3')
+	m = sendKey(m, tea.KeyEnter)
+	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
+	m.connGen++
+	m.scopeGen++
+	m.api = cronSeenInstanceAPI{KataAPI: m.api, instance: "daemon-a"}
+	m.projectUIDByID = map[int64]string{7: "project-a"}
+	m, _ = m.cronSync()
+	require.ErrorContains(t, m.cronSeen.drain(3*time.Second), "identity unavailable")
+	state, message := m.cronSeenState()
+	require.False(t, cronRunSeen(state, data.runs[0]))
+	require.Contains(t, message, "another scope are unsaved")
+}
+
+func TestCronSeenTransientWriteFailureRetriesAcrossScopes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	manager := newCronSeenManager()
+	first := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	second := cronSeenScope{conn: 1, scope: 2, projectID: 8}
+	manager.resolve(first, "project-a")
+	require.NoError(t, manager.drain(3*time.Second))
+	obstruction := filepath.Join(home, "tui")
+	require.NoError(t, os.WriteFile(obstruction, []byte("temporary obstruction"), 0o600))
+	manager.acknowledge(first, cronSeenProject{Runs: []string{"run-a"}})
+	require.Error(t, manager.drain(3*time.Second))
+	require.NoError(t, os.Remove(obstruction))
+	manager.resolve(second, "project-b")
+	manager.acknowledge(second, cronSeenProject{Runs: []string{"run-b"}})
+	require.NoError(t, manager.drain(3*time.Second))
+	_, message := manager.snapshot(first)
+	require.Empty(t, message)
+	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
+	require.NoError(t, err)
+	require.Contains(t, file.Projects["project-a"].Runs, "run-a")
+	require.Contains(t, file.Projects["project-b"].Runs, "run-b")
+}
+
+func TestCronSeenReadFailureDuringWriteDisablesRetries(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	manager := newCronSeenManager()
+	first := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	second := cronSeenScope{conn: 1, scope: 2, projectID: 8}
+	manager.resolve(first, "project-a")
+	require.NoError(t, manager.drain(3*time.Second))
+	dir := filepath.Join(home, "tui")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	path := filepath.Join(dir, "cron-seen.json")
+	require.NoError(t, os.WriteFile(path, []byte("invalid"), 0o600))
+	manager.acknowledge(first, cronSeenProject{Runs: []string{"run-a"}})
+	require.Error(t, manager.drain(3*time.Second))
+	manager.resolve(second, "project-b")
+	manager.acknowledge(second, cronSeenProject{Runs: []string{"run-b"}})
+	require.Error(t, manager.drain(3*time.Second))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "invalid", string(data))
 }
 
 func TestCronSeenDelayedIdentityAndScopeIsolation(t *testing.T) {

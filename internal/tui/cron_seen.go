@@ -67,6 +67,12 @@ type cronSeenFile struct {
 	Projects map[string]cronSeenProject `json:"projects"`
 }
 
+// A failed read must disable writes so a bad existing file is never replaced.
+type cronSeenReadError struct{ err error }
+
+func (e cronSeenReadError) Error() string { return e.err.Error() }
+func (e cronSeenReadError) Unwrap() error { return e.err }
+
 // readCronSeenFile rejects malformed or unsupported state instead of replacing it.
 func readCronSeenFile(path string) (cronSeenFile, error) {
 	empty := cronSeenFile{Version: 1, Projects: map[string]cronSeenProject{}}
@@ -132,7 +138,7 @@ func writeCronSeen(ctx context.Context, projectUID string, change cronSeenProjec
 	defer func() { _ = lock.Unlock() }()
 	state, err := readCronSeenFile(path)
 	if err != nil {
-		return err
+		return cronSeenReadError{err}
 	}
 	state.Projects[projectUID] = mergeCronSeen(state.Projects[projectUID], change)
 	project := state.Projects[projectUID]
@@ -163,17 +169,55 @@ type cronSeenEntry struct {
 }
 
 type cronSeenManager struct {
-	mu      sync.Mutex
-	entries map[cronSeenScope]*cronSeenEntry
-	tail    <-chan struct{}
-	quitErr error
-	err     error
+	mu        sync.Mutex
+	entries   map[cronSeenScope]*cronSeenEntry
+	instances map[uint64]string
+	probed    map[uint64]bool
+	tail      <-chan struct{}
+	quitErr   error
+	err       error
 }
 
 type cronSeenChangedMsg struct{}
 
 func newCronSeenManager() *cronSeenManager {
-	return &cronSeenManager{entries: make(map[cronSeenScope]*cronSeenEntry)}
+	return &cronSeenManager{entries: make(map[cronSeenScope]*cronSeenEntry), instances: make(map[uint64]string), probed: make(map[uint64]bool)}
+}
+
+// Capture the originating daemon identity before a later connection can reuse
+// its project numbers. An unavailable identity leaves orphaned work unsaved.
+func (s *cronSeenManager) identify(conn uint64, api KataAPI) tea.Cmd {
+	if api == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.probed[conn] {
+		return nil
+	}
+	s.probed[conn] = true
+	return s.enqueue(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		instance, err := api.GetInstance(ctx)
+		if err == nil && instance.InstanceUID != "" {
+			s.mu.Lock()
+			s.instances[conn] = instance.InstanceUID
+			s.mu.Unlock()
+		}
+	})
+}
+
+func (s *cronSeenManager) needsInstance(key cronSeenScope) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for otherKey, entry := range s.entries {
+		if otherKey.conn != key.conn && otherKey.projectID == key.projectID && entry.uid == "" &&
+			(len(entry.pending.Runs) != 0 || entry.pending.ClearedThrough != nil) {
+			return true
+		}
+	}
+	return false
 }
 
 // enqueue is called with mu held. Work itself acquires mu only for snapshots
@@ -223,6 +267,19 @@ func (s *cronSeenManager) resolve(key cronSeenScope, uid string) tea.Cmd {
 			e.err, e.disabled = err, true
 			s.err = err
 		} else {
+			for otherKey, other := range s.entries {
+				if otherKey == key || otherKey.projectID != key.projectID || other.uid != "" ||
+					(len(other.pending.Runs) == 0 && other.pending.ClearedThrough == nil) {
+					continue
+				}
+				sameConn := otherKey.conn == key.conn
+				sameInstance := s.instances[key.conn] != "" && s.instances[key.conn] == s.instances[otherKey.conn]
+				if sameConn || sameInstance {
+					e.seen = mergeCronSeen(e.seen, other.seen)
+					e.pending = mergeCronSeen(e.pending, other.pending)
+					other.pending = cronSeenProject{}
+				}
+			}
 			e.seen = mergeCronSeen(e.seen, state.Projects[uid])
 		}
 		pending := e.pending
@@ -234,11 +291,37 @@ func (s *cronSeenManager) resolve(key cronSeenScope, uid string) tea.Cmd {
 }
 
 func (s *cronSeenManager) persist(e *cronSeenEntry, uid string, change cronSeenProject) {
+	if !s.persistOne(e, uid, change) {
+		return
+	}
+	// A successful write gives previously failed scopes one retry, including
+	// failures that completed after this write was queued.
+	s.mu.Lock()
+	var retry []struct {
+		entry *cronSeenEntry
+		uid   string
+	}
+	for _, other := range s.entries {
+		if other != e && other.err != nil && other.uid != "" && !other.disabled {
+			retry = append(retry, struct {
+				entry *cronSeenEntry
+				uid   string
+			}{other, other.uid})
+		}
+	}
+	s.mu.Unlock()
+	for _, item := range retry {
+		s.persistOne(item.entry, item.uid, cronSeenProject{})
+	}
+}
+
+func (s *cronSeenManager) persistOne(e *cronSeenEntry, uid string, change cronSeenProject) bool {
 	s.mu.Lock()
 	disabled := e.disabled || s.err != nil
+	change = mergeCronSeen(change, e.pending)
 	s.mu.Unlock()
 	if disabled {
-		return
+		return false
 	}
 	// Accepted writes belong to the manager's lifetime, not a Bubble Tea command.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -247,13 +330,20 @@ func (s *cronSeenManager) persist(e *cronSeenEntry, uid string, change cronSeenP
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {
-		e.err, e.disabled = err, true
-		s.err = err
-		return
+		e.err = err
+		var readErr cronSeenReadError
+		if errors.As(err, &readErr) {
+			e.disabled = true
+			s.err = err
+		}
+		return false
 	}
-	// Each queued write is ordered; pending is only a record of unresolved
-	// actions, and is cleared by the initial resolved write.
-	e.pending = cronSeenProject{}
+	e.err = nil
+	e.pending.Runs = slices.DeleteFunc(e.pending.Runs, func(uid string) bool { return slices.Contains(change.Runs, uid) })
+	if e.pending.ClearedThrough != nil && change.ClearedThrough != nil && !e.pending.ClearedThrough.After(*change.ClearedThrough) {
+		e.pending.ClearedThrough = nil
+	}
+	return true
 }
 
 func (s *cronSeenManager) acknowledge(key cronSeenScope, change cronSeenProject) tea.Cmd {
@@ -264,8 +354,8 @@ func (s *cronSeenManager) acknowledge(key cronSeenScope, change cronSeenProject)
 	defer s.mu.Unlock()
 	e := s.entry(key)
 	e.seen = mergeCronSeen(e.seen, change)
+	e.pending = mergeCronSeen(e.pending, change)
 	if e.uid == "" {
-		e.pending = mergeCronSeen(e.pending, change)
 		return nil
 	}
 	uid := e.uid

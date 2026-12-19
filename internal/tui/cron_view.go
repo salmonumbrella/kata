@@ -123,12 +123,16 @@ func (m Model) cronSync() (Model, tea.Cmd) {
 	if m.cronSeen == nil {
 		m.cronSeen = newCronSeenManager()
 	}
+	var seenIdentity tea.Cmd
+	if m.projectUIDByID[m.scope.projectID] != "" && m.cronSeen.needsInstance(m.cronSeenKey()) {
+		seenIdentity = m.cronSeen.identify(m.connGen, m.api)
+	}
 	seenLoad := m.cronSeen.resolve(m.cronSeenKey(), m.projectUIDByID[m.scope.projectID])
 	m, history := m.cronSyncHistory()
 	m, runtimes := m.cronSyncRuntimes()
 	m, transcript := m.cronSyncTranscript()
 	m, comment := m.cronSyncRunComment()
-	reads := combineCmds(seenLoad, combineCmds(combineCmds(history, runtimes), combineCmds(transcript, comment)))
+	reads := combineCmds(combineCmds(seenIdentity, seenLoad), combineCmds(combineCmds(history, runtimes), combineCmds(transcript, comment)))
 	if m.cron.out || (m.cron.data != nil && m.cron.data.events == m.cron.events) {
 		return m, reads
 	}
@@ -148,7 +152,11 @@ func (m Model) cronAcknowledge(change cronSeenProject) tea.Cmd {
 	if m.cronSeen == nil {
 		return nil
 	}
-	return m.cronSeen.acknowledge(m.cronSeenKey(), change)
+	var identity tea.Cmd
+	if m.projectUIDByID[m.scope.projectID] == "" {
+		identity = m.cronSeen.identify(m.connGen, m.api)
+	}
+	return combineCmds(identity, m.cronSeen.acknowledge(m.cronSeenKey(), change))
 }
 
 // cronOptionalReader finds an optional cron read on the daemon client, under
