@@ -154,15 +154,6 @@ func TestMergeRRFKeepsSurvivingRowSource(t *testing.T) {
 	require.Equal(t, map[int64]bool{1: false, 2: true}, got, "the lexical leg's local row wins a shared UID")
 }
 
-func TestMergeRRFTitleBeatsCommentsBeforeLimit(t *testing.T) {
-	lex := []db.SearchCandidate{cand(1, 5, "comments"), cand(2, 4, "title")}
-	vec := []db.SearchCandidate{cand(1, 0.9, "semantic")}
-
-	got, err := mergeRRF(lex, vec, 1)
-	require.NoError(t, err)
-	require.Equal(t, []db.SearchCandidate{cand(2, 1.0/62, "title")}, got)
-}
-
 func TestMergeRRFReordersOnlyTitlesAndCommentOnlyMatches(t *testing.T) {
 	lex := []db.SearchCandidate{
 		cand(1, 5, "comments"),
@@ -190,4 +181,8 @@ func TestMergeRRFReordersOnlyTitlesAndCommentOnlyMatches(t *testing.T) {
 		cand(1, 2.0/61, "comments", "semantic"),
 		cand(5, 1.0/63, "comments"),
 	}, got)
+
+	got, err = mergeRRF(lex, vec, 1)
+	require.NoError(t, err)
+	require.Equal(t, []db.SearchCandidate{forwarded}, got)
 }
