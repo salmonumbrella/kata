@@ -193,6 +193,15 @@ Clear dates with clear_schedule or clear_deadline, not an invented date string.
 Reached schedules/deadlines generate notify.* requests for the current owner,
 or author when unowned. Read them through kata_inbox and clear them with
 kata_notify.
+
+For recurring issues, a cron notification does not create the next issue.
+If recurrence tools are not loaded, call kata_load_recurrence with {} and
+refresh the tool list. In a single-project scope, create a weekly review:
+` + call("kata_recurrence_update", `{"action":"create","dtstart":"2027-01-04","rrule":"FREQ=WEEKLY","timezone":"UTC","template":{"title":"Weekly review"}}`) + `
+Read the recurrences to find the UID and current revision before patching or
+deleting. Read again after changes or a revision conflict; use the current UID
+and revision with kata_recurrence_update (action=patch) or kata_recurrence_delete.
+` + call("kata_recurrences", `{}`) + `
 `, true
 	case "events":
 		return "# Follow activity with events\n\n" + scope + `
