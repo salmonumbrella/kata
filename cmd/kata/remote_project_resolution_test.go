@@ -402,7 +402,7 @@ func TestProjectsResolveRejectsOlderDaemon(t *testing.T) {
 	env := testenv.New(t)
 	dir := t.TempDir()
 	testfix.WriteKataToml(t, dir, "old-fixture")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"project":{"id":1,"uid":"fixture-uid","name":"old-fixture","federation":{"role":"standalone"}}}`)
 	}))
@@ -416,7 +416,7 @@ func TestProjectsResolvePreservesLargeIntegers(t *testing.T) {
 	env := testenv.New(t)
 	dir := t.TempDir()
 	testfix.WriteKataToml(t, dir, "large-fixture")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"project":{"id":9007199254740993,"uid":"fixture-uid","name":"large-fixture","federation":{"role":"standalone"}},"source":"name","alias_attached":false}`)
 	}))
@@ -434,7 +434,7 @@ func TestProjectsResolveSymlinkUsesSameDaemonAsShow(t *testing.T) {
 	testfix.WriteKataToml(t, physical, p.Name)
 	correct, recorder := projectResolutionProxy(t, env, "")
 	selectProjectResolutionRemote(t, env, physical, correct.URL, "workspace")
-	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	wrong := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "wrong daemon", http.StatusInternalServerError)
 	}))
 	t.Cleanup(wrong.Close)

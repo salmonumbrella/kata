@@ -2088,7 +2088,9 @@ func TestWorkspaceBindingOnlyDoesNotRequireFederationAccess(t *testing.T) {
 		{"?name=binding-fixture", http.StatusNotFound},
 		{"?name=binding-fixture&binding_only=true", http.StatusOK},
 	} {
-		resp, err := http.Get(ts.URL + "/api/v1/projects/workspace" + tc.query)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/api/v1/projects/workspace"+tc.query, nil)
+		require.NoError(t, err)
+		resp, err := ts.Client().Do(req)
 		require.NoError(t, err)
 		body, err := io.ReadAll(resp.Body)
 		require.NoError(t, err)
