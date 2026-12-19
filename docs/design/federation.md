@@ -414,14 +414,47 @@ materialized inside one compatible federation group. Hub projects on one daemon 
 Spoke projects form a group when they are enabled and their stored hub URLs have the same
 scheme, lowercase hostname, and effective port.
 
-Link folding and reconciliation run across the complete group whenever any
-member project materializes. The event log therefore acts as durable pending
-state: whichever endpoint arrives second causes the edge to appear. An
-unfederated peer, a peer on a different hub origin, or a peer that never arrives
-stays absent without blocking later events. Clients must enroll both endpoint
-projects through the same hub to project the edge locally. Different DNS names
+When a batch requires link reconciliation, Kata replays link history across
+the group. Even a single parent change can require reading every project's
+link events. The event log keeps pending links durable. The missing issue
+can arrive alone and make a still-current link visible once both endpoints
+are eligible in the same group. An unfederated peer, a peer on a
+different hub origin, or a peer that never arrives stays absent
+without blocking later events. Clients must enroll both endpoint projects
+through the same hub to project the edge locally. Different DNS names
 and IP aliases are deliberately different spoke groups even if they route to
 the same daemon.
+
+#### Proposals for maintainer review
+
+**Replay by child.** Require the same result as full group replay. Limit
+parent replay to affected children only if Kata can find every relevant
+operation and affected edge across eligible projects
+without scanning the group's history. Keep the event log as the sole source
+of truth. Replay in the same clock order as `FoldEvents`. For example, if a
+child gets parent A at 1, replaces A with B at 2 and loses B at 3, it has
+no parent. Setting B cleared A, even if the event setting A arrives last.
+
+Use full group replay whenever coverage is uncertain. Even a simple batch
+can depend on earlier links embedded in `issue.created`, `issue.snapshot`
+or `issue.links_changed`. An unlink can reverse the recorded endpoints.
+Account for pending peers, issue moves, author rewrites, changes to relay
+eligibility or group bindings, and compacted or reset history.
+
+Write only the edges covered by replay. Include unchanged edges when
+checking for cycles and excessive parent depth. On SQLite and PostgreSQL,
+compare the result with full group replay after each batch, varying batch
+boundaries and including duplicate and late events.
+
+**Defer a child index.** The existing indexes on `issue_uid` and
+`related_issue_uid` miss endpoints found only in payloads. Both stores
+already filter link history by event type. A partial index restricted to
+those types might reduce reads further, but it cannot recover missing
+endpoints. First establish a query that covers every dependency. Compare
+query plans and reads with and without the proposed index on both stores,
+holding the change fixed as unrelated history grows. Require measurable
+savings to justify extra storage, write overhead and upgrade costs,
+including a forward PostgreSQL migration.
 
 ### Relay receipt recovery
 
