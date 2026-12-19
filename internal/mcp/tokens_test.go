@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -106,4 +107,26 @@ func TestIdentityGuideBootstrapTokenAdministration(t *testing.T) {
 	require.NotContains(t, system, "authenticated_actor")
 	out := callAdministrationTool(t, session, "kata_token_create", map[string]any{"token_actor": "fixture-agent"})
 	require.Equal(t, "fixture-agent", out["record"].(map[string]any)["actor"])
+}
+
+// The bootstrap recipe starts with the same limited catalog as mcp serve.
+func TestIdentityGuideBootstrapFromStartupCatalog(t *testing.T) {
+	guide, ok := SkillMarkdown("identity")
+	require.True(t, ok)
+	_, bootstrap, ok := strings.Cut(guide, "## MCP bootstrap token administration")
+	require.True(t, ok)
+	steps := regexp.MustCompile(`kata_load_system|kata_load_tokens|kata_system|kata_tokens`).FindAllString(bootstrap, -1)
+	require.Equal(t, []string{"kata_load_system", "kata_load_tokens", "kata_system", "kata_tokens"}, steps)
+
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-fixture"), testenv.WithRequireTokenIdentity())
+	client, err := kataclient.NewWithBearer(t.Context(), env.URL, "bootstrap-fixture")
+	require.NoError(t, err)
+	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), EnableTokenAdmin: true, Actor: "request-agent", Version: "test", StartupSections: ServeStartupSections(), ServeStartup: true})
+	for _, step := range steps {
+		result := callAdministrationTool(t, session, step, map[string]any{})
+		if step == "kata_system" {
+			require.Equal(t, "bootstrap", result["auth_kind"])
+			require.NotContains(t, result, "authenticated_actor")
+		}
+	}
 }

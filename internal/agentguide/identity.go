@@ -27,20 +27,23 @@ administration or federation enrollment, skip to the appropriate path below.
 ## Ordinary CLI issue work
 
 Check the executable (command -v kata in a POSIX shell, or Get-Command kata in
-PowerShell), kata version, and intended home (KATA_HOME or default). Run
-kata daemon locate --json and
-compare its endpoint with the intended endpoint. Locate does not start a daemon;
-an unavailable remote does not fall back to local. If unavailable, run
-kata daemon diagnose --json. Before starting a local daemon or making any read
-that might auto-start it, have the operator establish the configured backend,
-expected existing store/instance and project. Stop if missing or uncertain;
-only explicitly approved first-time setup may initialize a store. For approved
+PowerShell), kata version, and intended home (KATA_HOME or default). Before any
+probe or start, establish the configured backend, expected existing store/instance
+and project, and whether activation is authorized. Proceed without an operator
+when these facts are already known; otherwise ask the operator. Stop if missing
+or uncertain. In particular, locate and diagnose can activate a managed socket.
+Only explicitly approved first-time setup may initialize a store. For approved
 fresh setup, follow https://katatracker.com/docs/get-started/quickstart/ to install
 and run kata init in the intended workspace. Establish the new project target
-and identity with the checks below before creating an issue. For a stopped
-registered local profile use kata daemon recover, optionally with
---expect-project-uid. Restore an unavailable remote with its operator. Do not
-assume a database filename or initialize a replacement. Recheck the endpoint.
+and identity with the checks below before creating an issue.
+
+Once activation is authorized, run kata daemon locate --json and compare its
+endpoint with the intended endpoint. An unavailable remote does not fall back to
+local. If unavailable, run kata daemon diagnose --json. For a stopped registered
+local profile use kata daemon recover, optionally with --expect-project-uid;
+recovery checks the existing storage and identity before starting. Restore an
+unavailable remote with its operator. Do not assume a database filename or
+initialize a replacement. Recheck the endpoint.
 
 Establish the actual write target using the same workspace, endpoint, --project
 and qualified ref. Inspect the issue/project and compare immutable identities
@@ -115,10 +118,12 @@ timed_claim_actor when reported.
 
 ## MCP bootstrap token administration
 
-For explicitly authorized bootstrap token administration, verify the backend
-instance with kata_system, confirm auth_kind=bootstrap and the intended operation
-with the operator, and use a sidecar started with --all and --enable-token-admin.
-The identity-mode daemon mount rejects bootstrap credentials; it cannot administer
+For explicitly authorized bootstrap token administration, use a sidecar started
+with --all and --enable-token-admin. Call kata_load_system and kata_load_tokens,
+then refresh the tool list. Verify the backend instance with kata_system, confirm
+auth_kind=bootstrap and the intended operation with the operator, then use
+kata_tokens to list redacted token records. The identity-mode daemon mount
+rejects bootstrap credentials; it cannot administer
 tokens. Follow https://katatracker.com/docs/reference/mcp/#events-tokens-and-federation
 and protect issued credentials. Bootstrap cannot make attributed issue writes.
 Reconnect with the intended identity token and repeat the ordinary preflight
