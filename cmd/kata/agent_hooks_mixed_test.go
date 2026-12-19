@@ -1,6 +1,7 @@
 package main
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -20,7 +21,11 @@ func TestMixedForeignPlatformHooks(t *testing.T) {
 		{"copilot", `{"hooks":{"SessionStart":[{"type":"command","bash":"other-program","powershell":"kata agent-hook contract copilot # fixture-manager:hook"}]}}`},
 	} {
 		t.Run(tc.agent+tc.config, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "hooks.json")
+			dir := t.TempDir()
+			path := filepath.Join(dir, "hooks.json")
+			root, err := os.OpenRoot(dir)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = root.Close() })
 			require.NoError(t, os.WriteFile(path, []byte(tc.config), 0600))
 			entries, err := parseAgentHookEntries(agenthook.Agent(tc.agent), []byte(tc.config))
 			require.NoError(t, err)
@@ -36,7 +41,7 @@ func TestMixedForeignPlatformHooks(t *testing.T) {
 				_, err = planKitAgentHooks(opts, remove)
 				require.ErrorContains(t, err, "other platform")
 			}
-			got, err := os.ReadFile(path)
+			got, err := root.ReadFile("hooks.json")
 			require.NoError(t, err)
 			require.Equal(t, tc.config, string(got))
 		})
@@ -45,7 +50,11 @@ func TestMixedForeignPlatformHooks(t *testing.T) {
 
 func TestMixedForeignCLIStatusAndUninstall(t *testing.T) {
 	isolateAgentHookHomes(t)
-	path := filepath.Join(t.TempDir(), "hooks.json")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hooks.json")
+	root, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
 	original := `{"hooks":{"SessionStart":[{"matcher":"*","_managedBy":"fixture-manager:hook","hooks":[{"type":"command","command":"kata agent-hook contract codex","commandWindows":"other-program","custom":"keep"}]}]}}`
 	require.NoError(t, os.WriteFile(path, []byte(original), 0600))
 	for _, args := range [][]string{
@@ -62,7 +71,7 @@ func TestMixedForeignCLIStatusAndUninstall(t *testing.T) {
 		if args[1] != "status" {
 			require.Contains(t, out, "other platform")
 		}
-		data, err := os.ReadFile(path)
+		data, err := root.ReadFile("hooks.json")
 		require.NoError(t, err)
 		require.Equal(t, original, string(data))
 	}
@@ -166,13 +175,9 @@ func TestMixedForeignUserContractKeepsPortableInitHook(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			handler := map[string]any{"type": "command", "command": command, "commandWindows": windows, "_managedBy": "fixture-manager:x"}
-			for key, value := range tc.handler {
-				handler[key] = value
-			}
+			maps.Copy(handler, tc.handler)
 			group := map[string]any{"hooks": []any{handler}}
-			for key, value := range tc.group {
-				group[key] = value
-			}
+			maps.Copy(group, tc.group)
 			writeAgentHookConfig(t, path, map[string]any{"hooks": map[string]any{"SessionStart": []any{group}}})
 			found, err := codexUserContractPath(workspacePath)
 			require.NoError(t, err)
@@ -193,7 +198,10 @@ func TestMixedForeignUserContractKeepsPortableInitHook(t *testing.T) {
 	}
 	writeAgentHookConfig(t, path, map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "commandWindows": windows, "_managedBy": "fixture-manager:x"}}}}}})
 	writeAgentHookConfig(t, workspacePath, map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "kata agent-hook contract codex", "commandWindows": "kata agent-hook contract codex"}}}}}})
-	before, err := os.ReadFile(path)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+	before, err := root.ReadFile("hooks.json")
 	require.NoError(t, err)
 	opts := nativeAgentHookOptions{Agent: "codex", ConfigPath: workspacePath, Dir: workspace, Executable: "kata", Contract: true, Attention: true}
 	plan, err := planInitCodexHooks(t.Context(), opts)
@@ -202,7 +210,7 @@ func TestMixedForeignUserContractKeepsPortableInitHook(t *testing.T) {
 	require.Contains(t, string(plan.Changes[0].Content), "agent-hook contract codex")
 	require.Contains(t, strings.Join(plan.Warnings, " "), "duplicate injection")
 	require.Contains(t, strings.Join(plan.Warnings, " "), path)
-	after, err := os.ReadFile(path)
+	after, err := root.ReadFile("hooks.json")
 	require.NoError(t, err)
 	require.Equal(t, before, after)
 }
@@ -315,7 +323,14 @@ func TestMixedForeignOfflineSetupAndDoctor(t *testing.T) {
 
 func TestMixedForeignStatusPlatformSelection(t *testing.T) {
 	bin := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(bin, executableName("kata")), nil, 0700))
+	executable := filepath.Join(bin, executableName("kata"))
+	if runtime.GOOS == "windows" {
+		require.NoError(t, os.WriteFile(executable, nil, 0600))
+	} else {
+		testExecutable, err := os.Executable()
+		require.NoError(t, err)
+		require.NoError(t, os.Symlink(testExecutable, executable))
+	}
 	t.Setenv("PATH", bin)
 	path := filepath.Join(t.TempDir(), "hooks.json")
 	data := `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","_managedBy":"fixture-manager:x","command":"kata agent-hook contract codex","commandWindows":"kata agent-hook attention-native codex start"}]}]}}`
