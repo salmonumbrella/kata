@@ -109,7 +109,52 @@ work.attention_msg and set needs-review with kata_set_label. Never delete or
 purge without the user's explicit authorization for that exact action and issue.
 `, true
 	case "issues":
-		return "# Find, create and update issues\n\n" + scope + `
+		return `# Find, create and update issues
+
+For lookup-only requests, search and inspect, report findings and limitations,
+then stop without issue writes. Do not invoke or load mutation tools solely for
+lookup; they may already be available. The shared write, comment and attention
+directions below apply to separately authorized writes. Scope and authorization
+also govern reads, and any later write requires its identity checks.
+
+` + scope + `
+Choose each relevant permitted project. If visible scope is unknown and
+kata_projects is already available, list projects first. If it is absent or
+denied, do not load project mutation tools solely for lookup; try kata_search
+with a query and omit project, then inspect its project or projects field. That
+fallback may search every visible project and may fail. If scope is unavailable
+or inaccessible, ask or report the limitation. Search relevant accessible
+projects separately.
+
+If needed, call kata_load_issue_discovery, then refresh the tool list. Search
+one or two distinctive words and alternatives in each relevant project; every
+word must match, so an empty search does not prove no match exists. Omit status
+to include open and closed issues:
+` + call("kata_search", `{"project":"spoke-project","query":"export retry","mode":"lexical"}`) + `
+Replace placeholders with returned values. Check complete, next_cursor,
+truncation, degradation and errors; follow available continuation. If lexical
+pagination is unsupported, retry without mode or cursor; report bounded coverage
+and errors. Report incomplete or changing results rather than claiming exhaustive coverage.
+
+Use returned project#short_id and web_url. Multi-project reads require a
+qualified ref even for a full UID; resolve ambiguity rather than guessing.
+Read open and closed candidates with kata_show; compare reproduction, actual
+versus expected behavior, body, status, links, close reason and discussion; follow
+a visible successor. If comments_truncated, use kata_brief with comment_limit; pass
+next_comment_offset as comment_offset for older windows. These live windows can shift;
+if unavailable or truncated, report gaps. A withheld successor is not proof none exists.
+
+For more detail, optionally call kata_load_docs, refresh tools, then use
+kata_search_docs for "exhaustive issue discovery" and "progressive tool catalog";
+pass the returned MCP reference section IDs to kata_read_doc. If unavailable,
+report the limitation. This reference is not required for ordinary lookup.
+
+Report candidate refs, URLs, states and comparison evidence, projects and terms
+searched, and scope, continuation and history gaps. A closed match stays closed.
+
+The following examples apply only to separately authorized writes; complete the
+identity checks required for any later write.
+
 If needed, load kata_load_issue_discovery for search/show or
 kata_load_issue_mutation for create/edit/comment/labels/metadata.
 Search matches every word; use fewer words after an empty result. Reuse matching
