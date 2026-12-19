@@ -242,6 +242,9 @@ func TestCronSeenInvalidStateIsNotReplaced(t *testing.T) {
 			manager := newCronSeenManager()
 			key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
 			manager.resolve(key, "project-a")
+			require.NoError(t, manager.drain(3*time.Second))
+			_, warning := manager.snapshot(key)
+			require.Contains(t, warning, "not saved")
 			manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
 			require.Error(t, manager.drain(3*time.Second))
 			state, message := manager.snapshot(key)
@@ -262,7 +265,9 @@ func TestCronSeenUnreadableDisablesSessionWrites(t *testing.T) {
 	manager := newCronSeenManager()
 	first := cronSeenScope{conn: 1, scope: 1, projectID: 7}
 	manager.resolve(first, "project-a")
-	require.Error(t, manager.drain(3*time.Second))
+	require.NoError(t, manager.drain(3*time.Second))
+	_, warning := manager.snapshot(first)
+	require.Contains(t, warning, "not saved")
 	require.NoError(t, os.Remove(path))
 	second := cronSeenScope{conn: 1, scope: 2, projectID: 8}
 	manager.resolve(second, "project-b")
@@ -586,11 +591,12 @@ func TestCronSeenDrainTimeoutAndUnresolvedQuit(t *testing.T) {
 	manager.enqueue(manager.entry(cronSeenScope{conn: 1, scope: 1, projectID: 7}), func() { close(started); <-release })
 	manager.mu.Unlock()
 	<-started
-	require.ErrorContains(t, manager.drain(time.Millisecond), "timed out")
-	close(release)
-	require.NoError(t, manager.drain(time.Second))
+	require.NoError(t, manager.drain(time.Millisecond))
 	key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
 	manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
+	require.ErrorContains(t, manager.drain(time.Millisecond), "timed out")
+	close(release)
+	require.ErrorContains(t, manager.drain(time.Second), "identity unavailable")
 	m := initialModel(Options{})
 	m.cronSeen = manager
 	require.IsType(t, tea.QuitMsg{}, m.quitCmd()())

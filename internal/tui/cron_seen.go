@@ -424,21 +424,32 @@ func (s *cronSeenManager) drain(timeout time.Duration) error {
 		select {
 		case <-tail:
 		case <-timer.C:
-			return errors.New("Cron seen acknowledgements may be unsaved: timed out")
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			for _, e := range s.entries {
+				if len(e.pending.Runs) != 0 || e.pending.ClearedThrough != nil {
+					return errors.New("Cron seen acknowledgements may be unsaved: timed out")
+				}
+			}
+			return nil
 		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.err != nil {
-		return fmt.Errorf("Cron seen acknowledgements unsaved: %w", s.err)
-	}
 	for _, e := range s.entries {
+		if len(e.pending.Runs) == 0 && e.pending.ClearedThrough == nil {
+			continue
+		}
+		if s.err != nil {
+			return fmt.Errorf("Cron seen acknowledgements unsaved: %w", s.err)
+		}
 		if e.err != nil {
 			return fmt.Errorf("Cron seen acknowledgements unsaved: %w", e.err)
 		}
-		if e.uid == "" && (len(e.pending.Runs) != 0 || e.pending.ClearedThrough != nil) {
+		if e.uid == "" {
 			return errors.New("Cron seen acknowledgements unsaved: project identity unavailable")
 		}
+		return errors.New("Cron seen acknowledgements unsaved")
 	}
 	return nil
 }
