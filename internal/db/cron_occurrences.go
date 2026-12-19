@@ -54,7 +54,7 @@ func (a CronSQL) occurrenceInputs(ctx context.Context, project Project, q Occurr
 		}
 		in := cron.OccurrenceInput{
 			OccurrenceWindow: q.OccurrenceWindow, ProjectID: project.ID, JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID,
-			Definition: job.Definition, EffectiveAfter: job.UpdatedAt, Controls: cron.PreviewControls{ProjectPaused: paused},
+			JobName: job.Name, Definition: job.Definition, EffectiveAfter: job.UpdatedAt, Controls: cron.PreviewControls{ProjectPaused: paused},
 		}
 		if cutoff := CronPassoverFromMetadata(project.Metadata, job.UID); cutoff != nil {
 			in.Controls.Passover, in.Controls.PassoverInvalid = &cutoff.Through, cutoff.Invalid

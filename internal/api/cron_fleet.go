@@ -126,6 +126,9 @@ func (in *AllCronJobsRequest) Resolve(ctx huma.Context) []error {
 	if err != nil {
 		return []error{err}
 	}
+	if wantsCronAttention(q["include"]) {
+		return []error{NewError(400, "validation", "include=attention requires a single project job list", "", nil)}
+	}
 	return append(in.CronProjectSelection.resolve(q), in.CronJobStatusFilter.resolve(q)...)
 }
 

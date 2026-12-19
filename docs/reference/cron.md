@@ -1213,6 +1213,32 @@ reports per job and returns up to 500 slots. Either limit suppresses
 absence claims. When `truncated` is true, continue with `next_since` as
 the inclusive start and the original end, or narrow the window.
 
+#### Find missing reports in a project
+
+```sh
+kata cron job list --attention \
+  --since 2026-06-01T10:00:00Z --until 2026-06-01T10:10:00Z --agent
+```
+
+This read compares all live jobs in one snapshot using the same bounds
+and grace rules as `occurrences`. Each row identifies one job with complete
+coverage and gives its `unreported_count`, `first_unreported_at` and
+`occurrences_command`. Run that command against the same daemon to inspect
+the slots. A newly received report can change the result between reads.
+
+The summary includes `as_of`, `total_jobs`, `incomplete_jobs` and
+`unsupported_jobs` even when `jobs` is empty. Jobs in the last two counts
+cannot establish an absence. A project with more than 100 live jobs
+requires individual `kata cron job occurrences` reads. The project
+comparison excludes deleted jobs and cannot be combined with `--all`,
+`--include-deleted` or the latest-run `--status` filter.
+
+On daemon API `0.148.0` or later, request
+`GET /api/v1/projects/{project_id}/cron/jobs` with `include=attention`,
+`since` and `until`. The CLI prints the `attention` object. In this
+projection the ordinary top-level `jobs`, `passovers` and `last_runs` are
+empty. The default list remains unchanged.
+
 ### Latest run per job
 
 Job show, project job list, and fleet job list carry each job's latest run,

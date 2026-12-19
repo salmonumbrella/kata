@@ -50,6 +50,7 @@ type OccurrenceInput struct {
 	OccurrenceWindow
 	ProjectID                  int64
 	JobUID, DefinitionEventUID string
+	JobName                    string
 	Definition                 JobDefinition
 	EffectiveAfter             time.Time
 	Controls                   PreviewControls

@@ -24,14 +24,33 @@ func (o cronCLIOptions) callOccurrences(ctx context.Context, c *kataclient.Clien
 	if resp == nil {
 		return nil, externalCLITransportError(resp, err)
 	}
-	// Partial hosts may lack the route despite a recent schema version.
-	// Preserve structured not-found and permission responses from Kata.
-	if resp.StatusCode == http.StatusNotFound && resp.JSONDefault == nil ||
-		resp.StatusCode == http.StatusOK && (resp.JSON200 == nil || resp.JSON200.Coverage == "") ||
-		resp.StatusCode == http.StatusNotImplemented || resp.StatusCode == http.StatusMethodNotAllowed {
+	if cronEvidenceUnsupported(resp.StatusCode, resp.JSONDefault != nil) ||
+		resp.StatusCode == http.StatusOK && (err != nil || resp.JSON200 == nil || resp.JSON200.Coverage == "") {
 		return nil, &cliError{Kind: kindValidation, Code: "cron_occurrences_unsupported", ExitCode: ExitValidation, Message: "scheduled run evidence is unsupported by this daemon"}
 	}
 	return cronCLIResponse(resp.StatusCode, resp.Body, err)
+}
+
+// Partial hosts may lack the route despite a recent schema version.
+// Preserve structured not-found and permission responses from Kata.
+func cronEvidenceUnsupported(status int, hasAPIError bool) bool {
+	return status == http.StatusNotFound && !hasAPIError ||
+		status == http.StatusNotImplemented || status == http.StatusMethodNotAllowed ||
+		status > http.StatusOK && status < http.StatusMultipleChoices
+}
+
+func cronAttentionResponse(projectID int64, resp *generated.ListCronJobsResp, err error) ([]byte, error) {
+	if resp.StatusCode != http.StatusOK && !cronEvidenceUnsupported(resp.StatusCode, resp.JSONDefault != nil) {
+		return cronCLIResponse(resp.StatusCode, resp.Body, err)
+	}
+	// An ordinary job list may contain configuration and is never evidence.
+	if err == nil && resp.JSON200 != nil {
+		result := resp.JSON200.Attention
+		if result != nil && result.ProjectID == projectID && result.Jobs != nil && !result.AsOf.IsZero() {
+			return json.Marshal(result)
+		}
+	}
+	return nil, &cliError{Kind: kindValidation, Code: "cron_attention_unsupported", ExitCode: ExitValidation, Message: "the daemon did not return scheduled run evidence for this project"}
 }
 
 // emitOccurrenceRows keeps one line per slot. JSON retains every attempt.
@@ -98,4 +117,24 @@ func writeOccurrenceAttempt(line *strings.Builder, attempt cron.OccurrenceAttemp
 		fmt.Fprintf(line, " stale=%t stale_at=%s", stale.Stale, stale.StaleAt.Format(stamp))
 	}
 	fmt.Fprintf(line, " | kata cron run show %s --json", attempt.UID)
+}
+
+func emitCronAttention(out io.Writer, raw []byte) error {
+	var result generated.CronJobAttention
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return fmt.Errorf("decode cron attention: %w", err)
+	}
+	const stamp = time.RFC3339Nano
+	if _, err := fmt.Fprintf(out, "project=%d since=%s until=%s as_of=%s total_jobs=%d incomplete_jobs=%d unsupported_jobs=%d\n",
+		result.ProjectID, result.Since.Format(stamp), result.Until.Format(stamp), result.AsOf.Format(stamp),
+		result.TotalJobs, result.IncompleteJobs, result.UnsupportedJobs); err != nil {
+		return err
+	}
+	for _, row := range result.Jobs {
+		if _, err := fmt.Fprintf(out, "%s unreported=%d first_unreported_at=%s | %s\n",
+			textsafe.Line(row.Name), row.UnreportedCount, row.FirstUnreportedAt.Format(stamp), textsafe.Line(row.OccurrencesCommand)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

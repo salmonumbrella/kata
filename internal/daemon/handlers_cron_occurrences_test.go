@@ -91,7 +91,7 @@ func TestCronOccurrences(t *testing.T) {
 	require.False(t, host.calls[0].Policy.Mutation)
 }
 
-func TestCronOccurrencesRejectsIssueCredential(t *testing.T) {
+func TestCronOccurrencesAndCronAttentionRejectIssueCredential(t *testing.T) {
 	ctx := t.Context()
 	env := testenv.New(t, testenv.WithRequireTokenIdentity())
 	project, err := env.DB.CreateProject(ctx, "example-project")
@@ -103,8 +103,10 @@ func TestCronOccurrencesRejectsIssueCredential(t *testing.T) {
 	_, _, err = env.DB.CreateAPIToken(ctx, db.CreateAPITokenParams{PlaintextToken: "scoped-reader-token", Actor: "reader", AdminActor: db.BootstrapActor,
 		Scope: &db.APITokenScope{Kind: db.APITokenScopeIssueSubtree, ProjectUID: project.UID, RootIssueUID: root.UID}, ExpiresAt: new(job.CreatedAt.Add(time.Hour))})
 	require.NoError(t, err)
-	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/occurrences?since=2025-01-01T00:00:00Z&until=2025-01-01T01:00:00Z", project.ID, job.UID)
-	res, raw := envDoRaw(t, env, http.MethodGet, path, nil, map[string]string{"Authorization": "Bearer scoped-reader-token"})
-	require.Equalf(t, 403, res.StatusCode, "%s", raw)
-	require.NotContains(t, string(raw), job.UID)
+	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs", project.ID)
+	for _, suffix := range []string{"/" + job.UID + "/occurrences?", "?include=attention&"} {
+		res, raw := envDoRaw(t, env, http.MethodGet, path+suffix+"since=2025-01-01T00:00:00Z&until=2025-01-01T01:00:00Z", nil, map[string]string{"Authorization": "Bearer scoped-reader-token"})
+		require.Equalf(t, 403, res.StatusCode, "%s", raw)
+		require.NotContains(t, string(raw), job.UID)
+	}
 }

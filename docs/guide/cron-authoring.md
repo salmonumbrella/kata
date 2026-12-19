@@ -1,7 +1,7 @@
 ---
 title: Author cron jobs with an agent
 description: Choose cron job settings, verify delivery, and report the schedule and execution owner.
-last_edited: 2026-12-08
+last_edited: 2026-12-19
 ---
 
 # Author cron jobs with an agent
@@ -185,6 +185,21 @@ observation. For adapter execution, inspect
 `kata cron run show <run-uid> --json`, then corroborate with the adapter's
 output. Recording a run does not launch or prove execution. See
 [run evidence](https://katatracker.com/docs/reference/cron/#independent-run-evidence).
+
+To check for missing adapter reports across a project, choose a window of
+up to 24 hours ending no later than the daemon's current time.
+
+```sh
+kata cron job list --attention \
+  --since 2026-06-01T10:00:00Z --until 2026-06-01T10:10:00Z --agent
+```
+
+Follow the `kata cron job occurrences` command on each row to see which
+scheduled times passed their grace deadline without a report. Check
+`incomplete_jobs` and `unsupported_jobs` even if no rows appear. A later
+success can coexist with an earlier gap. Check the adapter before drawing
+conclusions about execution. See
+[scheduled run evidence](https://katatracker.com/docs/reference/cron/#scheduled-run-evidence).
 
 ## Report what is scheduled and who runs it
 

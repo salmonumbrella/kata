@@ -401,6 +401,17 @@ func registerCronJobHandlers(h huma.API, cfg ServerConfig) {
 			return nil, err
 		}
 		now := daemonObservationTime(cfg)
+		out := &api.ListCronJobsResponse{}
+		out.Body.Jobs = []api.CronJob{}
+		out.Body.Passovers = map[string]*api.CronPassover{}
+		out.Body.LastRuns = map[string]api.CronRun{}
+		if in.Include == "attention" {
+			out.Body.Attention, err = cronJobAttention(ctx, cfg, in, now)
+			if err != nil {
+				return nil, err
+			}
+			return out, nil
+		}
 		var rows []db.CronDeliveryJob
 		if includeContains(in.Include, "delivery") {
 			if ctx, err = authorizeHostProjectScope(ctx, nil, nil, true); err != nil {
@@ -417,14 +428,10 @@ func registerCronJobHandlers(h huma.API, cfg ServerConfig) {
 		if err != nil {
 			return nil, cronAPIError(ctx, cfg, err, in.ProjectID, "", true)
 		}
-		out := &api.ListCronJobsResponse{}
 		out.Body.ProjectPause = api.CronProjectPauseFromMetadata(project.Metadata)
 		if out.Body.Controls, err = cronControls(ctx, cfg, in.ProjectID); err != nil {
 			return nil, err
 		}
-		out.Body.Jobs = []api.CronJob{}
-		out.Body.Passovers = map[string]*api.CronPassover{}
-		out.Body.LastRuns = map[string]api.CronRun{}
 		for _, row := range rows {
 			if !matchesCronJobStatus(in.Statuses, row.LastRun) {
 				continue

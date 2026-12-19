@@ -1549,6 +1549,18 @@ func (c CronAccessResponseBody) Validate() error {
 	return errors
 }
 
+type CronAttentionJob struct {
+	FirstUnreportedAt  time.Time `json:"first_unreported_at" validate:"required"`
+	JobUID             string    `json:"job_uid" validate:"required"`
+	Name               string    `json:"name" validate:"required"`
+	OccurrencesCommand string    `json:"occurrences_command" validate:"required"`
+	UnreportedCount    int64     `json:"unreported_count"`
+}
+
+func (c CronAttentionJob) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
 type CronCapabilitiesResponseBody struct {
 	Access          CronAccess                                 `json:"access"`
 	Controls        []string                                   `json:"controls,omitempty"`
@@ -1850,6 +1862,46 @@ func (c CronJob) Validate() error {
 		if err := typesValidator.Var(c.UpdatedBy, "required"); err != nil {
 			errors = errors.Append("UpdatedBy", err)
 		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type CronJobAttention struct {
+	AsOf           time.Time `json:"as_of" validate:"required"`
+	IncompleteJobs int64     `json:"incomplete_jobs"`
+
+	// Jobs Jobs with complete coverage and at least one scheduled time past grace without a retained report
+	Jobs            []CronAttentionJob `json:"jobs" validate:"required"`
+	ProjectID       int64              `json:"project_id"`
+	Since           time.Time          `json:"since" validate:"required"`
+	TotalJobs       int64              `json:"total_jobs"`
+	UnsupportedJobs int64              `json:"unsupported_jobs"`
+	Until           time.Time          `json:"until" validate:"required"`
+}
+
+func (c CronJobAttention) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(c.AsOf, "required"); err != nil {
+		errors = errors.Append("AsOf", err)
+	}
+	if err := typesValidator.Var(c.Jobs, "required"); err != nil {
+		errors = errors.Append("Jobs", err)
+	}
+	for i, item := range c.Jobs {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Jobs[%d]", i), err)
+			}
+		}
+	}
+	if err := typesValidator.Var(c.Since, "required"); err != nil {
+		errors = errors.Append("Since", err)
+	}
+	if err := typesValidator.Var(c.Until, "required"); err != nil {
+		errors = errors.Append("Until", err)
 	}
 	if len(errors) == 0 {
 		return nil
@@ -5781,8 +5833,9 @@ func (l ListAllIssuesResponseBody) Validate() error {
 }
 
 type ListCronJobsResponseBody struct {
-	Controls []string  `json:"controls,omitempty"`
-	Jobs     []CronJob `json:"jobs" validate:"required"`
+	Attention *CronJobAttention `json:"attention,omitempty"`
+	Controls  []string          `json:"controls,omitempty"`
+	Jobs      []CronJob         `json:"jobs" validate:"required"`
 
 	// LastRuns Each listed job's latest run by creation time, then UID, keyed by job UID; a job that never ran has no entry
 	LastRuns     map[string]CronRun                                                  `json:"last_runs"`
@@ -5792,6 +5845,13 @@ type ListCronJobsResponseBody struct {
 
 func (l ListCronJobsResponseBody) Validate() error {
 	var errors runtime.ValidationErrors
+	if l.Attention != nil {
+		if v, ok := any(l.Attention).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Attention", err)
+			}
+		}
+	}
 	if err := typesValidator.Var(l.Jobs, "required"); err != nil {
 		errors = errors.Append("Jobs", err)
 	}

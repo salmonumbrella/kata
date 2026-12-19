@@ -19,6 +19,11 @@ func (o *cronCLIOptions) addFleetFlags(command *cobra.Command) {
 	command.Flags().BoolVar(&o.allProjects, "all", false, "list across all non-archived projects; ignores the workspace project")
 	if o.resource == "job" {
 		command.Flags().StringArrayVar(&o.status, "status", nil, "list only jobs whose latest run has any of these statuses (running, succeeded, failed, cancelled, unknown, skipped, never_ran); repeat or comma-separate")
+		command.Flags().BoolVar(&o.attention, "attention", false, "show missing reports past grace in one project (requires --since and --until)")
+		command.Flags().StringVar(&o.since, "since", "", "inclusive RFC 3339 schedule time for --attention")
+		command.Flags().StringVar(&o.until, "until", "", "exclusive RFC 3339 schedule time for --attention")
+		command.Long += "\n\nUse --attention to check up to 100 live jobs over at most 24 hours. The result counts incomplete and unsupported jobs separately. Omit --all, --status and --include-deleted."
+		command.Example += "\n  kata cron job list --attention --since 2026-06-01T10:00:00Z --until 2026-06-01T10:10:00Z --agent"
 		return
 	}
 	command.Flags().StringArrayVar(&o.teammates, "by-teammate", nil, "list only runs recorded for this teammate (repeatable); the root --teammate attribution flag never filters")
@@ -35,6 +40,12 @@ func (o *cronCLIOptions) checkFleetFlags(cmd *cobra.Command) error {
 		return cronCLIValidation("--all and --project are mutually exclusive")
 	}
 	if o.resource == "job" && o.action == "list" {
+		if o.attention && (cmd.Flags().Changed("all") || cmd.Flags().Changed("include-deleted") || cmd.Flags().Changed("status")) {
+			return cronCLIValidation("--attention cannot be combined with --all, --include-deleted or --status")
+		}
+		if !o.attention && (cmd.Flags().Changed("since") || cmd.Flags().Changed("until")) {
+			return cronCLIValidation("job list --since and --until require --attention")
+		}
 		if cmd.Flags().Changed("status") && slices.ContainsFunc(o.status, func(value string) bool { return strings.TrimSpace(value) == "" }) {
 			return cronCLIValidation("--status must not be empty")
 		}
@@ -91,9 +102,16 @@ func (o cronCLIOptions) callJobList(ctx context.Context, c *kataclient.Client, p
 		if err != nil {
 			return nil, cronCLIValidation(err.Error())
 		}
-		response, err := c.ListCronJobsWithResponse(ctx, &generated.ListCronJobsRequestOptions{PathParams: &generated.ListCronJobsPath{ProjectID: projectID}, Query: &generated.ListCronJobsQuery{IncludeDeleted: &o.includeDeleted, Status: statuses, Include: include}})
+		query := &generated.ListCronJobsQuery{IncludeDeleted: &o.includeDeleted, Status: statuses, Include: include}
+		if o.attention {
+			query = &generated.ListCronJobsQuery{Include: new("attention"), Since: &o.since, Until: &o.until}
+		}
+		response, err := c.ListCronJobsWithResponse(ctx, &generated.ListCronJobsRequestOptions{PathParams: &generated.ListCronJobsPath{ProjectID: projectID}, Query: query})
 		if response == nil {
 			return nil, externalCLITransportError(response, err)
+		}
+		if o.attention {
+			return cronAttentionResponse(projectID, response, err)
 		}
 		return cronCLIResponse(response.StatusCode, response.Body, err)
 	}

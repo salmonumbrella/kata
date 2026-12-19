@@ -3277,6 +3277,7 @@ kata cron job create --uid <job-uid> --file job.json --json
 kata cron job validate --file job.json [--uid <job-uid>] [--expected-event-uid <event-uid>] [--parent <issue-ref>] [--count 5] [--from <RFC3339>]
 kata cron workflow validate --file workflow.json [--uid <workflow-uid>] [--expected-event-uid <event-uid>]
 kata cron job list [--all] [--include-deleted] [--status <status>[,<status>...]] --json
+kata cron job list --attention --since <time> --until <time> [--agent]
 kata cron job show <job-uid> [--why] --json
 kata cron job inputs <job-uid> --json
 kata cron job next <job-uid> --count 5 --json
@@ -3344,6 +3345,13 @@ required. The window includes `--since`, excludes `--until`, spans at most
 attempts. Use `--agent` for one row per slot with up to three attempts.
 “No report recorded” describes missing evidence after grace. It cannot
 tell you whether the process ran. See [Scheduled run evidence](cron.md#scheduled-run-evidence).
+
+`kata cron job list --attention` compares the same window for up to 100
+live jobs in one project on daemon API `0.148.0` or later. Each row gives
+the first missing report, the count and a command to inspect the timeline.
+Check the counts of incomplete and unsupported jobs even on an empty list.
+For larger projects, use `kata cron job occurrences` on individual jobs.
+`--attention` cannot be combined with `--all`, `--include-deleted` or `--status`.
 
 `run reap` acts on one stale running run. By default it previews the decision
 and writes nothing. `--apply` records an `unknown` outcome, and `--force`
