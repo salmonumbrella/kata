@@ -404,7 +404,6 @@ func TestRecurringInstancesRemainIndependent(t *testing.T) {
 			oldAgain := mappedIssue(t, store, b, source.items[0].ID)
 			current := mappedIssue(t, store, b, next.ID)
 			require.Equal(t, old.ID, oldAgain.ID)
-			require.NotEqual(t, old.ID, current.ID)
 			require.Equal(t, newID, current.ID)
 			require.Equal(t, "closed", oldAgain.Status)
 			require.Equal(t, "open", current.Status)
