@@ -311,5 +311,5 @@ func NewRelayCrossProjectLinksError(side string) *APIError {
 		location = "on the hub"
 	}
 	return NewError(http.StatusConflict, "relay_cross_project_links",
-		message, "remove cross-project related, blocks, and parent links "+location+" before retrying; ask an operator on that side to remove links to projects you cannot access", nil)
+		message, "relay setup currently does not support cross-project issue links outside the shared relay binding group "+location, nil)
 }
