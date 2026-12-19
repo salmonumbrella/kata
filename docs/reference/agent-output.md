@@ -221,8 +221,8 @@ contributing FTS column names, and add `semantic` to that list when the vector
 leg matched the row:
 
 ```text
-OK search count=1 query="auth redirect duplicates" mode=hybrid complete=false
-- issue=abc4 score=0.03 status=open matched=semantic,title title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect." relative=1.00
+OK search count=1 query="auth redirect" mode=hybrid complete=false
+- issue=abc4 score=0.03 status=open matched=body,semantic title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect." relative=1.00
 ```
 
 Hybrid rows end with `relative=`. Kata divides each unrounded score by the

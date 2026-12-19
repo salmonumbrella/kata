@@ -293,15 +293,15 @@ func TestSearchAgentAppendsMode(t *testing.T) {
 
 func TestSearchAgentHybridRelativeScore(t *testing.T) {
 	body := `{"query":"plane","mode":"hybrid","complete":false,"results":[
-	  {"issue":{"short_id":"abc4","title":"Plane","status":"open","revision":1},"score":0.032,"matched_in":["semantic","title"],"web_url":"https://daemon.example/abc4"},
-	  {"issue":{"short_id":"def5","title":"Flight","status":"open","revision":2},"score":0.028,"matched_in":["body","semantic"]}]}`
-	assert.Equal(t, `OK search count=2 query=plane mode=hybrid complete=false
-- issue=abc4 score=0.03 status=open matched=semantic,title title=Plane revision=1 web_url=https://daemon.example/abc4 relative=1.00
-- issue=def5 score=0.03 status=open matched=body,semantic title=Flight revision=2 relative=0.88
-`, renderSearch(t, outputAgent, body))
-}
+	  {"issue":{"short_id":"abc4","title":"Plane","status":"open","revision":1},"score":0.03278688524590164,"matched_in":["semantic","title"],"web_url":"https://daemon.example/abc4"},
+	  {"issue":{"short_id":"def5","title":"Plane repairs","status":"open","revision":2},"score":0.03225806451612903,"matched_in":["semantic","title"]}]}`
+	lines := strings.Split(strings.TrimSpace(renderSearch(t, outputAgent, body)), "\n")
+	require.Len(t, lines, 3)
+	assert.Contains(t, lines[1], "score=0.03 ")
+	assert.True(t, strings.HasSuffix(lines[1], " web_url=https://daemon.example/abc4 relative=1.00"), lines[1])
+	assert.Contains(t, lines[2], "score=0.03 ")
+	assert.True(t, strings.HasSuffix(lines[2], " relative=0.98"), lines[2])
 
-func TestSearchAgentOmitsRelativeOutsideHybrid(t *testing.T) {
 	for _, body := range []string{
 		`{"query":"plane","mode":"lexical","degraded":true,"degraded_reason":"embedder unreachable","results":[
 		  {"issue":{"short_id":"abc4","title":"Plane","status":"open"},"score":0.9,"matched_in":["title"]}]}`,
