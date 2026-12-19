@@ -77,7 +77,7 @@ func (s *Store) importReplayTx(
 		}
 	}
 
-	if opts.NewInstance || opts.MergeProject {
+	if opts.NewInstance && !opts.MergeProject {
 		records = db.CronCopyRecords(records)
 	}
 	var missingPeers, duplicates, skippedMappings, skippedUndeliverable, skippedCycles, skippedSecondParents int

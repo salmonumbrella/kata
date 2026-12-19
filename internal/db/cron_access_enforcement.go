@@ -146,11 +146,12 @@ func CheckCronMergeCallerTx(ctx context.Context, tx cronAccessTx, check CronAcce
 			return err
 		}
 	}
-	var reports int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (SELECT 1 FROM cron_runs WHERE project_id=$1 LIMIT 1) AS reported`, source.ID).Scan(&reports); err != nil {
+	var needsObserve bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cron_runs WHERE project_id=$1)
+		OR EXISTS(SELECT 1 FROM cron_reservations WHERE project_id=$1)`, source.ID).Scan(&needsObserve); err != nil {
 		return err
 	}
-	if reports > 0 {
+	if needsObserve {
 		return RequireCronGrant(ctx, tx, target.UID, check.Actor, "observe")
 	}
 	return nil

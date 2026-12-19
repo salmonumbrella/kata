@@ -169,6 +169,9 @@ func authorizeCapabilityRead(ctx context.Context, cfg ServerConfig, projectID in
 		return ctx, claimPrincipal{}, api.NewError(http.StatusUnauthorized, "auth_required",
 			"host principal or scoped federation bearer required", "", nil)
 	}
+	if _, ok := PrincipalFromContext(ctx); ok && operation == "showCronReservation" && webSessionAuthenticated(ctx) {
+		return ctx, claimPrincipal{OwnerAuthority: projectOwnerAuthority(ctx)}, nil
+	}
 	if cfg.Auth.Token == "" {
 		if hasBearerHeader(authz) {
 			return resolveEnrollmentCapabilityPrincipal(ctx, cfg, projectID, authz, api.ClaimActionBody{}, federationTransportOperation(operation), capability)

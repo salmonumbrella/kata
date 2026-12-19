@@ -1678,8 +1678,9 @@ even if its historical definition event exists. The message names the kind and
 UID and says the definition was not found on this daemon.
 
 Participating adapters first [reserve the occurrence](#reserve-an-occurrence-before-launch).
-Before launch, submit a `running` observation with a fresh run UID and require
-success. The local observe route rejects new excluded runs with
+Submit a `running` observation with the run UID saved for that reservation.
+Adapters that do not reserve use a fresh run UID. Wait for the observation to
+succeed before launching. The local observe route rejects new excluded runs with
 `403 cron_execution_not_enabled`; its error includes `mode`, `member_actor`
 and a hint to check the definition reference or opt in. A failed admission must
 prevent launch. Existing or
@@ -1702,8 +1703,8 @@ Answer a run request by observing a run of the requested job and revision with
 status other than `running`.
 
 Upgrade the daemon and adapter in that order, then verify capabilities before
-enabling jobs. Project merge moves cron definitions and runs to the target
-project and keeps each moved job's discard cutoff. It does not move local
+enabling jobs. Project merge moves cron definitions, reservations and runs to
+the target project and keeps each moved job's discard cutoff. It does not move local
 activation or run ownership; migrate those explicitly. A successful `running`
 observation is the admission record, but it never replaces the adapter's own
 process, scheduler, or completion reporting.
@@ -1724,7 +1725,7 @@ Shared definitions and run evidence inherit ordinary authentication, project- an
 
 ## Storage and backup
 
-SQLite and PostgreSQL schema 31 store cron data in `cron_jobs`, `cron_workflows`, and `cron_runs`. JSONL export and import retain shared definitions, including tombstones, along with bounded run evidence. Native recurring delivery reuses ordinary issue metadata and parent links and adds no tables or schema version. Keep parent checkpoints and child provenance in the same backup. Runs with `running` or `unknown` status do not prevent an explicitly requested restore, federation reset, adoption, or project merge; those operations keep their ordinary identity, revision, and credential guards. For owner-only migration, backup, runtime grants, and rollback requirements, see [PostgreSQL migrations](../development/postgres-migrations.md).
+SQLite and PostgreSQL store cron definitions and observations in `cron_jobs`, `cron_workflows`, and `cron_runs`. Schema 63 adds `cron_reservations` for the root's grants. JSONL export and import retain shared definitions, including tombstones, along with bounded run evidence. Native recurring delivery reuses ordinary issue metadata and parent links and adds no tables or schema version. Keep parent checkpoints and child provenance in the same backup. Runs with `running` or `unknown` status do not prevent an explicitly requested restore, federation reset, adoption, or project merge; those operations keep their ordinary identity, revision, and credential guards. For owner-only migration, backup, runtime grants, and rollback requirements, see [PostgreSQL migrations](../development/postgres-migrations.md).
 
 Cron policies remain local to each daemon in reserved
 `cron_access_policy.<project_uid>` metadata. Only a missing key means
@@ -1737,7 +1738,7 @@ a merge is refused if the target would broaden either source grant
 narrow to teams the source's grant already names), and an
 ordinary caller needs the target's `define` grant to merge a source holding live
 `execute` jobs or any live workflow, and its `observe` grant to merge a source
-holding run observations (`cron_permission_denied`, 403).
+holding reservations or run observations (`cron_permission_denied`, 403).
 
 Complete owner backups preserve policies as typed
 `project_cron_access_policy` records with their revisions and team references.

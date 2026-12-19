@@ -42,10 +42,15 @@ func registerCronReservationHandlers(h huma.API, cfg ServerConfig) {
 			if principal.OwnerAuthority {
 				ctx = context.WithValue(ctx, cronAccessContextKey{}, db.CronAccessCheck{})
 			}
-			ctx, b.Actor, err = cronWriteContext(ctx, b.Actor)
-			if err != nil {
+			b.Actor = principal.Holder
+			if principal.AuthenticatedHost {
+				// A host's claim holder is a subject hash, not its actor.
+				b.Actor = actorFor(ctx, "")
+			}
+			if err := validateActor(b.Actor); err != nil {
 				return nil, err
 			}
+			ctx = withCronTokenFence(ctx)
 		}
 		return routeCronReservation(ctx, cfg, in.CronReservationRequest, b, principal.Enrollment)
 	})

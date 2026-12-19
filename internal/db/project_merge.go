@@ -161,7 +161,7 @@ func PrepareProjectMergeRecords(
 		return id, nil
 	}
 	projectID := project.ID
-	out := make([]ImportRecord, 0, len(recs)-2)
+	out := make([]ImportRecord, 0, len(recs)+1)
 	var issueSequenceFloor, eventSequenceFloor int64
 	for _, rec := range recs {
 		if _, ok := rec.(*MetaKV); ok {
@@ -407,7 +407,8 @@ func PrepareProjectMergeRecords(
 			Seq:  eventSequenceFloor,
 		})
 	}
-	return out, nil
+	// Even snapshots predating owner pins must remain replicas.
+	return append(out, &MetaKV{Key: CronOwnerPrefix + project.UID, Value: CronReplica}), nil
 }
 
 func requireMergeProjectID(got, want int64, kind string) error {

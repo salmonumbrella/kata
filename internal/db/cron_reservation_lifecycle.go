@@ -145,8 +145,8 @@ func validateReservationBackup(records []ImportRecord) error {
 	return nil
 }
 
-// CronCopyRecords runs after merge remapping. Never inherit a root identity
-// through a copy, including a stream written before ownership pins existed.
+// CronCopyRecords strips owner identities and grants from a new instance,
+// including copies of streams written before ownership pins existed.
 func CronCopyRecords(records []ImportRecord) []ImportRecord {
 	out := make([]ImportRecord, 0, len(records))
 	for _, r := range records {

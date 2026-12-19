@@ -136,7 +136,7 @@ func (d *Store) importReplay(ctx context.Context, recs []db.ImportRecord, opts d
 		}
 	}
 
-	if opts.NewInstance || opts.MergeProject {
+	if opts.NewInstance && !opts.MergeProject {
 		recs = db.CronCopyRecords(recs)
 	}
 	var skippedMissingPeer, skippedDup, skippedMappings, skippedUndeliverable, skippedCycles, skippedSecondParents int

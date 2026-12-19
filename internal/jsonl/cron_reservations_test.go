@@ -59,6 +59,9 @@ func TestCronReservationBackups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var target db.Storage
 			if tc.name == "postgres legacy merge" || tc.name == "postgres owner" {
+				if testing.Short() {
+					t.Skip("requires PostgreSQL")
+				}
 				dsn, cleanup := pgstoretest.NewDatabase(t, t.Context())
 				t.Cleanup(cleanup)
 				store, e := pgstore.Open(t.Context(), dsn)

@@ -809,16 +809,19 @@ func newShowClaimTimeoutEnv(t *testing.T) *testenv.Env {
 	t.Cleanup(func() { _ = store.Close() })
 	server := daemon.NewServer(daemon.ServerConfig{DB: store})
 	t.Cleanup(func() { require.NoError(t, server.Close()) })
-	handler := server.Handler()
-	httpServer := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	httpServer := newLoopbackTestServer(t, server.Handler())
+	return &testenv.Env{DB: store, Home: home, URL: httpServer.URL, HTTP: httpServer.Client()}
+}
+
+func newLoopbackTestServer(t *testing.T, handler http.Handler) *httptest.Server {
+	t.Helper()
+	return httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The in-memory connection has no IP; retain testenv.New's owner-local
 		// authority by supplying both ends of its loopback connection.
 		r.RemoteAddr = "127.0.0.1:1234"
 		ctx := context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1235})
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	}))
-	client := httpServer.Client()
-	return &testenv.Env{DB: store, Home: home, URL: httpServer.URL, HTTP: client}
 }
 
 func newShowClaimTimeoutSpoke(

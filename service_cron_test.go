@@ -63,6 +63,9 @@ func TestServiceCronReservationOwner(t *testing.T) {
 			t.Setenv("KATA_HOME", t.TempDir())
 			cfg := Config{DSN: filepath.Join(t.TempDir(), "service.db"), Auth: AuthConfig{Token: "service-token"}}
 			if backend == "postgres" {
+				if testing.Short() {
+					t.Skip("requires PostgreSQL")
+				}
 				dsn, cleanup := pgstoretest.NewDatabase(t, ctx)
 				t.Cleanup(cleanup)
 				cfg.DSN = dsn

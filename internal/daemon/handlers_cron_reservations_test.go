@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/config"
@@ -64,6 +64,7 @@ func TestCronReservationOwner(t *testing.T) {
 		require.Equal(t, run, out.Grant.RunUID)
 	}
 	for field, change := range map[string]func(*api.CronReservationBody){
+		"actor":                func(b *api.CronReservationBody) { b.Actor = "" },
 		"job_uid":              func(b *api.CronReservationBody) { b.JobUID = "invalid" },
 		"definition_event_uid": func(b *api.CronReservationBody) { b.DefinitionEventUID = "invalid" },
 		"executor_label":       func(b *api.CronReservationBody) { b.ExecutorLabel = strings.Repeat("é", 129) },
@@ -92,6 +93,7 @@ type reservationNode struct {
 	project db.Project
 	creds   *replicaCredentialStore
 	keys    []signingpolicy.Key
+	scope   *federationPollScopeStore
 }
 
 func newReservationNode(t *testing.T, name string, parent *reservationNode, pin db.RootKeyPin, serve bool) *reservationNode {
@@ -140,20 +142,10 @@ func newReservationNode(t *testing.T, name string, parent *reservationNode, pin 
 	return node
 }
 
-// In-memory connections have no IP. Give the adapter side the same
-// owner-local authority as a real loopback client.
-func reservationAdapter(t *testing.T, handler http.Handler) *http.Client {
-	t.Helper()
-	return httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.RemoteAddr = "127.0.0.1:1234"
-		ctx := context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1235})
-		handler.ServeHTTP(w, r.WithContext(ctx))
-	})).Client()
-}
-
 func (n *reservationNode) start(t *testing.T, mode string, restricted bool) http.Handler {
 	t.Helper()
-	cfg := daemon.ServerConfig{DB: n.DB, FederationCredentials: n.creds, FederationHubClient: federation.CredentialHTTPClient, CronExecution: config.CronConfig{ReplicaExecute: mode}}
+	n.scope = &federationPollScopeStore{Storage: n.DB}
+	cfg := daemon.ServerConfig{DB: n.scope, FederationCredentials: n.creds, FederationHubClient: federation.CredentialHTTPClient, CronExecution: config.CronConfig{ReplicaExecute: mode}}
 	if len(n.keys) > 0 {
 		state := filepath.Join(t.TempDir(), "replay.state")
 		require.NoError(t, federationsigning.InitializeReplayState(state))
@@ -164,7 +156,7 @@ func (n *reservationNode) start(t *testing.T, mode string, restricted bool) http
 	}
 	server := daemon.NewServer(cfg)
 	t.Cleanup(func() { require.NoError(t, server.Close()) })
-	n.HTTP = reservationAdapter(t, server.Handler())
+	n.HTTP = newLoopbackTestServer(t, server.Handler()).Client()
 	if !restricted {
 		return server.Handler()
 	}
@@ -281,7 +273,7 @@ func TestCronReservationSignedForward(t *testing.T) {
 		// when the original destination would still accept the request.
 		rebound := daemon.NewServer(daemon.ServerConfig{DB: rebindAfterAdmission{direct.DB}, FederationCredentials: direct.creds, FederationHubClient: federation.CredentialHTTPClient, CronExecution: config.CronConfig{ReplicaExecute: "all"}})
 		t.Cleanup(func() { require.NoError(t, rebound.Close()) })
-		direct.HTTP = reservationAdapter(t, rebound.Handler())
+		direct.HTTP = newLoopbackTestServer(t, rebound.Handler()).Client()
 		before := rootRequests.Load()
 		changed, detail := envDoRaw(t, direct.Env, http.MethodPut, reservationPath(direct.project.ID, cronHTTPUID(t)), body, nil)
 		assertAPIError(t, changed.StatusCode, detail, 503, "cron_reservation_pending")
@@ -297,9 +289,11 @@ func TestCronReservationSignedForward(t *testing.T) {
 			assertAPIError(t, resp.StatusCode, raw, 503, "cron_reservation_pending")
 		}
 		mode = ""
+		assert.Zero(t, root.scope.anonymousLists.Swap(0), "signed PUT listed projects")
 		resp, raw := envDoRaw(t, leaf.Env, http.MethodGet, path, nil, nil)
 		require.Equal(t, 200, resp.StatusCode, string(raw))
 		require.Contains(t, string(raw), "leaf-member")
+		require.Zero(t, root.scope.anonymousLists.Load(), "signed GET listed projects")
 		edited, _, err := root.DB.PutCronJob(ctx, db.PutCronJob{ProjectID: p.ID, UID: job.UID, ExpectedEventUID: job.DefinitionEventUID, Definition: job.Definition, Actor: "worker", Name: "Edited"})
 		require.NoError(t, err)
 		// The authority can rule out a fresh grant. A relay must not
@@ -421,4 +415,63 @@ func TestCronReservationRemoteOwner(t *testing.T) {
 		require.Contains(t, rec.Body.String(), run)
 		body = nil
 	}
+}
+
+func TestCronReservationBrowserSession(t *testing.T) {
+	const origin = "http://127.0.0.1:27123"
+	d := openTestDB(t)
+	p, err := d.db.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	job := reservationJob(t, d.db, p)
+	auth := config.AuthConfig{Token: "owner-token"}
+	manager, err := daemon.NewWebSessionManager(daemon.WebSessionManagerConfig{
+		Origin: origin, InstanceID: "instance_a", Writable: true, Updates: "sse", Auth: auth, DB: d.db,
+	})
+	require.NoError(t, err)
+	session, err := manager.Login(t.Context(), auth.Token, "/kata")
+	require.NoError(t, err)
+	server := daemon.NewServer(daemon.ServerConfig{DB: d.db, Auth: auth, WebSessions: manager})
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	handler, err := server.HandlerFor(daemon.ListenerPolicy{Kind: daemon.ListenerBrowser, Origin: origin, RequireBrowserSession: true})
+	require.NoError(t, err)
+	run := cronHTTPUID(t)
+	body, err := json.Marshal(api.CronReservationBody{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, OccurrenceKey: "2030-01-02T03:04:05Z", Actor: "worker"})
+	require.NoError(t, err)
+	for _, method := range []string{http.MethodPut, http.MethodGet} {
+		req := httptest.NewRequestWithContext(t.Context(), method, origin+reservationPath(p.ID, run), bytes.NewReader(body))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Kata-Web-Session", session.Session)
+		req.Header.Set("X-Kata-CSRF", session.CSRF)
+		req.AddCookie(manager.Cookie(session.Cookie))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, 200, rec.Code, "%s: %s", method, rec.Body.String())
+		var out api.CronReservationResponseBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		require.NotNil(t, out.Grant)
+		require.Equal(t, run, out.Grant.RunUID)
+		body = nil
+	}
+}
+
+func TestCronReservationHostActor(t *testing.T) {
+	d := openTestDB(t)
+	p, err := d.db.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	job := reservationJob(t, d.db, p)
+	server := daemon.NewServer(daemon.ServerConfig{DB: d.db, HostAccess: closeEvidenceHostAccess{}})
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	run := cronHTTPUID(t)
+	body, err := json.Marshal(api.CronReservationBody{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, OccurrenceKey: "2030-01-02T03:04:05Z", Actor: "supplied-actor"})
+	require.NoError(t, err)
+	ctx := daemon.WithPrincipal(t.Context(), daemon.Principal{Kind: daemon.PrincipalHost, Actor: "operator", Subject: "host-user"})
+	req := httptest.NewRequestWithContext(ctx, http.MethodPut, reservationPath(p.ID, run), bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	grant, err := d.db.CronReservation(t.Context(), p.ID, p.UID, run, db.CronReservationOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "operator", grant.Actor)
 }
