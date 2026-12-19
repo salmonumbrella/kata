@@ -118,13 +118,15 @@ directions below apply to separately authorized writes. Scope and authorization
 also govern reads, and any later write requires its identity checks.
 
 ` + scope + `
-Choose each relevant permitted project. If the visible project scope is unknown,
-call kata_search with a query and omit project; inspect its project or projects
-field, then search relevant accessible projects separately. If scope is
-unavailable or inaccessible, ask or report the limitation.
+Choose each relevant permitted project. If visible scope is unknown and
+kata_projects is already available, list projects first. If it is absent or
+denied, do not load project mutation tools solely for lookup; try kata_search
+with a query and omit project, then inspect its project or projects field. That
+fallback may search every visible project and may fail. If scope is unavailable
+or inaccessible, ask or report the limitation. Search relevant accessible
+projects separately.
 
-Call kata_skills with name "issues" for this guide. If needed, call
-kata_load_issue_discovery, then refresh the tool list. Search one or two
+If needed, call kata_load_issue_discovery, then refresh the tool list. Search one or two
 distinctive words and alternatives; every word must match, and an empty search
 does not prove no match exists. Omit status to include open and closed issues:
 ` + call("kata_search", `{"project":"spoke-project","query":"export retry","mode":"lexical"}`) + `

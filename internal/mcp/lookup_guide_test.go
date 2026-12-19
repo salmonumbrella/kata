@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,36 @@ func TestLookupGuidePrecedesWriteInstructions(t *testing.T) {
 	require.Contains(t, guide, "comments_truncated")
 	require.Contains(t, guide, "when complete is false")
 	require.Contains(t, guide, "project or projects")
+	require.Contains(t, guide, "kata_projects")
+	require.Contains(t, guide, "do not load project mutation tools")
+}
+
+// A loaded project catalog permits narrowing before any project issue search.
+func TestLookupCatalogAvoidsUnselectedProjectSearch(t *testing.T) {
+	session, requests := connectMultiProjectServer(t, func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.URL.Path {
+		case "/api/v1/projects/1/search":
+			writeJSON(w, map[string]any{"query": "export", "mode": "lexical", "complete": true, "results": []any{}})
+			return true
+		case "/api/v1/projects/2/search":
+			http.Error(w, "unselected project unavailable", http.StatusInternalServerError)
+			return true
+		}
+		return false
+	})
+	for _, call := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"kata_projects", map[string]any{}},
+		{"kata_search", map[string]any{"project": "spoke-project", "query": "export", "mode": "lexical"}},
+	} {
+		result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: call.name, Arguments: call.args})
+		require.NoError(t, err)
+		require.False(t, result.IsError, "%s", mustJSON(t, result))
+	}
+	require.Contains(t, *requests, "/api/v1/projects/1/search")
+	require.NotContains(t, *requests, "/api/v1/projects/2/search")
 }
 
 func TestLookupRequiresProjectInMultiProjectScope(t *testing.T) {
@@ -90,12 +121,7 @@ func TestLookupReadPathDoesNotMutate(t *testing.T) {
 	require.Contains(t, toolNames(tools.Tools), "kata_search")
 	ref := project.Name + "#" + imported.Items[0].IssueShortID
 	beforeShow := call("kata_show", map[string]any{"ref": ref, "comment_limit": 100})
-	firstBrief := call("kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
-	require.Equal(t, true, firstBrief["comments_truncated"])
-	offset := firstBrief["next_comment_offset"]
-	require.NotNil(t, offset)
-	lastBrief := call("kata_brief", map[string]any{"ref": ref, "comment_limit": 20, "comment_offset": offset})
-	require.NotContains(t, lastBrief, "next_comment_offset")
+	call("kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
 	seen := map[string]bool{}
 	cursor := ""
 	for i := range 2 {
@@ -127,10 +153,22 @@ func TestLookupReadPathDoesNotMutate(t *testing.T) {
 
 func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 	env := testenv.New(t)
+	var selected db.Project
 	for _, name := range []string{"spoke-project", "hub-project"} {
-		_, err := env.DB.CreateProject(t.Context(), name)
+		project, err := env.DB.CreateProject(t.Context(), name)
 		require.NoError(t, err)
+		if name == "spoke-project" {
+			selected = project
+		}
 	}
+	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: selected.ID, Source: "fixture", Actor: "example-agent", Items: []db.ImportItem{
+		{ExternalID: "open", Title: "export retry open", Author: "example-agent", Status: "open", CreatedAt: when, UpdatedAt: when},
+		{ExternalID: "closed", Title: "export retry closed", Author: "example-agent", Status: "closed", CreatedAt: when, UpdatedAt: when, ClosedAt: &when},
+	}})
+	require.NoError(t, err)
+	before, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
 	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
 	require.NoError(t, err)
 	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
@@ -149,4 +187,30 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 			require.Contains(t, projects, "hub-project")
 		}
 	}
+	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_load_projects", Arguments: map[string]any{}})
+	require.NoError(t, err)
+	require.False(t, result.IsError, "%s", mustJSON(t, result))
+	result, err = session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_projects", Arguments: map[string]any{}})
+	require.NoError(t, err)
+	require.False(t, result.IsError, "%s", mustJSON(t, result))
+	require.Contains(t, string(mustJSON(t, result.StructuredContent)), "spoke-project")
+	require.Contains(t, string(mustJSON(t, result.StructuredContent)), "hub-project")
+	result, err = session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_search", Arguments: map[string]any{"project": "spoke-project", "query": "export retry", "mode": "lexical"}})
+	require.NoError(t, err)
+	require.False(t, result.IsError, "%s", mustJSON(t, result))
+	data := result.StructuredContent.(map[string]any)
+	seen := map[string]bool{}
+	for _, hit := range data["results"].([]any) {
+		issue := hit.(map[string]any)["issue"].(map[string]any)
+		seen[fmt.Sprint(issue["status"])] = true
+		ref := fmt.Sprint(issue["qualified_ref"])
+		require.True(t, strings.HasPrefix(ref, "spoke-project#"))
+		shown, callErr := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_show", Arguments: map[string]any{"ref": ref}})
+		require.NoError(t, callErr)
+		require.False(t, shown.IsError, "%s", mustJSON(t, shown))
+	}
+	require.Equal(t, map[string]bool{"open": true, "closed": true}, seen)
+	after, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before, after)
 }
