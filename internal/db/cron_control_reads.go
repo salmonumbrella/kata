@@ -2,7 +2,11 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"slices"
 	"strings"
+
+	"go.kenn.io/kata/internal/cron"
 )
 
 // CronJobControlRead keeps a job and its effective project metadata cutoff in
@@ -123,4 +127,42 @@ func (a CronSQL) lastRunsByJob(ctx context.Context, outerPrefix, jobWhere string
 		byJob[*run.JobUID] = run
 	}
 	return byJob, rows.Err()
+}
+
+// OccurrenceQuery selects live jobs in one authorized project. Nil JobUIDs
+// requests the bounded project catalog. An empty selection selects nothing.
+type OccurrenceQuery struct {
+	cron.OccurrenceWindow
+	ProjectID int64
+	JobUIDs   []string
+}
+
+// ReadOccurrenceEvidence uses the same read-only snapshot for definitions,
+// controls, authority, retention and observations, including on PostgreSQL.
+func (a CronSQL) ReadOccurrenceEvidence(ctx context.Context, q OccurrenceQuery) ([]cron.OccurrenceInput, error) {
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	if q.JobUIDs != nil && len(q.JobUIDs) == 0 {
+		return []cron.OccurrenceInput{}, nil
+	}
+	var inputs []cron.OccurrenceInput
+	err := a.ReadTransact(ctx, func(tx *sql.Tx) error {
+		project, err := readCronProject(ctx, tx, q.ProjectID)
+		if err != nil {
+			return err
+		}
+		// Use the admitted read scope. The HTTP layer revalidates it before
+		// releasing the response. The write fence takes a database lock.
+		if allowed, restricted := AuthorizedProjects(ctx); restricted && !slices.Contains(allowed, project.UID) {
+			return ErrNotFound
+		}
+		a.Query = tx
+		inputs, err = a.occurrenceInputs(ctx, project, q)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return inputs, nil
 }
