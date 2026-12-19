@@ -266,7 +266,7 @@ func (a *Adapter) preserveRepeatEdits(ctx context.Context, b db.IssueSyncBinding
 		}
 		reader, ok := a.store.(db.IssueStatusReader)
 		if !ok {
-			return fmt.Errorf("TickTick status storage is unavailable")
+			return fmt.Errorf("cannot access TickTick status storage")
 		}
 		current, err := reader.IssueStatusMappingByID(ctx, guard, mapping.ID)
 		if err != nil {
