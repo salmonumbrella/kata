@@ -66,6 +66,7 @@ type Model struct {
 	connectionRows      int
 	keymap              keymap
 	cron                cronState
+	cronNotices         cronNoticeState
 	list                listModel
 	inboxReturn         *inboxReturnState
 	inboxAttempt        uint64
@@ -149,6 +150,7 @@ type Model struct {
 	// to recognize a rejoin (a local project that previously left the hub
 	// project's federation still shares its UID). nil-safe like projectsByID.
 	projectUIDByID map[int64]string
+	cronSeen       *cronSeenManager
 	// projectStats is the per-project aggregate cache populated by
 	// fetchProjectsWithStats. nil-safe: viewProjects renders rows for
 	// projects in projectsByID even if their stats haven't loaded yet.
@@ -356,12 +358,13 @@ func (m Model) waitForSSE() tea.Cmd {
 func (m Model) fetchProjects() tea.Cmd {
 	api := m.api
 	connGen := m.connGen
+	gen := m.projectsGen
 	return func() tea.Msg {
 		ctx, cancel := requestContext(api)
 		defer cancel()
 		summaries, err := api.ListProjects(ctx)
 		if err != nil {
-			return projectsLoadedMsg{connGen: connGen, err: err}
+			return projectsLoadedMsg{connGen: connGen, gen: gen, err: err}
 		}
 		out := make(map[int64]string, len(summaries))
 		uids := make(map[int64]string, len(summaries))
@@ -373,7 +376,7 @@ func (m Model) fetchProjects() tea.Cmd {
 		// projectUIDByID to detect a rejoin (a local UID-holder). Without it the
 		// boot/refresh path leaves the UID cache stale and rejoin silently
 		// degrades to history-rewriting adoption.
-		return projectsLoadedMsg{connGen: connGen, projects: out, uids: uids}
+		return projectsLoadedMsg{connGen: connGen, gen: gen, projects: out, uids: uids}
 	}
 }
 
@@ -482,6 +485,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd = combineCmds(cmd, m.finishDetailRefresh())
 	var cronCmd tea.Cmd
 	m, cronCmd = m.cronSync()
+	var noticeCmd tea.Cmd
+	m, noticeCmd = m.cronNoticeSync()
+	cronCmd = combineCmds(cronCmd, noticeCmd)
 	m = m.cronKeepJobRunSelection(previousCron)
 	cmd = combineCmds(cmd, cronCmd)
 	screenCmd := m.screenViewCommand(visit)
@@ -917,6 +923,14 @@ func projectIDFromMutation(m Model, mut mutationDoneMsg) int64 {
 // open/key. ok=true means the message was handled here.
 func (m Model) routeTopLevel(msg tea.Msg) (tea.Model, tea.Cmd, bool) {
 	switch msg := msg.(type) {
+	case cronNoticeRetryMsg:
+		return m.cronNoticeRetry(msg), nil, true
+	case cronNoticeReadMsg:
+		next, cmd := m.cronNoticeRead(msg)
+		return next, cmd, true
+	case cronNoticeTickMsg:
+		next, cmd := m.cronNoticeTick(msg)
+		return next, cmd, true
 	case cronActionMsg:
 		next, cmd := m.cronActionAnswered(msg)
 		return next, cmd, true
@@ -2971,6 +2985,9 @@ func cacheKeysEqual(a, b cacheKey) bool {
 // project gets a fresh dispatch. This is a SECOND, additional cmd —
 // it doesn't replace or short-circuit the list/detail refetch above.
 func (m Model) handleEventReceived(msg eventReceivedMsg) (tea.Model, tea.Cmd) {
+	if msg.eventType == "cron.run.observed" && m.eventAffectsView(msg) && !m.scope.allProjects {
+		m.cronNotices.dirty = true
+	}
 	m = m.invalidateCronAction(msg)
 	m = m.invalidateCronRunComment(msg)
 	switch msg.eventType {

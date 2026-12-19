@@ -1785,6 +1785,14 @@ or prepared resets refuse pruning.
 
 The TUI Runs tab does not show skipped runs on 0.92.0+ daemons; list them with `kata cron run list --status skipped` for the same project and daemon.
 
+The Runs tab counts unseen failed and unknown runs in its loaded window and marks them with `•`. Press `u` to filter to unseen failures; this combines with `/` search. Opening a failed or unknown run, including a run in a job's paged history, marks that run seen. Press `U` in the Runs list to clear the loaded failures, regardless of the search filter.
+
+Seen state is local to the client, stored by project UID in `<KATA_HOME>/tui/cron-seen.json`, and follows the same project when switching daemons. Individual run acknowledgements are capped at the lexically newest 1,000 run UIDs per project; an evicted acknowledgement can reappear. `U` advances a watermark to the greatest failure timestamp in the loaded window, using the end time or, if unavailable, the updated time. Runs without either time are acknowledged by UID. The watermark also marks unloaded, equal-time, late-arriving, or corrected failures at or before that timestamp seen, so it does not prove that each run was individually reviewed.
+
+For a selected project, the TUI groups notices for newly observed unseen failed or unknown runs, including while another view is open. The first successful read establishes a silent baseline; a failure already in that read, including one observed while the read is in flight, does not generate a notice. Notices are best effort: the newest-100 window, coalesced changes, corrections before a read, and the seen watermark can all hide a failure. All-project scope does not produce these notices.
+
+If the project identity or local storage is unavailable, navigation and session-local acknowledgements still work, and the TUI reports that they are not persisted. Corrupt or unsupported state is left intact. Ordinary quit waits for accepted writes within a bounded time and reports unsaved acknowledgements; forced termination cannot guarantee persistence.
+
 CLI `--limit` and MCP `limit` accept values from 1 to 100, and MCP uses the shared default for paginated results. HTTP, CLI, and MCP return `next_before_uid`; pass it as `before_uid`, or `--before-uid` in the CLI, for the next page. The TUI Runs tab loads only the newest page. A job's TUI detail reads that job's runs 20 at a time and follows `next_before_uid` when you load older runs. Relevant events refresh the newest page until an older page is loaded. Then the pages remain as read, with a possible-change notice after an event; press `r` to reload them. Failed reads retain the loaded pages and offer a retry.
 
 ### Events and records

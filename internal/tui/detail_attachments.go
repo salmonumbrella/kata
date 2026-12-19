@@ -427,6 +427,13 @@ func (m Model) routeTransferKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 // and waits, bounded, for its cleanup through the transferTracker.
 func (m Model) quitCmd() tea.Cmd {
 	m.detail.cancelReads()
+	if m.cronSeen != nil {
+		seen := m.cronSeen
+		return func() tea.Msg {
+			seen.quit()
+			return tea.QuitMsg{}
+		}
+	}
 	return tea.Quit
 }
 
