@@ -2,7 +2,7 @@
 type: Explanation
 title: Native federation request signing
 description: How Kata signs and verifies requests between federation peers.
-generated: { by: unknown/unknown, at: "2026-11-26T18:52:49Z" }
+generated: { by: human:rodboev, at: "2026-11-26T18:52:49Z" }
 ---
 
 # Native federation request signing

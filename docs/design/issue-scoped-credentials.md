@@ -2,7 +2,7 @@
 type: Explanation
 title: Issue-scoped credentials
 description: Which operations a temporary worker can perform on an assigned issue and its descendants.
-generated: { by: unknown/unknown, at: "2026-11-18T18:59:01Z" }
+generated: { by: human:rodboev, at: "2026-11-18T18:59:01Z" }
 ---
 
 # Issue-scoped credentials
