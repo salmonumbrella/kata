@@ -441,8 +441,8 @@ command finds it from any directory:
 
 ```text
 Comment-Index:
-- handle=c:7k2m9q uid=01JCCCCCCCCCCCCCCCCCCCAAAA author=alice created_at=2026-12-19T10:00:00Z bytes=5222 excerpt="Repro: the callback fires twice"
-- handle=c:x81bd4 uid=01JCCCCCCCCCCCCCCCCCCCBBBB author=bob created_at=2026-12-19T11:30:00Z bytes=120 reply_kind=reply reply_to=c:7k2m9q excerpt="Fixed in a1b2c3d"
+- handle=c:7k2m9q uid=01JCCCCCCCCCCCCCCCCCCCAAAA author=alice created_at=2026-12-14T10:00:00Z bytes=5222 excerpt="Repro: the callback fires twice"
+- handle=c:x81bd4 uid=01JCCCCCCCCCCCCCCCCCCCBBBB author=bob created_at=2026-12-14T11:30:00Z bytes=120 reply_kind=reply reply_to=c:7k2m9q excerpt="Fixed in a1b2c3d"
 Hint: kata show --comment last --agent -- example-project#abc4 prints the issue's newest comment; put a handle from this index in place of last to read another
 ```
 
