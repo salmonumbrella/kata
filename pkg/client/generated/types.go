@@ -6749,6 +6749,145 @@ func (o ObserveCronRunResponseBody) Validate() error {
 	return errors
 }
 
+type OccurrenceAttempt struct {
+	DropReason        *string       `json:"drop_reason,omitempty"`
+	RecordedAt        time.Time     `json:"recorded_at" validate:"required"`
+	Staleness         *RunStaleness `json:"staleness,omitempty"`
+	StartDelaySeconds *float64      `json:"start_delay_seconds,omitempty"`
+	StartedAt         *time.Time    `json:"started_at,omitempty"`
+	Status            string        `json:"status" validate:"required"`
+	Trigger           string        `json:"trigger" validate:"required"`
+	TriggerDerived    bool          `json:"trigger_derived"`
+	UID               string        `json:"uid" validate:"required"`
+	UpdatedAt         time.Time     `json:"updated_at" validate:"required"`
+}
+
+func (o OccurrenceAttempt) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(o.RecordedAt, "required"); err != nil {
+		errors = errors.Append("RecordedAt", err)
+	}
+	if o.Staleness != nil {
+		if v, ok := any(o.Staleness).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Staleness", err)
+			}
+		}
+	}
+	if err := typesValidator.Var(o.Status, "required"); err != nil {
+		errors = errors.Append("Status", err)
+	}
+	if err := typesValidator.Var(o.Trigger, "required"); err != nil {
+		errors = errors.Append("Trigger", err)
+	}
+	if err := typesValidator.Var(o.UID, "required"); err != nil {
+		errors = errors.Append("UID", err)
+	}
+	if err := typesValidator.Var(o.UpdatedAt, "required"); err != nil {
+		errors = errors.Append("UpdatedAt", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type OccurrenceReport struct {
+	AsOf               time.Time                `json:"as_of" validate:"required"`
+	Coverage           OccurrenceReportCoverage `json:"coverage" validate:"required"`
+	DefinitionEventUID string                   `json:"definition_event_uid" validate:"required"`
+	JobUID             string                   `json:"job_uid" validate:"required"`
+	NextSince          *time.Time               `json:"next_since,omitempty"`
+	ProjectID          int64                    `json:"project_id"`
+	Reasons            []string                 `json:"reasons" validate:"required"`
+	Since              time.Time                `json:"since" validate:"required"`
+	Slots              []OccurrenceSlot         `json:"slots" validate:"required"`
+	Truncated          bool                     `json:"truncated"`
+	Unmatched          int64                    `json:"unmatched"`
+	Until              time.Time                `json:"until" validate:"required"`
+}
+
+func (o OccurrenceReport) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(o.AsOf, "required"); err != nil {
+		errors = errors.Append("AsOf", err)
+	}
+	if v, ok := any(o.Coverage).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Coverage", err)
+		}
+	}
+	if err := typesValidator.Var(o.DefinitionEventUID, "required"); err != nil {
+		errors = errors.Append("DefinitionEventUID", err)
+	}
+	if err := typesValidator.Var(o.JobUID, "required"); err != nil {
+		errors = errors.Append("JobUID", err)
+	}
+	if err := typesValidator.Var(o.Reasons, "required"); err != nil {
+		errors = errors.Append("Reasons", err)
+	}
+	if err := typesValidator.Var(o.Since, "required"); err != nil {
+		errors = errors.Append("Since", err)
+	}
+	if err := typesValidator.Var(o.Slots, "required"); err != nil {
+		errors = errors.Append("Slots", err)
+	}
+	for i, item := range o.Slots {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Slots[%d]", i), err)
+			}
+		}
+	}
+	if err := typesValidator.Var(o.Until, "required"); err != nil {
+		errors = errors.Append("Until", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type OccurrenceSlot struct {
+	Attempts    []OccurrenceAttempt `json:"attempts" validate:"required"`
+	Deadline    time.Time           `json:"deadline" validate:"required"`
+	Local       string              `json:"local" validate:"required"`
+	ScheduledAt time.Time           `json:"scheduled_at" validate:"required"`
+	State       OccurrenceSlotState `json:"state" validate:"required"`
+}
+
+func (o OccurrenceSlot) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(o.Attempts, "required"); err != nil {
+		errors = errors.Append("Attempts", err)
+	}
+	for i, item := range o.Attempts {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Attempts[%d]", i), err)
+			}
+		}
+	}
+	if err := typesValidator.Var(o.Deadline, "required"); err != nil {
+		errors = errors.Append("Deadline", err)
+	}
+	if err := typesValidator.Var(o.Local, "required"); err != nil {
+		errors = errors.Append("Local", err)
+	}
+	if err := typesValidator.Var(o.ScheduledAt, "required"); err != nil {
+		errors = errors.Append("ScheduledAt", err)
+	}
+	if v, ok := any(o.State).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("State", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type OpenRefutation struct {
 	Author     string  `json:"author" validate:"required"`
 	Refutation string  `json:"refutation" validate:"required"`

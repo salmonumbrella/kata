@@ -1,7 +1,7 @@
 ---
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-18
+last_edited: 2026-12-19
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.
@@ -1155,6 +1155,63 @@ UID, project, definition references, occurrence key, issue UID, attributed actor
 A new observation uses expected revision 0, while a changed observation requires its current revision. An identical retry of the same UID and canonical evidence returns `replayed: true`, emits no event, and changes no revision even when its expected revision is stale. A different immutable identity always conflicts. Authenticated actor attribution overrides an untrusted request actor, and Kata rechecks revocation in the write transaction. Logging does not change an issue's owner, dates, lease, status, or readiness.
 
 Responses contain `run`, the exact committed `events`, and `replayed`. Run listing reads one project, or every readable project with `--all`, accepts `--job-uid` and the [run filters](#read-cron-across-projects), and orders results by creation time and UID descending. Each run row also carries `job_name`, `workflow_name`, and `issue_short_id`, resolved when the row is read from the current job, workflow, and issue rows. A deleted job, workflow, or issue still names its runs, and a name is omitted when the run has no such reference. Kata does not store, export, or federate these names. Pass `next_before_uid` with `--before-uid` for another page. Ordinary federation publishes observations from spokes, folds evidence by original event provenance per run UID, and preserves independent runs in baselines and backup. Run identity conflicts fail rather than replacing a run.
+
+### Scheduled run evidence
+
+A job scheduled every five minutes can have a successful 10:05 report and
+still have no report for 10:00. To inspect both slots, use the job UID and
+two RFC 3339 instants. This read requires daemon API `0.147.0` or later.
+
+```sh
+kata cron job occurrences <job-uid> \
+  --since 2026-06-01T10:00:00Z --until 2026-06-01T10:10:00Z --agent
+```
+
+`GET /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/occurrences` takes
+the same `since` and `until` query parameters. The window includes `since`
+and excludes `until`. It must be positive, at most 24 hours long and end
+no later than the daemon’s `as_of` time. These bounds select scheduled
+instants, regardless of the date on which a report arrived.
+
+Each slot shows its UTC instant, local time with offset and grace deadline.
+In a repeated local hour, each UTC instant has its own slot. The deadline
+uses the job’s saved `grace_seconds`, including zero.
+
+| Slot state | What the store can tell you |
+| --- | --- |
+| `reported` | At least one retained attempt matches. Its status can be failed, skipped, cancelled, unknown, running or succeeded. |
+| `within_grace` | No matching report has arrived. The deadline is still ahead or exactly equal to `as_of`. |
+| `unreported` | The deadline has passed and the store has complete coverage but no report recorded. The process may still have run. |
+| `unknown` | Coverage is incomplete. Silence cannot establish a missing report. |
+
+A report matches the project, job, current definition event and exact
+RFC 3339 occurrence key in UTC. A late report fills its original slot.
+A manual request never fills one, even if it carries a timestamp. Kata
+keeps every matching attempt in run UID order, including retries and
+conflicting outcomes. A skipped attempt can carry an explicit drop reason.
+The recorded and updated times describe the observation. Only a reported
+start supplies `started_at` and `start_delay_seconds`. A running attempt
+uses the same [staleness rules](#stale-running-runs) as other run reads.
+
+The default JSON includes all returned attempts. `--agent` shows up to
+three per slot, an omitted count when needed and a `kata cron run show`
+command for each visible attempt. Neither view includes command arguments,
+output, secrets or trace text.
+
+Only enabled external `once` jobs and `cron` jobs with a known time zone
+have comparable slots. Intervals have no shared anchor. Paused jobs and
+projects have no active schedule to compare. For a native recurring
+reminder, use child delivery and `kata cron job show <job-uid> --why`.
+
+The response gives the evaluated bounds, `coverage`, `reasons` and the
+number of unmatched observations. The comparison starts after the current
+definition took effect and after any discard cutoff. It cannot reconstruct
+previous definitions or pauses. A replica, pruning, missing history or
+ambiguous evidence such as an opaque key can leave coverage incomplete.
+Matching attempts remain visible. The read considers up to 1,000 candidate
+reports per job and returns up to 500 slots. Either limit suppresses
+absence claims. When `truncated` is true, continue with `next_since` as
+the inclusive start and the original end, or narrow the window.
 
 ### Latest run per job
 

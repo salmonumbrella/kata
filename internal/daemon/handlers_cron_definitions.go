@@ -239,6 +239,7 @@ func cronInputWorkflow(ctx context.Context, cfg ServerConfig, projectID int64, u
 
 func registerCronJobHandlers(h huma.API, cfg ServerConfig) {
 	path := "/api/v1/projects/{project_id}/cron/jobs"
+	registerCronOccurrenceHandler(h, cfg, path)
 	put := func(ctx context.Context, projectID int64, id string, body api.PutCronJobBody, deleted, enrollment, validate bool) (*api.CronJobResponse, error) {
 		if enrollment {
 			if err := checkEnrollmentCronJob(ctx, cfg, projectID, id, body.Definition.Native()); err != nil {

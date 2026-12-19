@@ -53,7 +53,7 @@ Agents: run kata cron guide before writing a job.`,
 		switch resource {
 		case "job":
 			group.Short = "manage recurring issue and adapter job definitions"
-			group.AddCommand(newCronOperationCmd(resource, "next"))
+			group.AddCommand(newCronOperationCmd(resource, "next"), newCronOperationCmd(resource, "occurrences"))
 			group.Long = "Manage shared jobs. Enabled notify jobs with a per-run parent issue are delivered by the owning daemon; other jobs require an external adapter."
 		case "workflow":
 			group.Long = "Manage reusable command or prompt steps. For issue stages with human approval, see docs/workflows/gated-workflows.md."
@@ -133,8 +133,14 @@ type cronCLIOptions struct {
 }
 
 func (o cronCLIOptions) mutation() bool {
-	return o.action != "list" && o.action != "show" && o.action != "inputs" && o.action != "history" && o.action != "edit" && o.action != "next" && o.action != "stats" && o.action != "validate"
+	switch o.action {
+	case "list", "show", "inputs", "history", "edit", "next", "occurrences", "stats", "validate":
+		return false
+	default:
+		return true
+	}
 }
+
 func (o cronCLIOptions) definition() bool { return o.resource == "job" || o.resource == "workflow" }
 func newCronOperationCmd(resource, action string) *cobra.Command {
 	options := cronCLIOptions{resource: resource, action: action, limit: 100}
@@ -214,6 +220,11 @@ func newCronOperationCmd(resource, action string) *cobra.Command {
 		command.Flags().StringArrayVar(&options.status, "status", nil, "list only runs with any of these statuses (running, succeeded, failed, cancelled, unknown, skipped); repeat or comma-separate")
 		command.Flags().StringVar(&options.reason, "reason", "", "list only runs with this reason code")
 	}
+	if resource == "job" && action == "occurrences" {
+		command.Short = "compare a job’s schedule with retained reports"
+		command.Flags().StringVar(&options.since, "since", "", "required inclusive RFC 3339 schedule time")
+		command.Flags().StringVar(&options.until, "until", "", "required exclusive RFC 3339 schedule time")
+	}
 	if resource == "job" && action == "next" {
 		command.Short = "preview future occurrences of a saved job without changing it"
 		command.Flags().Int64Var(&options.limit, "count", 3, "number of future occurrences (1–100)")
@@ -245,6 +256,13 @@ func cronOperationHelp(resource, action string) (string, string) {
 		deliveryHelp = "\n\nNative recurring jobs include a delivery object: state (active, behind, paused, error), how far delivery has reached, the next due time, and the newest child. On a spoke it is evaluated locally from replicated progress."
 	}
 	switch resource + " " + action {
+	case "job occurrences":
+		return `Compare scheduled slots with retained adapter reports. Supply both RFC 3339
+bounds for a window of at most 24 hours ending no later than the server clock.
+The default JSON includes every matching attempt. --agent shows up to three per
+slot. "No report recorded" cannot tell you whether the process ran.
+For native reminders use kata cron job show <uid> --why.`,
+			"  " + cmd + " <job-uid> --since 2026-06-01T10:00:00Z --until 2026-06-01T10:10:00Z --agent"
 	case "job next":
 		return `Preview future times from a saved job and its delivery progress.
 --from cannot rewind delivered progress. Adapter times are triggers and do not promise execution.`, "  " + cmd + " <job-uid> --count 3 --json\n  " + cmd + " <job-uid> --from 2026-11-08T12:00:00Z"
@@ -382,8 +400,13 @@ func (o *cronCLIOptions) execute(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("parent") && strings.TrimSpace(o.parent) == "" {
 		return cronCLIValidation("--parent must not be empty")
 	}
-	if o.action == "next" && o.identity == "" {
+	if (o.action == "next" || o.action == "occurrences") && o.identity == "" {
 		return cronCLIValidation("cron identity must be a 26-character ULID")
+	}
+	if o.action == "occurrences" {
+		if _, err := cron.ParseOccurrenceWindow(o.since, o.until); err != nil {
+			return cronCLIValidation(err.Error())
+		}
 	}
 	if o.resource == "run" && o.action == "stats" {
 		for _, filter := range []struct{ name, value string }{{"job-uid", o.jobUID}, {"workflow-uid", o.workflowUID}} {
@@ -460,6 +483,11 @@ func (o *cronCLIOptions) execute(cmd *cobra.Command) error {
 	daemon, err := dialDaemon(cmd.Context())
 	if err != nil {
 		return err
+	}
+	if o.action == "occurrences" {
+		if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, api.CronOccurrencesAPIVersion, "cron job occurrences"); err != nil {
+			return err
+		}
 	}
 	if o.resource == "job" && o.action == "inputs" {
 		if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, cron.APIVersionJobInputs, "cron job inputs"); err != nil {
@@ -575,6 +603,9 @@ func (o *cronCLIOptions) execute(cmd *cobra.Command) error {
 	}
 	if flags.Quiet && currentOutputMode() != outputJSON {
 		return nil
+	}
+	if o.action == "occurrences" && currentOutputMode() == outputAgent {
+		return emitOccurrenceRows(cmd.OutOrStdout(), raw)
 	}
 	if o.receipt {
 		return emitJSON(cmd.OutOrStdout(), buildCronReceipt(cmd.Context(), client, project.ID, o.action, raw, flags.Quiet))
@@ -931,6 +962,8 @@ func (o cronCLIOptions) call(a daemonAPI, c *kataclient.Client, projectID int64,
 			return nil, err
 		}
 		return o.callHistory(a.ctx, c, projectID)
+	case o.action == "occurrences":
+		return o.callOccurrences(a.ctx, c, projectID)
 	case o.action == "list" || o.action == "show" || o.action == "inputs" || o.action == "stats":
 		o.delivery = o.resource == "job" && o.action != "inputs"
 		return o.callRead(a, c, projectID)

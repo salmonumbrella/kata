@@ -311,6 +311,10 @@ type GetCronJobInputsResponse = CronJobInputsResponseBody
 
 type GetCronJobInputsErrorResponse = ErrorEnvelope
 
+type GetCronJobOccurrencesResponse = OccurrenceReport
+
+type GetCronJobOccurrencesErrorResponse = ErrorEnvelope
+
 type PauseCronJobResponse = CronJobResponseBody
 
 type PauseCronJobErrorResponse = ErrorEnvelope
@@ -1393,6 +1397,14 @@ type GetCronJobInputsResp struct {
 	StatusCode   int
 	JSON200      *GetCronJobInputsResponse
 	JSONDefault  *GetCronJobInputsErrorResponse
+}
+
+type GetCronJobOccurrencesResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetCronJobOccurrencesResponse
+	JSONDefault  *GetCronJobOccurrencesErrorResponse
 }
 
 type PauseCronJobResp struct {

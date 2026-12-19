@@ -274,6 +274,18 @@ type ShowCronJobQuery struct {
 	Include *string `json:"include,omitempty"`
 }
 
+type GetCronJobOccurrencesQuery struct {
+	// Since Inclusive RFC 3339 schedule time
+	Since string `json:"since" validate:"required"`
+
+	// Until Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock
+	Until string `json:"until" validate:"required"`
+}
+
+func (g GetCronJobOccurrencesQuery) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
+}
+
 type ListCronJobVersionsQuery struct {
 	Limit          *int64  `json:"limit,omitempty" validate:"omitempty,gte=0,lte=100"`
 	BeforeEventUID *string `json:"before_event_uid,omitempty"`

@@ -6168,6 +6168,121 @@ components:
         - events
         - replayed
       type: object
+    OccurrenceAttempt:
+      properties:
+        drop_reason:
+          type: string
+        recorded_at:
+          format: date-time
+          type: string
+        staleness:
+          $ref: "#/components/schemas/RunStaleness"
+        start_delay_seconds:
+          format: double
+          type: number
+        started_at:
+          format: date-time
+          type: string
+        status:
+          type: string
+        trigger:
+          type: string
+        trigger_derived:
+          type: boolean
+        uid:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - uid
+        - status
+        - trigger
+        - trigger_derived
+        - recorded_at
+        - updated_at
+      type: object
+    OccurrenceReport:
+      properties:
+        as_of:
+          format: date-time
+          type: string
+        coverage:
+          enum:
+            - complete
+            - incomplete
+            - unsupported
+          type: string
+        definition_event_uid:
+          type: string
+        job_uid:
+          type: string
+        next_since:
+          format: date-time
+          type: string
+        project_id:
+          format: int64
+          type: integer
+        reasons:
+          items:
+            type: string
+          type: array
+        since:
+          format: date-time
+          type: string
+        slots:
+          items:
+            $ref: "#/components/schemas/OccurrenceSlot"
+          type: array
+        truncated:
+          type: boolean
+        unmatched:
+          format: int64
+          type: integer
+        until:
+          format: date-time
+          type: string
+      required:
+        - project_id
+        - job_uid
+        - definition_event_uid
+        - coverage
+        - reasons
+        - unmatched
+        - truncated
+        - slots
+        - since
+        - until
+        - as_of
+      type: object
+    OccurrenceSlot:
+      properties:
+        attempts:
+          items:
+            $ref: "#/components/schemas/OccurrenceAttempt"
+          type: array
+        deadline:
+          format: date-time
+          type: string
+        local:
+          type: string
+        scheduled_at:
+          format: date-time
+          type: string
+        state:
+          enum:
+            - reported
+            - within_grace
+            - unreported
+            - unknown
+          type: string
+      required:
+        - scheduled_at
+        - local
+        - deadline
+        - state
+        - attempts
+      type: object
     OpenRefutation:
       properties:
         author:
@@ -9772,7 +9887,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:
@@ -11873,6 +11988,51 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
           description: Error
+  /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/occurrences:
+    get:
+      operationId: getCronJobOccurrences
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: cron_uid
+          required: true
+          schema:
+            type: string
+        - description: Inclusive RFC 3339 schedule time
+          explode: false
+          in: query
+          name: since
+          required: true
+          schema:
+            description: Inclusive RFC 3339 schedule time
+            type: string
+        - description: Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock
+          explode: false
+          in: query
+          name: until
+          required: true
+          schema:
+            description: Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OccurrenceReport"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+      summary: Compare an adapter job's scheduled times with retained reports
   /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/pause:
     post:
       operationId: pauseCronJob
