@@ -122,17 +122,32 @@ func TestAdapterImportsAndReplaysThroughSharedRunner(t *testing.T) {
 	b := adapterBinding(t, store, c)
 	at := time.Now().UTC().Truncate(time.Millisecond)
 	source := newAdapterSource(at)
+	source.items[0].Title = "Weekly task"
+	second := source.items[0]
+	second.ID = "33333333-3333-4333-8333-333333333333"
+	second.CreatedAt = at.Add(-time.Hour)
+	second.UpdatedAt = second.CreatedAt
+	source.items = append(source.items, second)
+	lookup := func(id string) db.Issue {
+		m, err := store.ImportMappingBySource(t.Context(), b.ProjectID, b.SourceKey, "issue", "task:"+id)
+		require.NoError(t, err)
+		i, err := store.IssueByID(t.Context(), *m.IssueID)
+		require.NoError(t, err)
+		return i
+	}
 	var events []db.Event
 	runner := NewRunner(RunnerConfig{Store: store, Fetcher: source, Clock: func() time.Time { return at }, EventSink: func(_ context.Context, _ int64, e []db.Event) error { events = append(events, e...); return nil }})
 	result, err := runner.RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
-	require.Equal(t, 1, result.Import.Created)
-	require.Len(t, events, 1)
+	require.Equal(t, 2, result.Import.Created)
+	require.Len(t, events, 2)
 	require.Equal(t, "open", importedIssue(t, store, b).Status)
+	require.NotEqual(t, lookup(taskID).ID, lookup(second.ID).ID)
 	at = at.Add(time.Minute)
 	result, err = runner.RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
-	require.Equal(t, 1, result.Import.Unchanged)
+	require.Zero(t, result.Import.Created)
+	require.Equal(t, 2, result.Import.Unchanged)
 	require.Equal(t, at, result.Binding.LastCursorAt.UTC())
 	source.items[0].Status = new("DONE")
 	source.items[0].UpdatedAt = at
@@ -140,6 +155,10 @@ func TestAdapterImportsAndReplaysThroughSharedRunner(t *testing.T) {
 	_, err = runner.RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
 	require.Equal(t, "closed", importedIssue(t, store, b).Status)
+	require.Equal(t, "open", lookup(second.ID).Status)
+	issues, err := store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: b.ProjectID})
+	require.NoError(t, err)
+	require.Len(t, issues, 2)
 }
 
 func TestAdapterCutoffFailureAndDisableRetainNativeData(t *testing.T) {
@@ -250,45 +269,4 @@ func TestAdapterStatusAdmissionFencesModeChanges(t *testing.T) {
 	_, err = runner.RunOnce(t.Context(), b.ID)
 	require.ErrorIs(t, err, db.ErrIssueSyncBindingChanged)
 	require.Zero(t, source.writeCount)
-}
-
-func TestGeneratedRecordsRemainIndependent(t *testing.T) {
-	store := adapterStore(t)
-	c := testConfig()
-	b := adapterBinding(t, store, c)
-	at := time.Now().UTC().Truncate(time.Millisecond)
-	source := newAdapterSource(at)
-	source.items[0].Title = "Weekly task"
-	second := source.items[0]
-	second.ID = "33333333-3333-4333-8333-333333333333"
-	second.CreatedAt = at.Add(-time.Hour)
-	second.UpdatedAt = second.CreatedAt
-	source.items = append(source.items, second)
-	runner := NewRunner(RunnerConfig{Store: store, Fetcher: source, Clock: func() time.Time { return at }})
-	result, err := runner.RunOnce(t.Context(), b.ID)
-	require.NoError(t, err)
-	require.Equal(t, 2, result.Import.Created)
-	lookup := func(id string) db.Issue {
-		m, err := store.ImportMappingBySource(t.Context(), b.ProjectID, b.SourceKey, "issue", "task:"+id)
-		require.NoError(t, err)
-		i, err := store.IssueByID(t.Context(), *m.IssueID)
-		require.NoError(t, err)
-		return i
-	}
-	require.NotEqual(t, lookup(taskID).ID, lookup(second.ID).ID)
-	at = at.Add(time.Minute)
-	result, err = runner.RunOnce(t.Context(), b.ID)
-	require.NoError(t, err)
-	require.Zero(t, result.Import.Created)
-	require.Equal(t, 2, result.Import.Unchanged)
-	source.items[0].Status = new("DONE")
-	source.items[0].UpdatedAt = at
-	at = at.Add(time.Minute)
-	_, err = runner.RunOnce(t.Context(), b.ID)
-	require.NoError(t, err)
-	require.Equal(t, "closed", lookup(taskID).Status)
-	require.Equal(t, "open", lookup(second.ID).Status)
-	issues, err := store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: b.ProjectID})
-	require.NoError(t, err)
-	require.Len(t, issues, 2)
 }

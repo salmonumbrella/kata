@@ -2195,6 +2195,9 @@ func TestRunnerCommentWindowsAndFallbacks(t *testing.T) {
 func TestGeneratedRecordsRemainIndependent(t *testing.T) {
 	h := newRunnerHarness(t)
 	h.fetcher.issues = []Issue{testIssue(101, 1, "Weekly task", h.now.Add(-8*24*time.Hour)), testIssue(102, 2, "Weekly task", h.now.Add(-time.Hour))}
+	// Both records were recently updated and remain inside the cursor overlap.
+	h.fetcher.issues[0].UpdatedAt = new(h.now.Add(-30 * time.Second))
+	h.fetcher.issues[1].UpdatedAt = new(h.now.Add(-30 * time.Second))
 	h.fetcher.issues[0].NodeID = "MDU6SXNzdWUxMDE="
 	h.fetcher.issues[1].NodeID = "MDU6SXNzdWUxMDI="
 	h.fetcher.issues[1].HTMLURL = "https://github.com/example-owner/example-repo/issues/2"
@@ -2215,6 +2218,10 @@ func TestGeneratedRecordsRemainIndependent(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, result.Import.Created)
 	require.Equal(t, 2, result.Import.Unchanged)
+	for _, issue := range h.fetcher.issues {
+		require.NotNil(t, h.fetcher.issueCalls[1].since)
+		require.False(t, issue.UpdatedAt.Before(*h.fetcher.issueCalls[1].since))
+	}
 	h.fetcher.issues[0].State = "closed"
 	h.fetcher.issues[0].UpdatedAt = new(h.now)
 	h.fetcher.issues[0].ClosedAt = new(h.now)
