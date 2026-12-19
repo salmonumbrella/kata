@@ -103,16 +103,17 @@ func hybridSearch(ctx context.Context, store db.Storage, idx *vector.Index, emb 
 
 	// Lexical leg (skip for explicit semantic). It runs in a goroutine so the
 	// vector leg's embed round-trip never blocks FTS.
+	fts := db.SearchFTSParams{
+		ProjectID: p.ProjectID, Query: p.Query, Limit: fetch, IncludeDeleted: p.IncludeDeleted,
+		Labels: p.Labels, ExcludeLabels: p.ExcludeLabels, Status: p.Status,
+		AllowedIssueIDs: p.AllowedIssueIDs,
+		IssueScope:      p.IssueScope,
+	}
 	var lexical []db.SearchCandidate
 	lexErrCh := make(chan error, 1)
 	if mode != modeSemantic {
 		go func() {
-			c, e := store.SearchFTS(ctx, db.SearchFTSParams{
-				ProjectID: p.ProjectID, Query: p.Query, Limit: fetch, IncludeDeleted: p.IncludeDeleted,
-				Labels: p.Labels, ExcludeLabels: p.ExcludeLabels, Status: p.Status,
-				AllowedIssueIDs: p.AllowedIssueIDs,
-				IssueScope:      p.IssueScope,
-			})
+			c, e := store.SearchFTS(ctx, fts)
 			lexical = c
 			lexErrCh <- e
 		}()
@@ -176,6 +177,11 @@ func hybridSearch(ctx context.Context, store db.Storage, idx *vector.Index, emb 
 			res = hybridResult{Mode: modeLexical, Hits: mergeLexical(lexical, vector, probeLimit)}
 			break
 		}
+		if len(lexical) == fetch && len(vector) > 0 {
+			if err := matchVectorFields(ctx, store, fts, lexical, vector); err != nil {
+				return hybridResult{}, &modeError{status: 500, msg: err.Error()}
+			}
+		}
 		hits, err := mergeRRF(lexical, vector, probeLimit)
 		if err != nil {
 			return hybridResult{}, err
@@ -194,6 +200,35 @@ func hybridSearch(ctx context.Context, store db.Storage, idx *vector.Index, emb 
 		res.DegradedReason = filterCeilingReason
 	}
 	return res, nil
+}
+
+// A full lexical window can omit title or comment matches retrieved by
+// the vector leg. Recover their fields without assigning a lexical rank.
+func matchVectorFields(ctx context.Context, store db.Storage, fts db.SearchFTSParams, lexical, vector []db.SearchCandidate) error {
+	seen := make(map[string]bool, len(lexical))
+	for _, hit := range lexical {
+		seen[hit.Issue.UID] = true
+	}
+	for _, hit := range vector {
+		if hit.Issue.ID != 0 && !seen[hit.Issue.UID] {
+			fts.AllowedIssueIDs = append(fts.AllowedIssueIDs, hit.Issue.ID)
+		}
+	}
+	if len(fts.AllowedIssueIDs) == 0 {
+		return nil
+	}
+	matches, err := store.SearchFTS(ctx, fts)
+	if err != nil {
+		return err
+	}
+	fields := make(map[string][]string, len(matches))
+	for _, hit := range matches {
+		fields[hit.Issue.UID] = hit.MatchedIn
+	}
+	for i, hit := range vector {
+		vector[i].MatchedIn = append(hit.MatchedIn, fields[hit.Issue.UID]...)
+	}
+	return nil
 }
 
 func (p hybridParams) retrievalLimit() int {

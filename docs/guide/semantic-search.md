@@ -38,6 +38,8 @@ in both lists gets a higher score. Among the retrieved issues, title matches
 appear before issues that match the text only in comments, even if those
 issues also match by meaning. Other results keep their positions.
 The score reflects fusion, so you may see a higher score farther down the list.
+On a spoke, explicit `--hybrid` search treats issues it has yet to pull from
+the hub as semantic-only matches.
 
 Kata can run a shared local embeddings server, use an OpenAI-compatible
 `/embeddings` endpoint, or connect to [Vertex AI](../reference/configuration.md#semantic-search).

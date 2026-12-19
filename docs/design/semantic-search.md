@@ -447,6 +447,13 @@ Fusion is reciprocal rank fusion with k=60 and equal leg weights:
 (`updated_at` desc, then id). `matched_in` keeps its FTS column values and
 gains `"semantic"` when the vector leg contributed the document.
 
+When the lexical window fills, the daemon checks vector hits outside that
+window for matching fields in one full-text query scoped to their local IDs.
+This adds field evidence without giving those hits a lexical rank.
+A hub running automatic search applies the same rule. Explicit hybrid search
+on a spoke requests a strictly semantic leg from the hub, so issues the spoke
+has yet to pull lack local field evidence and keep their semantic positions.
+
 Before applying the result limit, hybrid search reorders only the positions
 occupied by title matches and issues whose only lexical match is in comments.
 Title matches come first, even when the comment match also has a vector hit.

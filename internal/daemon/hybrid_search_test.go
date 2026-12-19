@@ -1501,3 +1501,41 @@ func TestUnfilteredSearchNeverSetsCeilingDegraded(t *testing.T) {
 		t.Fatalf("project-scoped candidates must retrieve the sibling issue, got %q", hitTitles(res.Hits))
 	}
 }
+
+func TestHybridSearchTitleOutsideLexicalWindow(t *testing.T) {
+	ctx := t.Context()
+	store := newReconcilerTestStore(t)
+	project, err := store.CreateProject(ctx, "example")
+	require.NoError(t, err)
+	for i := range fetchFloor {
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: fmt.Sprintf("task %d", i), Author: "tester"})
+		require.NoError(t, err)
+		for _, body := range []string{"plane", "other", "unrelated"} {
+			_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: body, Author: "tester"})
+			require.NoError(t, err)
+		}
+	}
+	title, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Inventory Plane", Body: strings.Repeat("context ", 500), Author: "tester"})
+	require.NoError(t, err)
+	lexical, err := store.SearchFTS(ctx, db.SearchFTSParams{ProjectID: project.ID, Query: "plane", Limit: fetchFloor + 1})
+	require.NoError(t, err)
+	require.Len(t, lexical, fetchFloor+1)
+	require.Equal(t, title.UID, lexical[fetchFloor].Issue.UID)
+	idx := openTestVectorIndex(t)
+	emb := mappedVectorEmbedClient(t, "m", 4, func(text string) []float32 {
+		if strings.Contains(text, "Inventory") {
+			return []float32{0.8, 0.6, 0, 0}
+		}
+		if strings.Contains(text, "task ") && !strings.Contains(text, "task 0") {
+			return []float32{0, 1, 0, 0}
+		}
+		return []float32{1, 0, 0, 0}
+	})
+	fillGeneration(ctx, t, store, idx, emb)
+	res, err := hybridSearch(ctx, store, idx, emb, hybridParams{ProjectID: project.ID, Query: "plane", Limit: 1, Requested: "auto"})
+	require.NoError(t, err)
+	require.Len(t, res.Hits, 1)
+	require.Equal(t, title.UID, res.Hits[0].Issue.UID)
+	require.Equal(t, []string{"semantic", "title"}, res.Hits[0].MatchedIn)
+	require.InDelta(t, 1.0/(rrfK+2), res.Hits[0].Score, 1e-10)
+}
