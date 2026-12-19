@@ -120,12 +120,12 @@ func buildImportBatchWithLimit(c Config, data ProjectData, old Checkpoint, at ti
 		}
 		advance := !exists || v.Hash != contentHash
 		statusOnly := false
+		rawStatus := taskStatusRaw(task)
 		// One-way sends the current status every run. The store ignores a repeat of
 		// the recorded observation, so local changes stay until TickTick changes,
 		// even when another mode already saved this status in the checkpoint.
 		if c.StatusSync == "one-way" {
 			statusOnly = !advance
-			rawStatus := taskStatusRaw(task)
 			batch.ImportStatusObservations["task:"+task.ID] = db.IssueStatusObservation{Raw: &rawStatus, Version: taskAt}
 		}
 		v.Hash, v.Status, v.CompletedTime = contentHash, *task.Status, task.CompletedTime
@@ -169,9 +169,9 @@ func buildImportBatchWithLimit(c Config, data ProjectData, old Checkpoint, at ti
 		link := "https://ticktick.com/webapp/#p/" + c.ProjectID + "/tasks/" + task.ID
 		body := strings.Join(parts, "\n\n") + "\n\n---\nImported from TickTick: " + link
 		item := db.ImportItem{ExternalID: "task:" + task.ID, Title: title, Body: body, Author: "ticktick-unknown", Status: "open", CreatedAt: v.FirstSeen, UpdatedAt: v.Version}
-		if c.StatusSync == "two-way" && task.RepeatFlag != "" {
-			rawStatus := taskStatusRaw(task)
+		if strings.HasPrefix(rawStatus, "repeat|") {
 			item.InitialStatusObservation = &db.IssueStatusObservation{Raw: &rawStatus, Version: taskAt}
+			item.LegacyStatusRaw = new(taskStatusWithoutOccurrence(task))
 		}
 		if prioritized {
 			item.Priority = &priority
@@ -222,17 +222,22 @@ func buildImportBatchWithLimit(c Config, data ProjectData, old Checkpoint, at ti
 // one-way import and the two-way status pass record it, so a retry of the same
 // observation is idempotent while a new completion time is a new observation.
 func taskStatusRaw(task Task) string {
-	raw := strconv.Itoa(*task.Status)
-	if task.CompletedTime != "" {
-		raw += "@" + task.CompletedTime
-	}
-	if task.RepeatFlag != "" {
+	raw := taskStatusWithoutOccurrence(task)
+	if *task.Status == 0 && task.RepeatFlag != "" {
 		// TickTick owns the schedule. Compare the supplied instants, so a
 		// different rendering of the same UTC offset cannot reopen an issue.
 		start, due := occurrenceDate(task.StartDate), occurrenceDate(task.DueDate)
 		if start != "" || due != "" {
-			return "repeat|" + start + "|" + due + "|" + raw
+			return "repeat|1|" + start + "|" + due + "|" + raw
 		}
+	}
+	return raw
+}
+
+func taskStatusWithoutOccurrence(task Task) string {
+	raw := strconv.Itoa(*task.Status)
+	if task.CompletedTime != "" {
+		raw += "@" + task.CompletedTime
 	}
 	return raw
 }
@@ -253,11 +258,12 @@ func occurrenceAdvanced(previous string, current *string) bool {
 	if current == nil {
 		return false
 	}
-	old, next := strings.SplitN(previous, "|", 4), strings.SplitN(*current, "|", 4)
-	if len(old) != 4 || len(next) != 4 || next[0] != "repeat" {
+	old, next := strings.SplitN(previous, "|", 6), strings.SplitN(*current, "|", 6)
+	if len(old) != 5 || len(next) != 5 || old[0] != "repeat" || next[0] != "repeat" || old[1] != "1" || next[1] != "1" {
 		return false
 	}
-	for _, i := range []int{2, 1} {
+	// Compare due dates first, then start dates for start-only repeats.
+	for _, i := range []int{3, 2} {
 		before, err := time.Parse(time.RFC3339Nano, old[i])
 		if err != nil {
 			continue

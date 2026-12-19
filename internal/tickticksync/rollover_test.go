@@ -62,6 +62,25 @@ func TestTickTickRepeatRollover(t *testing.T) {
 					require.NoError(t, err)
 				}
 				closeIssue()
+				if tc.field == "startDate" {
+					// Before occurrence tracking, a recurring open task had
+					// the same raw value as an ordinary open task.
+					_, err = store.ExecContext(ctx, `UPDATE import_mappings SET observed_status='0' WHERE issue_id=?`, issue.ID)
+					require.NoError(t, err)
+					if mode == "two-way" {
+						_, err = runner.RunOnce(ctx, b.ID)
+						require.True(t, issuesync.IsBlockedStatusWarning(err))
+						*now = now.Add(time.Minute)
+					} else {
+						sync()
+					}
+					require.Equal(t, "closed", mappedIssue(t, store, b, "task-1").Status)
+				}
+				if mode == "one-way" {
+					date = "2026-03-06T09:00:00.000-0800"
+					sync()
+					require.Equal(t, "closed", mappedIssue(t, store, b, "task-1").Status)
+				}
 				date = "2026-03-08T09:00:00.000-0700"
 				sync()
 				next := mappedIssue(t, store, b, "task-1")
@@ -106,7 +125,7 @@ func TestTickTickRepeatRollover(t *testing.T) {
 	}
 }
 
-// A display or schedule edit alone cannot prove that a close was serviced.
+// Changing the display offset or moving a task earlier does not advance it.
 func TestTickTickOccurrenceIdentity(t *testing.T) {
 	task := Task{Status: new(0), DueDate: "2026-03-08T09:00:00.000-0700", TimeZone: "America/Los_Angeles"}
 	require.Equal(t, "0", taskStatusRaw(task))
@@ -119,6 +138,7 @@ func TestTickTickOccurrenceIdentity(t *testing.T) {
 	require.False(t, occurrenceAdvanced(prior, new(taskStatusRaw(task))))
 	task.DueDate = "2026-03-09T16:00:00Z"
 	require.True(t, occurrenceAdvanced(prior, new(taskStatusRaw(task))))
+	require.False(t, occurrenceAdvanced(prior+"|unknown", new(taskStatusRaw(task))))
 	task.RepeatFlag = ""
 	require.Equal(t, "0", taskStatusRaw(task))
 }

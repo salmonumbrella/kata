@@ -140,6 +140,16 @@ When the dates advance between polls, Kata reopens the same issue even if
 both polls saw an open task. A new TickTick task ID creates a separate issue.
 TickTick decides when to schedule the next occurrence.
 
+Two open snapshots cannot distinguish a postponed task from a completed
+occurrence that TickTick has already advanced. Kata treats a later date as
+the next occurrence in both cases. If you postpone a task and want it to
+stay closed in Kata, close it again after sync.
+
+Older bindings may have saved only the task status. The first sync with
+a comparable date establishes a baseline and preserves local changes.
+If the task already advanced before that sync, reopen the issue in Kata
+to match TickTick.
+
 Only explicit local close and reopen events accepted while two-way mode is
 active queue outbound writes; opting in does not send existing local states in
 bulk. Pending local intent wins until a fresh readback acknowledges its exact

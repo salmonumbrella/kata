@@ -99,6 +99,11 @@ func (a *Adapter) Prepare(ctx context.Context, b db.IssueSyncBinding, started ti
 	if err != nil {
 		return p, err
 	}
+	if c.StatusSync == "one-way" {
+		if err := a.preserveRepeatEdits(ctx, b, started, batch.ImportStatusObservations); err != nil {
+			return p, err
+		}
+	}
 	staged := stagedCheckpoint(cp, next, recovered)
 	if len(published) > 0 {
 		// Keep the consumed revisions until the import commits, so a failed
@@ -242,6 +247,37 @@ func stagedCheckpoint(cp, next Checkpoint, recovered map[string]bool) Checkpoint
 		staged.Versions[id] = observed
 	}
 	return staged
+}
+
+// preserveRepeatEdits keeps the last accepted occurrence when TickTick
+// moves a date backward. Content still imports at its own version.
+func (a *Adapter) preserveRepeatEdits(ctx context.Context, b db.IssueSyncBinding, started time.Time, observations map[string]db.IssueStatusObservation) error {
+	guard := db.IssueSyncImportGuard{BindingID: b.ID, Provider: b.Provider, StartedAt: started, BindingUpdatedAt: &b.UpdatedAt}
+	for externalID, obs := range observations {
+		if obs.Raw == nil || !strings.HasPrefix(*obs.Raw, "repeat|") {
+			continue
+		}
+		mapping, err := a.store.ImportMappingBySource(ctx, b.ProjectID, b.SourceKey, "issue", externalID)
+		if errors.Is(err, db.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		reader, ok := a.store.(db.IssueStatusReader)
+		if !ok {
+			return fmt.Errorf("TickTick status storage is unavailable")
+		}
+		current, err := reader.IssueStatusMappingByID(ctx, guard, mapping.ID)
+		if err != nil {
+			return err
+		}
+		prior := current.State.Observed
+		if prior != nil && prior.Raw != nil && strings.HasPrefix(*prior.Raw, "repeat|") && !occurrenceAdvanced(*prior.Raw, obs.Raw) {
+			observations[externalID] = *prior
+		}
+	}
+	return nil
 }
 
 // seedReturningTasks gives a mapped task that has no checkpoint entry a
