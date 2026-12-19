@@ -1,7 +1,8 @@
 ---
+type: Explanation
 title: Concepts
 description: Learn Kata's core model for projects, issues, relationships, workspaces, and output modes.
-last_edited: 2026-11-20
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Concepts

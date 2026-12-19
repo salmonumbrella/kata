@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Auto-start daemon idle shutdown
+description: How an automatically started daemon decides when it can shut down safely.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+---
+
 # Auto-start daemon idle shutdown
 
 Kata clients automatically start a local daemon when no compatible local

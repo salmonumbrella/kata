@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: TickTick sync
 description: Import a scoped TickTick task project into Kata and send ordinary task completion back through the public API.
-last_edited: 2026-12-10
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # TickTick sync

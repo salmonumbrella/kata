@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Forgejo connector
-description: "Bind a Forgejo issue to Kata using the built-in Go connector."
-last_edited: 2026-11-20
+description: Bind a Forgejo issue to Kata using the built-in Go connector.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Forgejo connector

@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Federation architecture
+description: How hubs, relays and spokes exchange project data and enforce access boundaries.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+---
+
 # Federation architecture
 
 Federation shares selected projects between daemons. Each daemon keeps its own

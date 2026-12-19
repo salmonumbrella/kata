@@ -1,7 +1,8 @@
 ---
+type: Reference
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-18
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.

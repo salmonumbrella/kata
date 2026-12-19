@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Unix socket activation
 description: Run Kata behind a service-manager-owned Unix socket without detached replacement daemons.
-last_edited: 2026-12-07
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Unix socket activation

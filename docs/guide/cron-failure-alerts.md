@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Alert on cron run failures
 description: Notify an inbox recipient when a cron run observation reports a failure.
-last_edited: 2026-11-21
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Alert on cron run failures

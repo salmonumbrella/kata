@@ -1,3 +1,10 @@
+---
+type: Guide
+title: The Kata workflow in nine steps
+description: Follow nine steps for tracking work with a coding agent in Kata.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+---
+
 # The kata: a nine-stop tour of the operating loop
 
 A kata is a form you practice until it disappears. These nine moves are the

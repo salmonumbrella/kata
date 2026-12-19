@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Author cron jobs with an agent
 description: Choose cron job settings, verify delivery, and report the schedule and execution owner.
-last_edited: 2026-12-08
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Author cron jobs with an agent

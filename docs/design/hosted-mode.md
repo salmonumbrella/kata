@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Kata hosted mode and the PORT convention
+description: How setting PORT changes daemon startup and network access.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+---
+
 # Kata hosted mode (`$PORT` convention)
 
 When no `--listen` flag and no config `listen` are set, the daemon binds

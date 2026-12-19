@@ -1,5 +1,8 @@
 ---
-last_edited: 2026-12-16
+type: Guide
+title: Quickstart
+description: Initialize a workspace and track an issue from creation to completion.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Quickstart
