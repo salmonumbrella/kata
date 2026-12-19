@@ -4,6 +4,7 @@
   import { formatTimestamp } from '@kenn-io/kit-ui/utils/time'
 
   import { closingAttachments } from '../lib/history/attachments'
+  import { safeTranscriptURL } from '../lib/history/transcript'
 
   import { describeKataEvent } from '../lib/history/format'
 
@@ -52,23 +53,8 @@
     const session: { label: string; url?: string } = {
       label: `Session: ${ref.agent} ${ref.session_id}`,
     }
-    const link = event.transcript_url ?? ref.url
-    if (typeof link === 'string') {
-      try {
-        const url = new URL(link)
-        if (
-          (url.protocol === 'http:' || url.protocol === 'https:') &&
-          !url.username &&
-          !url.password &&
-          !link.includes('?') &&
-          !link.includes('#')
-        ) {
-          session.url = link
-        }
-      } catch {
-        // A valid identifier remains useful without a usable locator.
-      }
-    }
+    const link = safeTranscriptURL(event.transcript_url ?? ref.url)
+    if (link) session.url = link
     return session
   }
 </script>

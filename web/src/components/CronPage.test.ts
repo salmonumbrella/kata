@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import {
   listAllCronJobs,
@@ -8,6 +8,9 @@ import {
 } from '../lib/api/generated/default/default'
 import type { CronRouteState } from '../lib/cron/route'
 import CronPage from './CronPage.svelte'
+import { readIssueTranscript } from '../lib/cron/transcript'
+
+vi.mock('../lib/cron/transcript', () => ({ readIssueTranscript: vi.fn() }))
 
 vi.mock('../lib/api/generated/default/default', () => ({
   listAllCronJobs: vi.fn(),
@@ -23,6 +26,10 @@ const jobB = '01HZNQ7VFPK1XGD8R5MABCD4EK'
 const jobsRoute: CronRouteState = { tab: 'jobs', statuses: [] }
 const runsRoute: CronRouteState = { tab: 'runs', statuses: [] }
 const workflowsRoute: CronRouteState = { tab: 'workflows', statuses: [] }
+
+beforeEach(() => {
+  vi.mocked(readIssueTranscript).mockResolvedValue(undefined)
+})
 
 afterEach(() => {
   cleanup()
@@ -506,4 +513,37 @@ it('reads at most six projects’ workflows at once and completes them all', asy
   expect(await screen.findByText('No cron workflows in readable projects')).toBeTruthy()
   expect(finished).toBe(7)
   expect(peak).toBe(6)
+})
+
+it('shows the linked issue transcript in the run drawer', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
+  )
+  vi.mocked(readIssueTranscript).mockResolvedValueOnce(
+    'https://agentsview.example/sessions/pi/example',
+  )
+  renderPage({ route: runsRoute })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  const link = await screen.findByRole('link', { name: 'Open in AgentsView' })
+  expect(link.getAttribute('href')).toBe('https://agentsview.example/sessions/pi/example')
+  expect(screen.getByText('Issue transcript')).toBeTruthy()
+})
+
+it('ignores a transcript lookup after its drawer closes', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
+  )
+  let resolve!: (url: string) => void
+  vi.mocked(readIssueTranscript).mockReturnValueOnce(
+    new Promise((done) => {
+      resolve = done
+    }),
+  )
+  renderPage({ route: runsRoute })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalled())
+  await fireEvent.keyDown(document, { key: 'Escape' })
+  resolve('https://agentsview.example/sessions/pi/example')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run detail' })).toBeNull())
+  expect(screen.queryByRole('link', { name: 'Open in AgentsView' })).toBeNull()
 })

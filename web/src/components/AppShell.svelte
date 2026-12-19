@@ -1431,6 +1431,7 @@
         {#key `${activeDaemonID ?? 'direct'}:${draftFenceGeneration}`}
           <CronPage
             route={route.cron ?? defaultCronRoute()}
+            cursor={snapshot.cursor}
             projects={cronProjects}
             onRoute={navigateCron}
             onOpenIssue={openCronIssue}

@@ -518,7 +518,7 @@ func webLocalSPARequestAllowed(r *http.Request) bool {
 	case "metadata", "imports":
 		return len(parts) == 2 && r.Method == http.MethodPost
 	case "cron":
-		return len(parts) == 3 && parts[2] == "workflows" && r.Method == http.MethodGet
+		return len(parts) == 3 && (parts[2] == "workflows" || parts[2] == "capabilities") && r.Method == http.MethodGet
 	case "recurrences":
 		return (len(parts) == 2 && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
 			(len(parts) == 3 && (r.Method == http.MethodPatch || r.Method == http.MethodDelete))

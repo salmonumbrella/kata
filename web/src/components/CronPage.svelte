@@ -22,6 +22,7 @@
   import type { CronJob, CronRun, CronWorkflow } from '../lib/api/generated'
   import type { ListAllCronRunsStatusItem } from '../lib/api/generated/models'
   import { runStatus, scheduleText } from '../lib/cron/format'
+  import { readIssueTranscript } from '../lib/cron/transcript'
   import {
     cronStatusesFor,
     type CronRouteState,
@@ -32,13 +33,14 @@
 
   interface Props {
     route: CronRouteState
+    cursor?: number
     /** The projects this session can read. */
     projects: readonly { id: number; uid: string; name: string }[]
     onRoute: (next: CronRouteState) => void
     onOpenIssue: (projectUID: string, issueUID: string) => void
   }
 
-  let { route, projects, onRoute, onOpenIssue }: Props = $props()
+  let { route, projects, onRoute, onOpenIssue, cursor = 0 }: Props = $props()
 
   interface JobRow {
     job: CronJob
@@ -70,7 +72,28 @@
   let failure = $state<Failure | undefined>()
   let reloads = $state(0)
   let selected = $state<CronRun | undefined>()
+  let transcriptURL = $state<string | undefined>()
   let generation = 0
+
+  $effect(() => {
+    const run = selected
+    void cursor
+    const controller = new AbortController()
+    let active = true
+    transcriptURL = undefined
+    if (run?.issue_uid) {
+      readIssueTranscript(run.project_id, run.issue_uid, controller.signal).then(
+        (url) => {
+          if (active) transcriptURL = url
+        },
+        () => {},
+      )
+    }
+    return () => {
+      active = false
+      controller.abort()
+    }
+  })
 
   const projectIDs = $derived.by(() => {
     const project = projects.find((candidate) => candidate.uid === route.projectUID)
@@ -568,6 +591,12 @@
           <dt>Recorded</dt>
           <dd>{moment(run.created_at)}</dd>
         </dl>
+        {#if transcriptURL}
+          <div class="transcript">
+            <span>Issue transcript</span>
+            <a href={transcriptURL} target="_blank" rel="noopener noreferrer">Open in AgentsView</a>
+          </div>
+        {/if}
         {#if run.issue_uid && projectUID(run.project_id)}
           <Button
             label={`Open issue ${run.issue_short_id ?? ''}`.trim()}
@@ -665,6 +694,11 @@
   .note {
     margin: 0;
     font-size: var(--font-size-sm);
+  }
+  .transcript {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
   }
   .run-detail {
     display: flex;
