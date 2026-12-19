@@ -143,10 +143,13 @@ func runProgram(ctx context.Context, m Model, opts ...tea.ProgramOption) error {
 	lifeCtx, cancelLife := context.WithCancel(ctx)
 	defer cancelLife()
 	m.transfers = newTransferTracker(lifeCtx)
+	if m.cronSeen == nil {
+		m.cronSeen = newCronSeenManager()
+	}
 	_, err := tea.NewProgram(m, opts...).Run()
 	cancelLife()
 	m.transfers.shutdown(transferQuitWait)
-	return err
+	return errors.Join(err, m.cronSeen.shutdown())
 }
 
 // buildRunModel seeds the initial model with the resolved client,

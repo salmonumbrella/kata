@@ -92,6 +92,7 @@ type cronState struct {
 	form                 *cronForm
 	editSeq              uint64
 	showArchived         bool
+	unseenOnly           bool
 	runEvents            uint64
 	historySeq           uint64
 	runtimesEvents       uint64
@@ -119,16 +120,35 @@ func (m Model) cronSync() (Model, tea.Cmd) {
 		m.cron.runtimesViewing = false
 		return m, nil
 	}
+	if m.cronSeen == nil {
+		m.cronSeen = newCronSeenManager()
+	}
+	seenLoad := m.cronSeen.resolve(m.cronSeenKey(), m.projectUIDByID[m.scope.projectID])
 	m, history := m.cronSyncHistory()
 	m, runtimes := m.cronSyncRuntimes()
 	m, transcript := m.cronSyncTranscript()
 	m, comment := m.cronSyncRunComment()
-	reads := combineCmds(combineCmds(history, runtimes), combineCmds(transcript, comment))
+	reads := combineCmds(seenLoad, combineCmds(combineCmds(history, runtimes), combineCmds(transcript, comment)))
 	if m.cron.out || (m.cron.data != nil && m.cron.data.events == m.cron.events) {
 		return m, reads
 	}
 	m.cron.out = true
 	return m, combineCmds(reads, m.fetchCron())
+}
+
+func (m Model) cronSeenKey() cronSeenScope {
+	return cronSeenScope{conn: m.connGen, scope: m.scopeGen, projectID: m.scope.projectID}
+}
+
+func (m Model) cronSeenState() (cronSeenProject, string) {
+	return m.cronSeen.snapshot(m.cronSeenKey())
+}
+
+func (m Model) cronAcknowledge(change cronSeenProject) tea.Cmd {
+	if m.cronSeen == nil {
+		return nil
+	}
+	return m.cronSeen.acknowledge(m.cronSeenKey(), change)
 }
 
 // cronOptionalReader finds an optional cron read on the daemon client, under
@@ -465,6 +485,12 @@ func (m Model) routeCronKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.cron.events++
 		m = m.cronKeepSelections(old)
 		_, _, lines = cronScreen(m)
+	case key == "u" && m.cron.tab == cronRuns && len(m.cron.stack) == 0:
+		m.cron.unseenOnly = !m.cron.unseenOnly
+		*cursor = 0
+	case key == "U" && m.cron.tab == cronRuns && len(m.cron.stack) == 0 && m.cron.data != nil:
+		cmd = m.cronAcknowledge(cronSeenClear(m.cron.data.runs))
+		*cursor = 0
 	case key == "n", key == "e":
 		next, cmd, handled := m.routeCronJobKey(key, lines, *cursor)
 		if handled {
@@ -489,6 +515,17 @@ func (m Model) routeCronKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 			if h := m.cronTopHistory(); h != nil && frame.ref.kind == cronRuns {
 				if i := slices.IndexFunc(h.runs, func(r generated.CronRun) bool { return r.UID == frame.ref.uid }); i >= 0 {
 					frame.run = &h.runs[i]
+				}
+			}
+			if ref.kind == cronRuns {
+				run := frame.run
+				if run == nil && m.cron.data != nil {
+					if i := slices.IndexFunc(m.cron.data.runs, func(r generated.CronRun) bool { return r.UID == ref.uid }); i >= 0 {
+						run = &m.cron.data.runs[i]
+					}
+				}
+				if run != nil && cronSeenFailure(*run) && run.UID != "" {
+					cmd = m.cronAcknowledge(cronSeenProject{Runs: []string{run.UID}})
 				}
 			}
 			m.cron.stack = append(m.cron.stack, frame)
@@ -516,6 +553,9 @@ func (m Model) routeCronKey(msg tea.KeyPressMsg) (Model, tea.Cmd) {
 		m.cron.closeEvents++
 		if m.cronOpenJob() != "" {
 			m, cmd = m.cronReadHistory("")
+		}
+		if m.projectUIDByID[m.scope.projectID] == "" && m.api != nil {
+			cmd = combineCmds(cmd, m.fetchProjects())
 		}
 	}
 	*cursor = min(max(*cursor, 0), max(len(lines)-1, 0))

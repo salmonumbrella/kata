@@ -330,8 +330,17 @@ func cronScreen(m Model) (string, string, []cronLine) {
 				add(j.UID, cells, cronPreferenceSearch(r))
 			}
 		case cronRuns:
+			seen, _ := m.cronSeenState()
 			for _, r := range runs {
-				add(r.UID, []string{cronRunStatus(r), cronRunName(*p, r), deref(r.OccurrenceKey), cronTime(r.StartedAt), cronTime(r.EndedAt), authorname.Display(r.Actor), cronExecutor(r), cronSummaryPreview(r.Summary)}, deref(r.Teammate))
+				unseen := cronSeenFailure(r) && !cronRunSeen(seen, r)
+				if m.cron.unseenOnly && !unseen {
+					continue
+				}
+				status := cronRunStatus(r)
+				if unseen {
+					status = "• " + status
+				}
+				add(r.UID, []string{status, cronRunName(*p, r), deref(r.OccurrenceKey), cronTime(r.StartedAt), cronTime(r.EndedAt), authorname.Display(r.Actor), cronExecutor(r), cronSummaryPreview(r.Summary)}, deref(r.Teammate))
 			}
 		case cronWorkflows:
 			for _, w := range p.workflows {
@@ -353,7 +362,24 @@ func cronScreen(m Model) (string, string, []cronLine) {
 		title += " · status " + jobStatus
 	}
 	if m.cron.tab == cronRuns {
-		title = cronCount(len(lines), "loaded run") + " · newest 100"
+		loaded := 0
+		if m.cron.data != nil {
+			loaded = len(m.cron.data.runs)
+		}
+		title = cronCount(loaded, "loaded run") + " · newest 100"
+		seen, _ := m.cronSeenState()
+		unseen := 0
+		if m.cron.data != nil {
+			for _, run := range m.cron.data.runs {
+				if cronSeenFailure(run) && !cronRunSeen(seen, run) {
+					unseen++
+				}
+			}
+		}
+		title += fmt.Sprintf(" · %d unseen", unseen)
+		if m.cron.unseenOnly {
+			title += " · unseen only"
+		}
 		if m.cron.data != nil && m.cron.data.skippedLeftOut {
 			title += " · skipped not loaded"
 		}
@@ -723,6 +749,9 @@ func cronKeyRows(m Model) []helplayout.HelpItem {
 	if len(m.cron.stack) == 0 {
 		rows = slices.Insert(rows, 2, helplayout.HelpItem{Key: "/", Description: "filter"})
 		rows = append(rows, helplayout.HelpItem{Key: "Tab/S-Tab", Description: "cycle tabs"})
+		if m.cron.tab == cronRuns && !m.cron.filtering {
+			rows = append(rows, helplayout.HelpItem{Key: "u/U", Description: "unseen filter/clear"})
+		}
 	}
 	if jobScope || workflowScope {
 		rows = slices.Insert(rows, 3, helplayout.HelpItem{Key: "n/e", Description: "new/edit"})
@@ -766,6 +795,9 @@ func cronNoticeRows(m Model) int {
 
 func cronRenderErrors(m Model) []string {
 	errors := []string{}
+	if _, message := m.cronSeenState(); message != "" {
+		errors = append(errors, errorStyle.Render(truncate(sanitizeForLine(message), m.width)))
+	}
 	if m.cron.data != nil {
 		for _, read := range []struct {
 			name string
@@ -798,6 +830,9 @@ func cronListViewportRows(m Model, header string, errors []string) int {
 func renderCron(m Model) string {
 	if m.scope.allProjects || m.scope.projectID == 0 {
 		body := []string{renderTabHeader(m.width, m.cron.tab, m.scope, kataVersion, m.chrome().daemon), "", "Press P to pick a project, then 2 for Jobs, 3 for Runs, or 4 for Workflows."}
+		if _, message := m.cronSeenState(); message != "" {
+			body = append(body, errorStyle.Render(truncate(sanitizeForLine(message), m.width)))
+		}
 		help := cronHelpRows(m)
 		for range max(m.height-len(body)-helpLines(help, m.width)-cronNoticeRows(m), 1) {
 			body = append(body, "")
@@ -856,6 +891,8 @@ func renderCron(m Model) string {
 			empty = cronTabNames[m.cron.tab] + " unavailable: see error below"
 		case query != "":
 			empty += " match " + fmt.Sprintf("%q", query)
+		case m.cron.tab == cronRuns && m.cron.unseenOnly:
+			empty = "no unseen runs in the loaded window"
 		case m.cron.tab == cronRuns && m.cron.data.skippedLeftOut:
 			empty = "no runs loaded. " + cronSkippedHint
 		}

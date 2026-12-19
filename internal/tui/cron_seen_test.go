@@ -1,0 +1,338 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/gofrs/flock"
+	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/config"
+	"go.kenn.io/kata/pkg/client/generated"
+)
+
+func TestCronSeenWatermarkAndFallback(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 123, time.UTC)
+	ended := at.Add(time.Nanosecond)
+	runs := []generated.CronRun{
+		{UID: "ended", Status: "failed", EndedAt: &ended, UpdatedAt: at.Add(time.Hour)},
+		{UID: "fallback", Status: "unknown", UpdatedAt: at},
+		{UID: "untimed", Status: "failed"},
+		{UID: "success", Status: "succeeded", UpdatedAt: at.Add(time.Hour)},
+	}
+	state := cronSeenClear(runs)
+	require.Equal(t, ended, *state.ClearedThrough)
+	require.Equal(t, []string{"untimed"}, state.Runs)
+	require.True(t, cronRunSeen(state, runs[0]))
+	require.True(t, cronRunSeen(state, runs[1]))
+	require.True(t, cronRunSeen(state, runs[2]))
+	require.True(t, cronRunSeen(state, generated.CronRun{UID: "late", UpdatedAt: ended}))
+	require.False(t, cronRunSeen(state, generated.CronRun{UID: "new", UpdatedAt: ended.Add(time.Nanosecond)}))
+	require.False(t, cronRunSeen(state, generated.CronRun{UID: "no-time"}))
+}
+
+func TestCronSeenMergeCapsAndKeepsMaximum(t *testing.T) {
+	before := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	after := before.Add(time.Second)
+	runs := make([]string, 1001)
+	for i := range runs {
+		runs[i] = fmt.Sprintf("%04d", i)
+	}
+	state := mergeCronSeen(cronSeenProject{Runs: runs, ClearedThrough: &after}, cronSeenProject{Runs: []string{"1000"}, ClearedThrough: &before})
+	require.Len(t, state.Runs, cronSeenLimit)
+	require.Equal(t, "0001", state.Runs[0])
+	require.Equal(t, after, *state.ClearedThrough)
+}
+
+// Opening a failed run acknowledges it across TUI restarts for the same project.
+func TestCronSeenOpenFailureSurvivesRestart(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	const projectUID = "01ARZ3NDEKTSV4RRFFQ69G5FB9"
+	fixture := func() Model {
+		m := cronFixture(t)
+		m.projectUIDByID = map[int64]string{7: projectUID}
+		data := *m.cron.data
+		data.runs[0].Status = "failed"
+		m = m.cronLoaded(cronLoadedMsg(data))
+		return sendRune(m, '3')
+	}
+
+	m := fixture()
+	require.Contains(t, stripANSI(renderCron(m)), "1 unseen")
+	m, cmd := pressEnter(m)
+	m = deliverCron(m, cmd)
+	// Ordinary quit must drain accepted acknowledgements before it returns.
+	m, _ = updateModel(m, tea.KeyPressMsg{Code: 'q', Text: "q"})
+	_, cmd = updateModel(m, tea.KeyPressMsg{Code: 'y', Text: "y"})
+	runCmdTree(cmd)
+
+	restarted := fixture()
+	require.NoError(t, restarted.cronSeen.drain(3*time.Second))
+	require.Contains(t, stripANSI(renderCron(restarted)), "0 unseen")
+}
+
+func TestCronSeenConcurrentMergeAndModes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	t1 := time.Date(2026, 1, 1, 0, 0, 0, 1, time.UTC)
+	t2 := t1.Add(time.Nanosecond)
+	errch := make(chan error, 3)
+	for _, item := range []struct {
+		uid, run string
+		at       time.Time
+	}{
+		{"project-a", "run-a", t1}, {"project-a", "run-b", t2}, {"project-b", "run-c", t1},
+	} {
+		go func() {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			errch <- writeCronSeen(ctx, item.uid, cronSeenProject{Runs: []string{item.run}, ClearedThrough: &item.at})
+		}()
+	}
+	for range 3 {
+		require.NoError(t, <-errch)
+	}
+	path := filepath.Join(home, "tui", "cron-seen.json")
+	state, err := readCronSeenFile(path)
+	require.NoError(t, err)
+	require.Equal(t, []string{"run-a", "run-b"}, state.Projects["project-a"].Runs)
+	require.Equal(t, t2, *state.Projects["project-a"].ClearedThrough)
+	require.Equal(t, []string{"run-c"}, state.Projects["project-b"].Runs)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	info, err = os.Stat(filepath.Dir(path))
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+}
+
+func TestCronSeenInvalidStateIsNotReplaced(t *testing.T) {
+	for name, content := range map[string]string{"corrupt": "{", "unsupported": `{"version":2,"projects":{}}`, "invalid": `{"version":1,"projects":{"":{"runs":[]}}}`} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("KATA_HOME", home)
+			dir := filepath.Join(home, "tui")
+			require.NoError(t, os.MkdirAll(dir, 0o700))
+			path := filepath.Join(dir, "cron-seen.json")
+			require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+			manager := newCronSeenManager()
+			key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+			manager.resolve(key, "project-a")
+			manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
+			require.Error(t, manager.drain(3*time.Second))
+			state, message := manager.snapshot(key)
+			require.Contains(t, state.Runs, "run-a")
+			require.Contains(t, message, "not saved")
+			actual, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, content, string(actual))
+		})
+	}
+}
+
+func TestCronSeenUnreadableDisablesSessionWrites(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	path := filepath.Join(home, "tui", "cron-seen.json")
+	require.NoError(t, os.MkdirAll(path, 0o700))
+	manager := newCronSeenManager()
+	first := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	manager.resolve(first, "project-a")
+	require.Error(t, manager.drain(3*time.Second))
+	require.NoError(t, os.Remove(path))
+	second := cronSeenScope{conn: 1, scope: 2, projectID: 8}
+	manager.resolve(second, "project-b")
+	manager.acknowledge(second, cronSeenProject{Runs: []string{"run-b"}})
+	require.Error(t, manager.drain(3*time.Second))
+	_, err := os.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	state, message := manager.snapshot(second)
+	require.Contains(t, state.Runs, "run-b")
+	require.Contains(t, message, "not saved")
+}
+
+func TestCronSeenIdentityArrivesAfterFailure(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	m := cronFixture(t)
+	data := *m.cron.data
+	data.runs = slices.Clone(data.runs)
+	data.runs[0].Status = "failed"
+	m = m.cronLoaded(cronLoadedMsg(data))
+	m = sendRune(m, '3')
+	m = sendKey(m, tea.KeyEnter)
+	state, message := m.cronSeenState()
+	require.Contains(t, message, "identity unavailable")
+	require.True(t, cronRunSeen(state, data.runs[0]))
+	// A failed lookup does not discard the pending acknowledgement.
+	m, _ = updateModel(m, projectsLoadedMsg{connGen: m.connGen, gen: m.projectsGen, err: errors.New("offline")})
+	state, _ = m.cronSeenState()
+	require.True(t, cronRunSeen(state, data.runs[0]))
+	m, _ = updateModel(m, projectsLoadedMsg{connGen: m.connGen, gen: m.projectsGen, uids: map[int64]string{7: "project-a"}})
+	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	home, err := config.KataHome()
+	require.NoError(t, err)
+	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
+	require.NoError(t, err)
+	require.Contains(t, file.Projects["project-a"].Runs, data.runs[0].UID)
+}
+
+func TestCronSeenDelayedIdentityAndScopeIsolation(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	manager := newCronSeenManager()
+	origin := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	other := cronSeenScope{conn: 2, scope: 2, projectID: 7}
+	manager.resolve(origin, "")
+	manager.acknowledge(origin, cronSeenProject{Runs: []string{"run-a"}})
+	require.ErrorContains(t, manager.drain(time.Second), "identity unavailable")
+	manager.resolve(other, "project-b")
+	require.ErrorContains(t, manager.drain(3*time.Second), "identity unavailable")
+	state, _ := manager.snapshot(other)
+	require.NotContains(t, state.Runs, "run-a")
+	manager.resolve(origin, "project-a")
+	require.NoError(t, manager.drain(3*time.Second))
+	home, err := config.KataHome()
+	require.NoError(t, err)
+	file, err := readCronSeenFile(filepath.Join(home, "tui", "cron-seen.json"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"run-a"}, file.Projects["project-a"].Runs)
+	require.NotContains(t, file.Projects["project-b"].Runs, "run-a")
+}
+
+func TestCronSeenDaemonSwitchUsesProjectUID(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	manager := newCronSeenManager()
+	first := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	second := cronSeenScope{conn: 2, scope: 2, projectID: 42}
+	manager.resolve(first, "project-a")
+	manager.acknowledge(first, cronSeenProject{Runs: []string{"run-a"}})
+	manager.resolve(second, "project-a")
+	require.NoError(t, manager.drain(3*time.Second))
+	state, message := manager.snapshot(second)
+	require.Empty(t, message)
+	require.Contains(t, state.Runs, "run-a")
+}
+
+func TestCronSeenSearchCapturesControlKeys(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	m := cronFixture(t)
+	m = sendRune(m, '3')
+	m = sendRune(m, '/')
+	m = sendRune(m, 'u')
+	m = sendRune(m, 'U')
+	require.Equal(t, "uU", m.cron.lists[cronRuns].query)
+	require.False(t, m.cron.unseenOnly)
+}
+
+func TestCronSeenOrphanVisibleInAllProjects(t *testing.T) {
+	manager := newCronSeenManager()
+	key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
+	m := initialModel(Options{})
+	m.cronSeen = manager
+	m.view = viewCron
+	m.cron.tab = cronRuns
+	m.width, m.height = 100, 20
+	m.scope.allProjects = true
+	m.connGen, m.scopeGen = 2, 2
+	require.Contains(t, stripANSI(renderCron(m)), "another scope are unsaved")
+}
+
+func TestCronSeenQuitWaitsForAcceptedWrite(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	dir := filepath.Join(home, "tui")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	lock := flock.New(filepath.Join(dir, "cron-seen.json.lock"))
+	require.NoError(t, lock.Lock())
+	t.Cleanup(func() { _ = lock.Unlock() })
+	manager := newCronSeenManager()
+	key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	manager.resolve(key, "project-a")
+	manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
+	finished := make(chan tea.Msg, 1)
+	m := initialModel(Options{})
+	m.cronSeen = manager
+	quit := m.quitCmd()
+	go func() { finished <- quit() }()
+	select {
+	case msg := <-finished:
+		t.Fatalf("quit returned while lock held: %v", msg)
+	case <-time.After(50 * time.Millisecond):
+	}
+	require.NoError(t, lock.Unlock())
+	require.IsType(t, tea.QuitMsg{}, <-finished)
+	require.NoError(t, manager.shutdown())
+	file, err := readCronSeenFile(filepath.Join(dir, "cron-seen.json"))
+	require.NoError(t, err)
+	require.Equal(t, []string{"run-a"}, file.Projects["project-a"].Runs)
+}
+
+func TestCronSeenFilterAndClearIgnoreSearch(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	m := cronFixture(t)
+	m.projectUIDByID = map[int64]string{7: "project-a"}
+	data := *m.cron.data
+	data.runs = append([]generated.CronRun(nil), data.runs...)
+	data.runs[0].Status = "failed"
+	data.runs = append(data.runs, generated.CronRun{UID: "other", Status: "unknown", UpdatedAt: data.runs[0].UpdatedAt.Add(time.Second)})
+	m = m.cronLoaded(cronLoadedMsg(data))
+	m = sendRune(m, '3')
+	m = sendRune(m, 'u')
+	require.Contains(t, stripANSI(renderCron(m)), "2 unseen")
+	m = sendRune(m, '/')
+	m = sendRune(m, 'z')
+	m = sendKey(m, tea.KeyEnter)
+	m = sendRune(m, 'U')
+	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	state, _ := m.cronSeenState()
+	require.True(t, cronRunSeen(state, data.runs[0]))
+	require.True(t, cronRunSeen(state, data.runs[1]))
+	require.Contains(t, stripANSI(renderCron(m)), "0 unseen")
+	require.True(t, strings.Contains(m.cron.lists[cronRuns].query, "z"))
+}
+
+func TestCronSeenPagedHistoryAcknowledgesOlderRun(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	m := cronFixture(t)
+	m.projectUIDByID = map[int64]string{7: "project-a"}
+	m = sendKey(m, tea.KeyEnter)
+	older := generated.CronRun{UID: "older", Status: "unknown", UpdatedAt: snapshotFixedNow}
+	m = withJobHistory(m, []generated.CronRun{older})
+	_, _, lines := cronScreen(m)
+	i := slices.IndexFunc(lines, func(line cronLine) bool { return line.target == (cronRef{cronRuns, "older"}) })
+	require.GreaterOrEqual(t, i, 0)
+	for range i {
+		m = sendRune(m, 'j')
+	}
+	m = sendKey(m, tea.KeyEnter)
+	require.NoError(t, m.cronSeen.drain(3*time.Second))
+	state, _ := m.cronSeenState()
+	require.True(t, cronRunSeen(state, older))
+	require.Len(t, m.cron.stack, 2)
+	require.Equal(t, "older", m.cron.stack[1].run.UID)
+}
+
+func TestCronSeenDrainTimeoutAndUnresolvedQuit(t *testing.T) {
+	manager := newCronSeenManager()
+	started, release := make(chan struct{}), make(chan struct{})
+	manager.mu.Lock()
+	manager.enqueue(func() { close(started); <-release })
+	manager.mu.Unlock()
+	<-started
+	require.ErrorContains(t, manager.drain(time.Millisecond), "timed out")
+	close(release)
+	require.NoError(t, manager.drain(time.Second))
+	key := cronSeenScope{conn: 1, scope: 1, projectID: 7}
+	manager.acknowledge(key, cronSeenProject{Runs: []string{"run-a"}})
+	m := initialModel(Options{})
+	m.cronSeen = manager
+	require.IsType(t, tea.QuitMsg{}, m.quitCmd()())
+	require.ErrorContains(t, manager.shutdown(), "identity unavailable")
+}
