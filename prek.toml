@@ -5,6 +5,7 @@ default_stages = ["pre-commit"]
 [[repos]]
 repo = "local"
 hooks = [
+  { id = "docs-frontmatter", name = "check changed Markdown", entry = "bash scripts/check-docs-changed.sh HEAD", language = "system", files = '\.md$', pass_filenames = false },
   { id = "huma-check", name = "huma-check", entry = "go run go.kenn.io/kit/cmd/huma-check@b1f14b1ca30b680f023dff9467bde0eb70768c68 ./...", language = "system", stages = ["pre-commit"], pass_filenames = false, always_run = true },
   { id = "migration-history", name = "check PostgreSQL migration history", entry = "go run ./tools/migrationhistorycheck", language = "system", stages = ["pre-commit"], pass_filenames = false, always_run = true },
   { id = "api-check", name = "make api-check", entry = "make api-check", language = "system", stages = ["pre-push"], pass_filenames = false, always_run = true },

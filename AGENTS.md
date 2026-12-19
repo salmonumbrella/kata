@@ -61,6 +61,7 @@ Rely on linters and hooks (`prek`, `make lint`, `make nilaway`, `make docs-check
 ## Documentation
 
 - Follow [Docs standards](docs/development/contributing.md#documentation-standards), [Frontmatter](docs/development/contributing.md#page-frontmatter) (`docs/guide/`, `docs/operations/`, `docs/reference/`), and the [API contract workflow](docs/development/contributing.md#api-contract-changes).
+- After staging Markdown, run `prek run docs-frontmatter` to check changed pages against [Kit’s frontmatter profile](https://github.com/kenn-io/kit/blob/main/docs/adopting-docs.md).
 - Update docs as behavior lands rather than waiting for a release sweep; frame post-release changelog PRs as routine release finalization ([Release notes](docs/development/contributing.md#release-notes)). Run `make docs-check` before committing.
 
 ## Git and PR Rules
