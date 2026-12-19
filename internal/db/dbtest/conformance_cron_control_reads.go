@@ -135,6 +135,9 @@ func checkCronOccurrenceEvidence(t *testing.T, s db.Storage) error {
 	observe(foreign, "2025-06-01T10:00:00Z")
 	ambiguous := makeJob(p.ID, "Opaque")
 	observe(ambiguous, "2025-02-30T10:00:00Z")
+	observe(ambiguous, "2025-02-01T10:00:00.badZ")
+	observe(ambiguous, "2025-02-01T10:00:00+24:00")
+	observe(ambiguous, "2025-02-01T10:00:00.0000000001Z")
 	q := db.OccurrenceQuery{ProjectID: p.ID, JobUIDs: []string{job.UID},
 		Since: first, Until: first.Add(10 * time.Minute), AsOf: late.UpdatedAt.Add(time.Hour)}
 	read := func(query db.OccurrenceQuery) []cron.OccurrenceInput {
@@ -172,6 +175,7 @@ func checkCronOccurrenceEvidence(t *testing.T, s db.Storage) error {
 	opaque := report(ambiguous)
 	require.Equal(t, "unknown", opaque.Slots[0].State)
 	require.Contains(t, opaque.Reasons, "ambiguous")
+	require.Equal(t, 4, opaque.Unmatched, "malformed keys must reach the exact matcher")
 
 	_, err = s.ObserveCronRun(ctx, db.ObserveCronRun{ProjectID: p.ID, JobUID: &quiet.UID, DefinitionEventUID: &quiet.DefinitionEventUID, UID: mustUID(t), Actor: "worker", Status: "skipped", EndedAt: &first, OccurrenceKey: new(first.Format(time.RFC3339)), Summary: cron.Summary{Version: 1, Message: "reason: " + cron.ReasonOverlapSkipped + "\nprivate details"}})
 	require.NoError(t, err)
@@ -267,6 +271,14 @@ func checkCronOccurrenceLimit(t *testing.T, s db.Storage) error {
 	insert(1, "manual:example", `{"version":1}`)
 	insert(1, key, `{"version":1,"trigger":"request"}`)
 	insert(1, first.Add(-time.Second).In(time.FixedZone("offset", -7*3600)).Format(time.RFC3339), scheduled)
+	// Common adapter timestamps carry milliseconds even at whole seconds.
+	insert(1, query.Until.Format("2006-01-02T15:04:05.000Z07:00"), scheduled)
+	insert(1, first.Add(-time.Nanosecond).In(time.FixedZone("offset", 5*3600+1800)).Format(time.RFC3339Nano), scheduled)
+	// RFC 3339 permits numeric offsets beyond the range of the database
+	// timestamp parsers. Both are still outside the window after conversion.
+	for _, minutes := range []int{15 * 60, -(23*60 + 59)} {
+		insert(1, query.Until.In(time.FixedZone("offset", minutes*60)).Format(time.RFC3339), scheduled)
+	}
 	retained := read()
 	require.Equal(t, "complete", retained.Coverage, "unrelated runs must not consume the candidate budget")
 	require.Len(t, retained.Slots[1].Attempts, 1000)
@@ -275,6 +287,21 @@ func checkCronOccurrenceLimit(t *testing.T, s db.Storage) error {
 	require.Contains(t, limited.Reasons, "candidate_limit")
 	require.Equal(t, "unknown", limited.Slots[0].State)
 	require.Len(t, limited.Slots[1].Attempts, 1000)
+
+	// Exact subsecond bounds must work before ranking too. Both adjacent
+	// instants occupy the same whole second as the 1,001 earlier attempts.
+	edge := query
+	edge.Since = first.Add(5*time.Minute + time.Nanosecond)
+	edge.Until = edge.Since.Add(time.Nanosecond)
+	exactKey := strings.TrimSuffix(edge.Since.Format(time.RFC3339Nano), "Z") + "00Z"
+	insert(1, exactKey, scheduled)
+	insert(1, edge.Until.Format(time.RFC3339Nano), scheduled)
+	rows, err := s.ReadOccurrenceEvidence(ctx, edge)
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	require.Len(t, rows[0].Runs, 1)
+	require.Equal(t, &exactKey, rows[0].Runs[0].OccurrenceKey)
+	require.Empty(t, rows[0].IncompleteReasons)
 
 	denied := db.WithAuthorizedProjects(ctx, []string{})
 	_, err = s.ReadOccurrenceEvidence(denied, query)

@@ -1195,6 +1195,27 @@ components:
       required:
         - policy
       type: object
+    CronAttentionJob:
+      properties:
+        first_unreported_at:
+          format: date-time
+          type: string
+        job_uid:
+          type: string
+        name:
+          type: string
+        occurrences_command:
+          type: string
+        unreported_count:
+          format: int64
+          type: integer
+      required:
+        - job_uid
+        - name
+        - unreported_count
+        - first_unreported_at
+        - occurrences_command
+      type: object
     CronCapabilitiesResponseBody:
       properties:
         access:
@@ -1465,6 +1486,44 @@ components:
         - revision
         - created_at
         - updated_at
+      type: object
+    CronJobAttention:
+      properties:
+        as_of:
+          format: date-time
+          type: string
+        incomplete_jobs:
+          format: int64
+          type: integer
+        jobs:
+          description: Jobs with complete coverage and at least one scheduled time past grace without a retained report
+          items:
+            $ref: "#/components/schemas/CronAttentionJob"
+          type: array
+        project_id:
+          format: int64
+          type: integer
+        since:
+          format: date-time
+          type: string
+        total_jobs:
+          format: int64
+          type: integer
+        unsupported_jobs:
+          format: int64
+          type: integer
+        until:
+          format: date-time
+          type: string
+      required:
+        - project_id
+        - total_jobs
+        - incomplete_jobs
+        - unsupported_jobs
+        - jobs
+        - since
+        - until
+        - as_of
       type: object
     CronJobDefinition:
       additionalProperties: false
@@ -5366,6 +5425,9 @@ components:
       type: object
     ListCronJobsResponseBody:
       properties:
+        attention:
+          $ref: "#/components/schemas/CronJobAttention"
+          description: Only with include=attention. The ordinary job list and maps are empty for this projection.
         controls:
           items:
             type: string
@@ -9887,7 +9949,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.147.0
+  version: 0.148.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:
@@ -11704,10 +11766,26 @@ paths:
               type: string
             maxItems: 7
             type: array
-        - explode: false
+        - description: Use delivery for native jobs, or attention alone with since and until to compare up to 100 live jobs in one project
+          explode: false
           in: query
           name: include
           schema:
+            description: Use delivery for native jobs, or attention alone with since and until to compare up to 100 live jobs in one project
+            type: string
+        - description: Inclusive RFC 3339 schedule time, required with include=attention
+          explode: false
+          in: query
+          name: since
+          schema:
+            description: Inclusive RFC 3339 schedule time, required with include=attention
+            type: string
+        - description: Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock
+          explode: false
+          in: query
+          name: until
+          schema:
+            description: Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock
             type: string
       responses:
         "200":

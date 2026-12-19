@@ -4498,6 +4498,8 @@ func (c *Client) ListCronJobs(ctx context.Context, options *ListCronJobsRequestO
 	queryEncoding := map[string]runtime.QueryEncoding{
 		"include":         {Style: "form", Explode: &[]bool{false}[0]},
 		"include_deleted": {Style: "form", Explode: &[]bool{false}[0]},
+		"since":           {Style: "form", Explode: &[]bool{false}[0]},
+		"until":           {Style: "form", Explode: &[]bool{false}[0]},
 	}
 	reqParams := runtime.RequestOptionsParameters{
 		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/cron/jobs",

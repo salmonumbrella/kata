@@ -236,8 +236,16 @@ type ListCronJobsQuery struct {
 	IncludeDeleted *bool `json:"include_deleted,omitempty"`
 
 	// Status List only jobs whose latest run has any of these statuses, or never_ran for jobs without runs; repeat the parameter for several
-	Status  []ListCronJobsQueryStatus `json:"status,omitempty"`
-	Include *string                   `json:"include,omitempty"`
+	Status []ListCronJobsQueryStatus `json:"status,omitempty"`
+
+	// Include Use delivery for native jobs, or attention alone with since and until to compare up to 100 live jobs in one project
+	Include *string `json:"include,omitempty"`
+
+	// Since Inclusive RFC 3339 schedule time, required with include=attention
+	Since *string `json:"since,omitempty"`
+
+	// Until Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock
+	Until *string `json:"until,omitempty"`
 }
 
 func (l ListCronJobsQuery) Validate() error {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json/jsontext"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -129,7 +130,9 @@ type ListCronDefinitionsRequest struct {
 type ListCronJobsRequest struct {
 	ListCronDefinitionsRequest
 	CronJobStatusFilter
-	Include string `query:"include"`
+	Include string `query:"include" doc:"Use delivery for native jobs, or attention alone with since and until to compare up to 100 live jobs in one project"`
+	Since   string `query:"since" doc:"Inclusive RFC 3339 schedule time, required with include=attention"`
+	Until   string `query:"until" doc:"Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock"`
 }
 
 // Resolve preserves repeated status parameters and rejects empty or malformed values.
@@ -138,7 +141,31 @@ func (in *ListCronJobsRequest) Resolve(ctx huma.Context) []error {
 	if err != nil {
 		return []error{err}
 	}
+	if wantsCronAttention(q["include"]) {
+		if len(q["include"]) != 1 || !strings.EqualFold(strings.TrimSpace(in.Include), "attention") ||
+			q.Has("status") || q.Has("include_deleted") || q.Has("all") || q.Has("project_ids") {
+			return []error{NewError(400, "validation", "include=attention requires one project and only since and until, without other projections or filters", "", nil)}
+		}
+		in.Include = "attention"
+		return occurrenceBounds(q)
+	}
+	if q.Has("since") || q.Has("until") {
+		return []error{NewError(400, "validation", "since and until require include=attention on job lists", "", nil)}
+	}
 	return in.resolve(q)
+}
+
+// Check every value before accepting a job list. A repeated or mixed include
+// must never silently turn an evidence request into a definition listing.
+func wantsCronAttention(includes []string) bool {
+	for _, list := range includes {
+		for token := range strings.SplitSeq(list, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "attention") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // CronDefinitionActionBody attributes a lifecycle change and supplies its expected revision.
@@ -285,6 +312,7 @@ type ListCronJobsResponse struct {
 		LastRuns     map[string]CronRun       `json:"last_runs" doc:"Each listed job's latest run by creation time, then UID, keyed by job UID; a job that never ran has no entry"`
 		ProjectPause *CronProjectPause        `json:"project_pause"`
 		Controls     []string                 `json:"controls,omitempty"`
+		Attention    *CronJobAttention        `json:"attention,omitempty" doc:"Only with include=attention. The ordinary job list and maps are empty for this projection."`
 	}
 }
 

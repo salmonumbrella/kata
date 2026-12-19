@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-19
 ---
 
 # HTTP API schema
@@ -472,6 +472,8 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.148.0` | `GET /api/v1/projects/{project_id}/cron/jobs` accepts `include=attention` with `since` and `until`. Check the [project comparison](cron.md#find-missing-reports-in-a-project) for missing reports and incomplete or unsupported job counts. Older daemons can ignore the projection. |
+| `0.147.0` | Adds `GET /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/occurrences` for [scheduled run evidence](cron.md#scheduled-run-evidence) in a bounded window. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |

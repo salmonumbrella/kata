@@ -124,6 +124,7 @@ type cronCLIOptions struct {
 	from                                        string
 	workflowUID, since, until, bucket, timezone string
 	allProjects                                 bool
+	attention                                   bool
 	issueUIDs, executorLabels, teammates        []string
 	runQuery                                    db.CronRunList
 	jobStatuses                                 []string
@@ -403,7 +404,7 @@ func (o *cronCLIOptions) execute(cmd *cobra.Command) error {
 	if (o.action == "next" || o.action == "occurrences") && o.identity == "" {
 		return cronCLIValidation("cron identity must be a 26-character ULID")
 	}
-	if o.action == "occurrences" {
+	if o.action == "occurrences" || o.attention {
 		if _, err := cron.ParseOccurrenceWindow(o.since, o.until); err != nil {
 			return cronCLIValidation(err.Error())
 		}
@@ -486,6 +487,11 @@ func (o *cronCLIOptions) execute(cmd *cobra.Command) error {
 	}
 	if o.action == "occurrences" {
 		if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, api.CronOccurrencesAPIVersion, "cron job occurrences"); err != nil {
+			return err
+		}
+	}
+	if o.attention {
+		if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, api.CronAttentionAPIVersion, "cron job list --attention"); err != nil {
 			return err
 		}
 	}
@@ -606,6 +612,9 @@ func (o *cronCLIOptions) execute(cmd *cobra.Command) error {
 	}
 	if o.action == "occurrences" && currentOutputMode() == outputAgent {
 		return emitOccurrenceRows(cmd.OutOrStdout(), raw)
+	}
+	if o.attention && currentOutputMode() == outputAgent {
+		return emitCronAttention(cmd.OutOrStdout(), raw)
 	}
 	if o.receipt {
 		return emitJSON(cmd.OutOrStdout(), buildCronReceipt(cmd.Context(), client, project.ID, o.action, raw, flags.Quiet))
@@ -965,7 +974,7 @@ func (o cronCLIOptions) call(a daemonAPI, c *kataclient.Client, projectID int64,
 	case o.action == "occurrences":
 		return o.callOccurrences(a.ctx, c, projectID)
 	case o.action == "list" || o.action == "show" || o.action == "inputs" || o.action == "stats":
-		o.delivery = o.resource == "job" && o.action != "inputs"
+		o.delivery = o.resource == "job" && o.action != "inputs" && !o.attention
 		return o.callRead(a, c, projectID)
 	case o.action == "pause" || o.action == "resume":
 		if err := requireDaemonAPIVersion(a.ctx, a.client, a.baseURL, cron.APIVersionControls, "cron pause, discard, and runtime requests"); err != nil {

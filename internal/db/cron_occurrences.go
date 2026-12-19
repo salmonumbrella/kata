@@ -54,7 +54,7 @@ func (a CronSQL) occurrenceInputs(ctx context.Context, project Project, q Occurr
 		}
 		in := cron.OccurrenceInput{
 			OccurrenceWindow: q.OccurrenceWindow, ProjectID: project.ID, JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID,
-			Definition: job.Definition, EffectiveAfter: job.UpdatedAt, Controls: cron.PreviewControls{ProjectPaused: paused},
+			JobName: job.Name, Definition: job.Definition, EffectiveAfter: job.UpdatedAt, Controls: cron.PreviewControls{ProjectPaused: paused},
 		}
 		if cutoff := CronPassoverFromMetadata(project.Metadata, job.UID); cutoff != nil {
 			in.Controls.Passover, in.Controls.PassoverInvalid = &cutoff.Through, cutoff.Invalid
@@ -136,25 +136,32 @@ func (a CronSQL) occurrenceHistory(ctx context.Context, q OccurrenceQuery) (occu
 	return h, rows.Err()
 }
 
-// occurrenceSecondSQL recognizes only valid whole-second keys. NULL keeps
-// fractions, malformed dates and unfamiliar spellings for the exact matcher.
-// In particular neither backend may normalize February 30 into another day.
+// After separating fractional seconds, interpret the wall clock at UTC and
+// subtract the numeric offset. The two databases reject different subsets of
+// valid RFC 3339 offsets. Leave malformed keys NULL for the exact Go matcher.
 func (a CronSQL) occurrenceSecondSQL() string {
+	// Reject dates such as February 30 even if SQLite can normalize them.
+	valid := `strftime('%Y-%m-%dT%H:%M:%S',substr(whole,1,19),'+0 seconds')=substr(whole,1,19)
+		AND (substr(whole,20)='Z' OR (substr(whole,20) GLOB '[+-][0-9][0-9]:[0-5][0-9]' AND substr(whole,21,2)<='23'))`
+	epoch := `unixepoch(substr(whole,1,19))`
 	if a.Postgres {
-		return `CASE WHEN r.occurrence_key ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-][0-9]{2}:[0-5][0-9])$'
-			AND pg_input_is_valid(r.occurrence_key,'timestamptz')
-			THEN EXTRACT(EPOCH FROM r.occurrence_key::timestamptz)::bigint END`
+		valid = `whole ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$'
+			AND pg_input_is_valid(substr(whole,1,19),'timestamp')`
+		epoch = `EXTRACT(EPOCH FROM substr(whole,1,19)::timestamp)::bigint`
 	}
-	return `CASE WHEN strftime('%Y-%m-%dT%H:%M:%S',substr(r.occurrence_key,1,19),'+0 seconds')=substr(r.occurrence_key,1,19)
-		AND (substr(r.occurrence_key,20)='Z' OR substr(r.occurrence_key,20) GLOB '[+-][0-9][0-9]:[0-5][0-9]')
-		THEN unixepoch(r.occurrence_key) END`
+	return `CASE WHEN ` + valid + ` THEN ` + epoch + ` -
+		CASE WHEN substr(whole,20)='Z' THEN 0 ELSE
+			(CASE WHEN substr(whole,20,1)='-' THEN -1 ELSE 1 END) *
+			(CAST(substr(whole,21,2) AS INTEGER)*3600 + CAST(substr(whole,24,2) AS INTEGER)*60)
+		END END`
 }
 
 // Rank candidates separately per job before fetching the evidence. A busy
 // neighbor cannot hide a quiet job. No receipt time limits the scheduled key.
 func (a CronSQL) occurrenceRuns(ctx context.Context, q OccurrenceQuery, inputs []cron.OccurrenceInput) error {
 	byUID := make(map[string]*cron.OccurrenceInput, len(inputs))
-	args := []any{q.ProjectID, q.Since.Unix(), q.Until.Add(-time.Nanosecond).Unix(), occurrenceRunLimit + 1}
+	last := q.Until.Add(-time.Nanosecond)
+	args := []any{q.ProjectID, q.Since.Unix(), q.Since.Nanosecond(), last.Unix(), last.Nanosecond(), occurrenceRunLimit + 1}
 	var places []string
 	for i := range inputs {
 		in := &inputs[i]
@@ -177,20 +184,34 @@ func (a CronSQL) occurrenceRuns(ctx context.Context, q OccurrenceQuery, inputs [
 	if a.Postgres {
 		summary += "::jsonb"
 	}
-	query := `WITH candidates AS (
-		SELECT r.uid,r.job_uid,r.created_at,r.occurrence_key,COALESCE(` + summary + `->>'trigger','') AS trigger
+	// Split off the fractional digits before asking either database to parse
+	// a timestamp. Both can round subsecond keys into the next second.
+	query := `WITH scoped AS (
+		SELECT r.uid,r.job_uid,r.created_at,r.occurrence_key,COALESCE(` + summary + `->>'trigger','') AS trigger,
+			CASE WHEN substr(r.occurrence_key,20,1)='.' THEN
+				CASE WHEN substr(r.occurrence_key,length(r.occurrence_key))='Z' THEN substr(r.occurrence_key,21,length(r.occurrence_key)-21)
+					WHEN length(r.occurrence_key)>=27 THEN substr(r.occurrence_key,21,length(r.occurrence_key)-26)
+					ELSE '' END
+			END AS fraction
 		FROM cron_runs r JOIN cron_jobs j ON j.project_id=r.project_id AND j.uid=r.job_uid AND j.definition_event_uid=r.definition_event_uid
 		WHERE r.project_id=$1 AND r.job_uid IN (` + strings.Join(places, ",") + `)
-		AND COALESCE((` + a.occurrenceSecondSQL() + `) BETWEEN $2 AND $3,TRUE)
+	), normalized AS (
+		SELECT *, CASE WHEN fraction IS NULL THEN occurrence_key
+			WHEN fraction<>'' AND rtrim(fraction,'0123456789')='' AND length(rtrim(fraction,'0'))<=9
+			THEN substr(occurrence_key,1,19)||substr(occurrence_key,21+length(fraction)) END AS whole
+		FROM scoped
 	), ranked AS (
 		SELECT uid,trigger,ROW_NUMBER() OVER (PARTITION BY job_uid ORDER BY created_at DESC,uid DESC) AS n
-		FROM candidates WHERE trigger<>'request' AND (trigger<>'' OR occurrence_key IS NULL OR
+		FROM normalized WHERE trigger<>'request' AND (trigger<>'' OR occurrence_key IS NULL OR
 			NOT ((substr(occurrence_key,1,7)='manual:' AND length(occurrence_key)>7)
 			OR (substr(occurrence_key,1,8)='request:' AND length(occurrence_key)>8)))
+		AND COALESCE((` + a.occurrenceSecondSQL() + `,
+			CASE WHEN whole IS NOT NULL THEN CAST(substr(COALESCE(fraction,'')||'000000000',1,9) AS INTEGER) END)
+			BETWEEN ($2,$3) AND ($4,$5),TRUE)
 	)
 	SELECT r.uid,r.job_uid,r.occurrence_key,r.status,ranked.trigger,COALESCE(` + summary + `->>'reason',''),
 		COALESCE(substr(` + summary + `->>'message',1,73),''),r.created_at,r.started_at,r.updated_at,n
-	FROM ranked JOIN cron_runs r ON r.uid=ranked.uid WHERE n<=$4`
+	FROM ranked JOIN cron_runs r ON r.uid=ranked.uid WHERE n<=$6`
 	rows, err := a.Query.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err

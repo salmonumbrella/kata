@@ -10,5 +10,16 @@ export type ListCronJobsParams = {
    * @maxItems 7
    */
   status?: ListCronJobsStatusItem[]
+  /**
+   * Use delivery for native jobs, or attention alone with since and until to compare up to 100 live jobs in one project
+   */
   include?: string
+  /**
+   * Inclusive RFC 3339 schedule time, required with include=attention
+   */
+  since?: string
+  /**
+   * Exclusive RFC 3339 schedule time, at most 24 hours after since and no later than the server clock
+   */
+  until?: string
 }
