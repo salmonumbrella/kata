@@ -13,8 +13,8 @@ an owning daemon.
 
 Suppose two installations, A on a direct spoke and B behind a relay, both
 report the adapter named by a nightly job. Only A selects that job. B's
-operator sees one live match locally. If A stops, neither installation can
-take the job, yet B's local count stays at one.
+operator sees one live match locally. If A stops and B keeps its selection unchanged,
+neither can take the job, yet B's local count stays at one.
 
 ## Who can answer?
 
@@ -64,15 +64,23 @@ Unsupported paths leave gaps in coverage.
 
 ## When can the UI say none?
 
-Show each confirmed candidate with its execution actor and runtime ID.
-Mark the list incomplete if other installations could qualify. Suggest
-confirmed candidates even then, but warn that **no runtime is eligible**
-only when the project explicitly requires every potential executor to
-participate and the root can account for all of them at the current
-revision. Require a current confirmation or explicit exclusion for each installation. Enrollment and a history of heartbeats cannot establish that rule.
+Show each candidate's execution actor, runtime ID, last confirmation time
+and expiry. Local deactivation or policy changes can invalidate that report
+while offline. Label incomplete lists and distinguish local observations
+from root confirmations. Keep warnings and adapter option suggestions
+advisory and scoped to the project, definition revision and source shown.
+
+Warn that **no runtime is eligible** only if the project explicitly requires
+every potential executor to participate and the root can exclude each one
+at the current revision. Under that rule, a new installation, activation,
+selection or policy change that would make a runtime eligible must receive
+root acknowledgement before it qualifies. If B could select the job
+offline and immediately qualify, its earlier exclusion could be stale.
+The answer would be **unknown** even with a recent report.
 
 Use the local heartbeat baseline of three intervals since the last fresh
-report, with immediate expiry on stop. Assume B has confirmed its exclusion.
+report, with immediate expiry on stop. Assume A and B are the only
+installations and B has confirmed it excludes the current job revision.
 
 | What happens to A? | What the operator can conclude |
 | --- | --- |
