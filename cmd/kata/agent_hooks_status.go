@@ -84,17 +84,13 @@ func readAgentHookStatusForGOOS(agent agenthook.Agent, path, workspace, goos str
 	status.Present = hasAgentHookContract(agent, entries)
 	for _, entry := range entries {
 		if entry.MixedForeign {
+			status.Present = status.Present || mixedAgentHookContractPresentForGOOS(agent, entry, goos)
 			selected := agentHookPlatformField(agent, entry, goos)
 			for _, variant := range entry.ForeignVariants {
 				effective := selected == variant.Field
 				kind := "attention"
 				if variant.Kind == contractHook {
 					kind = "contract"
-					eligible := entry
-					eligible.setKind(contractHook)
-					if effective && strings.EqualFold(entry.Event, agentHookContractEvent(agent)) && effectiveAgentHookDefault(agent, eligible) && kitAgentHookMatcherCoversLifecycle(agent, eligible) {
-						status.Present = true
-					}
 				}
 				parseGOOS := goos
 				powershell := variant.Field == "powershell" || (variant.Field == "commandWindows" && strings.HasPrefix(strings.TrimSpace(variant.ParsedCommand), "& "))

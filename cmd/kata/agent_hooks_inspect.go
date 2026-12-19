@@ -204,6 +204,10 @@ func claimForeignAgentHooks(entries []agentHookEntry) {
 
 // Kit interprets manager metadata; classification still requires an exact Kata command.
 func markForeignAgentHookEntries(agent agenthook.Agent, entries []agentHookEntry) error {
+	return markForeignAgentHookEntriesForGOOS(agent, entries, runtime.GOOS)
+}
+
+func markForeignAgentHookEntriesForGOOS(agent agenthook.Agent, entries []agentHookEntry, goos string) error {
 	for i := range entries {
 		e := &entries[i]
 		manager, err := agenthook.ManagedBy(agent, e.Fields, e.GroupFields)
@@ -238,14 +242,14 @@ func markForeignAgentHookEntries(agent agenthook.Agent, entries []agentHookEntry
 					candidate := maps.Clone(fields)
 					candidate[field] = strings.TrimSpace(command[:pos])
 					candidateCommand := strings.TrimSpace(command[:pos])
-					classify := classifyAgentHookCommentCandidateForGOOS(agent, fields, field, candidateCommand, runtime.GOOS)
+					classify := classifyAgentHookCommentCandidateForGOOS(agent, fields, field, candidateCommand, goos)
 					if classify != "" {
 						fields = candidate
 						break
 					}
 				}
 			}
-			kind = classifyAgentHookHandler(agent, fields)
+			kind = classifyAgentHookHandlerForGOOS(agent, fields, goos)
 			cleaned = fields
 		}
 		if kind == "" && (agent == agenthook.AgentCodex || agent == agenthook.AgentCopilot) {
@@ -264,13 +268,16 @@ func markForeignAgentHookEntries(agent agenthook.Agent, entries []agentHookEntry
 				if !ok || command == "" {
 					continue
 				}
-				variantKind := classifyAgentHookVariantForGOOS(agent, cleaned, field, command, runtime.GOOS)
+				variantKind := classifyAgentHookVariantForGOOS(agent, cleaned, field, command, goos)
 				if variantKind != "" {
 					original, _ := e.Fields[field].(string)
 					e.ForeignVariants = append(e.ForeignVariants, agentHookVariant{Field: field, Command: original, ParsedCommand: command, Kind: variantKind})
 				}
 			}
-			if len(e.ForeignVariants) > 0 {
+			if uniform := uniformAgentHookVariantKind(cleaned, e.ForeignVariants); uniform != "" {
+				kind = uniform
+				e.ForeignVariants = nil
+			} else if len(e.ForeignVariants) > 0 {
 				e.ManagedBy = manager
 				e.MixedForeign = true
 				e.ForeignKind = e.ForeignVariants[0].Kind
@@ -283,6 +290,39 @@ func markForeignAgentHookEntries(agent agenthook.Agent, entries []agentHookEntry
 		}
 	}
 	return nil
+}
+
+// A handler is safe to take over only if every populated command field is a
+// recognized variant of the same kind. Unknown fields must remain protected.
+func uniformAgentHookVariantKind(fields map[string]any, variants []agentHookVariant) agentHookKind {
+	if len(variants) == 0 {
+		return ""
+	}
+	kind := variants[0].Kind
+	for _, field := range agentHookCommandFields {
+		raw, exists := fields[field]
+		if !exists {
+			continue
+		}
+		value, ok := raw.(string)
+		if !ok {
+			return ""
+		}
+		if value == "" {
+			continue
+		}
+		found := false
+		for _, variant := range variants {
+			if variant.Field == field && variant.Kind == kind {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return ""
+		}
+	}
+	return kind
 }
 
 func ownedContractMatches(current, planned []agentHookEntry) bool {
@@ -303,6 +343,32 @@ func agentHookContractEvent(agent agenthook.Agent) string {
 func hasAgentHookContract(agent agenthook.Agent, entries []agentHookEntry) bool {
 	for _, entry := range entries {
 		if effectiveAgentHookDefault(agent, entry) && entry.Event == agentHookContractEvent(agent) && kitAgentHookMatcherCoversLifecycle(agent, entry) {
+			return true
+		}
+	}
+	return false
+}
+
+func mixedAgentHookContractPresentForGOOS(agent agenthook.Agent, entry agentHookEntry, goos string) bool {
+	if !mixedAgentHookContractMayRunForGOOS(agent, entry, goos) {
+		return false
+	}
+	eligible := entry
+	eligible.setKind(contractHook)
+	if !effectiveAgentHookDefault(agent, eligible) || !kitAgentHookMatcherCoversLifecycle(agent, eligible) {
+		return false
+	}
+	return true
+}
+
+// A partial matcher, condition, or short timeout can still run on some events.
+func mixedAgentHookContractMayRunForGOOS(agent agenthook.Agent, entry agentHookEntry, goos string) bool {
+	if !entry.MixedForeign || !strings.EqualFold(entry.Event, agentHookContractEvent(agent)) {
+		return false
+	}
+	selected := agentHookPlatformField(agent, entry, goos)
+	for _, variant := range entry.ForeignVariants {
+		if variant.Field == selected && variant.Kind == contractHook {
 			return true
 		}
 	}

@@ -111,6 +111,102 @@ func TestMixedForeignQuotedHashAndSameKind(t *testing.T) {
 	require.Equal(t, contractHook, entries[0].Kind)
 }
 
+func TestMixedForeignWindowsSameKindTakeover(t *testing.T) {
+	handler := map[string]any{
+		"type": "command", "_managedBy": "fixture-manager:x",
+		"command":        `'/tmp/example path/kata' agent-hook contract codex`,
+		"commandWindows": `"C:\Program Files\kata\kata.exe" agent-hook contract codex`,
+	}
+	entry := makeAgentHookEntry(agenthook.AgentCodex, "SessionStart", 0, 0, map[string]any{}, handler)
+	entry.setKind(classifyAgentHookHandlerForGOOS(agenthook.AgentCodex, handler, "windows"))
+	require.Empty(t, entry.Kind)
+	entries := []agentHookEntry{entry}
+	require.NoError(t, markForeignAgentHookEntriesForGOOS(agenthook.AgentCodex, entries, "windows"))
+	require.False(t, entries[0].MixedForeign)
+	require.Equal(t, contractHook, entries[0].ForeignKind)
+	claimForeignAgentHooks(entries)
+	require.Equal(t, contractHook, entries[0].Kind)
+	path := filepath.Join(t.TempDir(), "hooks.json")
+	writeAgentHookConfig(t, path, map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{handler}}}}})
+	plan, err := planKitAgentHooks(nativeAgentHookOptions{Agent: "codex", ConfigPath: path, Executable: os.Args[0], Contract: true, Replace: true}, false)
+	require.NoError(t, err)
+	require.True(t, nativeAgentHookPlanChanged(plan))
+
+	// An additional unrecognized command field prevents whole-handler claim.
+	handler["bash"] = "other-program"
+	entry = makeAgentHookEntry(agenthook.AgentCodex, "SessionStart", 0, 0, map[string]any{}, handler)
+	entry.setKind(classifyAgentHookHandlerForGOOS(agenthook.AgentCodex, handler, "windows"))
+	entries = []agentHookEntry{entry}
+	require.NoError(t, markForeignAgentHookEntriesForGOOS(agenthook.AgentCodex, entries, "windows"))
+	require.True(t, entries[0].MixedForeign)
+	claimForeignAgentHooks(entries)
+	require.Empty(t, entries[0].Kind)
+}
+
+func TestMixedForeignUserContractKeepsPortableInitHook(t *testing.T) {
+	home := isolateAgentHookHomes(t)
+	path := filepath.Join(home, "codex", "hooks.json")
+	workspace := t.TempDir()
+	workspacePath := filepath.Join(workspace, ".codex", "hooks.json")
+	command, windows := "kata agent-hook contract codex", "other-program"
+	if runtime.GOOS == "windows" {
+		command, windows = "other-program", "kata agent-hook contract codex"
+	}
+	for _, tc := range []struct {
+		name    string
+		group   map[string]any
+		handler map[string]any
+		present bool
+	}{
+		{"default", nil, nil, true},
+		{"matcher", map[string]any{"matcher": "resume"}, nil, true},
+		{"timeout", nil, map[string]any{"timeout": 1}, true},
+		{"condition", nil, map[string]any{"if": "fixture-condition"}, true},
+		{"group condition", map[string]any{"if": "fixture-condition"}, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := map[string]any{"type": "command", "command": command, "commandWindows": windows, "_managedBy": "fixture-manager:x"}
+			for key, value := range tc.handler {
+				handler[key] = value
+			}
+			group := map[string]any{"hooks": []any{handler}}
+			for key, value := range tc.group {
+				group[key] = value
+			}
+			writeAgentHookConfig(t, path, map[string]any{"hooks": map[string]any{"SessionStart": []any{group}}})
+			found, err := codexUserContractPath(workspacePath)
+			require.NoError(t, err)
+			require.Empty(t, found)
+			found, err = codexMixedUserContractPath(workspacePath)
+			require.NoError(t, err)
+			if tc.present {
+				require.Equal(t, path, found)
+			} else {
+				require.Empty(t, found)
+			}
+			opts := nativeAgentHookOptions{Agent: "codex", ConfigPath: workspacePath, Dir: workspace, Executable: "kata", Contract: true, Attention: true}
+			plan, err := planInitCodexHooks(t.Context(), opts)
+			require.NoError(t, err)
+			require.True(t, plan.Contract)
+			require.Contains(t, strings.Join(plan.Warnings, " "), "duplicate injection")
+		})
+	}
+	writeAgentHookConfig(t, path, map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "commandWindows": windows, "_managedBy": "fixture-manager:x"}}}}}})
+	writeAgentHookConfig(t, workspacePath, map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "kata agent-hook contract codex", "commandWindows": "kata agent-hook contract codex"}}}}}})
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+	opts := nativeAgentHookOptions{Agent: "codex", ConfigPath: workspacePath, Dir: workspace, Executable: "kata", Contract: true, Attention: true}
+	plan, err := planInitCodexHooks(t.Context(), opts)
+	require.NoError(t, err)
+	require.True(t, plan.Contract)
+	require.Contains(t, string(plan.Changes[0].Content), "agent-hook contract codex")
+	require.Contains(t, strings.Join(plan.Warnings, " "), "duplicate injection")
+	require.Contains(t, strings.Join(plan.Warnings, " "), path)
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
 func TestMixedForeignInitPreservesWorkspaceConfig(t *testing.T) {
 	isolateAgentHookHomes(t)
 	dir := t.TempDir()
@@ -125,6 +221,28 @@ func TestMixedForeignInitPreservesWorkspaceConfig(t *testing.T) {
 	after, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.Equal(t, before, after)
+}
+
+func TestMixedForeignInitWarningWhenWorkspaceInstallBlocked(t *testing.T) {
+	home := isolateAgentHookHomes(t)
+	userPath := filepath.Join(home, "codex", "hooks.json")
+	workspace := t.TempDir()
+	workspacePath := filepath.Join(workspace, ".codex", "hooks.json")
+	command, windows := "kata agent-hook contract codex", "other-program"
+	if runtime.GOOS == "windows" {
+		command, windows = "other-program", "kata agent-hook contract codex"
+	}
+	writeAgentHookConfig(t, userPath, map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": command, "commandWindows": windows, "_managedBy": "user-manager:x"}}}}}})
+	writeAgentHookConfig(t, workspacePath, map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "kata agent-hook attention-native codex start", "_managedBy": "workspace-manager:x"}}}}}})
+	opts := nativeAgentHookOptions{Agent: "codex", ConfigPath: workspacePath, Dir: workspace, Executable: "kata", Contract: true, Attention: true}
+	plan, err := planInitCodexHooks(t.Context(), opts)
+	require.NoError(t, err)
+	require.NotEmpty(t, plan.Foreign)
+	require.False(t, plan.Contract)
+	warning := strings.Join(plan.Warnings, " ")
+	require.Contains(t, warning, "may run a contract")
+	require.Contains(t, warning, "workspace contract can cause duplicate injection")
+	require.NotContains(t, warning, "kept portable workspace contract")
 }
 
 func TestMixedForeignUninstallPreservesVariantAndRemovesOwned(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"go.kenn.io/kata/internal/config"
@@ -78,7 +79,46 @@ func codexContractHookPresent(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return codexConfigHasContract(parsed, true), nil
+	if codexConfigHasContract(parsed, true) {
+		return true, nil
+	}
+	entries, err := inspectAgentHookEntries(agenthook.AgentCodex, path)
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		if entry.ForeignKind != contractHook || entry.MixedForeign {
+			continue
+		}
+		entry.setKind(contractHook)
+		if hasAgentHookContract(agenthook.AgentCodex, []agentHookEntry{entry}) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// A mixed user handler can duplicate the current host's workspace hook, but
+// cannot replace that portable hook on every platform.
+func codexMixedUserContractPath(workspacePath string) (string, error) {
+	userPath, err := agenthook.ConfigPath(agenthook.AgentCodex)
+	if err != nil {
+		return "", nil
+	}
+	same, err := sameCodexHookConfig(userPath, workspacePath)
+	if err != nil || same {
+		return "", err
+	}
+	entries, err := inspectAgentHookEntries(agenthook.AgentCodex, userPath)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if mixedAgentHookContractMayRunForGOOS(agenthook.AgentCodex, entry, runtime.GOOS) {
+			return userPath, nil
+		}
+	}
+	return "", nil
 }
 
 // readCodexHookConfig is inspection only. Kit owns all config mutations.
