@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-19
 ---
 
 # Agent output format
@@ -221,9 +221,14 @@ contributing FTS column names, and add `semantic` to that list when the vector
 leg matched the row:
 
 ```text
-OK search count=1 query="auth redirect duplicates" mode=hybrid
-- issue=abc4 score=0.0312 status=open matched=title,semantic title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect."
+OK search count=1 query="auth redirect duplicates" mode=hybrid complete=false
+- issue=abc4 score=0.03 status=open matched=semantic,title title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect." relative=1.00
 ```
+
+Hybrid rows end with `relative=`. Kata divides each unrounded score by the
+first score in the response, then rounds the ratio to two decimal places.
+For example, `relative=0.88` means the hit scored about 88% of the top
+score in this response. The ratio is not a probability.
 
 Search rows append owner, priority, revision, and a body excerpt when present.
 Each excerpt is at most 160 characters and centers the first query match when

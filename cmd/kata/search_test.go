@@ -291,6 +291,29 @@ func TestSearchAgentAppendsMode(t *testing.T) {
 	}
 }
 
+func TestSearchAgentHybridRelativeScore(t *testing.T) {
+	body := `{"query":"plane","mode":"hybrid","complete":false,"results":[
+	  {"issue":{"short_id":"abc4","title":"Plane","status":"open","revision":1},"score":0.032,"matched_in":["semantic","title"],"web_url":"https://daemon.example/abc4"},
+	  {"issue":{"short_id":"def5","title":"Flight","status":"open","revision":2},"score":0.028,"matched_in":["body","semantic"]}]}`
+	assert.Equal(t, `OK search count=2 query=plane mode=hybrid complete=false
+- issue=abc4 score=0.03 status=open matched=semantic,title title=Plane revision=1 web_url=https://daemon.example/abc4 relative=1.00
+- issue=def5 score=0.03 status=open matched=body,semantic title=Flight revision=2 relative=0.88
+`, renderSearch(t, outputAgent, body))
+}
+
+func TestSearchAgentOmitsRelativeOutsideHybrid(t *testing.T) {
+	for _, body := range []string{
+		`{"query":"plane","mode":"lexical","degraded":true,"degraded_reason":"embedder unreachable","results":[
+		  {"issue":{"short_id":"abc4","title":"Plane","status":"open"},"score":0.9,"matched_in":["title"]}]}`,
+		`{"query":"plane","mode":"semantic","results":[
+		  {"issue":{"short_id":"def5","title":"Flight","status":"open"},"score":0.9,"matched_in":["semantic"]}]}`,
+	} {
+		out := renderSearch(t, outputAgent, body)
+		assert.Contains(t, out, "score=0.90")
+		assert.NotContains(t, out, "relative=")
+	}
+}
+
 func TestSearchAgentIncludesBoundedTaskContext(t *testing.T) {
 	body := `{"query":"needle","mode":"lexical","results":[
 	  {"issue":{"short_id":"abc4","title":"Investigate the worker","body":"zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen needle nearby context sixteen seventeen eighteen nineteen twenty twenty-one twenty-two twenty-three twenty-four twenty-five twenty-six twenty-seven twenty-eight twenty-nine thirty thirty-one thirty-two thirty-three distant-tail","status":"open","owner":"alice","priority":2,"revision":7},"score":1.2,"matched_in":["body"]}]}`
