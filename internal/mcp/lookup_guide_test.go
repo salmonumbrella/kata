@@ -8,6 +8,7 @@ import (
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
@@ -38,12 +39,39 @@ func TestLookupGuidePrecedesWriteInstructions(t *testing.T) {
 		"call kata_load_issue_discovery, then refresh the tool list",
 		"Omit status to include open and closed issues",
 		"Check complete, next_cursor, truncation, degradation and errors; follow available continuation",
-		"Check comments_truncated and follow available older comment windows",
+		"If lexical pagination is unsupported, retry without mode or cursor; report bounded coverage",
+		"If comments_truncated, use kata_brief with comment_limit; pass next_comment_offset as comment_offset for older windows",
+		"live windows can shift",
 		"kata_search_docs for \"exhaustive issue discovery\" and \"progressive tool catalog\"",
 		"pass the returned MCP reference section IDs to kata_read_doc",
 	} {
-		require.Contains(t, lookup, instruction)
+		assert.Contains(t, lookup, instruction)
 	}
+}
+
+// Older daemons reject lexical pagination but can still return bounded matches.
+func TestLookupOlderDaemonBoundedFallback(t *testing.T) {
+	client := reviewClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/health":
+			writeJSON(w, map[string]any{"ok": true, "api_schema_version": "0.26.0"})
+		case "/api/v1/projects/42/search":
+			writeJSON(w, map[string]any{"query": "export", "mode": "lexical", "results": []any{map[string]any{"issue": issueJSON(42, "spoke-project", "spk1"), "score": 1.0}}})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	scope, err := NewBoundScope(ProjectIdentity{ID: 42, Name: "spoke-project"})
+	require.NoError(t, err)
+	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: scope, Actor: "example-agent", Version: "test", StartupSections: []string{"issue_discovery"}})
+	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_search", Arguments: map[string]any{"project": "spoke-project", "query": "export", "mode": "lexical"}})
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, string(mustJSON(t, result.Content)), "requires daemon API 0.27.0")
+	result, err = session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_search", Arguments: map[string]any{"project": "spoke-project", "query": "export"}})
+	require.NoError(t, err)
+	require.False(t, result.IsError, "%s", mustJSON(t, result))
+	require.Len(t, result.StructuredContent.(map[string]any)["results"], 1)
 }
 
 // Both cold and preloaded clients see the issues guide at the discovery entry point.
@@ -157,10 +185,14 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 		}
 	}
 	when := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	imported, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: selected.ID, Source: "fixture", Actor: "example-agent", Items: []db.ImportItem{
+	items := []db.ImportItem{
 		{ExternalID: "open", Title: "export retry open", Author: "example-agent", Status: "open", CreatedAt: when, UpdatedAt: when},
 		{ExternalID: "closed", Title: "export retry closed", Author: "example-agent", Status: "closed", CreatedAt: when, UpdatedAt: when, ClosedAt: &when},
-	}})
+	}
+	for i := range 22 {
+		items[0].Comments = append(items[0].Comments, db.ImportComment{ExternalID: fmt.Sprintf("comment-%02d", i), Author: "example-agent", Body: fmt.Sprintf("finding %02d", i), CreatedAt: when.Add(time.Duration(i) * time.Second)})
+	}
+	imported, _, err := env.DB.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: selected.ID, Source: "fixture", Actor: "example-agent", Items: items})
 	require.NoError(t, err)
 	before, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
@@ -209,8 +241,15 @@ func TestLookupCanDiscoverVisibleProjectScope(t *testing.T) {
 	require.Contains(t, string(mustJSON(t, result.StructuredContent)), "hub-project")
 	ref := selected.Name + "#" + imported.Items[0].IssueShortID
 	beforeShow := callAdministrationTool(t, session, "kata_show", map[string]any{"ref": ref, "comment_limit": 100})
+	shown := callAdministrationTool(t, session, "kata_show", map[string]any{"ref": ref})
+	require.Equal(t, true, shown["comments_truncated"])
 	brief := callAdministrationTool(t, session, "kata_brief", map[string]any{"ref": ref, "comment_limit": 20})
-	require.Equal(t, beforeShow["issue"], brief["issue"])
+	offset := brief["next_comment_offset"]
+	require.NotNil(t, offset)
+	older := callAdministrationTool(t, session, "kata_brief", map[string]any{"ref": ref, "comment_limit": 20, "comment_offset": offset})
+	require.NotContains(t, older, "next_comment_offset")
+	require.Contains(t, string(mustJSON(t, older["issue"])), "finding 00")
+	require.Contains(t, string(mustJSON(t, brief["issue"])), "finding 21")
 	result, err = session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_search", Arguments: map[string]any{"project": "spoke-project", "query": "export retry", "mode": "lexical"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError, "%s", mustJSON(t, result))

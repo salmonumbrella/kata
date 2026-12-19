@@ -132,17 +132,17 @@ word must match, so an empty search does not prove no match exists. Omit status
 to include open and closed issues:
 ` + call("kata_search", `{"project":"spoke-project","query":"export retry","mode":"lexical"}`) + `
 Replace placeholders with returned values. Check complete, next_cursor,
-truncation, degradation and errors; follow available continuation. Report
-unsupported, incomplete, bounded or changing results rather than claiming
-exhaustive coverage.
+truncation, degradation and errors; follow available continuation. If lexical
+pagination is unsupported, retry without mode or cursor; report bounded coverage
+and errors. Report incomplete or changing results rather than claiming exhaustive coverage.
 
 Use returned project#short_id and web_url. Multi-project reads require a
 qualified ref even for a full UID; resolve ambiguity rather than guessing.
-Read open and closed candidates with kata_show and, where useful, kata_brief.
-Compare reproduction and actual versus expected behavior, body, status, links,
-close reason and discussion; follow a visible successor. Check comments_truncated
-and follow available older comment windows. A withheld successor or absent
-continuation does not prove complete history; report visibility and history gaps.
+Read open and closed candidates with kata_show; compare reproduction, actual
+versus expected behavior, body, status, links, close reason and discussion; follow
+a visible successor. If comments_truncated, use kata_brief with comment_limit; pass
+next_comment_offset as comment_offset for older windows. These live windows can shift;
+if unavailable or truncated, report gaps. A withheld successor is not proof none exists.
 
 For more detail, optionally call kata_load_docs, refresh tools, then use
 kata_search_docs for "exhaustive issue discovery" and "progressive tool catalog";
