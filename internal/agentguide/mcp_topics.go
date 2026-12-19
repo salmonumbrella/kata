@@ -225,8 +225,8 @@ attach a first issue and will not start a series. Do not also run it for the
 same weekly review:
 ` + call("kata_recurrence_update", `{"action":"create","dtstart":"2027-01-04","rrule":"FREQ=WEEKLY","timezone":"UTC","template":{"title":"Weekly review"}}`) + `
 Read the recurrences to find the UID and current revision before patching or
-deleting. Read again after changes or a revision conflict; use the current UID
-and revision with kata_recurrence_update (action=patch) or kata_recurrence_delete.
+deleting; use them with kata_recurrence_update (action=patch) or
+kata_recurrence_delete.
 ` + call("kata_recurrences", `{}`) + `
 `, true
 	case "events":

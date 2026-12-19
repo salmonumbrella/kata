@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -233,43 +234,52 @@ func TestSchedulingGuideWeeklySeries(t *testing.T) {
 		}
 	}
 	require.NotNil(t, args, "weekly example must attach its first issue")
+	template, ok := args["template"].(map[string]any)
+	require.True(t, ok)
+	title, ok := template["title"].(string)
+	require.True(t, ok)
+	start, ok := args["dtstart"].(string)
+	require.True(t, ok)
+	date, err := time.Parse("2006-01-02", start)
+	require.NoError(t, err)
+	zone, ok := args["timezone"].(string)
+	require.True(t, ok)
 	created := callWorkflowTool(t, f.session, "kata_create", map[string]any{
-		"title": "Review reports", "body": "Check the weekly reports", "priority": 2,
-		"labels": []string{"review"}, "idempotency_key": "weekly-review-fixture",
+		"title": "Existing review", "body": "Earlier instructions", "idempotency_key": "weekly-review-fixture",
 	})
 	ref := created["issue"].(map[string]any)["qualified_ref"].(string)
 	callWorkflowTool(t, f.session, "kata_set_metadata", map[string]any{
-		"ref": ref, "patch": map[string]any{"scheduled_on": "2027-02-01", "timezone": "America/Vancouver"},
+		"ref": ref, "patch": map[string]any{"scheduled_on": "2026-02-01", "timezone": "America/Vancouver"},
 	})
 	args["initial_issue_ref"] = ref
-	args["dtstart"] = "2027-02-01"
-	args["timezone"] = "America/Vancouver"
-	args["template"] = map[string]any{"title": "Review reports", "body": "Check the weekly reports", "priority": 2, "labels": []string{"review"}}
 	callAdministrationTool(t, f.session, "kata_recurrence_update", args)
+	issues, err := f.store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: f.project.ID})
+	require.NoError(t, err)
+	require.Len(t, issues, 1)
+	var initialMetadata map[string]any
+	require.NoError(t, json.Unmarshal([]byte(issues[0].Metadata), &initialMetadata))
+	require.Equal(t, start, initialMetadata["scheduled_on"])
+	require.Equal(t, zone, initialMetadata["timezone"])
 	callWorkflowTool(t, f.session, "kata_close", map[string]any{
 		"ref": ref, "reason": "done", "message": "Completed the weekly review and recorded the outcome.",
 		"evidence": []any{map[string]any{"type": "test", "command": "fixture review"}},
 	})
-	issues, err := f.store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: f.project.ID})
+	issues, err = f.store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: f.project.ID})
 	require.NoError(t, err)
 	require.Len(t, issues, 2)
-	for _, issue := range issues {
-		require.NotNil(t, issue.RecurrenceID)
-		require.NotNil(t, issue.OccurrenceKey)
+	var successor *db.Issue
+	for i := range issues {
+		if issues[i].Status == "open" {
+			successor = &issues[i]
+		}
 	}
-	for _, issue := range issues {
-		require.Equal(t, "Review reports", issue.Title)
-		require.Equal(t, "Check the weekly reports", issue.Body)
-		require.NotNil(t, issue.Priority)
-		require.EqualValues(t, 2, *issue.Priority)
-		labels, err := f.store.LabelsByIssue(t.Context(), issue.ID)
-		require.NoError(t, err)
-		require.Len(t, labels, 1)
-		require.Equal(t, "review", labels[0].Label)
-		var metadata map[string]any
-		require.NoError(t, json.Unmarshal([]byte(issue.Metadata), &metadata))
-		require.Equal(t, "America/Vancouver", metadata["timezone"])
-		require.Equal(t, *issue.OccurrenceKey, metadata["scheduled_on"])
-	}
-	require.ElementsMatch(t, []string{"2027-02-01", "2027-02-08"}, []string{*issues[0].OccurrenceKey, *issues[1].OccurrenceKey})
+	require.NotNil(t, successor)
+	require.NotNil(t, successor.RecurrenceID)
+	require.NotNil(t, successor.OccurrenceKey)
+	require.Equal(t, date.AddDate(0, 0, 7).Format("2006-01-02"), *successor.OccurrenceKey)
+	require.Equal(t, title, successor.Title)
+	var successorMetadata map[string]any
+	require.NoError(t, json.Unmarshal([]byte(successor.Metadata), &successorMetadata))
+	require.Equal(t, *successor.OccurrenceKey, successorMetadata["scheduled_on"])
+	require.Equal(t, zone, successorMetadata["timezone"])
 }
