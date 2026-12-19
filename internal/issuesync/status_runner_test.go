@@ -495,3 +495,37 @@ func TestStatusRunnerPrefetchExcludesPendingMappings(t *testing.T) {
 	_, err = NewRunner(RunnerConfig{Store: s, Adapter: statusAdapter(b, run), Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
 }
+
+// A close created during the provider read belongs to the next occurrence.
+// Keep its exact event pending and record the new baseline for the next pass.
+func TestStatusRunnerRolloverPreservesReplacementClose(t *testing.T) {
+	ctx := t.Context()
+	s, b, ms, at := statusFixture(t, 1)
+	id := *ms[0].Mapping.IssueID
+	run := &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
+		return StatusObservation{Status: "open", RawStatus: new("first"), Version: at}, nil
+	}}
+	runner := NewRunner(RunnerConfig{Store: s, Adapter: statusAdapter(b, run), Clock: func() time.Time { return at }})
+	_, err := runner.RunOnce(ctx, b.ID)
+	require.NoError(t, err)
+	_, old, _, err := s.CloseIssue(ctx, id, "done", "worker", "Completed first occurrence", nil)
+	require.NoError(t, err)
+	var latest *db.Event
+	run.write = func(ctx context.Context, m db.IssueStatusMapping, _ string, _ func() error) (StatusObservation, error) {
+		require.Equal(t, old.UID, m.State.PendingEventUID)
+		_, _, _, err = s.ReopenIssue(ctx, id, "worker")
+		require.NoError(t, err)
+		_, latest, _, err = s.CloseIssue(ctx, id, "done", "worker", "Completed next occurrence", nil)
+		require.NoError(t, err)
+		return StatusObservation{Status: "open", RawStatus: new("next"), Version: at.Add(time.Minute), SupersedesPending: true}, nil
+	}
+	_, err = runner.RunOnce(ctx, b.ID)
+	require.NoError(t, err)
+	checkpoint := privateMapping(t, s, ms[0])
+	require.NotNil(t, latest)
+	require.Equal(t, &latest.UID, checkpoint.PendingEventUID)
+	require.Equal(t, new("next"), checkpoint.ObservedStatus)
+	issue, err := s.IssueByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "closed", issue.Status)
+}

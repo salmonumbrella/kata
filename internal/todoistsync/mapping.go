@@ -32,6 +32,18 @@ func BuildImportBatch(c Config, tasks []Task) (db.ImportBatchParams, error) {
 			CreatedAt: t.AddedAt.Truncate(time.Millisecond),
 			UpdatedAt: t.UpdatedAt.Truncate(time.Millisecond),
 		}
+		if t.Recurring && !t.Checked && !dueTime(t.DueDate).IsZero() {
+			obs := observation(t)
+			checkpoint := db.IssueStatusObservation{Raw: obs.RawStatus, Version: obs.Version}
+			if c.StatusSync == "two-way" {
+				item.InitialStatusObservation = &checkpoint
+			} else {
+				if b.ImportStatusObservations == nil {
+					b.ImportStatusObservations = make(map[string]db.IssueStatusObservation)
+				}
+				b.ImportStatusObservations[item.ExternalID] = checkpoint
+			}
+		}
 		if c.UseTitlePrefix() {
 			item.Title = todoistTitlePrefix + title
 		} else {

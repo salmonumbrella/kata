@@ -326,3 +326,70 @@ func TestRunnerMissingTaskDoesNotReuseClosedResultForOpenIssue(t *testing.T) {
 	require.Equal(t, "open", issue.Status)
 	require.Empty(t, f.posts)
 }
+
+// A recurring task keeps its ID and remains open when completed in Todoist.
+// Its next date supersedes only the local close for the previous occurrence.
+func TestRunnerRecurringRollover(t *testing.T) {
+	for _, mode := range []string{"one-way", "two-way"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			store, binding, f := newRunnerFixture(t, mode)
+			f.due = map[string]any{"is_recurring": true, "date": "2026-10-08", "string": "every! 3 days"}
+			run := func() {
+				t.Helper()
+				_, err := f.runner(store).RunOnce(ctx, binding.ID)
+				require.NoError(t, err)
+				require.Empty(t, f.posts)
+			}
+			run()
+			mapping, err := store.ImportMappingBySource(ctx, binding.ProjectID, binding.SourceKey, "issue", "task:"+f.row.ID)
+			require.NoError(t, err)
+			id := *mapping.IssueID
+			_, _, _, err = store.CloseIssueWithEvents(ctx, id, "done", "worker", "Completed this occurrence", nil)
+			require.NoError(t, err)
+			old := taskJSON(f.row)
+			old["due"] = f.due
+			old["completed_at"] = f.now.Format(time.RFC3339Nano)
+			old["content"] = "Earlier occurrence"
+			old["checked"] = true
+			f.due = map[string]any{"is_recurring": true, "date": "2026-10-12", "string": "every! 3 days"}
+			// Todoist may omit updated_at, leaving the fallback unchanged.
+			f.nullFields = []string{"updated_at"}
+			run()
+			issue, err := store.IssueByID(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, "open", issue.Status)
+			require.Equal(t, "[Todoist] Example task", issue.Title)
+			pending, err := store.CountPendingIssueStatuses(ctx, binding.ID)
+			require.NoError(t, err)
+			require.Zero(t, pending)
+			// A late completion page for the previous date must lose to active state.
+			f.history = []any{old}
+			run()
+			replay, err := store.IssueByID(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, issue.Revision, replay.Revision)
+			require.Equal(t, "open", replay.Status)
+			again, err := store.ImportMappingBySource(ctx, binding.ProjectID, binding.SourceKey, "issue", "task:"+f.row.ID)
+			require.NoError(t, err)
+			require.Equal(t, id, *again.IssueID)
+			// A second close belongs to the new occurrence. A replay must
+			// neither clear it nor attempt a remote close.
+			_, _, _, err = store.CloseIssueWithEvents(ctx, id, "done", "worker", "Completed next occurrence", nil)
+			require.NoError(t, err)
+			_, err = f.runner(store).RunOnce(ctx, binding.ID)
+			if mode == "two-way" {
+				require.True(t, issuesync.IsBlockedStatusWarning(err))
+				pending, err = store.CountPendingIssueStatuses(ctx, binding.ID)
+				require.NoError(t, err)
+				require.Equal(t, 1, pending)
+			} else {
+				require.NoError(t, err)
+			}
+			issue, err = store.IssueByID(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, "closed", issue.Status)
+			require.Empty(t, f.posts)
+		})
+	}
+}

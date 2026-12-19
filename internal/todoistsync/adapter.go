@@ -67,7 +67,7 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 		return prepared, err
 	}
 	batch.ProjectID = binding.ProjectID
-	if err := a.versionUnknownUpdates(ctx, binding, &batch, tasks); err != nil {
+	if err := a.versionObservations(ctx, binding, &batch, tasks, startedAt); err != nil {
 		return prepared, err
 	}
 	issuesync.ReportProgress(ctx, "content", len(tasks), len(tasks))
@@ -86,21 +86,13 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 	return prepared, nil
 }
 
-// versionUnknownUpdates keeps a task whose updated_at Todoist reports as null
-// at its imported issue's source version instead of an older fallback. At that
-// version, import still applies a status change or a title-prefix change while
-// the issue has no newer local edit. It applies only once the issue has
-// reached that version.
-func (a *Adapter) versionUnknownUpdates(ctx context.Context, binding db.IssueSyncBinding, batch *db.ImportBatchParams, tasks []Task) error {
-	unknown := map[string]bool{}
-	for _, t := range tasks {
-		if t.UpdatedAtUnknown {
-			unknown["task:"+t.ID] = true
-		}
-	}
-	for i := range batch.Items {
+// versionObservations keeps the workflow clock independent of the content
+// version when Todoist leaves updated_at unchanged or null.
+func (a *Adapter) versionObservations(ctx context.Context, binding db.IssueSyncBinding, batch *db.ImportBatchParams, tasks []Task, startedAt time.Time) error {
+	for i, task := range tasks {
 		item := &batch.Items[i]
-		if !unknown[item.ExternalID] {
+		_, recurring := batch.ImportStatusObservations[item.ExternalID]
+		if !task.UpdatedAtUnknown && !recurring {
 			continue
 		}
 		mapping, err := a.store.ImportMappingBySource(ctx, binding.ProjectID, binding.SourceKey, "issue", item.ExternalID)
@@ -110,7 +102,26 @@ func (a *Adapter) versionUnknownUpdates(ctx context.Context, binding db.IssueSyn
 		if err != nil {
 			return err
 		}
-		if mapping.SourceUpdatedAt == nil || mapping.IssueID == nil || !mapping.SourceUpdatedAt.After(item.UpdatedAt) {
+		if recurring {
+			reader, ok := a.store.(db.IssueStatusReader)
+			if !ok {
+				return fmt.Errorf("Todoist status storage is unavailable")
+			}
+			guard := db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: startedAt, BindingUpdatedAt: &binding.UpdatedAt}
+			current, err := reader.IssueStatusMappingByID(ctx, guard, mapping.ID)
+			if err != nil {
+				return err
+			}
+			prior := current.State.Observed
+			// Repeated or earlier occurrences do not supersede local workflow.
+			if prior != nil && prior.Raw != nil && strings.HasPrefix(*prior.Raw, recurringOpen) && !nextOccurrence(prior, task) {
+				batch.ImportStatusObservations[item.ExternalID] = *prior
+			} else {
+				obs := observationAfter(task, prior)
+				batch.ImportStatusObservations[item.ExternalID] = db.IssueStatusObservation{Raw: obs.RawStatus, Version: obs.Version}
+			}
+		}
+		if !task.UpdatedAtUnknown || mapping.SourceUpdatedAt == nil || mapping.IssueID == nil || !mapping.SourceUpdatedAt.After(item.UpdatedAt) {
 			continue
 		}
 		// Publication dates a mapping ahead of its issue when the title or body

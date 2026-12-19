@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"go.kenn.io/kata/internal/db"
@@ -60,7 +61,7 @@ func (s *clientSession) completedTask(ctx context.Context, c Config, t StatusTar
 	var since time.Time
 	// Only an open observation bounds the completion. A closed task may have
 	// been edited after completion, so its version can follow completed_at.
-	if t.Prior != nil && t.Prior.Raw != nil && *t.Prior.Raw == "open" {
+	if t.Prior != nil && t.Prior.Raw != nil && (*t.Prior.Raw == "open" || strings.HasPrefix(*t.Prior.Raw, recurringOpen)) {
 		since = t.Prior.Version.Add(-historyOverlap)
 	}
 	history, err := s.completed(ctx, c, since, time.Now())
@@ -86,6 +87,28 @@ func (s *clientSession) currentTask(ctx context.Context, c Config, t StatusTarge
 	return s.completedTask(ctx, c, t)
 }
 
+const recurringOpen = "open:recurring:"
+
+// Todoist supplies a calendar date, floating date-time or zoned instant.
+// Use its actual next date even for schedules relative to completion.
+func dueTime(date string) time.Time {
+	for _, layout := range []string{time.DateOnly, "2006-01-02T15:04:05", time.RFC3339Nano} {
+		if at, err := time.Parse(layout, date); err == nil {
+			return at.UTC()
+		}
+	}
+	return time.Time{}
+}
+
+func nextOccurrence(prior *db.IssueStatusObservation, row Task) bool {
+	if prior == nil || prior.Raw == nil || !row.Recurring || row.Checked {
+		return false
+	}
+	date, ok := strings.CutPrefix(*prior.Raw, recurringOpen)
+	before := dueTime(date)
+	return ok && !before.IsZero() && dueTime(row.DueDate).After(before)
+}
+
 func observation(row Task) issuesync.StatusObservation {
 	raw := "open"
 	o := issuesync.StatusObservation{Status: "open", Version: row.UpdatedAt.Truncate(time.Millisecond)}
@@ -96,6 +119,9 @@ func observation(row Task) issuesync.StatusObservation {
 		if row.CompletedAt != nil {
 			o.ClosedAt = new(row.CompletedAt.Truncate(time.Millisecond))
 		}
+	}
+	if row.Recurring && !row.Checked && !dueTime(row.DueDate).IsZero() {
+		raw = recurringOpen + row.DueDate
 	}
 	o.RawStatus = &raw
 	return o
@@ -152,6 +178,10 @@ func (s *clientSession) WriteStatus(ctx context.Context, c Config, t StatusTarge
 		return observed, nil
 	}
 	if row.Recurring {
+		if desired == "closed" && nextOccurrence(t.Prior, row) {
+			observed.SupersedesPending = true
+			return observed, nil
+		}
 		return zero, blocked("Todoist recurring tasks move to their next date when closed; change them in Todoist")
 	}
 	if desired == "closed" {

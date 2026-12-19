@@ -24,6 +24,8 @@ type apiFixture struct {
 	mu              sync.Mutex
 	now             time.Time
 	row             Task
+	due             map[string]any
+	history         []any
 	account         string
 	fail            int
 	reads           int
@@ -94,6 +96,10 @@ func (f *apiFixture) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply := func(v any) { raw, err := json.Marshal(v); require.NoError(f.t, err); _, _ = w.Write(raw) }
+	task := taskJSON(f.row, f.nullFields...)
+	if f.due != nil {
+		task["due"] = f.due
+	}
 	inProject := f.row.ProjectID == testConfig().ProjectID
 	switch r.URL.Path {
 	case "/api/v1/user":
@@ -105,7 +111,7 @@ func (f *apiFixture) serve(w http.ResponseWriter, r *http.Request) {
 		rows := []any{}
 		parent := r.URL.Query().Get("parent_id")
 		if !f.row.Checked && inProject && parent == "" {
-			rows = append(rows, taskJSON(f.row, f.nullFields...))
+			rows = append(rows, task)
 		}
 		if f.child && (parent == "" || parent == f.row.ID) {
 			child := testTask()
@@ -117,7 +123,7 @@ func (f *apiFixture) serve(w http.ResponseWriter, r *http.Request) {
 		f.queries = append(f.queries, r.URL.Query())
 		since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
 		until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
-		items := []any{}
+		items := append([]any{}, f.history...)
 		if f.row.Checked && inProject && !f.row.CompletedAt.Before(since) && f.row.CompletedAt.Before(until) {
 			items = append(items, taskJSON(f.row, f.nullFields...))
 		}
@@ -132,7 +138,7 @@ func (f *apiFixture) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		reply(taskJSON(f.row, f.nullFields...))
+		reply(task)
 	case "/api/v1/sections/section123":
 		reply(map[string]any{"id": "section123", "project_id": testConfig().ProjectID, "is_archived": f.sectionArchived, "is_deleted": false})
 	case "/api/v1/tasks/" + testTask().ID + "/close", "/api/v1/tasks/" + testTask().ID + "/reopen":

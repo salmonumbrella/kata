@@ -11,6 +11,9 @@ type StatusObservation struct {
 	ClosedAt     *time.Time
 	Version      time.Time
 	Locator      string
+	// SupersedesPending marks a fresh read of the next open occurrence
+	// when servicing a close for the previous occurrence.
+	SupersedesPending bool
 }
 
 // StatusError classifies delivery failures without displaying remote response

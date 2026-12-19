@@ -22,6 +22,7 @@ func taskFrom(v todoistapi.ItemSyncView, floor time.Time) Task {
 		Labels: v.Labels, Priority: v.Priority, Checked: v.Checked, Deleted: v.IsDeleted,
 	}
 	t.Recurring, _ = v.Due["is_recurring"].(bool)
+	t.DueDate, _ = v.Due["date"].(string)
 	if _, err := time.Parse(time.RFC3339Nano, v.UpdatedAt); err != nil {
 		t.UpdatedAtUnknown = true
 	}
