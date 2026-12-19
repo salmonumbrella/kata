@@ -51,6 +51,16 @@ func TestWhoamiJSONReportsDaemonActorInIdentityMode(t *testing.T) {
 	assert.Equal(t, "db_token", got["auth"])
 	assert.Equal(t, "agent-a", got["client_actor"])
 	assert.Equal(t, "flag", got["client_source"])
+	project, err := env.DB.CreateProject(t.Context(), "other-project")
+	require.NoError(t, err)
+	created, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: project.ID, Title: "Identity fixture", Author: "seed"})
+	require.NoError(t, err)
+	ref := created.ShortID
+	runCLI(t, env, dir, "claim", "other-project#"+ref, "--as", "agent-a", "--if-unowned", "--ttl", "2h")
+	issue, err := env.DB.IssueByShortID(t.Context(), project.ID, ref, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	require.NotNil(t, issue.Owner)
+	assert.Equal(t, "operator", *issue.Owner)
 }
 
 func TestWhoamiOmitsClientActorWhenItMatchesDaemon(t *testing.T) {

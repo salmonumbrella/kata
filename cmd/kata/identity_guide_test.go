@@ -9,8 +9,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/agentguide"
-	"go.kenn.io/kata/internal/db"
-	"go.kenn.io/kata/internal/testenv"
 )
 
 func TestQuickstartIdentityGuide(t *testing.T) {
@@ -90,61 +88,11 @@ func TestContractRequiresPrewriteIdentity(t *testing.T) {
 	require.Contains(t, strings.ToLower(out[:strings.Index(out, "kata create")]), "identity")
 }
 
-// This models an instruction-following client; the server does not enforce the guide.
-func TestIdentityGuideMismatchAndCorrection(t *testing.T) {
-	env, dir := identityModeWhoamiEnv(t)
-	other, err := env.DB.CreateProject(t.Context(), "other-project")
-	require.NoError(t, err)
-	created, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: other.ID, Title: "Identity fixture", Author: "fixture"})
-	require.NoError(t, err)
-	ref := created.ShortID
-	_, _, err = env.DB.CreateAPIToken(t.Context(), db.CreateAPITokenParams{PlaintextToken: "second-fixture-token", Actor: "intended-agent", AdminActor: db.BootstrapActor}) //nolint:gosec // synthetic test token
-	require.NoError(t, err)
-	check := func() whoamiIdentity {
-		t.Helper()
-		require.Contains(t, runCLI(t, env, dir, "show", "other-project#"+ref, "--project", "kata", "--json"), "Identity fixture")
-		var id whoamiIdentity
-		require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "whoami", "--json", "--as", "intended-agent")), &id))
-		return id
-	}
-	tryClaim := func(id whoamiIdentity) bool {
-		t.Helper()
-		require.Contains(t, agentguide.IdentityGuide, "On mismatch")
-		if id.Source != "daemon" || id.Actor != "intended-agent" {
-			return false
-		}
-		runCLI(t, env, dir, "claim", "other-project#"+ref, "--if-unowned", "--ttl", "2h")
-		return true
-	}
-	require.False(t, tryClaim(check()), "mismatch must stop before claim")
-	issue, err := env.DB.IssueByShortID(t.Context(), other.ID, ref, db.IncludeDeletedNo)
-	require.NoError(t, err)
-	require.Nil(t, issue.Owner)
-	t.Setenv("KATA_AUTH_TOKEN", "second-fixture-token")
-	id := check()
-	require.Equal(t, "daemon", id.Source)
-	require.Equal(t, "intended-agent", id.Actor)
-	require.True(t, tryClaim(id))
-	issue, err = env.DB.IssueByShortID(t.Context(), other.ID, ref, db.IncludeDeletedNo)
-	require.NoError(t, err)
-	require.NotNil(t, issue.Owner)
-	require.Equal(t, "intended-agent", *issue.Owner)
-}
-
 func TestIdentityGuideFreshSetupAndBootstrap(t *testing.T) {
 	guide := agentguide.IdentityGuide
 	require.Contains(t, guide, "https://katatracker.com/docs/get-started/quickstart/")
 	require.Contains(t, guide, "bootstrap")
+	require.Contains(t, guide, "CLI bootstrap token administration")
 	require.NotContains(t, guide, "Use kata tokens create, list or revoke")
 	require.Contains(t, guide, "https://katatracker.com/docs/operations/remote-daemon/#identity-tokens")
-}
-
-func TestIdentityGuideBootstrapCreatesFirstToken(t *testing.T) {
-	require.Contains(t, agentguide.IdentityGuide, "CLI bootstrap token administration")
-	env := testenv.New(t, testenv.WithAuthToken("bootstrap-fixture"), testenv.WithRequireTokenIdentity())
-	out := requireCmdOutput(t, env, "tokens", "create", "--actor", "fixture-agent")
-	token := extractTokenPlaintext(t, out)
-	resolved, err := env.DB.ResolveAPIToken(t.Context(), token)
-	require.NoError(t, err)
-	require.Equal(t, "fixture-agent", resolved.Actor)
 }

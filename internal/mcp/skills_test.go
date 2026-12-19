@@ -191,7 +191,9 @@ func TestCronSkillServesTheEmbeddedGuide(t *testing.T) {
 		}
 	}
 	require.Greater(t, pageSections, 1)
-	require.Contains(t, md, "# Author cron jobs with an agent\n", "frontmatter must not reach agents")
+	heading := strings.Index(md, "# Author cron jobs with an agent\n")
+	require.GreaterOrEqual(t, heading, 0)
+	require.NotContains(t, md[:heading], "---", "frontmatter must not reach agents")
 
 	catalog, err := newToolSearchCatalog(discoveryOptions(t))
 	require.NoError(t, err)
