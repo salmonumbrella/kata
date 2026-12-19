@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Local daemon profiles
 description: Keep personal and work spokes separate and recover a stopped spoke without changing its database identity.
-last_edited: 2026-12-07
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Local daemon profiles

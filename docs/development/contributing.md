@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Contributing
+description: Set up a checkout, test changes and prepare a contribution to Kata.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+---
+
 # Contributing
 
 kata is a Go project with a local daemon, CLI, TUI, SQLite store, JSONL
@@ -387,24 +394,28 @@ published.
 
 ### Page frontmatter
 
-Every Markdown page under `docs/guide/`, `docs/operations/`, and
-`docs/reference/`, including subdirectories, must start with YAML frontmatter.
-`README.md` files are exempt. Use this format:
+Use the [Kenn OKF profile](https://github.com/kenn-io/kit/blob/main/docs/adopting-docs.md)
+for tracked Markdown pages. Choose `Guide` for instructions, `Reference` for
+facts and formats, or `Explanation` for design and background.
 
 ```yaml
 ---
+type: Reference
 title: Configuration reference
-description: "Configure Kata's daemon and clients."
-last_edited: 2026-09-15
+description: Configure Kata's daemon and clients.
+generated: { by: human:example, at: "2026-12-19T08:00:00Z" }
 ---
 ```
 
-- Set `title` to the page heading and `description` to a short sentence about
-  what the reader can learn or do. Both must be non-empty strings.
-- Set `last_edited` to the creation date in `YYYY-MM-DD` format. Update it when
-  the page content changes; do not bump dates on unchanged pages.
-- Run `make docs-check` before submitting. It checks these required fields
-  with `docs/scripts/check_frontmatter.py`.
+Use a descriptive title and a sentence about what the reader can learn or
+do. On a meaningful edit, record the actual editor (`human:<id>`,
+`<tool>/<model>` or `process:<id>`) and the UTC edit time. Leave timestamps
+alone for formatting changes.
+
+Keep READMEs, changelogs, agent instructions and skill bundles as they are.
+Indexes only need parseable YAML if they have frontmatter. Leave `log.md`
+without frontmatter. Run `make docs-check` in a Git checkout with Go installed
+to check tracked pages with `kennlint frontmatter` and build the site.
 
 ## Commit discipline
 

@@ -1,7 +1,8 @@
 ---
+type: Guide
 title: Linear sync
-description: "Mirror one Linear team or project into Kata and optionally synchronize completion and reopen."
-last_edited: 2026-12-10
+description: Mirror one Linear team or project into Kata and optionally synchronize completion and reopen.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
 ---
 
 # Linear sync

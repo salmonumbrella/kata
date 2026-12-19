@@ -1,3 +1,10 @@
+---
+type: Explanation
+title: Sharing models
+description: Choose how to share a Kata workspace and its issues with other people or agents.
+generated: { by: codex/gpt-6, at: "2026-12-19T08:21:42Z" }
+---
+
 # Sharing models
 
 Kata offers three ways to share project state. Pick the smallest setup that fits
