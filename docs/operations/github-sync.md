@@ -18,9 +18,8 @@ Use GitHub sync when GitHub Issues is your public or upstream tracker and you
 want Kata issues for agent planning, local triage, offline review, or a
 federation hub that distributes GitHub-origin work to spokes.
 
-
-Kata follows the records created by GitHub Actions: each distinct upstream ID
-imports as a separate issue, even when titles match. Sync retries reuse the
+GitHub issues created by Actions and included by the binding's filters and cutoff
+import as separate Kata issues even when titles match. Sync retries reuse the
 existing issue. Kata does not infer recurrence from titles or install another
 cron job for the external automation.
 

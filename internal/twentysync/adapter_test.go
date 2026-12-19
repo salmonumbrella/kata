@@ -280,6 +280,7 @@ func TestGeneratedRecordsRemainIndependent(t *testing.T) {
 	result, err = runner.RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
 	require.Zero(t, result.Import.Created)
+	require.Equal(t, 2, result.Import.Unchanged)
 	source.items[0].Status = new("DONE")
 	source.items[0].UpdatedAt = at
 	at = at.Add(time.Minute)

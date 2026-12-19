@@ -2195,6 +2195,9 @@ func TestRunnerCommentWindowsAndFallbacks(t *testing.T) {
 func TestGeneratedRecordsRemainIndependent(t *testing.T) {
 	h := newRunnerHarness(t)
 	h.fetcher.issues = []Issue{testIssue(101, 1, "Weekly task", h.now.Add(-8*24*time.Hour)), testIssue(102, 2, "Weekly task", h.now.Add(-time.Hour))}
+	h.fetcher.issues[0].NodeID = "MDU6SXNzdWUxMDE="
+	h.fetcher.issues[1].NodeID = "MDU6SXNzdWUxMDI="
+	h.fetcher.issues[1].HTMLURL = "https://github.com/example-owner/example-repo/issues/2"
 	result, err := h.runner.RunOnce(h.ctx, h.binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Import.Created)
@@ -2211,6 +2214,7 @@ func TestGeneratedRecordsRemainIndependent(t *testing.T) {
 	result, err = h.runner.RunOnce(h.ctx, h.binding.ID)
 	require.NoError(t, err)
 	require.Zero(t, result.Import.Created)
+	require.Equal(t, 2, result.Import.Unchanged)
 	h.fetcher.issues[0].State = "closed"
 	h.fetcher.issues[0].UpdatedAt = new(h.now)
 	h.fetcher.issues[0].ClosedAt = new(h.now)
