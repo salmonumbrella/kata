@@ -99,10 +99,8 @@ func (a *Adapter) Prepare(ctx context.Context, b db.IssueSyncBinding, started ti
 	if err != nil {
 		return p, err
 	}
-	if c.StatusSync == "one-way" {
-		if err := a.preserveRepeatEdits(ctx, b, started, batch.ImportStatusObservations); err != nil {
-			return p, err
-		}
+	if err := a.preserveRepeatEdits(ctx, b, started, session, &batch); err != nil {
+		return p, err
 	}
 	staged := stagedCheckpoint(cp, next, recovered)
 	if len(published) > 0 {
@@ -249,15 +247,17 @@ func stagedCheckpoint(cp, next Checkpoint, recovered map[string]bool) Checkpoint
 	return staged
 }
 
-// preserveRepeatEdits keeps the last accepted occurrence when TickTick
-// moves a date backward. Content still imports at its own version.
-func (a *Adapter) preserveRepeatEdits(ctx context.Context, b db.IssueSyncBinding, started time.Time, observations map[string]db.IssueStatusObservation) error {
+// preserveRepeatEdits records a reschedule as the new baseline without
+// reopening the issue. A later rollover is compared with that revised date.
+func (a *Adapter) preserveRepeatEdits(ctx context.Context, b db.IssueSyncBinding, started time.Time, session Session, batch *db.ImportBatchParams) error {
 	guard := db.IssueSyncImportGuard{BindingID: b.ID, Provider: b.Provider, StartedAt: started, BindingUpdatedAt: &b.UpdatedAt}
-	for externalID, obs := range observations {
-		if obs.Raw == nil || !strings.HasPrefix(*obs.Raw, "repeat|") {
+	for i := range batch.Items {
+		item := &batch.Items[i]
+		obs := item.InitialStatusObservation
+		if obs == nil || obs.Raw == nil {
 			continue
 		}
-		mapping, err := a.store.ImportMappingBySource(ctx, b.ProjectID, b.SourceKey, "issue", externalID)
+		mapping, err := a.store.ImportMappingBySource(ctx, b.ProjectID, b.SourceKey, "issue", item.ExternalID)
 		if errors.Is(err, db.ErrNotFound) {
 			continue
 		}
@@ -273,9 +273,42 @@ func (a *Adapter) preserveRepeatEdits(ctx context.Context, b db.IssueSyncBinding
 			return err
 		}
 		prior := current.State.Observed
-		if prior != nil && prior.Raw != nil && strings.HasPrefix(*prior.Raw, "repeat|") && !occurrenceAdvanced(*prior.Raw, obs.Raw) {
-			observations[externalID] = *prior
+		if err := validateOccurrence(prior); err != nil {
+			return err
 		}
+		if item.LegacyStatusRaw == nil || prior == nil || prior.Raw == nil || !strings.HasPrefix(*prior.Raw, "repeat|") {
+			continue
+		}
+		if *prior.Raw == *obs.Raw || occurrenceAdvanced(*prior.Raw, obs.Raw) {
+			continue
+		}
+		if _, oneWay := batch.ImportStatusObservations[item.ExternalID]; !oneWay {
+			if current.State.PendingEventUID == "" {
+				// The independent status pass already owns this observation.
+				continue
+			}
+			// A stale collection cannot move a pending close to another
+			// occurrence. Confirm the reschedule on the individual task.
+			status, ok := session.(StatusSession)
+			if !ok {
+				return blocked("TickTick source does not support status synchronization")
+			}
+			fresh, err := status.ReadStatus(ctx, strings.TrimPrefix(item.ExternalID, "task:"))
+			if err != nil {
+				return err
+			}
+			if fresh.RawStatus == nil || *fresh.RawStatus != *obs.Raw {
+				continue
+			}
+		}
+		item.LegacyStatusRaw = prior.Raw
+	}
+	return nil
+}
+
+func validateOccurrence(prior *db.IssueStatusObservation) error {
+	if prior != nil && prior.Raw != nil && strings.HasPrefix(*prior.Raw, "repeat|") && !strings.HasPrefix(*prior.Raw, "repeat|1|") {
+		return blocked("unsupported TickTick occurrence version")
 	}
 	return nil
 }
@@ -522,6 +555,9 @@ func (a *Adapter) OpenStatus(ctx context.Context, b db.IssueSyncBinding, _ time.
 type statusRun struct{ session StatusSession }
 
 func (r *statusRun) ReadStatus(ctx context.Context, m db.IssueStatusMapping) (issuesync.StatusObservation, error) {
+	if err := validateOccurrence(m.State.Observed); err != nil {
+		return issuesync.StatusObservation{}, err
+	}
 	id, err := mappingTaskID(m.Mapping.ExternalID)
 	if err != nil {
 		return issuesync.StatusObservation{}, statusReadError(err)
@@ -529,6 +565,9 @@ func (r *statusRun) ReadStatus(ctx context.Context, m db.IssueStatusMapping) (is
 	return r.session.ReadStatus(ctx, id)
 }
 func (r *statusRun) WriteStatus(ctx context.Context, m db.IssueStatusMapping, desired string, admit func() error) (issuesync.StatusObservation, error) {
+	if err := validateOccurrence(m.State.Observed); err != nil {
+		return issuesync.StatusObservation{}, err
+	}
 	id, err := mappingTaskID(m.Mapping.ExternalID)
 	if err != nil {
 		return issuesync.StatusObservation{}, statusReadError(err)

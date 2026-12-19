@@ -169,9 +169,11 @@ func buildImportBatchWithLimit(c Config, data ProjectData, old Checkpoint, at ti
 		link := "https://ticktick.com/webapp/#p/" + c.ProjectID + "/tasks/" + task.ID
 		body := strings.Join(parts, "\n\n") + "\n\n---\nImported from TickTick: " + link
 		item := db.ImportItem{ExternalID: "task:" + task.ID, Title: title, Body: body, Author: "ticktick-unknown", Status: "open", CreatedAt: v.FirstSeen, UpdatedAt: v.Version}
-		if strings.HasPrefix(rawStatus, "repeat|") {
+		if task.RepeatFlag != "" {
 			item.InitialStatusObservation = &db.IssueStatusObservation{Raw: &rawStatus, Version: taskAt}
-			item.LegacyStatusRaw = new(taskStatusWithoutOccurrence(task))
+			if strings.HasPrefix(rawStatus, "repeat|") {
+				item.LegacyStatusRaw = new(taskStatusWithoutOccurrence(task))
+			}
 		}
 		if prioritized {
 			item.Priority = &priority
@@ -262,18 +264,17 @@ func occurrenceAdvanced(previous string, current *string) bool {
 	if len(old) != 5 || len(next) != 5 || old[0] != "repeat" || next[0] != "repeat" || old[1] != "1" || next[1] != "1" {
 		return false
 	}
-	// Compare due dates first, then start dates for start-only repeats.
-	for _, i := range []int{3, 2} {
-		before, err := time.Parse(time.RFC3339Nano, old[i])
-		if err != nil {
-			continue
-		}
-		after, err := time.Parse(time.RFC3339Nano, next[i])
-		if err == nil && !before.Equal(after) {
-			return after.After(before)
-		}
+	// Compare start dates only if neither occurrence has a due date.
+	before, after := old[3], next[3]
+	if before == "" && after == "" {
+		before, after = old[2], next[2]
 	}
-	return false
+	from, err := time.Parse(time.RFC3339Nano, before)
+	if err != nil {
+		return false
+	}
+	to, err := time.Parse(time.RFC3339Nano, after)
+	return err == nil && to.After(from)
 }
 
 // taskContentHash covers imported content only. Status, completion time, and

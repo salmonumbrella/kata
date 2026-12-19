@@ -26,7 +26,7 @@ func TestTickTickRepeatRollover(t *testing.T) {
 				b, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: raw, IntervalSeconds: 300})
 				require.NoError(t, err)
 				const project = `{"id":"project-1","kind":"TASK","permission":"write"}`
-				date := "2026-03-07T09:00:00.000-0800"
+				date := "2026-03-09T09:00:00.000-0700"
 				status := 0
 				extra := ""
 				var readDate string
@@ -61,12 +61,13 @@ func TestTickTickRepeatRollover(t *testing.T) {
 					_, _, _, err := store.CloseIssueWithEvents(ctx, issue.ID, "done", "worker", "Completed task", nil)
 					require.NoError(t, err)
 				}
-				closeIssue()
-				if tc.field == "startDate" {
-					// Before occurrence tracking, a recurring open task had
-					// the same raw value as an ordinary open task.
-					_, err = store.ExecContext(ctx, `UPDATE import_mappings SET observed_status='0' WHERE issue_id=?`, issue.ID)
-					require.NoError(t, err)
+				pending := func() *string {
+					var uid *string
+					require.NoError(t, store.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE issue_id=?`, issue.ID).Scan(&uid))
+					return uid
+				}
+				syncClosed := func() {
+					t.Helper()
 					if mode == "two-way" {
 						_, err = runner.RunOnce(ctx, b.ID)
 						require.True(t, issuesync.IsBlockedStatusWarning(err))
@@ -76,22 +77,45 @@ func TestTickTickRepeatRollover(t *testing.T) {
 					}
 					require.Equal(t, "closed", mappedIssue(t, store, b, "task-1").Status)
 				}
-				if mode == "one-way" {
-					date = "2026-03-06T09:00:00.000-0800"
-					sync()
-					require.Equal(t, "closed", mappedIssue(t, store, b, "task-1").Status)
+				closeIssue()
+				// A newer writer's version must survive an older reader,
+				// even if TickTick now reports the final completion.
+				pendingBefore := pending()
+				if mode == "two-way" {
+					require.NotNil(t, pendingBefore)
 				}
+				if tc.field == "startDate" {
+					status = 2
+				}
+				_, err = store.ExecContext(ctx, `UPDATE import_mappings SET observed_status=replace(observed_status,'repeat|1|','repeat|2|') WHERE issue_id=?`, issue.ID)
+				require.NoError(t, err)
+				_, err = runner.RunOnce(ctx, b.ID)
+				require.ErrorContains(t, err, "unsupported TickTick occurrence")
+				require.Equal(t, pendingBefore, pending())
+				var saved string
+				require.NoError(t, store.QueryRowContext(ctx, `SELECT observed_status FROM import_mappings WHERE issue_id=?`, issue.ID).Scan(&saved))
+				require.True(t, strings.HasPrefix(saved, "repeat|2|"))
+				status = 0
+				_, err = store.ExecContext(ctx, `UPDATE import_mappings SET observed_status=replace(observed_status,'repeat|2|','repeat|1|') WHERE issue_id=?`, issue.ID)
+				require.NoError(t, err)
+				*now = now.Add(time.Minute)
+				if tc.field == "startDate" {
+					// Before occurrence tracking, a recurring open task had
+					// the same raw value as an ordinary open task.
+					_, err = store.ExecContext(ctx, `UPDATE import_mappings SET observed_status='0' WHERE issue_id=?`, issue.ID)
+					require.NoError(t, err)
+					syncClosed()
+				}
+				// Moving a date earlier updates the baseline without reopening.
+				// The next occurrence is still earlier than the original date.
+				date = "2026-03-07T09:00:00.000-0800"
+				syncClosed()
 				date = "2026-03-08T09:00:00.000-0700"
 				sync()
 				next := mappedIssue(t, store, b, "task-1")
 				require.Equal(t, issue.ID, next.ID)
 				require.Equal(t, "open", next.Status)
 				require.Contains(t, next.Body, date)
-				pending := func() *string {
-					var uid *string
-					require.NoError(t, store.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE issue_id=?`, issue.ID).Scan(&uid))
-					return uid
-				}
 				require.Nil(t, pending())
 				sync()
 				require.Equal(t, next.Revision, mappedIssue(t, store, b, "task-1").Revision)
@@ -141,4 +165,13 @@ func TestTickTickOccurrenceIdentity(t *testing.T) {
 	require.False(t, occurrenceAdvanced(prior+"|unknown", new(taskStatusRaw(task))))
 	task.RepeatFlag = ""
 	require.Equal(t, "0", taskStatusRaw(task))
+}
+
+func TestTickTickStartEditKeepsDatedOccurrence(t *testing.T) {
+	task := Task{Status: new(0), RepeatFlag: "RRULE:FREQ=DAILY", StartDate: "2026-03-08T08:00:00Z", DueDate: "2026-03-08T12:00:00Z"}
+	prior := taskStatusRaw(task)
+	task.StartDate = "2026-03-08T09:00:00Z"
+	require.False(t, occurrenceAdvanced(prior, new(taskStatusRaw(task))))
+	task.DueDate = ""
+	require.False(t, occurrenceAdvanced(prior, new(taskStatusRaw(task))))
 }

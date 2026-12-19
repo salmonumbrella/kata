@@ -135,9 +135,10 @@ version. In one-way mode, Kata records the current TickTick status on every run.
 Seeing the same status again changes nothing, so a local close or reopen stays
 in place until TickTick's status or recurring occurrence changes.
 
-For repeating tasks, Kata tracks the start and due dates TickTick supplies.
-When the dates advance between polls, Kata reopens the same issue even if
+For repeating tasks, Kata compares due dates or, when both snapshots lack
+a due date, start dates. A later date reopens the same issue even if
 both polls saw an open task. A new TickTick task ID creates a separate issue.
+Moving a date earlier updates the baseline and keeps local status intact.
 TickTick decides when to schedule the next occurrence.
 
 Two open snapshots cannot distinguish a postponed task from a completed
