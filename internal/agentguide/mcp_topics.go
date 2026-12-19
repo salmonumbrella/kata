@@ -205,7 +205,14 @@ cron.progress.* key, choose a separate issue: closing a native recurring cron
 parent pauses its job. Inspect existing scheduled_on and timezone; attaching
 replaces them with the recurrence's first occurrence and timezone, affecting
 readiness. Choose the requested start date and IANA timezone (or clarify if
-unknown), rather than copying the example values.
+unknown), rather than copying the example values. Inspect someday too: if a
+concrete start replaces parking, clear it on the selected issue; if the user
+still intends parking, leave it in place. Replace the ref in this conditional
+call with the selected issue's ref:
+` + call("kata_set_metadata", `{"ref":"abc4","patch":{"someday":null}}`) + `
+Check kata_ready when the start is due; inspect and explain any remaining
+readiness blockers. Do not include someday in the recurring template unless
+the user intends to park every occurrence.
 
 Future issues use the recurrence template, not the initial issue's fields.
 Populate the template with the intended recurring title, body, priority, labels,

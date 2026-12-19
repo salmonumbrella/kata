@@ -283,3 +283,67 @@ func TestSchedulingGuideWeeklySeries(t *testing.T) {
 	require.Equal(t, *successor.OccurrenceKey, successorMetadata["scheduled_on"])
 	require.Equal(t, zone, successorMetadata["timezone"])
 }
+
+func TestSchedulingGuideUnparksSelectedWeeklyIssue(t *testing.T) {
+	f := newCronFixture(t)
+	md, ok := SkillMarkdown("scheduling")
+	require.True(t, ok)
+	section := strings.SplitN(md, "For a completion-driven weekly series", 2)
+	require.Len(t, section, 2)
+	section = strings.SplitN(section[1], "The following alternative", 2)
+	blocks := regexp.MustCompile("(?s)```json\\n(.*?)\\n```").FindAllStringSubmatch(section[0], -1)
+	var clear, recurrence map[string]any
+	for _, block := range blocks {
+		var example struct {
+			Tool      string         `json:"tool"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(block[1]), &example))
+		if example.Tool == "kata_set_metadata" {
+			patch, ok := example.Arguments["patch"].(map[string]any)
+			if ok {
+				if v, exists := patch["someday"]; exists && v == nil {
+					clear = example.Arguments
+				}
+			}
+		}
+		if example.Tool == "kata_recurrence_update" {
+			recurrence = example.Arguments
+		}
+	}
+	require.NotNil(t, clear, "guide must show how to remove someday when scheduling replaces parking")
+	require.NotNil(t, recurrence)
+	create := func(title, key string) string {
+		out := callWorkflowTool(t, f.session, "kata_create", map[string]any{"title": title, "idempotency_key": key})
+		return out["issue"].(map[string]any)["qualified_ref"].(string)
+	}
+	selected := create("Selected review", "selected")
+	other := create("Unrelated ready", "unrelated")
+	parked := create("Intentionally parked", "parked")
+	for _, ref := range []string{selected, parked} {
+		callWorkflowTool(t, f.session, "kata_set_metadata", map[string]any{"ref": ref, "patch": map[string]any{"someday": true}})
+	}
+	clear["ref"] = selected
+	callWorkflowTool(t, f.session, "kata_set_metadata", clear)
+	recurrence["initial_issue_ref"] = selected
+	recurrence["dtstart"] = "2020-01-06"
+	callAdministrationTool(t, f.session, "kata_recurrence_update", recurrence)
+	readyRefs := func() []string {
+		out := callWorkflowTool(t, f.session, "kata_ready", map[string]any{})
+		var refs []string
+		for _, item := range out["issues"].([]any) {
+			refs = append(refs, item.(map[string]any)["qualified_ref"].(string))
+		}
+		return refs
+	}
+	require.ElementsMatch(t, []string{selected, other}, readyRefs())
+	callWorkflowTool(t, f.session, "kata_close", map[string]any{
+		"ref": selected, "reason": "done", "message": "Completed the weekly review and recorded the outcome.",
+		"evidence": []any{map[string]any{"type": "test", "command": "fixture review"}},
+	})
+	ready := readyRefs()
+	require.Len(t, ready, 2)
+	require.Contains(t, ready, other)
+	require.NotContains(t, ready, selected)
+	require.NotContains(t, ready, parked)
+}
