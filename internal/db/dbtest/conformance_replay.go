@@ -340,6 +340,9 @@ func CollectImportRecords(
 		return nil
 	}
 	for value, err := range store.ExportMeta(ctx) {
+		if err == nil && filter.ProjectID != nil && strings.HasPrefix(value.Key, db.CronOwnerPrefix) {
+			continue
+		}
 		v := value
 		if err := appendRecord(&v, err); err != nil {
 			return nil, fmt.Errorf("export meta for replay: %w", err)
@@ -347,6 +350,9 @@ func CollectImportRecords(
 	}
 	for value, err := range store.ExportProjects(ctx, filter) {
 		v := value
+		if err == nil && filter.ProjectID != nil {
+			records = append(records, &db.MetaKV{Key: db.CronOwnerPrefix + v.UID, Value: db.CronReplica})
+		}
 		if err := appendRecord(&v, err); err != nil {
 			return nil, fmt.Errorf("export projects for replay: %w", err)
 		}
@@ -385,6 +391,14 @@ func CollectImportRecords(
 		v := value
 		if err := appendRecord(&v, err); err != nil {
 			return nil, err
+		}
+	}
+	if filter.ProjectID == nil {
+		for value, err := range store.ExportCronReservations(ctx) {
+			v := value
+			if err := appendRecord(&v, err); err != nil {
+				return nil, err
+			}
 		}
 	}
 	for value, err := range store.ExportMCPEventSubscriptions(ctx, filter) {

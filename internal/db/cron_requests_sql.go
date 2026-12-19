@@ -74,19 +74,9 @@ func (a CronSQL) Request(ctx context.Context, in RequestCronIn) (RequestCronOut,
 		request.ExpiresAt = request.RequestedAt.Add(time.Duration(in.TTLSeconds) * time.Second)
 		switch in.Kind {
 		case CronRequestKindRun:
-			row, err := scanCron(tx.QueryRowContext(ctx, "SELECT "+cronDefinitionColumns+" FROM cron_jobs WHERE project_id=$1 AND uid=$2", in.ProjectID, in.TargetUID))
+			job, err := availableCronJob(ctx, tx, project, in.TargetUID, true)
 			if err != nil {
 				return err
-			}
-			job, err := jobFromRow(row)
-			if err != nil {
-				return err
-			}
-			if cron.IsRecurringIssueJob(job.Definition) || job.Definition.Action.Kind != "execute" {
-				return fmt.Errorf("%w: run requests require an adapter execute job", cron.ErrInvalid)
-			}
-			if job.DeletedAt != nil || !job.Definition.Enabled || CronProjectPauseFromMetadata(project.Metadata) != nil {
-				return ErrCronRequestUnavailable
 			}
 			request.JobUID, request.DefinitionEventUID = job.UID, job.DefinitionEventUID
 		case CronRequestKindCancel:
@@ -260,4 +250,25 @@ func (a CronSQL) SweepRequests(ctx context.Context, projectID int64, now time.Ti
 		return nil, err
 	}
 	return event, errors.Join(malformed...)
+}
+
+func availableCronJob(ctx context.Context, tx *sql.Tx, project Project, jobUID string, executeOnly bool) (CronJob, error) {
+	row, err := scanCron(tx.QueryRowContext(ctx, "SELECT "+cronDefinitionColumns+" FROM cron_jobs WHERE project_id=$1 AND uid=$2", project.ID, jobUID))
+	if err != nil {
+		return CronJob{}, err
+	}
+	job, err := jobFromRow(row)
+	if err != nil {
+		return CronJob{}, err
+	}
+	if cron.IsRecurringIssueJob(job.Definition) {
+		return CronJob{}, fmt.Errorf("%w: native recurring jobs are delivered by the daemon", cron.ErrInvalid)
+	}
+	if executeOnly && job.Definition.Action.Kind != "execute" {
+		return CronJob{}, fmt.Errorf("%w: run requests require an adapter execute job", cron.ErrInvalid)
+	}
+	if job.DeletedAt != nil || !job.Definition.Enabled || CronProjectPauseFromMetadata(project.Metadata) != nil {
+		return CronJob{}, ErrCronRequestUnavailable
+	}
+	return job, nil
 }

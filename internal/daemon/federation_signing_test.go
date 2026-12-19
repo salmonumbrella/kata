@@ -532,6 +532,9 @@ func TestSignedNativeCronEnrollment(t *testing.T) {
 			return recorder
 		}
 		for _, handler := range []http.Handler{server.Handler(), ingress} {
+			reserve := reservationPath(project.ID, cronHTTPUID(t)) + "?project_uid=" + project.UID
+			denied := send(handler, http.MethodPut, reserve, enrollment.Token, false, []byte("{}"))
+			require.Equal(t, http.StatusPreconditionRequired, denied.Code, denied.Body.String())
 			unsigned := send(handler, http.MethodPost, path, enrollment.Token, false, payload)
 			require.Equal(t, http.StatusPreconditionRequired, unsigned.Code, unsigned.Body.String())
 		}

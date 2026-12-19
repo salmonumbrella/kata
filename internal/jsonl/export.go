@@ -236,7 +236,12 @@ func exportSnapshot(ctx context.Context, d exportQuerier, w io.Writer, opts Expo
 	// Schema 50 introduced the table; earlier sources have nothing to export.
 	// Subscriptions travel only in full exports and cutover.
 	if sourceSchemaVersion >= 50 && opts.ProjectID == 0 {
-		return streamExport(enc, KindMCPEventSubscription, db.ExportMCPEventSubscriptionsSQL(ctx, d.QueryContext, db.ExportFilter{IncludeDeleted: opts.IncludeDeleted}))
+		if err := streamExport(enc, KindMCPEventSubscription, db.ExportMCPEventSubscriptionsSQL(ctx, d.QueryContext, db.ExportFilter{IncludeDeleted: opts.IncludeDeleted})); err != nil {
+			return err
+		}
+	}
+	if sourceSchemaVersion >= 63 && opts.ProjectID == 0 {
+		return streamExport(enc, KindCronReservation, db.ExportCronReservationsSQL(ctx, d.QueryContext))
 	}
 	return nil
 }
@@ -267,13 +272,18 @@ func exportMeta(ctx context.Context, d exportQuerier, enc *Encoder, opts ExportO
 		}
 		// Older schemas still need an existence check, even without UID-scoped metadata.
 		query := `SELECT '' FROM projects WHERE id=?`
-		if number >= 33 {
+		if number >= 2 {
 			query = `SELECT uid FROM projects WHERE id=?`
 		}
 		if err := d.QueryRowContext(ctx, query, opts.ProjectID).Scan(&selectedProjectUID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrExportProjectNotFound
 			}
+			return err
+		}
+	}
+	if selectedProjectUID != "" {
+		if err := writeRecord(enc, KindMeta, metaRecord{Key: db.CronOwnerPrefix + selectedProjectUID, Value: db.CronReplica}); err != nil {
 			return err
 		}
 	}

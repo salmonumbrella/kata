@@ -29,6 +29,7 @@ func cronRunAPIError(ctx context.Context, cfg ServerConfig, err error, projectID
 }
 func registerCronRunHandlers(h huma.API, cfg ServerConfig) {
 	registerCronReapHandler(h, cfg)
+	registerCronReservationHandlers(h, cfg)
 	registerCronRunPruneHandler(h, cfg)
 	registerCronFleetHandlers(h, cfg)
 	base := "/api/v1/projects/{project_id}/cron"

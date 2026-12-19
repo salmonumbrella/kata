@@ -460,6 +460,11 @@ func (s *Store) hardDeleteProject(ctx context.Context, projectID int64) (int64, 
 			resetCursor = sql.NullInt64{Int64: value, Valid: true}
 			resetID = value
 		}
+		// A failed init leaves only the minted owner pin. Keep the foreign-key
+		// checks on cron jobs and run evidence intact.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE key=$1`, db.CronOwnerPrefix+project.UID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM projects WHERE id = $1`, project.ID); err != nil {
 			return mapSQLError(err, nil)
 		}

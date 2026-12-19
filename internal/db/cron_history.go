@@ -130,6 +130,12 @@ func (v *CronWorkflowExport) UnmarshalJSON(input []byte) error {
 	return nil
 }
 
+// CronReservationExport preserves root grants in full snapshots.
+type CronReservationExport CronReservation
+
+// ImportKind identifies one durable owner grant.
+func (*CronReservationExport) ImportKind() string { return ImportKindCronReservation }
+
 // CronRunExport is the portable backup representation of a run observation.
 type CronRunExport CronRun
 

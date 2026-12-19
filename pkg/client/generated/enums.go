@@ -264,6 +264,23 @@ func (c CronExecutionPolicySource) Validate() error {
 	}
 }
 
+type CronReservationResponseBodyStatus string
+
+const (
+	Absent  CronReservationResponseBodyStatus = "absent"
+	Granted CronReservationResponseBodyStatus = "granted"
+)
+
+// Validate checks if the CronReservationResponseBodyStatus value is valid
+func (c CronReservationResponseBodyStatus) Validate() error {
+	switch c {
+	case Absent, Granted:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CronReservationResponseBodyStatus value, got: %v", c))
+	}
+}
+
 type CronUsageSourceSource string
 
 const (

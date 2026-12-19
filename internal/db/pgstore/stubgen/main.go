@@ -51,6 +51,9 @@ var alreadyImplemented = map[string]bool{
 	"ListCronJobControlReads":          true, // cron.go
 	"ResumeCronJob":                    true, // cron.go
 	"SetCronProjectPause":              true, // cron.go
+	"ReserveCronOccurrence":            true,
+	"CronReservation":                  true,
+	"AdmitCronReservationForward":      true,
 	"RequestCron":                      true, // cron.go
 	"ListCronRequests":                 true, // cron.go
 	"ListCronRequestProjects":          true, // cron.go
@@ -291,6 +294,7 @@ var alreadyImplemented = map[string]bool{
 	"ExportIssueSyncStatus":                true, // export.go
 	"ExportIssues":                         true, // export.go
 	"ExportLinks":                          true, // export.go
+	"ExportCronReservations":               true, // cron_export.go
 	"ExportMeta":                           true, // export.go
 	"ExportPendingClaimRequests":           true, // export.go
 	"ExportProjectPurgeLog":                true, // export.go

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	// Named zones must resolve in trimmed conformance binaries.
+	_ "time/tzdata"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/cron"
@@ -448,6 +450,19 @@ func checkIssuePlanningDates(t *testing.T, store db.Storage) error {
 	require.Equal(t, issue.UID, dates.IssueUID)
 	require.Equal(t, issue.Revision, dates.Revision)
 	require.Equal(t, "Europe/Paris", dates.ScheduledOn.Timezone)
+	// The same issue revision on a spoke can resolve to a different
+	// instant. Only the root planning read supplies a shared key.
+	local, err := store.IssuePlanningDates(t.Context(), db.IssuePlanningDatesIn{ProjectID: project.ID, IssueID: issue.ID, DefaultTimezone: "America/New_York"})
+	require.NoError(t, err)
+	require.Equal(t, dates.Revision, local.Revision)
+	require.NotEqual(t, dates.ScheduledOn.Instant, local.ScheduledOn.Instant)
+	for _, zone := range []string{"UTC", "America/New_York"} {
+		loc, err := time.LoadLocation(zone)
+		require.NoError(t, err)
+		key, _, err := db.CanonicalCronOccurrence(dates.ScheduledOn.Instant.In(loc).Format(time.RFC3339Nano))
+		require.NoError(t, err)
+		require.Equal(t, "2026-10-05T22:00:00Z", key)
+	}
 	require.Equal(t, "2026-10-05T22:00:00Z", dates.ScheduledOn.Instant.Format("2006-01-02T15:04:05Z"))
 	require.Equal(t, "UTC", dates.DeadlineOn.Timezone)
 	after, err := store.MaxEventID(t.Context())

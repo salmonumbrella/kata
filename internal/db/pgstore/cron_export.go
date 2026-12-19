@@ -21,3 +21,8 @@ func (s *Store) ExportCronWorkflows(ctx context.Context, filter db.ExportFilter)
 func (s *Store) ExportCronRuns(ctx context.Context, filter db.ExportFilter) iter.Seq2[db.CronRunExport, error] {
 	return db.ExportCronRunsSQL(ctx, s.exportQueryContext, filter)
 }
+
+// ExportCronReservations streams the full owner ledger.
+func (s *Store) ExportCronReservations(ctx context.Context) iter.Seq2[db.CronReservationExport, error] {
+	return db.ExportCronReservationsSQL(ctx, s.exportQueryContext)
+}

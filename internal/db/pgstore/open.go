@@ -27,8 +27,8 @@ var statementTimeout = "30s"
 // and federation-lock ceilings via Config; event-clock and poll-wake pools
 // remain fixed at their minimal two-connection sizes.
 const (
-	defaultMaxOpenConns     = 25
-	defaultMaxIdleConns     = 5
+	defaultMaxOpenConns = 25
+	defaultMaxIdleConns = 5
 	// Serving stores hold one primary connection for the serving lease and a
 	// second when the federation runner holds leadership, leaving at least one
 	// connection for ordinary queries.
@@ -524,7 +524,7 @@ func (s *Store) validateSchema(ctx context.Context) error {
 
 var canonicalTableNames = map[string]struct{}{
 	"teams": {}, "team_memberships": {}, "project_access_policies": {}, "project_access_teams": {},
-	"cron_access_policies": {}, "cron_access_teams": {},
+	"cron_access_policies": {}, "cron_access_teams": {}, "cron_reservations": {},
 	"api_tokens": {}, "comments": {}, "events": {}, "external_field_mappings": {},
 	"external_field_states": {}, "external_root_bindings": {}, "federation_bindings": {},
 	"federation_embedding_artifacts": {}, "federation_enrollments": {}, "federation_event_provenance": {},

@@ -68,7 +68,7 @@ func TestSchemaBootstrapRejectsExtensionsOutsidePublic(t *testing.T) {
 // Full constraint/index name parity with sqlitestore belongs in the later
 // conformance suite; this test pins the baseline acceptance subset.
 var expectedTables = []string{
-	"cron_jobs", "cron_workflows", "cron_runs", "mcp_event_subscriptions",
+	"cron_jobs", "cron_workflows", "cron_runs", "cron_reservations", "mcp_event_subscriptions",
 	"federation_embedding_artifacts",
 	"federation_relay_outbox", "federation_relay_inbox", "federation_relay_cursors",
 	"federation_root_keys", "federation_event_provenance", "federation_entity_provenance",
@@ -117,7 +117,7 @@ var expectedTriggers = []string{
 // suite should compare names too; this subset checks arity so a missing FK is
 // caught without forcing name parity.
 var expectedFKCounts = map[string]int{
-	"teams": 0, "team_memberships": 1, "project_access_policies": 1, "project_access_teams": 2, "cron_access_policies": 1, "cron_access_teams": 2,
+	"teams": 0, "team_memberships": 1, "project_access_policies": 1, "project_access_teams": 2, "cron_access_policies": 1, "cron_access_teams": 2, "cron_reservations": 1,
 	"project_aliases":          1, // -> projects
 	"recurrences":              1, // -> projects (CASCADE)
 	"issues":                   2, // -> projects, -> recurrences

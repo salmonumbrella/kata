@@ -277,6 +277,24 @@ type ListCronRequestsPath struct {
 	ProjectID int64 `json:"project_id"`
 }
 
+type ShowCronReservationPath struct {
+	ProjectID int64  `json:"project_id"`
+	RunUID    string `json:"run_uid" validate:"required"`
+}
+
+func (s ShowCronReservationPath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(s))
+}
+
+type ReserveCronOccurrencePath struct {
+	ProjectID int64  `json:"project_id"`
+	RunUID    string `json:"run_uid" validate:"required"`
+}
+
+func (r ReserveCronOccurrencePath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(r))
+}
+
 type ListCronRunsPath struct {
 	ProjectID int64 `json:"project_id"`
 }

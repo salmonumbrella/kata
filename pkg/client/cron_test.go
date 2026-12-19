@@ -55,3 +55,29 @@ func TestCronUIDRetryReplaysObservation(t *testing.T) {
 	require.Len(t, runs, 1)
 	require.Equal(t, runUID, runs[0].UID)
 }
+
+func TestCronReservationClient(t *testing.T) {
+	env := testenv.New(t)
+	project, err := env.DB.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	definition := cron.JobDefinition{Version: 1, Kind: "job", Enabled: true, Trigger: cron.Trigger{Kind: "manual"}, Action: cron.Action{Kind: "execute", Prompt: "Review"}, Issue: &cron.IssuePolicy{Kind: "per-run", Title: "Review"}, Overlap: "forbid", Catchup: "skip"}
+	job, _, err := env.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: project.ID, Name: "Review", Actor: "worker", Definition: definition})
+	require.NoError(t, err)
+	c, err := client.NewWithHTTPClient(env.URL, env.HTTP)
+	require.NoError(t, err)
+	run, err := client.NewCronUID()
+	require.NoError(t, err)
+	for _, retry := range []bool{false, true} {
+		resp, err := c.ReserveCronOccurrenceWithResponse(t.Context(), &generated.ReserveCronOccurrenceRequestOptions{PathParams: &generated.ReserveCronOccurrencePath{ProjectID: project.ID, RunUID: run}, Body: &generated.CronReservationBody{JobUID: job.UID, DefinitionEventUID: job.DefinitionEventUID, Actor: new("worker"), OccurrenceKey: "2030-01-02T03:04:05Z"}})
+		require.NoError(t, err)
+		require.NotNil(t, resp.JSON200, string(resp.Body))
+		require.Equal(t, retry, resp.JSON200.Replayed)
+		require.NotNil(t, resp.JSON200.Grant)
+		require.Equal(t, run, resp.JSON200.Grant.RunUID)
+	}
+	lookup, err := c.ShowCronReservationWithResponse(t.Context(), &generated.ShowCronReservationRequestOptions{PathParams: &generated.ShowCronReservationPath{ProjectID: project.ID, RunUID: run}})
+	require.NoError(t, err)
+	require.NotNil(t, lookup.JSON200, string(lookup.Body))
+	require.NotNil(t, lookup.JSON200.Grant)
+	require.Equal(t, job.UID, lookup.JSON200.Grant.JobUID)
+}

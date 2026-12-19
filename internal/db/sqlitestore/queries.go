@@ -64,7 +64,7 @@ func (d *Store) CreateProjectAndEvent(ctx context.Context, name, actor string) (
 		return db.Project{}, db.Event{}, fmt.Errorf("generate project uid: %w", err)
 	}
 	return retryWrite2(ctx, d, func() (db.Project, db.Event, error) {
-		return d.createProjectWithUID(ctx, name, projectUID, actor)
+		return d.createProjectWithUID(ctx, name, projectUID, actor, true)
 	})
 }
 
@@ -82,11 +82,11 @@ func (d *Store) CreateProjectWithUIDAndEvent(ctx context.Context, name, projectU
 		actor = db.SystemActor
 	}
 	return retryWrite2(ctx, d, func() (db.Project, db.Event, error) {
-		return d.createProjectWithUID(ctx, name, projectUID, actor)
+		return d.createProjectWithUID(ctx, name, projectUID, actor, false)
 	})
 }
 
-func (d *Store) createProjectWithUID(ctx context.Context, name, projectUID, actor string) (db.Project, db.Event, error) {
+func (d *Store) createProjectWithUID(ctx context.Context, name, projectUID, actor string, minted bool) (db.Project, db.Event, error) {
 	if projectUID == db.SystemProjectUID {
 		return db.Project{}, db.Event{}, fmt.Errorf("create project: reserved project uid %q", projectUID)
 	}
@@ -110,6 +110,13 @@ func (d *Store) createProjectWithUID(ctx context.Context, name, projectUID, acto
 	}
 	project, err := projectByIDTx(ctx, tx, id)
 	if err != nil {
+		return db.Project{}, db.Event{}, err
+	}
+	owner := db.CronReplica
+	if minted {
+		owner = d.InstanceUID()
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES($1,$2)`, db.CronOwnerPrefix+projectUID, owner); err != nil {
 		return db.Project{}, db.Event{}, err
 	}
 	payload, err := json.Marshal(struct {

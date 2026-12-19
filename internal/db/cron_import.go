@@ -32,6 +32,11 @@ func ValidateCronRecord(record ImportRecord) error {
 			return err
 		}
 		return validateCronDefinition(value.CronDefinition)
+	case *CronReservationExport:
+		if value == nil {
+			return fmt.Errorf("nil cron reservation")
+		}
+		return ValidateCronReservation(CronReservation(*value))
 	case *CronRunExport:
 		if value == nil {
 			return fmt.Errorf("nil cron run")

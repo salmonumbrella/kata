@@ -169,7 +169,8 @@ func PrepareProjectMergeRecords(
 		}
 		// Callbacks must not follow partial data: subscriptions and the key
 		// check that guards them travel only in full restore and cutover.
-		if _, ok := rec.(*MCPEventSubscriptionExport); ok {
+		switch rec.(type) {
+		case *MCPEventSubscriptionExport, *CronReservationExport:
 			continue
 		}
 		cloned := cloneImportRecord(rec)

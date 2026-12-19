@@ -127,7 +127,7 @@ func convertEnvelopes(envs []Envelope, exportVersion int, localInstanceUID strin
 		envs[i].Data = nil
 		if asStandalone {
 			switch record := rec.(type) {
-			case *db.FederationBindingExport, *db.FederationSyncStatusExport,
+			case *db.CronReservationExport, *db.FederationBindingExport, *db.FederationSyncStatusExport,
 				*db.FederationQuarantineExport, *db.FederationEnrollmentExport,
 				*db.IssueClaimExport, *db.PendingClaimRequestExport,
 				*db.RootKeyPin, *db.AttributionReceipt, *db.EntityProvenance,
@@ -542,6 +542,12 @@ func toImportRecord(env Envelope, exportVersion int, localInstanceUID string, pr
 		return &rec, nil
 	case KindMCPEventSubscription:
 		var rec db.MCPEventSubscriptionExport
+		if err := json.Unmarshal(env.Data, &rec, json.RejectUnknownMembers(true)); err != nil {
+			return nil, err
+		}
+		return &rec, nil
+	case KindCronReservation:
+		var rec db.CronReservationExport
 		if err := json.Unmarshal(env.Data, &rec, json.RejectUnknownMembers(true)); err != nil {
 			return nil, err
 		}

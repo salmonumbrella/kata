@@ -531,7 +531,13 @@ func (d *Store) upsertFederationBinding(ctx context.Context, b db.FederationBind
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	if err := db.LockCronProject(ctx, tx, b.ProjectID); err != nil {
+		return db.FederationBinding{}, err
+	}
 	if b.Role == db.FederationRoleSpoke {
+		if err := db.MarkCronReplica(ctx, tx, b.ProjectID, ""); err != nil {
+			return db.FederationBinding{}, err
+		}
 		if err := publications.EnsureNoPending(ctx, tx, b.ProjectID, 0); err != nil {
 			return db.FederationBinding{}, err
 		}
@@ -672,6 +678,9 @@ func (d *Store) leaveFederationReplica(ctx context.Context, projectID int64, dis
 	}
 	if binding.Role != db.FederationRoleSpoke {
 		return db.LeaveFederationResult{}, db.ErrFederationNotSpoke
+	}
+	if err := db.MarkCronReplica(ctx, tx, projectID, ""); err != nil {
+		return db.LeaveFederationResult{}, err
 	}
 	if discardRelay {
 		err = d.discardRelayHopStateTx(ctx, tx, projectID, binding.RelayConfig)

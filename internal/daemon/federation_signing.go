@@ -21,6 +21,8 @@ var signingCapabilities = map[string][]string{
 	"pauseCronJob":                  {"push"},
 	"resumeCronJob":                 {"push"},
 	"createCronJob":                 {"push"},
+	"reserveCronOccurrence":         {"push"},
+	"showCronReservation":           {"pull"},
 	"replaceCronJob":                {"push"},
 	"archiveCronJob":                {"push"},
 	"restoreCronJob":                {"push"},
@@ -96,14 +98,15 @@ func (s *Server) withFederationSigning(next http.Handler, ingress bool) http.Han
 			return
 		}
 		supplied := len(r.Header.Values("Signature")) != 0 || len(r.Header.Values("Signature-Input")) != 0
+		reservation := route.operation == "reserveCronOccurrence" || route.operation == "showCronReservation"
 		if !ingress && !supplied {
-			if !s.cfg.FederationSigningRequired {
+			if !s.cfg.FederationSigningRequired && !reservation {
 				next.ServeHTTP(w, r)
 				return
 			}
 			// Owner/identity lease and cron writes remain ordinary daemon operations.
 			// Ingress never takes this local-authority path.
-			if slices.Contains(route.capabilities, "claim") || isCronJobWriteOperation(route.operation) {
+			if reservation || slices.Contains(route.capabilities, "claim") || isCronJobWriteOperation(route.operation) {
 				if _, ok := PrincipalFromContext(r.Context()); ok || validLocalBearer(s.cfg.Auth.Token, r.Header.Get("Authorization")) || !hasBearerHeader(r.Header.Get("Authorization")) {
 					next.ServeHTTP(w, r)
 					return
@@ -172,11 +175,11 @@ func (s *Server) withFederationSigning(next http.Handler, ingress bool) http.Han
 			writeFederationPreauthorizationError(w, err)
 			return
 		}
-		if ingress && authorization.principal.ScopedProjectID != route.projectID {
+		if (ingress || reservation) && authorization.principal.ScopedProjectID != route.projectID {
 			api.WriteEnvelope(w, http.StatusForbidden, "auth_invalid", "project-scoped enrollment required")
 			return
 		}
-		if ingress || supplied || s.cfg.FederationSigningRequired {
+		if ingress || supplied || s.cfg.FederationSigningRequired || reservation {
 			if s.cfg.FederationSigning == nil {
 				api.WriteEnvelope(w, http.StatusServiceUnavailable, "signing_unavailable", "federation signing unavailable")
 				return

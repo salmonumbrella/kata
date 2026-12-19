@@ -109,6 +109,9 @@ func (d *Store) importReplay(ctx context.Context, recs []db.ImportRecord, opts d
 		if err := db.DeleteAllCronAccessPoliciesTx(ctx, tx); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE substr(key,1,length($1))=$1`, db.CronOwnerPrefix); err != nil {
+			return err
+		}
 		// Labels describe the restored enrollment inventory, so target-only
 		// labels must not survive a replacement restore.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE substr(key,1,?)=?`, len(db.FederationSpokeNamePrefix), db.FederationSpokeNamePrefix); err != nil {
@@ -133,6 +136,9 @@ func (d *Store) importReplay(ctx context.Context, recs []db.ImportRecord, opts d
 		}
 	}
 
+	if opts.NewInstance || opts.MergeProject {
+		recs = db.CronCopyRecords(recs)
+	}
 	var skippedMissingPeer, skippedDup, skippedMappings, skippedUndeliverable, skippedCycles, skippedSecondParents int
 	skippedLinkIDs := make(map[int64]struct{})
 	for _, r := range db.OrderImportRecords(recs) {
@@ -500,7 +506,7 @@ const (
 // per-reason aggregate notes.
 func importRecord(ctx context.Context, tx *sql.Tx, r db.ImportRecord, opts db.ImportOptions, skippedLinkIDs map[int64]struct{}) (linkSkip, error) {
 	switch rec := r.(type) {
-	case *db.CronJobExport, *db.CronWorkflowExport, *db.CronRunExport:
+	case *db.CronJobExport, *db.CronWorkflowExport, *db.CronRunExport, *db.CronReservationExport:
 		return linkSkipNone, db.ReplayCronRecord(ctx, tx, rec, false)
 	case *db.MCPEventSubscriptionExport:
 		if opts.MergeProject {

@@ -908,17 +908,18 @@ Cron workflows store reusable adapter steps. Execution jobs and workflows need a
 
 ## Pause, discard, and runtime requests
 
-These controls need daemon API 0.91.0 or newer. `GET .../cron/capabilities` and `GET .../cron/jobs` list the controls this daemon can perform for the project in `controls`:
+Reservations require daemon API 0.147.0 or newer. Other controls require API 0.91.0 or newer. `GET .../cron/capabilities` and `GET .../cron/jobs` list the controls this daemon can perform for the project in `controls`:
 
 | Control | Meaning |
 | --- | --- |
+| `cron_reservations_v1` | [Reserve an adapter occurrence](#reserve-an-occurrence-before-launch) and recover a grant. |
 | `job_pause` | Pause and resume one job. A spoke forwards the change for a native job to its hub. |
 | `project_pause` | Pause and resume cron delivery for the whole project. |
 | `resume_discard_missed` | Resume with `--discard-missed`. |
 | `run_request` | Ask an optional runtime to run an adapter execute job now. |
 | `cancel_request` | Ask an optional runtime to cancel a running run. |
 
-Only the project's root (a local project or a hub) offers the last four, because they write root-owned policy. A spoke offers only `job_pause`. Run those commands against the owning hub, for example with `--daemon <hub-name>`.
+Only the project's root (a local project or a hub) offers the last four, because they write root-owned policy. A spoke also advertises `cron_reservations_v1` and `job_pause`. Run root-only commands against the owning hub, for example with `--daemon <hub-name>`.
 
 ### Pause and resume
 
@@ -1008,7 +1009,7 @@ duplicates keep their replication semantics.
 
 ## Capabilities
 
-Run `kata cron capabilities --json` to read the project's UID and advertised `event_features` without changing state. The corresponding GET endpoint is `/api/v1/projects/{project_id}/cron/capabilities`. The `event_features` list advertises `cron_v1`, covering portable definitions, run observations, and native recurring child delivery, `cron_run_summary_v2`, covering structured run summaries, `cron_run_skipped_v1`, covering runs recorded with status `skipped`, `cron_run_sessions_v1`, covering session-bearing run summaries, and `cron_workflow_argv_v1`, covering literal `argv` workflow steps. The CLI command also adds `cli_features` (currently `["cron_run_summary_v2","cron_run_sessions_v1"]`) so an adapter can check both its local CLI and its daemon before sending structured summaries or sessions. This route reports what the local daemon supports, not its hub. Adapters check for `cron_run_skipped_v1` in it before sending a `skipped` run (API 0.92.0 and later), `cron_run_sessions_v1` before sending session evidence (API 0.97.0 and later), `cron_run_summary_v2` before sending structured summaries (API 0.102.0 and later), and `cron_workflow_argv_v1` before authoring or executing `argv` workflows (API 0.107.0 and later). On a federated spoke, upgrade the hub first: a skipped run recorded on a spoke whose hub lacks `cron_run_skipped_v1` holds that project's pushes until the hub upgrades, and a spoke refuses fresh session-bearing writes, structured v2 summaries, or `argv` workflow writes when its hub lacks the matching feature. Missing, unknown, or failed advertisements remain distinct outcomes. This is an ordinary project read and creates no permissions. Its `access` object reports effective `define` and `observe` booleans within the caller's current write authority; anonymous read-only, identity-bootstrap, and pull-only spoke callers receive `false` for both. For hosted service callers the values show the cron grants only: the daemon evaluates the caller's team membership against the stored cron access policy, without invoking host mutation authorization. The host controller authorizes each write independently of these values and can still deny a write when a grant shows `true`. The `access` values reflect only the local daemon's policy and authority: a push-enabled spoke's local grants are separate from the hub's policy, which the hub enforces at ingest, where a refusal is quarantined with `cron_permission_denied`. Ordinary authentication, project isolation, and issue-scoped route restrictions apply.
+Run `kata cron capabilities --json` to read the project's UID and advertised `event_features` without changing state. The corresponding GET endpoint is `/api/v1/projects/{project_id}/cron/capabilities`. The `event_features` list advertises `cron_v1`, covering portable definitions, run observations, and native recurring child delivery, `cron_run_summary_v2`, covering structured run summaries, `cron_run_skipped_v1`, covering runs recorded with status `skipped`, `cron_run_sessions_v1`, covering session-bearing run summaries, and `cron_workflow_argv_v1`, covering literal `argv` workflow steps. The CLI command also adds `cli_features` (currently `["cron_run_summary_v2","cron_run_sessions_v1","cron_reservations_v1"]`) so an adapter can check both its local CLI and its daemon before sending structured summaries or sessions. This route reports what the local daemon supports, not its hub. Adapters check for `cron_run_skipped_v1` in it before sending a `skipped` run (API 0.92.0 and later), `cron_run_sessions_v1` before sending session evidence (API 0.97.0 and later), `cron_run_summary_v2` before sending structured summaries (API 0.102.0 and later), and `cron_workflow_argv_v1` before authoring or executing `argv` workflows (API 0.107.0 and later). On a federated spoke, upgrade the hub first: a skipped run recorded on a spoke whose hub lacks `cron_run_skipped_v1` holds that project's pushes until the hub upgrades, and a spoke refuses fresh session-bearing writes, structured v2 summaries, or `argv` workflow writes when its hub lacks the matching feature. Missing, unknown, or failed advertisements remain distinct outcomes. This is an ordinary project read and creates no permissions. Its `access` object reports effective `define` and `observe` booleans within the caller's current write authority; anonymous read-only, identity-bootstrap, and pull-only spoke callers receive `false` for both. For hosted service callers the values show the cron grants only: the daemon evaluates the caller's team membership against the stored cron access policy, without invoking host mutation authorization. The host controller authorizes each write independently of these values and can still deny a write when a grant shows `true`. The `access` values reflect only the local daemon's policy and authority: a push-enabled spoke's local grants are separate from the hub's policy, which the hub enforces at ingest, where a refusal is quarantined with `cron_permission_denied`. Ordinary authentication, project isolation, and issue-scoped route restrictions apply.
 
 The response also includes daemon-local `execution` policy:
 
@@ -1118,6 +1119,74 @@ Windows filter by start instant, or creation when no start was recorded. The rea
 
 In `kata tui`, a job's detail on the Jobs tab shows this read for the default window on one line, for example `30d: 42 runs · 92% ok · median 3m12s · p95 8m40s · failing ×3`. The success rate rounds down to a whole percent; the median and p95 are omitted when no run has a duration, and `failing ×N` appears only during a failure streak. When the read is truncated, the label changes to `Since:` followed by the oldest scanned run time in UTC, and `N+ runs` gives the count. The line loads each time the detail opens and refreshes with `r` and with the run list; a slow read does not hold the lists. A failed read, or a daemon older than API 0.89.0, shows a notice on that line and leaves the rest of the detail unchanged.
 
+## Reserve an occurrence before launch
+
+If two installations can run the same adapter job, have **every** adapter
+reserve each occurrence. This includes notifications on existing issues.
+The daemon delivers native per-run issue notifications itself. Look for `cron_reservations_v1` in the daemon's `controls`
+and, when using the CLI, its `cli_features`. This reports protocol support
+only. A missing feature, unreachable root or unsupported hop leaves the work
+pending. Never fall back to local execution.
+
+1. Choose one portable key for the job using the rules below.
+2. Generate a fresh run UID with `kata cron new-uid`. Persist it and the full
+   request in the adapter's local journal **before** sending anything.
+3. Reserve at the root, through the local daemon if needed.
+
+```sh
+kata cron run reserve "$run" --job-uid "$job" --definition-event-uid "$revision" \
+  --occurrence-key 2030-01-02T03:04:05Z --executor-label example --json
+kata cron run reserve show "$run" --json
+```
+
+The root retains one winning run per project UID, job UID and canonical key.
+Editing the definition, changing executors, finishing a run and pruning
+observations leave the winner in place. A competing attempt gets HTTP 409
+with `error.data.winner.run_uid`. Skip that occurrence. A changed request using
+the same run UID also gets 409. Keep the original identity on every retry.
+For `cron_reservation_stale_definition`, refresh the job and reassess eligibility
+before making a new attempt. Skip `cron_occurrence_discarded` permanently.
+
+### Choose a shared key
+
+- For scheduled and catch-up work use the original due instant in UTC
+  RFC3339 with up to nine fractional digits. Equivalent offsets normalize
+  to one key.
+- For `issue-scheduled`, read [planning dates](#native-issue-planning-dates)
+  **at the project root** for the same issue UID and revision. Use the root's
+  `scheduled_on.instant`. For `issue-deadline`, use the root's
+  `deadline_on.instant` minus `lead_seconds`. Leave the occurrence pending
+  if you cannot confirm that revision and instant.
+- For `interval`, add an agreed whole number of periods to the replicated
+  job creation time in UTC, keeping its fractional seconds. Tick 1 is the
+  first tick. For `@every`, start at the same creation time and apply the
+  shared cron parser's `Next` once per tick. For periods of a second or
+  longer it drops the fractional second on the first tick. For example,
+  from `12:00:00.123Z`, a 300-second interval first fires at
+  `12:05:00.123Z` and `@every 5m` at `12:05:00Z`.
+- For a wall-clock cron expression use its explicit zone, then the trigger
+  timezone. For an absent zone or `Local`, agree on one explicit IANA zone.
+  Leave the occurrence pending without a common zone or anchor. Host
+  defaults, previews, adapter startup and actual launch times are unsuitable.
+- For an immediate run request use `request:<request-uid>`. Other reservation
+  keys are rejected. Observation keys remain opaque.
+
+### Recover an uncertain attempt
+
+After a lost response, look up the saved run UID. An authoritative `absent`
+means retry the original request unchanged. A different run might already
+hold that occurrence. An exact retry returns the original grant with
+`replayed: true`, even after a job edit or replica opt-out. Recovery never
+authorizes a launch on its own.
+
+Require a matching grant, fresh definition and policy checks, a local journal
+proving the process has never started, and successful admission of a fresh
+`running` observation with the reserved run UID before launch. Record launch
+intent durably before any side effect. Reconcile uncertain effects manually.
+There is no expiry, takeover or execution fencing. Adapters that skip this
+protocol can still duplicate work, and external effects have no exactly-once
+guarantee.
+
 ## Independent run evidence
 
 To notify an inbox recipient when an observation reports a failure, see [Alert on cron run failures](../guide/cron-failure-alerts.md).
@@ -1150,7 +1219,7 @@ The HTTP operation is `PUT /api/v1/projects/{project_id}/cron/runs/{run_uid}`, w
 
 You must supply at least one paired job and event reference or workflow and event reference, and you can supply both pairs. References identify historical definitions, including earlier versions and tombstones, within the project. An optional issue UID identifies an ordinary existing issue in that project. Distinct run UIDs can share the same occurrence key and issue, and logging a run reserves no occurrence.
 
-UID, project, definition references, occurrence key, issue UID, attributed actor, teammate, executor label, and server-created time are immutable, while status, summary, start time, and end time are mutable evidence. Supported statuses are `running`, `succeeded`, `failed`, `cancelled`, `skipped`, and `unknown`; storage imposes no transition protocol, except that `skipped` is final. `skipped` marks an occurrence that was due and deliberately not run. A skipped run is created fresh, with a new run UID and `expected_revision` `0`; an existing run never changes to `skipped`, and a skipped run never changes to another status. An identical retry replays. Like any run, a skipped run's summary and `ended_at` can still be revised at the current revision; a stale write or a status change conflicts. Give it no `issue_uid`, no `started_at`, and `ended_at` set to the time of the decision; put the reason in the first summary line as `reason: <code>` like other reasons. A skipped run is neither a failure nor a cancellation, so failure alerts do not treat it as one. Recording one reserves nothing: Kata keeps no occurrence reservation, and an adapter that skips an occurrence must itself avoid running it later. Native recurring catch-up is unchanged. Filter run lists with `status` (API 0.92.0 and later), which you can repeat to match any of several statuses, as in `?status=succeeded&status=failed`; this lets a client list everything except `skipped`. An empty filter returns all statuses. `kata cron run list --status` accepts repeated flags or a comma list, and the MCP tool's `status` accepts an array. Adapters must follow the [launch admission contract](#adapter-responsibilities). Summary version 1 permits a message, nonnegative integer input and output token counts, and the optional structured fields below, and is bounded to 64 KiB. The whole observation and its event are bounded to 96 KiB, and Kata rejects unknown fields. Times are RFC3339 instants, and an end cannot precede a start. An occurrence key is at most 1024 characters, and actor and optional executor label are at most 256 bytes. Teammates use Kata's existing 1 to 64 character ASCII names.
+UID, project, definition references, occurrence key, issue UID, attributed actor, teammate, executor label, and server-created time are immutable, while status, summary, start time, and end time are mutable evidence. Supported statuses are `running`, `succeeded`, `failed`, `cancelled`, `skipped`, and `unknown`; storage imposes no transition protocol, except that `skipped` is final. `skipped` marks an occurrence that was due and deliberately not run. A skipped run is created fresh, with a new run UID and `expected_revision` `0`; an existing run never changes to `skipped`, and a skipped run never changes to another status. An identical retry replays. Like any run, a skipped run's summary and `ended_at` can still be revised at the current revision; a stale write or a status change conflicts. Give it no `issue_uid`, no `started_at`, and `ended_at` set to the time of the decision; put the reason in the first summary line as `reason: <code>` like other reasons. A skipped run is neither a failure nor a cancellation, so failure alerts do not treat it as one. A skipped observation creates no reservation. Adapters must avoid running a skipped occurrence later. Native recurring catch-up is unchanged. Filter run lists with `status` (API 0.92.0 and later), which you can repeat to match any of several statuses, as in `?status=succeeded&status=failed`; this lets a client list everything except `skipped`. An empty filter returns all statuses. `kata cron run list --status` accepts repeated flags or a comma list, and the MCP tool's `status` accepts an array. Adapters must follow the [launch admission contract](#adapter-responsibilities). Summary version 1 permits a message, nonnegative integer input and output token counts, and the optional structured fields below, and is bounded to 64 KiB. The whole observation and its event are bounded to 96 KiB, and Kata rejects unknown fields. Times are RFC3339 instants, and an end cannot precede a start. An occurrence key is at most 1024 characters, and actor and optional executor label are at most 256 bytes. Teammates use Kata's existing 1 to 64 character ASCII names.
 
 A new observation uses expected revision 0, while a changed observation requires its current revision. An identical retry of the same UID and canonical evidence returns `replayed: true`, emits no event, and changes no revision even when its expected revision is stale. A different immutable identity always conflicts. Authenticated actor attribution overrides an untrusted request actor, and Kata rechecks revocation in the write transaction. Logging does not change an issue's owner, dates, lease, status, or readiness.
 
@@ -1554,6 +1623,11 @@ Run `kata show <issue-ref> --planning-dates --json` or send a GET request to `/a
 
 Native date parsing applies the issue timezone first, then the recurrence fallback for scheduled dates, then the daemon default timezone and UTC. Deadline dates have no recurrence fallback, and explicit UTC values resolve to UTC. The read uses native civil-time and DST behavior; it evaluates no clock and changes no readiness or persisted state. Normal project and issue-subtree read policy applies.
 
+A replica's default timezone can differ from the root's, so even the same
+revision can resolve a civil date to different instants. For a reservation,
+confirm the issue UID, revision and resolved instant on the root. A local
+planning read or a replica's reached event alone cannot confirm that key.
+
 ### Reached schedules
 
 An adapter can start date-driven work from the event stream instead of polling. When an open issue's `scheduled_on` is reached, the daemon's date sweeper records one `issue.scheduled_reached` event by `system`. Its payload is the planning-date object above: `field`, raw `value`, resolved `timezone`, and UTC `instant`.
@@ -1615,6 +1689,7 @@ without a current row on this daemon receives `403 cron_execution_not_enabled`,
 even if its historical definition event exists. The message names the kind and
 UID and says the definition was not found on this daemon.
 
+Participating adapters first [reserve the occurrence](#reserve-an-occurrence-before-launch).
 Before launch, submit a `running` observation with a fresh run UID and require
 success. The local observe route rejects new excluded runs with
 `403 cron_execution_not_enabled`; its error includes `mode`, `member_actor`
@@ -1645,13 +1720,13 @@ activation or run ownership; migrate those explicitly. A successful `running`
 observation is the admission record, but it never replaces the adapter's own
 process, scheduler, or completion reporting.
 
-Each adapter owns its local activation, scheduler, overlap and catchup handling, checkout and secret mappings, process lifecycle, and conversation recovery. A second adapter can independently execute the same occurrence. Each execution keeps a separate run UID, and no shared observation reserves the issue or occurrence.
+Each adapter owns its local activation, scheduler, overlap and catchup handling, checkout and secret mappings, process lifecycle, and conversation recovery. Without a shared reservation, a second adapter can independently execute the same occurrence. Each execution keeps a separate run UID, and no shared observation reserves the issue or occurrence.
 
-A job can name its adapter in `options.adapter`. An adapter does not schedule or manually run a job whose key names another adapter, and it reports why in its own status. Any adapter can run a job without the key, while Kata stores the key and arbitrates nothing. The value names an adapter rather than an installation, and each adapter decides which of its installations runs the job. `herdr-kata` and `tern-kata` are examples, and each adapter documents its own value. Adapters that do not read the key ignore it; for example, Herdr Kata v0.1.0 logs `ignored options key: adapter` and still runs the job.
+A job can name its adapter in `options.adapter`. An adapter does not schedule or manually run a job whose key names another adapter, and it reports why in its own status. Any adapter can run a job without the key, and Kata stores the adapter key without selecting an installation. The value names an adapter rather than an installation, and each adapter decides which of its installations runs the job. `herdr-kata` and `tern-kata` are examples, and each adapter documents its own value. Adapters that do not read the key ignore it; for example, Herdr Kata v0.1.0 logs `ignored options key: adapter` and still runs the job.
 
 Local transcripts, process IDs, session handles, credentials, and delivery buffers are not shared run evidence. An adapter can buffer failed evidence updates for an already admitted run and retry them later. Failure to admit a new run must block its launch.
 
-Before starting new scheduled work, the adapter must refresh current definitions; offline cached data is for labeled reads. Portable `cron` triggers use the configured trigger timezone, and issue-date triggers use the planning-date instant above, where issue timezone, recurrence fallback, daemon default, and UTC remain authoritative. Future `scheduled_on` and `someday` defer ordinary execute readiness, while `deadline_on` never does. Deadline actions are notification-only.
+Before starting new scheduled work, the adapter must refresh current definitions; offline cached data is for labeled reads. For shared reservations, follow the [shared key rules](#choose-a-shared-key) for cron zones and issue dates. Leave issue-date work pending until the root confirms the planning instant for the same issue revision. Future `scheduled_on` and `someday` defer ordinary execute readiness, while `deadline_on` never does. Deadline actions are notification-only.
 
 Kata's default-date sweeper continues to request the current owner's attention, or the author's when unowned, for reached native schedules and deadlines. The same-source, zero-lead `current-owner-or-author` alias must not produce a second adapter notification, while custom offsets and recipients use ordinary notifications. Inbox addresses are exact: `worker` does not aggregate `worker/adapter`. Reads do not clear requests; the recipient handler clears a request only after handling it and reads back. Attention is a replaceable per-issue and recipient slot, so replacement and clear can race.
 

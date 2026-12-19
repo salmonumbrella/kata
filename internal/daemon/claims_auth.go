@@ -147,41 +147,43 @@ func authorizeClaimStatusRead(
 	projectID int64,
 	authz string,
 ) (context.Context, string, error) {
+	ctx, principal, err := authorizeCapabilityRead(ctx, cfg, projectID, authz, "claim", "getIssueLeaseStatus")
+	if principal.Enrollment {
+		return ctx, principal.Federation.Actor, err
+	}
+	return ctx, "", err
+}
+
+func authorizeCapabilityRead(ctx context.Context, cfg ServerConfig, projectID int64, authz, capability, operation string) (context.Context, claimPrincipal, error) {
 	if cfg.HostAccess != nil {
 		if requestPrincipal, ok := PrincipalFromContext(ctx); ok {
 			if validHostPrincipal(requestPrincipal) {
-				return ctx, "", nil
+				return ctx, claimPrincipal{}, nil
 			}
-			return ctx, "", api.NewError(http.StatusUnauthorized, "auth_required",
+			return ctx, claimPrincipal{}, api.NewError(http.StatusUnauthorized, "auth_required",
 				"valid host principal required", "", nil)
 		}
 		if hasBearerHeader(authz) {
-			authorizedCtx, principal, err := authorizeFederationRequest(ctx, cfg, authz, projectID, "claim",
-				federationTransportOperation("getIssueLeaseStatus"))
-			return authorizedCtx, principal.Actor, err
+			return resolveEnrollmentCapabilityPrincipal(ctx, cfg, projectID, authz, api.ClaimActionBody{}, federationTransportOperation(operation), capability)
 		}
-		return ctx, "", api.NewError(http.StatusUnauthorized, "auth_required",
+		return ctx, claimPrincipal{}, api.NewError(http.StatusUnauthorized, "auth_required",
 			"host principal or scoped federation bearer required", "", nil)
 	}
 	if cfg.Auth.Token == "" {
 		if hasBearerHeader(authz) {
-			authorizedCtx, principal, err := authorizeFederationRequest(ctx, cfg, authz, projectID, "claim",
-				federationTransportOperation("getIssueLeaseStatus"))
-			return authorizedCtx, principal.Actor, err
+			return resolveEnrollmentCapabilityPrincipal(ctx, cfg, projectID, authz, api.ClaimActionBody{}, federationTransportOperation(operation), capability)
 		}
 		if cfg.InsecureReadonly {
-			return ctx, "", localAuthError(cfg, authz)
+			return ctx, claimPrincipal{}, localAuthError(cfg, authz)
 		}
 		principal := localClaimPrincipal(cfg, api.ClaimActionBody{})
 		principal.OwnerAuthority = projectOwnerAuthority(ctx)
-		return claimRequestContext(ctx, principal), "", nil
+		return claimRequestContext(ctx, principal), principal, nil
 	}
 	if principal, ok, err := resolveLocalClaimPrincipal(ctx, cfg, authz, api.ClaimActionBody{}, true); ok || err != nil {
-		return claimRequestContext(ctx, principal), "", err
+		return claimRequestContext(ctx, principal), principal, err
 	}
-	authorizedCtx, principal, err := authorizeFederationRequest(ctx, cfg, authz, projectID, "claim",
-		federationTransportOperation("getIssueLeaseStatus"))
-	return authorizedCtx, principal.Actor, err
+	return resolveEnrollmentCapabilityPrincipal(ctx, cfg, projectID, authz, api.ClaimActionBody{}, federationTransportOperation(operation), capability)
 }
 
 func resolveLocalClaimPrincipal(

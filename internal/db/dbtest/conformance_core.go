@@ -95,6 +95,11 @@ func checkProjectAliases(t *testing.T, store db.Storage) error {
 	assert.Positive(t, resetID)
 	_, err = store.ProjectByID(ctx, first.ID)
 	assert.ErrorIs(t, err, db.ErrNotFound)
+	// Failed initialization cleans up the orphan after alias attachment.
+	// Its owner pin must not make the next full backup unrestorable.
+	records, err := CollectImportRecords(ctx, store, db.ExportFilter{IncludeDeleted: true})
+	require.NoError(t, err)
+	require.NoError(t, db.ValidateImportRecords(records))
 	return nil
 }
 

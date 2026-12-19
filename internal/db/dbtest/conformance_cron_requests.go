@@ -230,8 +230,23 @@ func checkCronRequests(t *testing.T, s db.Storage, b Backend) error {
 		job.Definition.Action = cron.Action{Kind: "notify", Recipient: "operator", Message: "Inspect"}
 		job, _, e = s.PutCronJob(ctx, db.PutCronJob{ProjectID: p.ID, UID: job.UID, Name: job.Name, Definition: job.Definition, ExpectedEventUID: job.DefinitionEventUID, Actor: "operator"})
 		require.NoError(t, e)
-		_, e = s.RequestCron(ctx, db.RequestCronIn{ProjectID: p.ID, UID: requestUIDAt(t, now), Kind: "run", TargetUID: job.UID, Actor: "operator", Now: now})
-		require.ErrorIs(t, e, cron.ErrInvalid)
+		requestNotify := func(state string) {
+			t.Helper()
+			_, err := s.RequestCron(ctx, db.RequestCronIn{ProjectID: p.ID, UID: requestUIDAt(t, now), Kind: "run", TargetUID: job.UID, Actor: "operator", Now: now})
+			require.ErrorIs(t, err, cron.ErrInvalid, state)
+		}
+		requestNotify("enabled")
+		_, e = s.SetCronProjectPause(ctx, db.SetCronProjectPauseIn{ProjectID: p.ID, Actor: "operator", Paused: true})
+		require.NoError(t, e)
+		requestNotify("paused")
+		_, e = s.SetCronProjectPause(ctx, db.SetCronProjectPauseIn{ProjectID: p.ID, Actor: "operator"})
+		require.NoError(t, e)
+		for _, state := range []string{"disabled", "deleted"} {
+			job.Definition.Enabled = state != "disabled"
+			job, _, e = s.PutCronJob(ctx, db.PutCronJob{ProjectID: p.ID, UID: job.UID, Name: job.Name, Definition: job.Definition, ExpectedEventUID: job.DefinitionEventUID, Actor: "operator", Deleted: state == "deleted"})
+			require.NoError(t, e)
+			requestNotify(state)
+		}
 		_, e = s.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: p.ID, Role: db.FederationRoleSpoke, HubURL: "https://daemon.example", HubProjectID: 1, HubProjectUID: p.UID, Actor: "operator", Enabled: false})
 		require.NoError(t, e)
 		_, e = s.RequestCron(ctx, db.RequestCronIn{ProjectID: p.ID, UID: requestUIDAt(t, now), Kind: "run", TargetUID: job.UID, Actor: "operator", Now: now})

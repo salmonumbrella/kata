@@ -51,6 +51,14 @@ type PauseCronProjectHeaders struct {
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
+type ShowCronReservationHeaders struct {
+	Authorization *string `json:"Authorization,omitempty"`
+}
+
+type ReserveCronOccurrenceHeaders struct {
+	Authorization *string `json:"Authorization,omitempty"`
+}
+
 type PruneCronRunsHeaders struct {
 	XKataConfirm *string `json:"X-Kata-Confirm,omitempty"`
 }

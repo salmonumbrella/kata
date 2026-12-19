@@ -43,20 +43,27 @@ func checkCronExecution(ctx context.Context, cfg ServerConfig, project db.Projec
 	if err != nil {
 		return err
 	}
+	return checkCronExecutionPolicy(ctx, cfg, project, policy, in.Body, in.RunUID)
+}
+
+// Only observations supply an existing run UID. Reservations must meet the
+// current policy even when the adapter has already recorded local evidence.
+func checkCronExecutionPolicy(ctx context.Context, cfg ServerConfig, project db.Project, policy api.CronExecutionPolicy, body api.ObserveCronRunBody, continuationUID string) error {
 	if !policy.Replica || policy.Mode == string(config.ModeAll) {
 		return nil
 	}
-	if _, err = cfg.DB.CronRun(ctx, project.ID, in.RunUID); err == nil {
-		// Existing observations may finish after opt-out, but the store still
-		// checks their immutable identity, attribution and revision.
-		return nil
-	}
-	if !errors.Is(err, db.ErrNotFound) {
-		return err
+	if continuationUID != "" {
+		if _, err := cfg.DB.CronRun(ctx, project.ID, continuationUID); err == nil {
+			// Existing observations may finish after opt-out. The store still checks
+			// their immutable identity, attribution and revision.
+			return nil
+		} else if !errors.Is(err, db.ErrNotFound) {
+			return err
+		}
 	}
 	var workflows []string
-	if in.Body.JobUID != nil {
-		id := *in.Body.JobUID
+	if body.JobUID != nil {
+		id := *body.JobUID
 		job, readErr := cfg.DB.CronJob(ctx, project.ID, id)
 		if errors.Is(readErr, db.ErrNotFound) {
 			return cronExecutionMissingDefinition(policy, "job", id)
@@ -68,8 +75,8 @@ func checkCronExecution(ctx context.Context, cfg ServerConfig, project db.Projec
 		// Adapters refresh current definitions before launch; an outdated
 		// reference cannot prove whether it is a notify action or invokes
 		// another member's workflow.
-		current := in.Body.DefinitionEventUID != nil &&
-			strings.EqualFold(*in.Body.DefinitionEventUID, job.DefinitionEventUID)
+		current := body.DefinitionEventUID != nil &&
+			strings.EqualFold(*body.DefinitionEventUID, job.DefinitionEventUID)
 		notify := current && job.Definition.Action.Kind == "notify"
 		if !notify {
 			if !executionEligible(config.CronExecuteMode(policy.Mode), policy.MemberActor, job.Author) {
@@ -83,8 +90,8 @@ func checkCronExecution(ctx context.Context, cfg ServerConfig, project db.Projec
 			}
 		}
 	}
-	if in.Body.WorkflowUID != nil && !slices.Contains(workflows, *in.Body.WorkflowUID) {
-		workflows = append(workflows, *in.Body.WorkflowUID)
+	if body.WorkflowUID != nil && !slices.Contains(workflows, *body.WorkflowUID) {
+		workflows = append(workflows, *body.WorkflowUID)
 	}
 	for _, id := range workflows {
 		workflow, readErr := cfg.DB.CronWorkflowMetadata(ctx, project.ID, id)

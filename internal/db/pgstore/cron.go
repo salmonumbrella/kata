@@ -9,7 +9,7 @@ import (
 )
 
 func (s *Store) cronSQL() db.CronSQL {
-	return db.CronSQL{PruneGate: func(ctx context.Context, tx *sql.Tx, project db.Project) error {
+	return db.CronSQL{Audit: s.projectAccessAudit, PruneGate: func(ctx context.Context, tx *sql.Tx, project db.Project) error {
 		return rejectPendingRelayResetTx(ctx, tx, project)
 	}, ReserveResetCursor: func(ctx context.Context, tx *sql.Tx) (int64, error) {
 		if err := lockEventSequenceTx(ctx, tx); err != nil {
@@ -74,6 +74,7 @@ func (s *Store) ListRecurringCronJobs(ctx context.Context, after string, limit i
 func (s *Store) DispatchRecurringCron(ctx context.Context, in db.DispatchRecurringCronIn) (db.DispatchRecurringCronOut, error) {
 	return s.cronSQL().DispatchRecurring(ctx, in)
 }
+
 // ExplainRecurringCron evaluates one consistent read without mutation fences.
 func (s *Store) ExplainRecurringCron(ctx context.Context, projectID int64, jobUID string, now time.Time) (db.RecurringExplanation, error) {
 	return s.cronSQL().ExplainRecurring(ctx, projectID, jobUID, now)
@@ -118,6 +119,7 @@ func (s *Store) CronJobControlRead(ctx context.Context, pid int64, id string) (d
 func (s *Store) ListCronJobControlReads(ctx context.Context, pid int64, includeDeleted bool) ([]db.CronJobControlRead, error) {
 	return s.cronSQL().JobControlReads(ctx, pid, includeDeleted)
 }
+
 // ListAllCronJobs lists jobs across active authorized projects.
 func (s *Store) ListAllCronJobs(ctx context.Context, in db.CronAllList) ([]db.CronFleetJob, error) {
 	return s.cronSQL().AllJobs(ctx, in)
@@ -164,4 +166,19 @@ func recurringChildQuery(ctx context.Context, parentID int64, jobUID string) (st
 	//nolint:gosec // The authorization predicate is generated from fixed SQL and bound parameters.
 	query := `SELECT i.id, i.uid, i.metadata::jsonb ->> 'cron.occurrence' FROM links l JOIN issues i ON i.id=l.from_issue_id JOIN projects p ON p.id=i.project_id WHERE l.to_issue_id=$1 AND l.type='parent' AND i.deleted_at IS NULL AND p.deleted_at IS NULL AND (i.metadata::jsonb -> 'cron.occurrence' ->> 'job_uid')=$2 AND ` + authorizedLinkPredicate(ctx, "l.", &args) + ` ORDER BY i.id DESC`
 	return query, args
+}
+
+// ReserveCronOccurrence compares or grants one attempt at the project root.
+func (s *Store) ReserveCronOccurrence(ctx context.Context, id int64, r db.CronReservation, o db.CronReservationOptions) (db.CronReservationResult, error) {
+	return s.cronSQL().ReserveOccurrence(ctx, id, r, o)
+}
+
+// CronReservation looks up an attempt at its root.
+func (s *Store) CronReservation(ctx context.Context, id int64, p, run string, o db.CronReservationOptions) (db.CronReservation, error) {
+	return s.cronSQL().Reservation(ctx, id, p, run, o)
+}
+
+// AdmitCronReservationForward validates permissions before upstream I/O.
+func (s *Store) AdmitCronReservationForward(ctx context.Context, id int64, p string, access db.CronAccessCheck) error {
+	return s.cronSQL().AdmitReservationForward(ctx, id, p, access)
 }

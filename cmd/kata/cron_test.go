@@ -290,7 +290,7 @@ func TestCronCLICapabilitiesEmptyProject(t *testing.T) {
 	out, _, err := executeCronCLI(t, env.URL, nil, "capabilities")
 	require.NoError(t, err)
 	require.Contains(t, out, `"cron_v1"`)
-	require.Contains(t, out, `"cli_features":["cron_run_summary_v2","cron_run_sessions_v1"]`)
+	require.Contains(t, out, `"cli_features":["cron_run_summary_v2","cron_run_sessions_v1","cron_reservations_v1"]`)
 	require.Contains(t, out, project.UID)
 	var capabilities map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &capabilities))
@@ -1143,4 +1143,42 @@ func TestCronJobDeliveryDaemonVersion(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestCronCLIReservations(t *testing.T) {
+	t.Setenv("KATA_AUTHOR", "worker")
+	env := testenv.New(t)
+	project, err := env.DB.CreateProject(t.Context(), "spoke-project")
+	require.NoError(t, err)
+	def := cronCLIJob(t).Definition.Native()
+	def.Enabled = true
+	job, _, err := env.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: project.ID, Definition: def, Name: "Review", Actor: "worker"})
+	require.NoError(t, err)
+	run := cronCLIUID(t)
+	args := []string{"run", "reserve", run, "--job-uid", job.UID, "--definition-event-uid", job.DefinitionEventUID, "--occurrence-key", "2030-01-02T03:04:05Z", "--executor-label", "example"}
+	for i, field := range map[int]string{2: "run-uid", 4: "--job-uid", 6: "--definition-event-uid"} {
+		invalid := append([]string(nil), args...)
+		invalid[i] = "bad"
+		_, _, err := executeCronCLI(t, env.URL, nil, invalid...)
+		require.ErrorContains(t, err, field)
+	}
+	for _, retry := range []bool{false, true} {
+		out, _, err := executeCronCLI(t, env.URL, nil, args...)
+		require.NoError(t, err)
+		var result api.CronReservationResponseBody
+		require.NoError(t, json.Unmarshal([]byte(out), &result))
+		require.Equal(t, retry, result.Replayed)
+		require.NotNil(t, result.Grant)
+		require.Equal(t, run, result.Grant.RunUID)
+	}
+	out, _, err := executeCronCLI(t, env.URL, nil, "run", "reserve", "show", run)
+	require.NoError(t, err)
+	require.Contains(t, out, run)
+	args[2] = cronCLIUID(t)
+	_, _, err = executeCronCLI(t, env.URL, nil, args...)
+	var conflict *cliError
+	require.ErrorAs(t, err, &conflict)
+	require.Equal(t, 409, conflict.HTTPStatus)
+	require.Contains(t, string(conflict.Data), run)
+	require.NotZero(t, conflict.ExitCode)
 }

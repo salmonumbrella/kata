@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"strings"
+
+	"go.kenn.io/kata/internal/uid"
 )
 
 // CronExecuteMode controls which replica definitions a local adapter may execute.
@@ -26,10 +28,17 @@ func validExecuteMode(value string) bool {
 	}
 }
 
+// CronReservationOwner is an explicit opt-in for a legacy, unmarked project.
+type CronReservationOwner struct {
+	ProjectUID  string `toml:"project_uid"`
+	InstanceUID string `toml:"instance_uid"`
+}
+
 // CronConfig is local execution policy, never replicated with definitions.
 type CronConfig struct {
-	ReplicaExecute string              `toml:"replica_execute"`
-	Projects       []CronProjectConfig `toml:"project"`
+	ReservationOwners []CronReservationOwner `toml:"reservation_owner"`
+	ReplicaExecute    string                 `toml:"replica_execute"`
+	Projects          []CronProjectConfig    `toml:"project"`
 }
 
 // CronProjectConfig overrides execution policy for the current local name.
@@ -51,6 +60,13 @@ func (cfg CronConfig) Validate() error {
 	if cfg.ReplicaExecute != "" && !validExecuteMode(cfg.ReplicaExecute) {
 		return fmt.Errorf("cron.replica_execute must be none, owned or all")
 	}
+	owners := map[string]bool{}
+	for _, o := range cfg.ReservationOwners {
+		if !uid.Valid(o.ProjectUID) || !uid.Valid(o.InstanceUID) || o.ProjectUID != strings.ToUpper(o.ProjectUID) || o.InstanceUID != strings.ToUpper(o.InstanceUID) || owners[o.ProjectUID] {
+			return fmt.Errorf("cron.reservation_owner requires uppercase ULIDs for project_uid and instance_uid and a unique project_uid")
+		}
+		owners[o.ProjectUID] = true
+	}
 	seen := make(map[string]bool, len(cfg.Projects))
 	for i, project := range cfg.Projects {
 		if err := ValidateProjectName(project.Name); err != nil {
@@ -65,4 +81,14 @@ func (cfg CronConfig) Validate() error {
 		}
 	}
 	return nil
+}
+
+// ReservationOwner matches a configured legacy project and daemon pair.
+func (cfg CronConfig) ReservationOwner(project, instance string) bool {
+	for _, owner := range cfg.ReservationOwners {
+		if owner.ProjectUID == project && owner.InstanceUID == instance {
+			return true
+		}
+	}
+	return false
 }

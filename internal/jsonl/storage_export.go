@@ -67,6 +67,11 @@ func Export(ctx context.Context, store db.Storage, w io.Writer, opts ExportOptio
 		}
 		selectedProjectUID = uid
 	}
+	if selectedProjectUID != "" {
+		if err := writeRecord(enc, KindMeta, metaRecord{Key: db.CronOwnerPrefix + selectedProjectUID, Value: db.CronReplica}); err != nil {
+			return err
+		}
+	}
 	for record, err := range store.ExportMeta(ctx) {
 		if err != nil {
 			return err
@@ -196,7 +201,10 @@ func Export(ctx context.Context, store db.Storage, w io.Writer, opts ExportOptio
 		return err
 	}
 	if f.ProjectID == nil {
-		return streamExport(enc, KindMCPEventSubscription, store.ExportMCPEventSubscriptions(ctx, f))
+		if err := streamExport(enc, KindMCPEventSubscription, store.ExportMCPEventSubscriptions(ctx, f)); err != nil {
+			return err
+		}
+		return streamExport(enc, KindCronReservation, store.ExportCronReservations(ctx))
 	}
 	return nil
 }
