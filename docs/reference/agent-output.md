@@ -174,6 +174,12 @@ When a read matches nothing, Kata emits the header with `count=0` and no rows:
 OK search count=0 query="login race" mode=lexical complete=true
 ```
 
+A ranked search can report that its results may be incomplete:
+
+```text
+OK search count=1 query="auth redirect duplicates" mode=hybrid complete=false reason=unstable-order
+```
+
 `kata update --check --agent` appends package ownership fields after the
 existing result fields in this order:
 
@@ -230,7 +236,7 @@ contributing FTS column names, and add `semantic` to that list when the vector
 leg matched the row:
 
 ```text
-OK search count=1 query="auth redirect duplicates" mode=hybrid complete=false reason=unstable-order
+OK search count=1 query="auth redirect duplicates" mode=hybrid
 - issue=abc4 score=0.0312 status=open matched=title,semantic title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect."
 ```
 
