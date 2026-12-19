@@ -29,7 +29,7 @@ import (
 func newSearchCmd() *cobra.Command {
 	var issueStatus, cursor string
 	var limit int
-	var includeDeleted bool
+	var includeDeleted, webURLs bool
 	var lexical, hybrid, semantic bool
 	var labels, noLabels []string
 	cmd := &cobra.Command{
@@ -189,7 +189,7 @@ per match.`,
 					return err
 				}
 			}
-			if err := printSearchResults(cmd, bs, projectName); err != nil {
+			if err := printSearchResults(cmd, bs, projectName, webURLs); err != nil {
 				return err
 			}
 			if r := response.JSON200; !daemon.resolved.ConfiguredRemote() && cursor == "" && r != nil && r.Mode == "lexical" && !flags.Quiet && currentOutputMode() != outputAgent {
@@ -208,6 +208,7 @@ per match.`,
 	cmd.Flags().StringVar(&cursor, "cursor", "", "continue --lexical search with the same query and filters")
 	cmd.Flags().StringVar(&issueStatus, "status", "", "issue status: open, closed or all (default [search].default_status, else all)")
 	cmd.Flags().IntVar(&limit, "limit", 20, "max rows")
+	cmd.Flags().BoolVar(&webURLs, "web-urls", false, "include available web links for local issues in --agent output")
 	cmd.Flags().BoolVar(&includeDeleted, "include-deleted", false, "include soft-deleted issues")
 	cmd.Flags().BoolVar(&lexical, "lexical", false, "lexical (FTS) search in creation order; supports continuation")
 	cmd.Flags().BoolVar(&hybrid, "hybrid", false, "hybrid lexical+semantic search")
@@ -239,7 +240,7 @@ func defaultStatusHint(ctx context.Context, cmd *cobra.Command, apiClient *katac
 	if err != nil || probe.JSON200 == nil || len(probe.JSON200.Results) == 0 {
 		return nil, nil
 	}
-	commands, err := retryCommand(cmd, "search", []string{"--status", "all"}, []string{"limit", "include-deleted", "lexical", "hybrid", "semantic", "label", "no-label"})
+	commands, err := retryCommand(cmd, "search", []string{"--status", "all"}, []string{"limit", "include-deleted", "lexical", "hybrid", "semantic", "label", "no-label", "web-urls"})
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +265,7 @@ func searchByMeaningOffHint(profile *client.LocalProfileIdentity) string {
 // printSearchResults renders a search response in the active output mode:
 // JSON envelope, human-readable list, or "no matches" when empty. A successor
 // in subjectProject, the searched project, prints bare; others are qualified.
-func printSearchResults(cmd *cobra.Command, bs []byte, subjectProject string) error {
+func printSearchResults(cmd *cobra.Command, bs []byte, subjectProject string, webURLs bool) error {
 	mode := currentOutputMode()
 	if mode == outputJSON {
 		var buf bytes.Buffer
@@ -283,6 +284,7 @@ func printSearchResults(cmd *cobra.Command, bs []byte, subjectProject string) er
 		DegradedReason string `json:"degraded_reason"`
 		Results        []struct {
 			Issue struct {
+				ID           int64   `json:"id"`
 				ShortID      string  `json:"short_id"`
 				Title        string  `json:"title"`
 				Body         string  `json:"body"`
@@ -323,6 +325,10 @@ func printSearchResults(cmd *cobra.Command, bs []byte, subjectProject string) er
 			return err
 		}
 		for _, r := range b.Results {
+			// Hub-only hits have no local issue ID. Keep their links.
+			if !webURLs && r.Issue.ID != 0 {
+				r.WebURL = ""
+			}
 			excerpt := searchAgentExcerpt(b.Query, r.Issue.Body)
 			successor := successorDisplay(r.Successor, subjectProject)
 			fields := []agentField{

@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-16
+last_edited: 2026-12-19
 ---
 
 # Semantic search technical notes
@@ -495,8 +495,8 @@ The CLI has three output surfaces, each handled to a precise shape:
   are omitted when absent, per the contract). Result rows gain `semantic` in
   their comma-separated `matched=` list when the vector leg contributed.
   Because `count` and `query` keep their names, positions, and meanings,
-  this is purely additive and `agent_format` stays `1`; the HTTP API is what
-  takes the `api_schema_version` bump, since its JSON envelope always carries
+  these additions need no `agent_format` bump. The HTTP API needs an
+  `api_schema_version` bump because its JSON envelope always carries
   `mode`. The compatibility test pins the appended field order, `mode=lexical`
   on an unconfigured daemon, and unchanged lexical score semantics.
 - Human mode (`%-8s  %.2f  %-8s  %s  (%s)` per row, `cmd/kata/search.go:142`)

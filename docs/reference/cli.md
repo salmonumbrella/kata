@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-19
 ---
 
 # CLI reference
@@ -1029,6 +1029,9 @@ suppresses the hint. JSON output includes a `hints` entry with code
 command keeps your scope, output, and filter flags and omits `--as` and
 `--cursor`. Retry commands use POSIX syntax on Unix and PowerShell syntax on
 Windows.
+
+`kata search --agent` omits local issue links and keeps links for issues
+available only through a hub. Add `--web-urls` to show all available links.
 
 Lexical search returns only issues whose title, body, or comments contain every
 query word. If the first page of a multi-word lexical search finds nothing,
@@ -2541,7 +2544,7 @@ needing a workspace or a running daemon. It prints a single JSON object:
   "go": "go1.27.0",
   "os": "linux",
   "arch": "amd64",
-  "agent_format": 1
+  "agent_format": 2
 }
 ```
 

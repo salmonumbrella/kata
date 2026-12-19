@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-19
 ---
 
 # Agent output format
@@ -64,17 +64,21 @@ structure:
 
 ### Version
 
-The current agent format version is `1`, and a breaking change bumps this
+The current agent format version is `2`, and a breaking change bumps this
 integer. To check the version without parsing JSON, run:
 
 ```text
 $ kata version --agent
-OK version version=0.0.0 agent_format=1
+OK version version=0.0.0 agent_format=2
 ```
 
 `kata version --json` reports the same value in `agent_format`. For the
 complete JSON schema, see the [CLI reference](cli.md#daemon-and-diagnostics).
 Ordinary command output leaves out the version to keep transcripts small.
+
+In version 2, `kata search --agent` omits `web_url` for local issues by
+default. If your tool relies on version 1's local links, pass `--web-urls`
+on version 2. Hub-only hits still include available links.
 
 ## Errors
 
@@ -225,13 +229,15 @@ OK search count=1 query="auth redirect duplicates" mode=hybrid
 - issue=abc4 score=0.0312 status=open matched=title,semantic title="Login callback double-submits on Safari" owner=agent-a priority=1 revision=4 excerpt="The callback can submit twice after the auth redirect."
 ```
 
+Search rows omit `web_url` for local issues and keep it for hub-only hits.
+Run `kata search login --agent --web-urls` to include local links too.
+
 Search rows append owner, priority, revision, and a body excerpt when present.
 Each excerpt is at most 160 characters and centers the first query match when
 possible, folding case and diacritics the same way lexical search does.
 `kata show <ref> --agent` remains the complete record and prints `Revision:`
-after `Priority:`, while list rows append revision after title. Existing fields
-keep their names, positions, and meanings, so `agent_format` stays `1`. A
-daemon without `[search.embeddings]` reports `mode=lexical`, omits
+after `Priority:`, while list rows append revision after title. A daemon
+without `[search.embeddings]` reports `mode=lexical`, omits
 `degraded=`, and includes the same added issue context.
 
 #### Teams, project access, bridges and root keys

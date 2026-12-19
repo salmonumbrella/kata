@@ -85,7 +85,7 @@ func TestVersion_AgentIncludesFormatVersion(t *testing.T) {
 	resetFlags(t)
 	stubDistribution(t, "homebrew")
 	out := string(executeRoot(t, newRootCmd(), "--agent", "version"))
-	assert.Equal(t, "OK version version="+agentValue(version.Version)+" agent_format=1\n", out)
+	assert.Equal(t, "OK version version="+agentValue(version.Version)+" agent_format=2\n", out)
 }
 
 func TestVersion_JSONIncludesAgentFormat(t *testing.T) {
@@ -113,9 +113,15 @@ func TestVersion_IsWiredOnRoot(t *testing.T) {
 func TestVersion_RootFlagMatchesSubcommand(t *testing.T) {
 	stubVersionInfo(t, "v0.0.1-test", "abc1234", "2026-05-12T11:17:12Z")
 
-	want := string(executeRoot(t, newRootCmd(), "version"))
-	require.Contains(t, want, "kata v0.0.1-test")
-	assert.Equal(t, want, string(executeRoot(t, newRootCmd(), "--version")))
+	run := func(args ...string) string {
+		t.Helper()
+		return string(executeRoot(t, newRootCmd(), args...))
+	}
+	human := run("version")
+	require.Contains(t, human, "kata v0.0.1-test")
+	assert.Equal(t, human, run("--version"))
+	assert.JSONEq(t, run("version", "--json"), run("--version", "--json"))
+	assert.Equal(t, run("version", "--agent"), run("--version", "--agent"))
 }
 
 // --version deliberately has no shorthand: -v conventionally means verbose,
@@ -126,25 +132,6 @@ func TestVersion_RootFlagHasNoShorthand(t *testing.T) {
 	_, _, err := executeRootCapture(t, t.Context(), "-v")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown shorthand flag: 'v'")
-}
-
-func TestVersion_RootFlagHonorsOutputMode(t *testing.T) {
-	stubVersionInfo(t, "v0.0.1-test", "abc1234", "2026-05-12T11:17:12Z")
-
-	out := executeRoot(t, newRootCmd(), "--version", "--json")
-	var got struct {
-		APIVersion int    `json:"kata_api_version"`
-		Name       string `json:"name"`
-		Version    string `json:"version"`
-	}
-	require.NoError(t, json.Unmarshal(out, &got))
-	assert.Equal(t, 1, got.APIVersion)
-	assert.Equal(t, "kata", got.Name)
-	assert.Equal(t, "v0.0.1-test", got.Version)
-
-	agentOut := string(executeRoot(t, newRootCmd(), "--version", "--agent"))
-	assert.Contains(t, agentOut, "OK version version=v0.0.1-test")
-	assert.Contains(t, agentOut, "agent_format=1")
 }
 
 // Wiring RunE onto the root command to serve --version must not swallow the
