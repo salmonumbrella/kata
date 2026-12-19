@@ -140,29 +140,19 @@ func TestSearchShowsWebURLs(t *testing.T) {
 		{"issue":{"id":0,"uid":"` + remote + `","short_id":"` + remote + `","title":"remote","status":"open"},"web_url":"` + hubURL + `","score":0.9,"matched_in":["semantic"]},
 		{"issue":{"id":2,"uid":"` + local + `","short_id":"abc2","title":"local","status":"open"},"web_url":"` + localURL + `","score":0.8,"matched_in":["semantic"]}
 	]}`
-	row := func(out, id string) string {
-		t.Helper()
-		for line := range strings.SplitSeq(out, "\n") {
-			if strings.HasPrefix(line, "- issue="+id+" ") {
-				return line
-			}
-		}
-		t.Fatalf("missing issue %s in %q", id, out)
-		return ""
-	}
 
 	defaults := renderSearch(t, outputAgent, body)
-	require.Contains(t, row(defaults, remote), "web_url="+hubURL)
-	require.NotContains(t, row(defaults, "abc2"), "web_url=")
+	require.Contains(t, findLineContaining(t, defaults, "- issue="+remote+" "), "web_url="+hubURL)
+	require.NotContains(t, findLineContaining(t, defaults, "- issue=abc2 "), "web_url=")
 
 	linked := renderSearchWithOptions(t, outputAgent, body, "", true)
-	require.Contains(t, row(linked, remote), "web_url="+hubURL)
-	require.Contains(t, row(linked, "abc2"), "web_url="+localURL)
+	require.Contains(t, findLineContaining(t, linked, "- issue="+remote+" "), "web_url="+hubURL)
+	require.Contains(t, findLineContaining(t, linked, "- issue=abc2 "), "web_url="+localURL)
 	require.Equal(t, 2, strings.Count(linked, "web_url="))
 
 	const noLinks = `{"query":"test","mode":"semantic","results":[{"issue":{"id":3,"short_id":"abc3","title":"unlinked","status":"open"},"score":0.7,"matched_in":["semantic"]}]}`
 	unlinked := renderSearchWithOptions(t, outputAgent, noLinks, "", true)
-	require.NotContains(t, row(unlinked, "abc3"), "web_url=")
+	require.NotContains(t, findLineContaining(t, unlinked, "- issue=abc3 "), "web_url=")
 
 	for _, mode := range []outputMode{outputHuman, outputJSON} {
 		out := renderSearch(t, mode, body)
