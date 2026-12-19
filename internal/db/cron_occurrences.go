@@ -204,6 +204,9 @@ func (a CronSQL) occurrenceRuns(ctx context.Context, q OccurrenceQuery, inputs [
 			return err
 		}
 		in := byUID[run.JobUID]
+		if in == nil {
+			return fmt.Errorf("cron run %s has no matching job in the selected snapshot", run.UID)
+		}
 		if n > occurrenceRunLimit {
 			in.IncompleteReasons = append(in.IncompleteReasons, "candidate_limit")
 			continue
