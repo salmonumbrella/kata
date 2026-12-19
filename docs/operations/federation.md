@@ -202,10 +202,10 @@ read-only hub accounts, unsupported relay, provenance, or embedding artifact
 protocols, and local project-name collisions.
 
 The common root can link issues in projects that share a relay binding group
-and root authority. For links outside that group, preflight and connect return
-`409 relay_cross_project_links`; relay setup currently does not support those
-links outside the shared relay binding group. The root authors crossing links and relays
-forward them, while a missing endpoint stays deferred until it arrives. An
+and root authority. For links between projects that do not share both, preflight
+and connect return `409 relay_cross_project_links`; relay setup and reset
+currently do not support those links. The root authors crossing links and
+relays forward them, while a missing endpoint stays deferred until it arrives. An
 older peer receives the events before a crossing, and then the stream pauses
 until you upgrade the peer.
 

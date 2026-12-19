@@ -70,7 +70,7 @@ func TestFederationBridgeGeneratedTransportBounds(t *testing.T) {
 				if test.code == "relay_cross_project_links" {
 					require.Contains(t, failure.Message, "on the hub")
 					require.Contains(t, failure.Hint, "on the hub")
-					require.Contains(t, failure.Hint, "does not support cross-project issue links outside the shared relay binding group")
+					require.Contains(t, failure.Hint, "are supported by relay only when both projects share a relay binding group and root authority")
 					require.NotContains(t, failure.Hint, "remove")
 					require.NotContains(t, failure.Message, "private")
 					require.NotContains(t, failure.Hint, "private")
@@ -94,7 +94,7 @@ func TestRelayCrossProjectLinksErrorMapping(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, http.StatusConflict, failure.Status)
 	require.Equal(t, "relay_cross_project_links", failure.Code)
-	require.Contains(t, failure.Hint, "does not support cross-project issue links outside the shared relay binding group")
+	require.Contains(t, failure.Hint, "are supported by relay only when both projects share a relay binding group and root authority")
 	require.NotContains(t, failure.Hint, "remove")
 	require.NotContains(t, failure.Hint, "on the hub", "local relay setup may be the source of this error")
 }
