@@ -483,5 +483,6 @@ func TestProjectsResolveRejectsNullDaemonResponse(t *testing.T) {
 	t.Cleanup(server.Close)
 	selectProjectResolutionRemote(t, env, dir, server.URL, "workspace")
 	_, err := runCmdOutput(t, nil, "projects", "resolve", dir, "--json")
-	requireCLIError(t, err, ExitInternal)
+	cliErr := requireCLIError(t, err, ExitInternal)
+	assert.Contains(t, cliErr.Message, "incomplete workspace project details")
 }
