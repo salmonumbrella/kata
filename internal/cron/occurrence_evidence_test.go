@@ -15,8 +15,8 @@ func TestCompareOccurrences(t *testing.T) {
 	job.GraceSeconds = 60
 	base := OccurrenceInput{
 		ProjectID: 1, JobUID: "job", DefinitionEventUID: "current", Definition: job,
-		EffectiveAfter:   ten.Add(-time.Hour),
-		OccurrenceWindow: OccurrenceWindow{Since: ten, Until: ten.Add(10 * time.Minute), AsOf: ten.Add(24 * time.Hour)},
+		EffectiveAfter: ten.Add(-time.Hour),
+		Since:          ten, Until: ten.Add(10 * time.Minute), AsOf: ten.Add(24 * time.Hour),
 	}
 	run := OccurrenceRun{
 		ProjectID: 1, JobUID: "job", DefinitionEventUID: "current", UID: "second",

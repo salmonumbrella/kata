@@ -89,12 +89,12 @@ type OccurrenceAttempt struct {
 // CompareOccurrences compares retained observations to scheduled instants.
 // No start, receipt time or later success can stand in for an occurrence key.
 func CompareOccurrences(in OccurrenceInput) (OccurrenceReport, error) {
-	if err := in.OccurrenceWindow.Validate(); err != nil {
+	if err := in.Validate(); err != nil {
 		return OccurrenceReport{}, err
 	}
 	out := OccurrenceReport{
-		OccurrenceWindow: OccurrenceWindow{Since: in.Since.UTC(), Until: in.Until.UTC(), AsOf: in.AsOf.UTC()},
-		ProjectID:        in.ProjectID, JobUID: in.JobUID, DefinitionEventUID: in.DefinitionEventUID,
+		Since: in.Since.UTC(), Until: in.Until.UTC(), AsOf: in.AsOf.UTC(),
+		ProjectID: in.ProjectID, JobUID: in.JobUID, DefinitionEventUID: in.DefinitionEventUID,
 		Coverage: "complete", Reasons: []string{}, Slots: []OccurrenceSlot{},
 	}
 	after := out.Since.Add(-time.Nanosecond)
