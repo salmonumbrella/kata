@@ -3,6 +3,7 @@ package notionsync
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -125,43 +126,65 @@ func (s *recurringSession) WriteStatus(ctx context.Context, c Config, id, desire
 }
 
 func TestRecurringInstancesRemainIndependent(t *testing.T) {
-	ctx := t.Context()
-	store := adapterStore(t)
-	c, err := ResolveConfig(groupSchema(), Selectors{StatusSync: "two-way"}, "")
-	require.NoError(t, err)
-	b := adapterBinding(t, store, c)
-	first := pageFixture()
-	first.Page.StatusID = new("ready")
-	session := &recurringSession{adapterSession: newAdapterSession(first)}
-	session.source = groupSchema()
-	at := time.Now().UTC()
-	runner := adapterRunner(store, session, &at)
-	_, err = runner.RunOnce(ctx, b.ID)
-	require.NoError(t, err)
-	old := importedIssue(t, store, b, first.Page.ID)
-	_, _, _, err = store.CloseIssue(ctx, old.ID, "done", "worker", "Completed recurring task", nil)
-	require.NoError(t, err)
-	next := first
-	next.Page.ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-	next.Page.URL = "https://www.notion.so/" + next.Page.ID
-	session.pages = append(session.pages, next.Page)
-	session.content[next.Page.ID] = next
-	result, err := runner.RunOnce(ctx, b.ID)
-	require.NoError(t, err)
-	require.Equal(t, 1, result.Import.Created)
-	newID := importedIssue(t, store, b, next.Page.ID).ID
-	for range 3 {
-		at = at.Add(time.Minute)
-		_, err = runner.RunOnce(ctx, b.ID)
-		require.NoError(t, err)
+	for _, importBeforeClose := range []bool{false, true} {
+		t.Run(fmt.Sprintf("import-before-close=%t", importBeforeClose), func(t *testing.T) {
+			ctx := t.Context()
+			store := adapterStore(t)
+			c, err := ResolveConfig(groupSchema(), Selectors{StatusSync: "two-way"}, "")
+			require.NoError(t, err)
+			b := adapterBinding(t, store, c)
+			first := pageFixture()
+			first.Page.StatusID = new("ready")
+			session := &recurringSession{adapterSession: newAdapterSession(first)}
+			session.source = groupSchema()
+			at := time.Now().UTC()
+			runner := adapterRunner(store, session, &at)
+			firstResult, err := runner.RunOnce(ctx, b.ID)
+			require.NoError(t, err)
+			require.Equal(t, 1, firstResult.Import.Created)
+			old := importedIssue(t, store, b, first.Page.ID)
+			if !importBeforeClose {
+				_, _, _, err = store.CloseIssue(ctx, old.ID, "done", "worker", "Completed recurring task", nil)
+				require.NoError(t, err)
+			}
+			next := first
+			next.Page.ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+			next.Page.URL = "https://www.notion.so/" + next.Page.ID
+			session.pages = append(session.pages, next.Page)
+			session.content[next.Page.ID] = next
+			result, err := runner.RunOnce(ctx, b.ID)
+			require.NoError(t, err)
+			require.Equal(t, 1, result.Import.Created)
+			newID := importedIssue(t, store, b, next.Page.ID).ID
+			require.NotEqual(t, old.ID, newID)
+			if importBeforeClose {
+				_, _, _, err = store.CloseIssue(ctx, old.ID, "done", "worker", "Completed recurring task", nil)
+				require.NoError(t, err)
+			}
+			for range 3 {
+				at = at.Add(time.Minute)
+				replay, err := runner.RunOnce(ctx, b.ID)
+				require.NoError(t, err)
+				require.Zero(t, replay.Import.Created)
+			}
+			count := 0
+			for record, err := range store.ExportImportMappings(ctx, db.ExportFilter{}) {
+				require.NoError(t, err)
+				if record.ID > 0 {
+					count++
+				}
+			}
+			require.Equal(t, 2, count)
+			oldAgain := importedIssue(t, store, b, first.Page.ID)
+			current := importedIssue(t, store, b, next.Page.ID)
+			require.Equal(t, old.ID, oldAgain.ID)
+			require.NotEqual(t, old.ID, current.ID)
+			require.Equal(t, newID, current.ID)
+			require.Equal(t, "closed", oldAgain.Status)
+			require.Equal(t, "open", current.Status)
+			require.Equal(t, []string{first.Page.ID}, session.writes)
+			require.Equal(t, "complete-a", *session.content[first.Page.ID].Page.StatusID)
+			require.Equal(t, "ready", *session.content[next.Page.ID].Page.StatusID)
+		})
 	}
-	oldAgain := importedIssue(t, store, b, first.Page.ID)
-	current := importedIssue(t, store, b, next.Page.ID)
-	require.Equal(t, old.ID, oldAgain.ID)
-	require.NotEqual(t, old.ID, current.ID)
-	require.Equal(t, newID, current.ID)
-	require.Equal(t, "closed", oldAgain.Status)
-	require.Equal(t, "open", current.Status)
-	require.Equal(t, []string{first.Page.ID}, session.writes)
-	require.Equal(t, "ready", *session.content[next.Page.ID].Page.StatusID)
 }
