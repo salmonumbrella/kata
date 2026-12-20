@@ -151,6 +151,9 @@ func TestPublishGitHubSourceAndIdentityFences(t *testing.T) {
 			if scenario != "invalid_status" {
 				require.Empty(t, remote.ExternalID)
 			}
+			if scenario == "pull_request" {
+				require.Equal(t, issuesync.NewPublicationValidationError(issuesync.PublicationGitHubAdoptionInvalid), err)
+			}
 			if scenario == "url_input" {
 				require.ErrorContains(t, err, "repository issue number")
 			}

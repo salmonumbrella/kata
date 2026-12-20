@@ -53,10 +53,16 @@ func (s *clientSession) activeTask(ctx context.Context, c Config, id string) (Ta
 }
 
 // completedTask finds a task that is no longer active in completion history.
-// Search from the history floor because an older completion can be replayed
-// after a newer observation. It never infers completion from disappearance,
+// Search recent history first when the prior observation was open, then fall
+// back to the history floor. It never infers completion from disappearance,
 // and a task that reopens during the history read stays open.
 func (s *clientSession) completedTask(ctx context.Context, c Config, t StatusTarget) (Task, error) {
+	if !s.statusHistoryLoaded && t.Prior != nil && t.Prior.Raw != nil && *t.Prior.Raw == "open" {
+		row, found, err := s.recentCompletion(ctx, c, t, t.Prior.Version)
+		if err != nil || found {
+			return row, err
+		}
+	}
 	if !s.statusHistoryLoaded {
 		history, err := s.completed(ctx, c, time.Time{}, time.Now())
 		if err != nil {
@@ -222,23 +228,32 @@ func (s *clientSession) verifyWrite(ctx context.Context, c Config, t StatusTarge
 		}
 		return observation(row), nil
 	}
-	history, err := s.completed(ctx, c, started.Add(-historyOverlap), time.Now())
+	row, found, err = s.recentCompletion(ctx, c, t, started)
 	if err != nil {
 		return issuesync.StatusObservation{}, err
+	}
+	if found {
+		return observation(row), nil
+	}
+	return s.ReadStatus(ctx, c, t)
+}
+
+// recentCompletion leaves the full-history cache untouched on a partial read.
+func (s *clientSession) recentCompletion(ctx context.Context, c Config, t StatusTarget, since time.Time) (Task, bool, error) {
+	history, err := s.completed(ctx, c, since.Add(-historyOverlap), time.Now())
+	if err != nil {
+		return Task{}, false, err
 	}
 	for _, row := range mergeTasks(nil, history) {
 		if row.ID == t.ID && (t.Prior == nil || !row.UpdatedAt.Before(t.Prior.Version)) {
 			active, found, err := s.activeTask(ctx, c, t.ID)
-			if err != nil {
-				return issuesync.StatusObservation{}, err
+			if err != nil || found {
+				return active, found, err
 			}
-			if found {
-				return observation(active), nil
-			}
-			return observation(row), nil
+			return row, true, nil
 		}
 	}
-	return s.ReadStatus(ctx, c, t)
+	return Task{}, false, nil
 }
 
 // writeError classifies a failed close or reopen. Without a response, the

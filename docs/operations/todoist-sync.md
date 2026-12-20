@@ -160,10 +160,12 @@ verified a task's completion, it stops looking that task up in history as long
 as the task stays inactive and the Kata issue stays closed. Todoist returns
 `404` for both completed and deleted tasks, so an open Kata issue always needs
 fresh history evidence before Kata closes it. When a status scan needs history,
-Kata reads from the configured floor and reuses the results for other tasks
-until a write clears them. To verify a close, Kata first checks completions
-since two minutes before the write. If it finds no matching completion, it
-checks the full configured window.
+If a prior open observation exists and full history is not cached, Kata first
+checks completions since two minutes before that observation. A miss or older
+result falls back to the configured floor, and those full-window results are
+reused for other tasks until a write clears them. To verify a close,
+Kata first checks completions since two minutes before the write, then falls
+back to the configured floor when needed.
 
 Todoist sometimes reports unknown, `null`, creation or update times. When that
 happens, Kata uses the task's other known timestamps instead, or falls back to

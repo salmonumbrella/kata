@@ -110,6 +110,9 @@ func (s *githubPublishSession) ReadCreated(ctx context.Context, identity db.Issu
 	if err := s.session.statusRequest(ctx, http.MethodGet, repositoryEndpoint(s.session.binding)+"/issues/"+numberText, nil, &wire, nil); err != nil {
 		return zero, err
 	}
+	if wire.PullRequest != nil {
+		return zero, issuesync.NewPublicationValidationError(issuesync.PublicationGitHubAdoptionInvalid)
+	}
 	if expectedID == 0 {
 		expectedID = wire.ID
 	}
