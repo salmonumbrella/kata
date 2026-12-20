@@ -1176,8 +1176,8 @@ func resolveImportLinkTarget(ctx context.Context, tx *sql.Tx, p db.ImportBatchPa
 }
 
 // ListIssueMirrors returns a bounded sample of this project's queued mirrors.
-func (d *Store) ListIssueMirrors(ctx context.Context, projectID int64, limit int) ([]db.IssueMirror, error) {
-	return db.ListIssueMirrors(ctx, d, projectID, limit)
+func (d *Store) ListIssueMirrors(ctx context.Context, projectID int64, limit int, routes map[string][]string) ([]db.IssueMirror, error) {
+	return db.ListIssueMirrors(ctx, d, projectID, limit, routes)
 }
 
 // ClearIssueMirror removes a queued destination that no longer needs publishing.

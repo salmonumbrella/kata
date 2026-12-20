@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"fmt"
+	"slices"
+
+	"go.kenn.io/kata/internal/uid"
 )
 
 // IssueMirror is local intent to publish a single imported title. It is never
@@ -21,7 +24,7 @@ type IssueMirror struct {
 
 // IssueMirrorStore exposes queued work to the sync runner.
 type IssueMirrorStore interface {
-	ListIssueMirrors(ctx context.Context, projectID int64, limit int) ([]IssueMirror, error)
+	ListIssueMirrors(ctx context.Context, projectID int64, limit int, routes map[string][]string) ([]IssueMirror, error)
 	ClearIssueMirror(ctx context.Context, m IssueMirror) error
 }
 
@@ -55,11 +58,12 @@ func EnqueueIssueMirrors(ctx context.Context, tx *sql.Tx, p ImportBatchParams, i
 }
 
 // ListIssueMirrors prioritizes recovery of the project's one pending attempt.
-// Sample the rest so a temporarily blocked route cannot starve other bindings.
+// With active routes, only open issues and pending recovery count toward the
+// limit. A nil route map lists all retained work for inspection.
 func ListIssueMirrors(ctx context.Context, store interface {
 	IssuePublicationStore
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, projectID int64, limit int) ([]IssueMirror, error) {
+}, projectID int64, limit int, routes map[string][]string) ([]IssueMirror, error) {
 	pending, err := store.PendingIssuePublication(ctx, projectID)
 	if err != nil {
 		return nil, err
@@ -70,13 +74,15 @@ func ListIssueMirrors(ctx context.Context, store interface {
 	}
 	rows, err := store.QueryContext(ctx, `SELECT m.value FROM projects p JOIN meta m
 		ON substr(m.key,1,length($1)+length(p.uid)+1) = $1 || p.uid || ':'
-		WHERE p.id=$2 ORDER BY (m.key=$3) DESC, random() LIMIT $4`, IssueMirrorMetaPrefix, projectID, first, limit)
+		LEFT JOIN issues i ON i.project_id=p.id AND i.uid=substr(m.key,length($1)+length(p.uid)+2,$4)
+		WHERE p.id=$2 AND ($5 OR m.key=$3 OR (i.status='open' AND i.deleted_at IS NULL))
+		ORDER BY (m.key=$3) DESC, random()`, IssueMirrorMetaPrefix, projectID, first, uid.EncodedLen, routes == nil)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var work []IssueMirror
-	for rows.Next() {
+	for len(work) < limit && rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
 			return nil, err
@@ -84,6 +90,9 @@ func ListIssueMirrors(ctx context.Context, store interface {
 		var m IssueMirror
 		if err := json.Unmarshal([]byte(raw), &m); err != nil {
 			return nil, fmt.Errorf("%w: invalid issue mirror", ErrImportValidation)
+		}
+		if routes != nil && !slices.Contains(routes[m.SourceKey], m.DestinationKey) {
+			continue
 		}
 		work = append(work, m)
 	}

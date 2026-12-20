@@ -33,7 +33,7 @@ func checkIssueMirrorQueue(t *testing.T, store db.Storage, backend Backend) erro
 	}
 	queue := backend.OpenSame(t, store).(db.IssueMirrorStore)
 	list := func(limit int) []db.IssueMirror {
-		work, err := queue.ListIssueMirrors(ctx, project.ID, limit)
+		work, err := queue.ListIssueMirrors(ctx, project.ID, limit, nil)
 		require.NoError(t, err)
 		return work
 	}
@@ -57,6 +57,22 @@ func checkIssueMirrorQueue(t *testing.T, store db.Storage, backend Backend) erro
 	second.DestinationKey = "todoist:tasks"
 	require.Len(t, list(1), 1)
 	require.ElementsMatch(t, []db.IssueMirror{first, second}, list(10))
+	// Paused destinations and closed issues are retained for a later run
+	// without consuming a delivery slot.
+	routes := map[string][]string{b.SourceKey: {second.DestinationKey}}
+	ready, err := queue.ListIssueMirrors(ctx, project.ID, 1, routes)
+	require.NoError(t, err)
+	require.Equal(t, []db.IssueMirror{second}, ready)
+	_, _, _, err = store.CloseIssue(ctx, issue.ID, "done", "worker", "Done locally", nil)
+	require.NoError(t, err)
+	ready, err = queue.ListIssueMirrors(ctx, project.ID, 1, routes)
+	require.NoError(t, err)
+	require.Empty(t, ready)
+	_, _, _, err = store.ReopenIssue(ctx, issue.ID, "worker")
+	require.NoError(t, err)
+	ready, err = queue.ListIssueMirrors(ctx, project.ID, 1, routes)
+	require.NoError(t, err)
+	require.Equal(t, []db.IssueMirror{second}, ready)
 	require.NoError(t, queue.ClearIssueMirror(ctx, first))
 	batch.Items[0].Title = "Later edit"
 	batch.Items[0].UpdatedAt = now.Add(time.Minute)
@@ -79,7 +95,7 @@ func checkIssueMirrorQueue(t *testing.T, store db.Storage, backend Backend) erro
 	t.Cleanup(func() { require.NoError(t, restored.Close()) })
 	records = append(records, &db.MetaKV{Key: key, Value: string(raw)})
 	require.NoError(t, restored.ImportReplay(ctx, records, db.ImportOptions{NewInstance: true}))
-	work, err := restored.(db.IssueMirrorStore).ListIssueMirrors(ctx, project.ID, 10)
+	work, err := restored.(db.IssueMirrorStore).ListIssueMirrors(ctx, project.ID, 10, nil)
 	require.NoError(t, err)
 	require.Empty(t, work)
 

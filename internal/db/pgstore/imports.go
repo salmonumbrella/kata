@@ -727,8 +727,8 @@ func (s *Store) healImportedCreatedAt(
 }
 
 // ListIssueMirrors returns a bounded sample of this project's queued mirrors.
-func (s *Store) ListIssueMirrors(ctx context.Context, projectID int64, limit int) ([]db.IssueMirror, error) {
-	return db.ListIssueMirrors(ctx, s, projectID, limit)
+func (s *Store) ListIssueMirrors(ctx context.Context, projectID int64, limit int, routes map[string][]string) ([]db.IssueMirror, error) {
+	return db.ListIssueMirrors(ctx, s, projectID, limit, routes)
 }
 
 // ClearIssueMirror removes a queued destination that no longer needs publishing.
