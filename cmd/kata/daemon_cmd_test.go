@@ -4152,22 +4152,14 @@ func TestDaemonNotionConfigFileClientSharedByEnableAndScheduling(t *testing.T) {
 // It delegates all product storage behavior before signaling the observer.
 type runtimeNotionRecordingStore struct {
 	db.Storage
-	db.IssueStatusReader
-	db.IssueStatusWriter
-	db.IssueStatusScanStore
 	db.IssueStatusSummaryReader
-	db.IssueStatusLocatorStore
 	recorded chan db.IssueSyncStatus
 }
 
 func newRuntimeNotionRecordingStore(store db.Storage, recorded chan db.IssueSyncStatus) *runtimeNotionRecordingStore {
 	return &runtimeNotionRecordingStore{
 		Storage:                  store,
-		IssueStatusReader:        store.(db.IssueStatusReader),
-		IssueStatusWriter:        store.(db.IssueStatusWriter),
-		IssueStatusScanStore:     store.(db.IssueStatusScanStore),
 		IssueStatusSummaryReader: store.(db.IssueStatusSummaryReader),
-		IssueStatusLocatorStore:  store.(db.IssueStatusLocatorStore),
 		recorded:                 recorded,
 	}
 }
