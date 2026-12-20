@@ -2,6 +2,7 @@ package daemon_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -542,9 +543,12 @@ func TestProjectAccessStreamWithholdsFrameAfterIssueMovedToHiddenProject(t *test
 // snapshot cache answers after its cursor read, so that read fires it too.
 type projectAccessUIReleaseStore struct {
 	db.Storage
-	ui        db.UIStore
-	afterRead func()
+	ui            db.UIStore
+	afterRead     func()
+	afterSnapshot func()
 }
+
+var _ db.UIStore = projectAccessUIReleaseStore{}
 
 func (s projectAccessUIReleaseStore) fire(err error) {
 	if err == nil && s.afterRead != nil {
@@ -558,8 +562,17 @@ func (s projectAccessUIReleaseStore) UIEventCursor(ctx context.Context) (int64, 
 	return cursor, err
 }
 
+func (s projectAccessUIReleaseStore) UIEventValidator(ctx context.Context) (db.UIValidator, error) {
+	validator, err := s.ui.UIEventValidator(ctx)
+	s.fire(err)
+	return validator, err
+}
+
 func (s projectAccessUIReleaseStore) ReadUISnapshot(ctx context.Context, query db.UISnapshotQuery) (db.UISnapshotData, error) {
 	data, err := s.ui.ReadUISnapshot(ctx, query)
+	if err == nil && s.afterSnapshot != nil {
+		s.afterSnapshot()
+	}
 	s.fire(err)
 	return data, err
 }
@@ -705,6 +718,139 @@ func TestProjectAccessCachedHistoryWithheldAfterReferencedIssueMoved(t *testing.
 				assert.Equal(t, http.StatusNotFound, status, string(body))
 				assert.NotRegexp(t, `\b`+f.issue.ShortID+`\b`, string(body))
 			})
+		}
+	})
+}
+
+// Attribution depends on the current project of its verified creation issue,
+// even when that issue is distinct from the selected comment's issue.
+// A verified source event changes the snapshot validator even when the only
+// visible use of that event is a reply target in another issue.
+func TestUISnapshotReplyAttributionInvalidatesETag(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		f := newProjectAccessFixture(t, store, "attribution-etag")
+		root, event, err := store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: f.issue.ID, Author: "member", Body: "Source comment"})
+		require.NoError(t, err)
+		_, _, err = store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: f.visible.ID, Author: "member", Body: "Reply", ReplyToUID: root.UID, ReplyKind: "reply"})
+		require.NoError(t, err)
+		executor, ok := store.(interface {
+			ExecContext(context.Context, string, ...any) (sql.Result, error)
+		})
+		require.True(t, ok)
+		pending := fmt.Sprintf(`{"state":"pending","archive_id":"archive-a","principal":"principal-a","queued_at":%q}`, time.Now().UTC().Add(-time.Minute).Format("2006-01-02T15:04:05.000Z"))
+		_, err = executor.ExecContext(t.Context(), `UPDATE events SET model_lookup=$1, model_lookup_due=$2 WHERE uid=$3`, pending, time.Now().UTC().Add(-time.Second).Format("2006-01-02T15:04:05.000Z"), event.UID)
+		require.NoError(t, err)
+		ui, ok := store.(db.UIStore)
+		require.True(t, ok)
+		f = projectAccessFixtureWithStorage(t, f, snapshotPolicyReleaseStore{projectAccessUIReleaseStore{Storage: store, ui: ui}})
+		path := "/api/v1/ui/snapshot?view=all-open&project_uid=" + f.public.UID + "&selected_issue_uid=" + f.visible.UID
+		status, headers, body := f.request(t, http.MethodGet, path, "member", nil, nil)
+		require.Equal(t, http.StatusOK, status, string(body))
+		etag := headers.Get("ETag")
+		require.NotEmpty(t, etag)
+		require.NotContains(t, string(body), "synthetic-model")
+		status, _, body = f.request(t, http.MethodGet, path, "member", nil, map[string]string{"If-None-Match": etag})
+		require.Equal(t, http.StatusNotModified, status, string(body))
+		queue, ok := store.(db.ModelLookupStore)
+		require.True(t, ok)
+		claim, err := queue.ClaimModelLookup(t.Context(), "archive-a", "principal-a", time.Minute)
+		require.NoError(t, err)
+		require.NotNil(t, claim)
+		finished, err := queue.FinishModelLookup(t.Context(), event.UID, claim.Token, "recorded", "", "synthetic-model", "codex", "window")
+		require.NoError(t, err)
+		require.True(t, finished)
+		status, headers, body = f.request(t, http.MethodGet, path, "member", nil, map[string]string{"If-None-Match": etag})
+		require.Equal(t, http.StatusOK, status, string(body))
+		require.NotEqual(t, etag, headers.Get("ETag"))
+		require.Contains(t, string(body), "reply_local_attribution")
+		require.Contains(t, string(body), "synthetic-model")
+	})
+}
+
+func TestProjectAccessSnapshotAttributionCreationIssueMove(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		for _, warm := range []bool{false, true} {
+			for _, authorized := range []bool{false, true} {
+				for _, reply := range []bool{false, true} {
+					name := fmt.Sprintf("warm-%t-authorized-%t-reply-%t", warm, authorized, reply)
+					t.Run(name, func(t *testing.T) {
+						f := newProjectAccessFixture(t, store, name)
+						destination := f.public
+						if !authorized {
+							destination = projectAccessHiddenProject(t, store, "hidden-attribution-"+name)
+						}
+						root, event, err := store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: f.issue.ID, Author: "member", Body: "Visible comment"})
+						require.NoError(t, err)
+						executor, ok := store.(interface {
+							ExecContext(context.Context, string, ...any) (sql.Result, error)
+						})
+						require.True(t, ok)
+						if !reply {
+							// Simulate a relocated comment without falsifying its creation event.
+							_, err = executor.ExecContext(t.Context(), `UPDATE comments SET issue_id=$1 WHERE uid=$2`, f.visible.ID, root.UID)
+							require.NoError(t, err)
+						}
+						if reply {
+							_, _, err = store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: f.visible.ID, Author: "member", Body: "Visible reply", ReplyToUID: root.UID, ReplyKind: "reply"})
+							require.NoError(t, err)
+						}
+						_, err = executor.ExecContext(t.Context(), `UPDATE events SET model_lookup='{"state":"verified"}', model='synthetic-model', harness='synthetic-harness', matched_by='invocation' WHERE uid=$1`, event.UID)
+						require.NoError(t, err)
+						ui, ok := store.(db.UIStore)
+						require.True(t, ok)
+						armed, moved := false, false
+						move := func() {
+							if !armed || moved {
+								return
+							}
+							moved = true
+							current, err := store.IssueByID(t.Context(), f.issue.ID)
+							require.NoError(t, err)
+							_, err = store.MoveIssueProject(t.Context(), db.MoveIssueProjectIn{IssueID: f.issue.ID, FromProjectID: f.private.ID, ToProjectID: destination.ID, IfMatchRev: current.Revision, Actor: "admin"})
+							require.NoError(t, err)
+						}
+						wrapped := projectAccessUIReleaseStore{Storage: store, ui: ui}
+						if warm {
+							wrapped.afterRead = move
+						} else {
+							wrapped.afterSnapshot = move
+						}
+						f = projectAccessFixtureWithStorage(t, f, snapshotPolicyReleaseStore{wrapped})
+						path := "/api/v1/ui/snapshot?view=all-open&project_uid=" + f.public.UID + "&selected_issue_uid=" + f.visible.UID
+						{
+							baselinePath := path
+							if !warm {
+								baselinePath += "&include_history=true"
+							}
+							status, _, body := f.request(t, http.MethodGet, baselinePath, "member", nil, nil)
+							require.Equal(t, http.StatusOK, status, string(body))
+							require.Contains(t, string(body), "synthetic-model")
+							if reply {
+								require.Contains(t, string(body), "reply_local_attribution")
+								// The selected reply has no attribution of its own: the
+								// creation issue is exposed only through its reply target.
+								require.NotContains(t, string(body), `"local_attribution"`)
+								require.Equal(t, 1, strings.Count(string(body), "synthetic-model"))
+							}
+						}
+						armed = true
+						status, _, body := f.request(t, http.MethodGet, path, "member", nil, nil)
+						require.True(t, moved, "move must occur between projection read and release")
+						if authorized {
+							assert.Equal(t, http.StatusOK, status, string(body))
+							assert.Contains(t, string(body), "synthetic-model")
+							if reply {
+								assert.Contains(t, string(body), "reply_local_attribution")
+								assert.NotContains(t, string(body), `"local_attribution"`)
+								assert.Equal(t, 1, strings.Count(string(body), "synthetic-model"))
+							}
+						} else {
+							assert.Equal(t, http.StatusNotFound, status, string(body))
+							assert.NotContains(t, string(body), "synthetic-model")
+						}
+					})
+				}
+			}
 		}
 	})
 }

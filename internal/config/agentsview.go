@@ -11,17 +11,20 @@ import (
 
 // AgentsViewConfig selects the serving daemon's optional usage source.
 type AgentsViewConfig struct {
-	URL        string   `toml:"url"`
-	BrowserURL string   `toml:"browser_url"`
-	FormerURLs []string `toml:"former_urls"`
-	TokenFile  string   `toml:"token_file"`
-	TokenEnv   string   `toml:"token_env"`
+	URL          string            `toml:"url"`
+	BrowserURL   string            `toml:"browser_url"`
+	FormerURLs   []string          `toml:"former_urls"`
+	TokenFile    string            `toml:"token_file"`
+	TokenEnv     string            `toml:"token_env"`
+	VerifyModels *bool             `toml:"verify_models"`
+	CallIDEnv    map[string]string `toml:"call_id_env"`
 }
 
 // ResolvedAgentsView contains validated targets and a startup-resolved secret.
 type ResolvedAgentsView struct {
 	URL, BrowserURL, Token string
 	FormerURLs             []string
+	VerifyModels           bool
 }
 
 // Enabled reports whether a usage source is configured.
@@ -84,7 +87,8 @@ func (c AgentsViewConfig) Resolve(ctx context.Context, trustPrivate bool) (Resol
 	if !validHTTPHeaderValue(token) {
 		return ResolvedAgentsView{}, fmt.Errorf("[agentsview] %w", &CredentialSourceError{Source: source, Reason: "credential contains invalid HTTP header bytes"})
 	}
-	return ResolvedAgentsView{URL: base, BrowserURL: browser, Token: token, FormerURLs: former}, nil
+	verifyModels := c.VerifyModels == nil || *c.VerifyModels
+	return ResolvedAgentsView{URL: base, BrowserURL: browser, Token: token, FormerURLs: former, VerifyModels: verifyModels}, nil
 }
 
 // validHTTPHeaderValue rejects control bytes other than HTAB and DEL, matching

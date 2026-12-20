@@ -10,6 +10,8 @@ import (
 // reloadAgentsView keeps the original destination and only re-resolves its
 // credential; a changed destination never receives a newly selected secret.
 func reloadAgentsView(ctx context.Context, service *agentsview.Service, trustPrivate bool) (bool, error) {
+	// Fence attribution before configuration or credential resolution can fail.
+	service.InvalidateIdentity()
 	cfg, err := config.ReadDaemonConfig()
 	if err != nil {
 		return false, err

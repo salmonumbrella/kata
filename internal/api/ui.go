@@ -65,9 +65,19 @@ func (in *UISnapshotRequest) Resolve(ctx huma.Context) []error {
 
 // UIHistoryEvent adds display attribution to a stored event.
 type UIHistoryEvent struct {
+	Model     string `json:"model,omitempty"`
+	Harness   string `json:"harness,omitempty"`
+	MatchedBy string `json:"matched_by,omitempty"`
 	db.Event
 	AttributedTeammate string `json:"attributed_teammate,omitempty"`
 	TranscriptURL      string `json:"transcript_url,omitempty"`
+}
+
+// UIComment is an authorized local display projection of a portable comment.
+type UIComment struct {
+	CommentOut
+	LocalAttribution      *db.CommentLocalAttribution `json:"local_attribution,omitempty"`
+	ReplyLocalAttribution *db.CommentLocalAttribution `json:"reply_local_attribution,omitempty"`
 }
 
 // UISelectedAuthority is the selected issue and its authoritative detail.
@@ -75,7 +85,7 @@ type UISelectedAuthority struct {
 	EffectiveCloseEvent *db.Event        `json:"effective_close_event,omitempty"`
 	State               string           `json:"state"`
 	Issue               *db.UIIssue      `json:"issue,omitempty"`
-	Comments            []CommentOut     `json:"comments"`
+	Comments            []UIComment      `json:"comments"`
 	Labels              []db.IssueLabel  `json:"labels"`
 	Links               []db.UILink      `json:"links"`
 	Recurrences         []db.Recurrence  `json:"recurrences"`

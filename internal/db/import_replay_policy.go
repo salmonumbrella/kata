@@ -279,6 +279,9 @@ func validateReplayBindingScopedMappings(records []ImportRecord) error {
 	return nil
 }
 
+// LocalAttributionGenerationMetaKey is installation-local and never portable.
+const LocalAttributionGenerationMetaKey = "local.attribution_generation"
+
 func validateImportRecord(record ImportRecord) error {
 	switch rec := record.(type) {
 	case *CronJobExport, *CronWorkflowExport, *CronRunExport:
@@ -298,6 +301,9 @@ func validateImportRecord(record ImportRecord) error {
 	case *MetaKV:
 		if err := requireImportPayload(rec, ImportKindMeta); err != nil {
 			return err
+		}
+		if rec.Key == LocalAttributionGenerationMetaKey {
+			return errors.New("reserved local attribution generation metadata")
 		}
 		if value, ok := strings.CutPrefix(rec.Key, FormerInstanceUIDMetaPrefix); ok && !uid.Valid(value) {
 			return errors.New("invalid former instance UID")

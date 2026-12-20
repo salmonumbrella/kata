@@ -1360,7 +1360,7 @@ addresses. No environment variable grants callback trust.
 ## AgentsView usage
 
 The serving daemon can read live cost for recorded cron sessions from
-AgentsView v0.47.0 (API 15) or v0.48.0 (API 29):
+AgentsView v0.47.0 (API 15), v0.48.0 (API 29), or API 81.
 Kata refuses usage from other API versions until their contracts are supported.
 
 ```toml
@@ -1370,7 +1370,32 @@ browser_url = "https://agentsview.example" # optional; defaults to url
 former_urls = ["https://old.example/archive"] # optional
 token_file = "/etc/kata/agentsview-token"   # optional
 token_env = "KATA_AGENTSVIEW_TOKEN"          # optional
+verify_models = false                       # optional; default true when url is set
 ```
+
+Model attribution requires the invocation identity and model lookup endpoints
+introduced by API 81. This draft targets the pinned AgentsView API 81 fork;
+reconcile its contract with the released API before merging or deploying it.
+Setting `verify_models = false` disables new model verification while leaving
+usage lookup enabled. With no `url`, model verification is disabled.
+
+Model verification sends a recorded invocation's session identifier to the
+configured archive. A writer able to submit invocation markers can potentially
+infer whether a session exists from the resulting attribution. Treat access to
+write events and to the configured archive as a shared trust boundary. In a
+shared PostgreSQL database, disabling verification on one daemon does not hide
+labels already stored by another daemon; authorized readers can still see them.
+
+To include a call ID when a harness supplies one, explicitly map the harness
+name to its environment variable. There are no default call-ID mappings:
+
+```toml
+[agentsview.call_id_env]
+pi = "MY_PI_CALL_ID"
+```
+
+Set the mapping only when the harness actually provides that variable. An
+unmapped harness sends no call ID.
 
 Recorded agent names, including custom names, must match the names used by
 AgentsView for those sessions. A different valid agent reports an agent mismatch;

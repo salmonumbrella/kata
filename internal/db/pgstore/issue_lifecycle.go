@@ -505,7 +505,7 @@ func (s *Store) closeIssueWithEvents(
 			}
 			events = append(events, generated...)
 		}
-		unlabeled, err := s.detachLabelTx(ctx, tx, current, project, "issue.unlabeled", "needs-review", p.Actor, closedAt)
+		unlabeled, err := s.detachLabelTx(db.WithoutModelLookupInvocation(ctx), tx, current, project, "issue.unlabeled", "needs-review", p.Actor, closedAt)
 		if err != nil && !errors.Is(err, db.ErrNotFound) {
 			return err
 		}

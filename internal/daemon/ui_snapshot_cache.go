@@ -127,10 +127,11 @@ func projectUISnapshotAuthority(data db.UISnapshotData, projectUID string) db.UI
 		}
 	}
 	return db.UISnapshotData{
-		Cursor:          data.Cursor,
-		Projects:        slices.Clone(data.Projects),
-		Issues:          issues,
-		CollectionLinks: links,
+		Cursor:                data.Cursor,
+		AttributionGeneration: data.AttributionGeneration,
+		Projects:              slices.Clone(data.Projects),
+		Issues:                issues,
+		CollectionLinks:       links,
 	}
 }
 
@@ -144,9 +145,10 @@ func uiSnapshotKey(intent normalizedUISnapshotIntent) (string, error) {
 
 func cloneUISnapshotEnrichment(data db.UISnapshotData) db.UISnapshotData {
 	cloned := db.UISnapshotData{
-		Cursor:          data.Cursor,
-		SelectedState:   data.SelectedState,
-		AuthorityReused: false,
+		Cursor:                data.Cursor,
+		AttributionGeneration: data.AttributionGeneration,
+		SelectedState:         data.SelectedState,
+		AuthorityReused:       false,
 	}
 	cloned.Comments = slices.Clone(data.Comments)
 	cloned.CommentGraph.Comments = slices.Clone(data.CommentGraph.Comments)
@@ -184,13 +186,14 @@ func uiSnapshotHasEnrichment(intent normalizedUISnapshotIntent) bool {
 
 func cloneUISnapshotAuthority(data db.UISnapshotData) db.UISnapshotData {
 	return db.UISnapshotData{
-		Cursor:           data.Cursor,
-		Projects:         slices.Clone(data.Projects),
-		Issues:           slices.Clone(data.Issues),
-		ClosedTotal:      data.ClosedTotal,
-		CollectionLinks:  slices.Clone(data.CollectionLinks),
-		DescendantIssues: slices.Clone(data.DescendantIssues),
-		DescendantLinks:  slices.Clone(data.DescendantLinks),
+		Cursor:                data.Cursor,
+		AttributionGeneration: data.AttributionGeneration,
+		Projects:              slices.Clone(data.Projects),
+		Issues:                slices.Clone(data.Issues),
+		ClosedTotal:           data.ClosedTotal,
+		CollectionLinks:       slices.Clone(data.CollectionLinks),
+		DescendantIssues:      slices.Clone(data.DescendantIssues),
+		DescendantLinks:       slices.Clone(data.DescendantLinks),
 	}
 }
 

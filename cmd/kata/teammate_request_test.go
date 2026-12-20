@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/hooks"
 	"go.kenn.io/kata/internal/teammate/selection"
+	"go.kenn.io/kata/internal/transcript"
 )
 
 func TestTeammateSessionSelection(t *testing.T) {
@@ -352,4 +355,39 @@ func TestTeammateCloseFollowupMissingOrMalformedEvent(t *testing.T) {
 			require.True(t, found)
 		})
 	}
+}
+
+// Invocation coordinates are selected from synthetic environment and configuration.
+func TestInvocationConfiguredSessionAndCall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", "false")
+	t.Setenv("KATA_TRANSCRIPT_AGENT", "")
+	t.Setenv("KATA_TRANSCRIPT_SESSION_ID", "")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("CODEX_THREAD_ID", "")
+	t.Setenv("CODEX_SESSION_ID", "")
+	t.Setenv("KATA_TEAMMATE", "worker")
+	t.Setenv("SYNTHETIC_SESSION", "fixture-session")
+	t.Setenv("SYNTHETIC_CALL", "fixture-call")
+	config := "[close.transcript.session_id_env]\npi = \"SYNTHETIC_SESSION\"\n[agentsview.call_id_env]\npi = \"SYNTHETIC_CALL\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0600))
+	cmd := &cobra.Command{Use: "edit"}
+	cmd.Flags().String("teammate", "", "")
+	cmd.SetContext(t.Context())
+	_, err := resolveTeammate(cmd)
+	require.NoError(t, err)
+	invocation, ok := transcript.InvocationFromContext(cmd.Context())
+	require.True(t, ok)
+	require.Equal(t, "pi", invocation.Agent)
+	require.Equal(t, "fixture-session", invocation.SessionID)
+	require.Equal(t, "fixture-call", invocation.CallID)
+	optOut := &cobra.Command{Use: "edit"}
+	optOut.Flags().String("teammate", "", "")
+	require.NoError(t, optOut.Flags().Set("teammate", ""))
+	optOut.SetContext(t.Context())
+	_, err = resolveTeammate(optOut)
+	require.NoError(t, err)
+	_, ok = transcript.InvocationFromContext(optOut.Context())
+	require.False(t, ok)
 }

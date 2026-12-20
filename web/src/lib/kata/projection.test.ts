@@ -4,6 +4,42 @@ import type { UISnapshot } from '../state/snapshot'
 import { normalizeKataUISnapshot } from './projection'
 
 describe('normalizeKataUISnapshot', () => {
+  test('preserves comment attribution and leaves absent attribution absent', () => {
+    const wire = snapshot()
+    const comment = wire.selected!.comments[0]!
+    const attribution = { model: 'example-model', harness: 'codex', matched_by: 'window' }
+    Object.assign(comment, { local_attribution: attribution, attributed_teammate: 'writer' })
+    expect(normalizeKataUISnapshot(wire).selected_detail!.comments[0]).toMatchObject({
+      local_attribution: attribution, attributed_teammate: 'writer',
+    })
+    delete comment.local_attribution
+    expect(normalizeKataUISnapshot(wire).selected_detail!.comments[0]!.local_attribution).toBeUndefined()
+  })
+  test('preserves reply attribution and its absence', () => {
+    const wire = snapshot()
+    const comment = wire.selected!.comments[0]!
+    const attribution = { model: 'quoted-model', harness: 'codex', matched_by: 'window' }
+    comment.reply_local_attribution = attribution
+    expect(normalizeKataUISnapshot(wire).selected_detail!.comments[0]!.reply_local_attribution).toEqual(attribution)
+    delete comment.reply_local_attribution
+    expect(normalizeKataUISnapshot(wire).selected_detail!.comments[0]).not.toHaveProperty('reply_local_attribution')
+  })
+  test('preserves history attribution from the snapshot', () => {
+    const wire = snapshot()
+    wire.selected!.history[0] = {
+      ...wire.selected!.history[0]!,
+      attributed_teammate: 'writer',
+      harness: 'codex',
+      model: 'example-model',
+      matched_by: 'invocation',
+    }
+    expect(normalizeKataUISnapshot(wire).selected_history[0]).toMatchObject({
+      attributed_teammate: 'writer',
+      harness: 'codex',
+      model: 'example-model',
+      matched_by: 'invocation',
+    })
+  })
   test('carries each collection issue comment count, treating an absent count as none', () => {
     const wire = snapshot()
     wire.collection[0] = { ...wire.collection[0]!, comment_count: 4 }

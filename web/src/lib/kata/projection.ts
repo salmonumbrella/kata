@@ -366,6 +366,9 @@ function normalizeEvent(
     related_issue_uid: event.related_issue_uid,
     related_issue_short_id: event.related_issue_short_id,
     actor: event.actor,
+    ...(typeof event.model === 'string' ? { model: event.model } : {}),
+    ...(typeof event.harness === 'string' ? { harness: event.harness } : {}),
+    ...(typeof event.matched_by === 'string' ? { matched_by: event.matched_by } : {}),
     ...(event.attributed_teammate === undefined
       ? {}
       : { attributed_teammate: event.attributed_teammate }),
@@ -412,6 +415,8 @@ function normalizeSelectedDetail(
         : { backlinks_truncated: comment.backlinks_truncated }),
       issue_id: comment.issue_id,
       author: comment.author,
+      ...(comment.local_attribution === undefined ? {} : { local_attribution: comment.local_attribution }),
+      ...(comment.reply_local_attribution === undefined ? {} : { reply_local_attribution: comment.reply_local_attribution as { model: string; harness: string; matched_by: string } }),
       ...(comment.attributed_teammate === undefined
         ? {}
         : { attributed_teammate: comment.attributed_teammate }),

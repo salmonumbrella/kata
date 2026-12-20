@@ -104,10 +104,11 @@ type uiPolicy struct {
 }
 
 type uiETagBasis struct {
-	ContractVersion string   `json:"contract_version"`
-	Intent          any      `json:"intent"`
-	Cursor          int64    `json:"cursor"`
-	Policy          uiPolicy `json:"policy"`
+	ContractVersion       string   `json:"contract_version"`
+	Intent                any      `json:"intent"`
+	Cursor                int64    `json:"cursor"`
+	AttributionGeneration string   `json:"attribution_generation,omitempty"`
+	Policy                uiPolicy `json:"policy"`
 }
 
 func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
@@ -211,22 +212,22 @@ func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
 				policy.historyService = cfg.AgentsView
 			}
 			intent.SearchByMeaning = intent.Text != "" && policy.Capabilities.SearchByMeaning
-			var observedCursor *int64
+			var observedValidator *db.UIValidator
 			// Indexing changes which tasks match by meaning without moving the
 			// cursor, so those searches are never revalidated or cached.
 			if in.IfNoneMatch != "" && !intent.SearchByMeaning {
-				cursor, err := cfg.UIStore.UIEventCursor(ctx)
+				observed, err := cfg.UIStore.UIEventValidator(ctx)
 				if err != nil {
 					return nil, internalAPIError(err)
 				}
-				validator, err := makeUIETag(intent, cursor, policy)
+				validator, err := makeUIETag(intent, observed.Cursor, policy, observed.AttributionGeneration)
 				if err != nil {
 					return nil, internalAPIError(err)
 				}
 				if matchesStrongETag(in.IfNoneMatch, validator) {
 					return &api.UISnapshotResponse{Status: http.StatusNotModified, ETag: validator}, nil
 				}
-				observedCursor = &cursor
+				observedValidator = &observed
 			}
 			_, scopedIssueIDs, err := applyIssueScopeToUISnapshot(ctx, cfg.DB, &intent)
 			if err != nil {
@@ -286,22 +287,22 @@ func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
 				cachedDependencies = authorityDependencies
 				responseCached = true
 			} else if authorityCached && enrichmentCached &&
-				cachedAuthority.Cursor == cachedEnrichment.Cursor {
+				cachedAuthority.Cursor == cachedEnrichment.Cursor && cachedAuthority.AttributionGeneration == cachedEnrichment.AttributionGeneration {
 				cachedResponse = cachedEnrichment
 				mergeUISnapshotAuthority(&cachedResponse, cachedAuthority)
 				cachedDependencies = slices.Concat(authorityDependencies, enrichmentDependencies)
 				responseCached = true
 			}
 			if responseCached {
-				if observedCursor == nil {
-					cursor, err := cfg.UIStore.UIEventCursor(ctx)
+				if observedValidator == nil {
+					observed, err := cfg.UIStore.UIEventValidator(ctx)
 					if err != nil {
 						return nil, internalAPIError(err)
 					}
-					observedCursor = &cursor
+					observedValidator = &observed
 				}
-				if *observedCursor == cachedAuthority.Cursor {
-					validator, err := makeUIETag(intent, cachedResponse.Cursor, policy)
+				if observedValidator.Cursor == cachedAuthority.Cursor && observedValidator.AttributionGeneration == cachedAuthority.AttributionGeneration {
+					validator, err := makeUIETag(intent, cachedResponse.Cursor, policy, cachedResponse.AttributionGeneration)
 					if err != nil {
 						return nil, internalAPIError(err)
 					}
@@ -319,6 +320,7 @@ func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
 			if authorityCached {
 				cursor := cachedAuthority.Cursor
 				query.ReuseAuthorityCursor = &cursor
+				query.ReuseAuthorityGeneration = &cachedAuthority.AttributionGeneration
 			}
 			if intent.SearchByMeaning {
 				// A failed meaning search leaves this response with word
@@ -346,7 +348,7 @@ func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
 					return nil, internalAPIError(err)
 				}
 			}
-			validator, err := makeUIETag(intent, data.Cursor, policy)
+			validator, err := makeUIETag(intent, data.Cursor, policy, data.AttributionGeneration)
 			if err != nil {
 				return nil, internalAPIError(err)
 			}
@@ -989,12 +991,17 @@ func effectiveUIPolicy(ctx context.Context, cfg ServerConfig, anyEnabledSpoke bo
 	return policy
 }
 
-func makeUIETag(intent any, cursor int64, policy uiPolicy) (string, error) {
+func makeUIETag(intent any, cursor int64, policy uiPolicy, generation ...string) (string, error) {
+	var attributionGeneration string
+	if len(generation) > 0 {
+		attributionGeneration = generation[0]
+	}
 	encoded, err := json.Marshal(uiETagBasis{
-		ContractVersion: api.UISnapshotContractVersion,
-		Intent:          intent,
-		Cursor:          cursor,
-		Policy:          policy,
+		ContractVersion:       api.UISnapshotContractVersion,
+		AttributionGeneration: attributionGeneration,
+		Intent:                intent,
+		Cursor:                cursor,
+		Policy:                policy,
 	})
 	if err != nil {
 		return "", err
@@ -1067,7 +1074,7 @@ func snapshotResponse(ctx context.Context, data db.UISnapshotData, intent normal
 		}
 		out.Body.Selected = &api.UISelectedAuthority{
 			State: state, Issue: data.SelectedIssue,
-			Comments: []api.CommentOut{}, Labels: nonNil(data.SelectedLabels),
+			Comments: []api.UIComment{}, Labels: nonNil(data.SelectedLabels),
 			Links: nonNil(data.SelectedLinks), Recurrences: nonNil(data.Recurrences),
 			History: uiHistoryEvents(data.History, policy.historyService),
 		}
@@ -1082,7 +1089,36 @@ func snapshotResponse(ctx context.Context, data db.UISnapshotData, intent normal
 			return nil, commentReferenceError(err)
 		}
 		recordCommentResponseScope(ctx, records, selected.Comments)
-		out.Body.Selected.Comments = selected.Comments
+		targetAttribution := make(map[string]*db.CommentLocalAttribution)
+		targetIssue := make(map[string]int64)
+		for _, record := range data.CommentGraph.Comments {
+			targetAttribution[record.Comment.UID] = record.Comment.LocalAttribution
+		}
+		for uid, target := range data.CommentGraph.Targets {
+			if target.Record != nil {
+				targetAttribution[uid] = target.Record.Comment.LocalAttribution
+				targetIssue[uid] = target.Record.Comment.IssueID
+			}
+		}
+		out.Body.Selected.Comments = make([]api.UIComment, 0, len(selected.Comments))
+		for _, comment := range selected.Comments {
+			projected := api.UIComment{CommentOut: comment, LocalAttribution: comment.LocalAttribution}
+			if comment.LocalAttribution != nil {
+				db.RecordIssueScopeTarget(ctx, comment.LocalAttribution.CreationIssueID)
+				db.RecordExposedIssue(ctx, comment.LocalAttribution.CreationIssueID)
+			}
+			if comment.Reply != nil && (comment.Reply.Status == "" || comment.Reply.Status == "moved") {
+				if issueID := targetIssue[comment.Reply.UID]; issueID != 0 {
+					db.RecordIssueScopeTarget(ctx, issueID)
+				}
+				projected.ReplyLocalAttribution = targetAttribution[comment.Reply.UID]
+				if projected.ReplyLocalAttribution != nil {
+					db.RecordIssueScopeTarget(ctx, projected.ReplyLocalAttribution.CreationIssueID)
+					db.RecordExposedIssue(ctx, projected.ReplyLocalAttribution.CreationIssueID)
+				}
+			}
+			out.Body.Selected.Comments = append(out.Body.Selected.Comments, projected)
+		}
 	}
 	if intent.IncludeDescendants {
 		out.Body.Descendants = &api.UIDescendants{
@@ -1146,7 +1182,7 @@ func nonNil[S ~[]E, E any](value S) S {
 func uiHistoryEvents(events []db.Event, service *agentsview.Service) []api.UIHistoryEvent {
 	out := make([]api.UIHistoryEvent, 0, len(events))
 	for _, event := range events {
-		history := api.UIHistoryEvent{Event: event, AttributedTeammate: db.DisplayContribution(event.Type, []byte(event.Payload))}
+		history := api.UIHistoryEvent{Model: event.Model, Harness: event.Harness, MatchedBy: event.MatchedBy, Event: event, AttributedTeammate: db.DisplayContribution(event.Type, []byte(event.Payload))}
 		if event.Type == "issue.closed" {
 			history.TranscriptURL = service.CloseHistoryURL(event.Payload)
 		}

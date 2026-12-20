@@ -85,6 +85,7 @@ export interface KataIssueDetailWire {
     | Array<
         KataCreationAttributionWire & {
           id: number
+          local_attribution?: { model: string; harness: string; matched_by: string } | undefined
           uid?: string | undefined
           handle?: string | undefined
           reply?: KataCommentLink | undefined

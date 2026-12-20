@@ -147,6 +147,20 @@ func RunUISnapshotAuthorityReuseContract(t *testing.T, open func(*testing.T) db.
 // return a fresh store for each subtest.
 func RunUISnapshotMutationCursorContract(t *testing.T, open func(*testing.T) db.Storage) {
 	t.Helper()
+	t.Run("validator exposes cursor", func(t *testing.T) {
+		store := open(t)
+		uiStore := store.(db.UIStore)
+		ctx := t.Context()
+		before, err := uiStore.UIEventValidator(ctx)
+		require.NoError(t, err)
+		createCursorProject(ctx, t, store)
+		after, err := uiStore.UIEventValidator(ctx)
+		require.NoError(t, err)
+		cursor, err := uiStore.UIEventCursor(ctx)
+		require.NoError(t, err)
+		require.Greater(t, after.Cursor, before.Cursor)
+		require.Equal(t, cursor, after.Cursor)
+	})
 	t.Run("state changes advance", func(t *testing.T) {
 		tests := []struct {
 			name string

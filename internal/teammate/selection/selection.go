@@ -6,9 +6,11 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"go.kenn.io/kata/internal/httpurl"
 	"go.kenn.io/kata/internal/lazyre"
+	"go.kenn.io/kata/internal/transcript"
 )
 
 // Header carries display contribution independently of comment addressing.
@@ -40,12 +42,20 @@ func FromRequest(ctx context.Context) (string, bool) {
 // EditRequest applies the frozen selection only to issue mutations of the selected
 // origin. It also strips inherited headers on reads and cross-origin redirects.
 func EditRequest(ctx context.Context, req *http.Request, origin string) error {
+	req.Header.Del(transcript.InvocationHeader)
 	mutation := req.Method == http.MethodPost || req.Method == http.MethodPut || req.Method == http.MethodPatch || req.Method == http.MethodDelete
 	selected, originErr := httpurl.CanonicalHTTPOrigin(origin)
 	target, targetErr := httpurl.CanonicalHTTPOrigin(req.URL.String())
 	if !mutation || (!strings.Contains(req.URL.Path, "/issues/") && !strings.HasSuffix(req.URL.Path, "/issues")) || originErr != nil || targetErr != nil || selected != target {
 		req.Header.Del(Header)
 		return nil
+	}
+	if req.Response == nil {
+		if invocation, ok := transcript.InvocationFromContext(ctx); ok {
+			if marker, err := transcript.FormatInvocation(invocation, time.Now()); err == nil {
+				req.Header.Set(transcript.InvocationHeader, marker)
+			}
+		}
 	}
 	handle, present := FromRequest(ctx)
 	if !present {

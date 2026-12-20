@@ -67,6 +67,9 @@ func commentChunks(cs []CommentEntry, width, cursor int, ts tabState) []entryChu
 			line := "  ↳ " + commentOutgoingLabel(r.Kind) + " " + label
 			if r.Author != "" {
 				line += " by " + authorname.Display(r.Author)
+				if c.ReplyLocalAttribution != nil {
+					line += " [" + c.ReplyLocalAttribution.Harness + "/" + c.ReplyLocalAttribution.Model + "]"
+				}
 				if contribution := db.CommentDisplayContribution(r.AttributedTeammate, r.Teammate); contribution != "" {
 					line += " / " + contribution
 				}
@@ -240,7 +243,7 @@ func commentAuthorWidth(cs []CommentEntry, availableWidth int) int {
 	width := 0
 	for _, c := range cs {
 		w := runewidth.StringWidth(sanitizeForDisplay(commentAttribution(c)))
-		if db.CommentDisplayContribution(c.AttributedTeammate, c.Teammate) == "" {
+		if db.CommentDisplayContribution(c.AttributedTeammate, c.Teammate) == "" && c.LocalAttribution == nil {
 			w = min(w, 16)
 		}
 		width = max(width, w)
@@ -249,6 +252,13 @@ func commentAuthorWidth(cs []CommentEntry, availableWidth int) int {
 }
 func commentAttribution(c CommentEntry) string {
 	contribution := db.CommentDisplayContribution(c.AttributedTeammate, c.Teammate)
+	if c.LocalAttribution != nil && c.LocalAttribution.Model != "" && c.LocalAttribution.Harness != "" {
+		label := c.LocalAttribution.Model + " (" + c.LocalAttribution.Harness + ")"
+		if contribution != "" && contribution != c.LocalAttribution.Harness {
+			label = contribution + " · " + label
+		}
+		contribution = label
+	}
 	if contribution == "" {
 		return authorname.Display(c.Author)
 	}

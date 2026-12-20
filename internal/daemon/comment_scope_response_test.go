@@ -107,7 +107,9 @@ func TestCommentGraphResponseRejectsReparentedBacklink(t *testing.T) {
 					data := db.UISnapshotData{SelectedIssue: &db.UIIssue{Issue: root}, CommentGraph: graph}
 					out, err := snapshotResponse(r.Context(), data, normalizedUISnapshotIntent{SelectedIssueUID: root.UID}, uiPolicy{}, "validator")
 					require.NoError(t, err)
-					comments = out.Body.Selected.Comments
+					for _, comment := range out.Body.Selected.Comments {
+						comments = append(comments, comment.CommentOut)
+					}
 				} else {
 					opts := commentref.Options{}
 					switch read {

@@ -436,7 +436,7 @@
               <span class="author"
                 >{comment.author === selfActor ? 'You' : author}{contributor
                   ? ` / ${contributor}`
-                  : ''}</span
+                  : ''}{#if typeof comment.local_attribution?.model === 'string' && comment.local_attribution.model.trim() && typeof comment.local_attribution.harness === 'string' && comment.local_attribution.harness.trim() && typeof comment.local_attribution.matched_by === 'string' && comment.local_attribution.matched_by.trim()}<span title={`Matched by ${comment.local_attribution.matched_by}`}>{contributor ? ' · ' : ' / '}{comment.local_attribution.model} ({comment.local_attribution.harness})</span>{/if}</span
               >
               <time datetime={comment.created_at} title={localDateTimeLabel(comment.created_at)}>
                 {timeAgo(comment.created_at)}
@@ -463,7 +463,7 @@
                   label={linkLabel(comment.reply)}
                   disabled={!onOpenComment || !comment.reply.uid || !comment.reply.issue_uid}
                   onclick={() => openComment(comment.reply!, comment.uid)}
-                />{#if comment.reply.target_edited}<span>Target edited after this reply</span>{/if}
+                />{#if comment.reply.author && typeof comment.reply_local_attribution?.model === 'string' && comment.reply_local_attribution.model.trim() && typeof comment.reply_local_attribution.harness === 'string' && comment.reply_local_attribution.harness.trim() && typeof comment.reply_local_attribution.matched_by === 'string' && comment.reply_local_attribution.matched_by.trim()}<span title={`Matched by ${comment.reply_local_attribution.matched_by}`}>{comment.reply_local_attribution.model} ({comment.reply_local_attribution.harness})</span>{/if}{#if comment.reply.target_edited}<span>Target edited after this reply</span>{/if}
               </div>{/if}
             <Markdown source={comment.body} class="comment-body" />
             <CommentRelations

@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"slices"
 	"strings"
 )
@@ -74,4 +76,29 @@ func AuthorizedProjectPredicate(ctx context.Context, column string, bind func(an
 		places[i] = bind(value)
 	}
 	return column + " IN (" + strings.Join(places, ",") + ")"
+}
+
+// IsProjectAccessDenied identifies concealed project authorization failures.
+func IsProjectAccessDenied(err error) bool {
+	if errors.Is(err, ErrNotFound) {
+		return true
+	}
+	var status interface{ GetStatus() int }
+	return errors.As(err, &status) && status.GetStatus() == http.StatusNotFound
+}
+
+// WithProjectAccessReadTransactionCheck installs a read-only snapshot check.
+func WithProjectAccessReadTransactionCheck(ctx context.Context, check ProjectAccessTransactionCheck) context.Context {
+	return context.WithValue(ctx, projectAccessReadTransactionCheckKey{}, check)
+}
+
+type projectAccessReadTransactionCheckKey struct{}
+
+// CheckProjectAccessReadTransaction checks dynamic authority in the read snapshot.
+func CheckProjectAccessReadTransaction(ctx context.Context, tx Transaction, uid string) error {
+	check, _ := ctx.Value(projectAccessReadTransactionCheckKey{}).(ProjectAccessTransactionCheck)
+	if check == nil {
+		return ErrNotFound
+	}
+	return check(ctx, tx, uid)
 }

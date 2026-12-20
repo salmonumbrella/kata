@@ -3808,6 +3808,9 @@ func (d *Store) adoptProjectIntoFederation(
 	}
 	// Old events were hashed with the local UID. Even an empty project's
 	// catalog events must be replaced when it takes the hub identity.
+	if err := rotateAttributionGeneration(ctx, tx); err != nil {
+		return db.AdoptProjectIntoFederationResult{}, fmt.Errorf("rotate attribution generation: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM events WHERE project_id = ?`, project.ID); err != nil {
 		return db.AdoptProjectIntoFederationResult{}, fmt.Errorf("delete pre-adoption local events: %w", err)
 	}

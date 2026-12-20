@@ -642,7 +642,22 @@ func toEnvelopes(rows []db.Event) []api.EventEnvelope {
 	return out
 }
 
+func toPortableEnvelopes(rows []db.Event) []api.EventEnvelope {
+	out := make([]api.EventEnvelope, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, portableEventToEnvelope(r))
+	}
+	return out
+}
+
 func eventToEnvelope(e db.Event) api.EventEnvelope {
+	envelope := portableEventToEnvelope(e)
+	envelope.Model, envelope.Harness, envelope.MatchedBy = e.Model, e.Harness, e.MatchedBy
+	return envelope
+}
+
+// portableEventToEnvelope excludes local-only attribution from federation.
+func portableEventToEnvelope(e db.Event) api.EventEnvelope {
 	var payload jsontext.Value
 	if e.Payload != "" {
 		payload = jsontext.Value(e.Payload)

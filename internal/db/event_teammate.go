@@ -8,12 +8,13 @@ import (
 
 	"go.kenn.io/kata/internal/teammate"
 	"go.kenn.io/kata/internal/teammate/selection"
+	"go.kenn.io/kata/internal/transcript"
 )
 
 // WithoutEventTeammate suppresses display attribution for writes derived from
 // imported or provider-owned history while preserving request cancellation.
 func WithoutEventTeammate(ctx context.Context) context.Context {
-	return selection.WithRequest(ctx, "")
+	return transcript.WithInvocation(selection.WithRequest(ctx, ""), nil)
 }
 
 // StampEventTeammate appends the display field before native event hashing.

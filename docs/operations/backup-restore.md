@@ -237,7 +237,15 @@ file. Back up those files separately with their original owner-only
 permissions, and copy snapshots off the data volume if you need protection
 against volume loss.
 
+Portable JSONL exports omit local model-attribution labels and pending model
+lookups, including their session and call identifiers. Physical database copies
+can retain both verified labels and pending identifiers. The 24-hour pending
+lookup expiry runs on the live database; it does not erase identifiers from
+physical copies already taken. Protect and retain those copies accordingly.
+
 ## Restore
+
+After an external physical database restore or replacement, restart every daemon connected to the restored database before serving requests. This clears process-local snapshot caches whose validators may otherwise match the restored data.
 
 To restore into a fresh SQLite database file, run:
 

@@ -135,6 +135,35 @@ func TestDoctorProbeValidatesNotFoundEnvelope(t *testing.T) {
 	}
 }
 
+func TestDoctorProbeProducerVersions(t *testing.T) {
+	for _, tc := range []struct {
+		version   int
+		want      string
+		wantCalls int32
+	}{
+		{15, "ok", 1}, {29, "ok", 1}, {81, "ok", 1},
+		{80, "not_agentsview", 0}, {82, "not_agentsview", 0},
+	} {
+		t.Run(fmt.Sprint(tc.version), func(t *testing.T) {
+			var usageCalls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/version" {
+					_, _ = fmt.Fprintf(w, `{"api_version":%d}`, tc.version)
+					return
+				}
+				usageCalls.Add(1)
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = io.WriteString(w, `{"error":{"code":"session_not_found","message":"not found"}}`)
+			}))
+			t.Cleanup(server.Close)
+			client, err := NewClient(config.ResolvedAgentsView{URL: server.URL}, false)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, client.Probe(t.Context()))
+			require.Equal(t, tc.wantCalls, usageCalls.Load())
+		})
+	}
+}
+
 func TestLookupEscapesRawSessionID(t *testing.T) {
 	client, err := NewClient(config.ResolvedAgentsView{URL: "https://agentsview.example/prefix", Token: "fixture-token"}, false)
 	require.NoError(t, err)

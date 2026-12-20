@@ -80,7 +80,7 @@ func (s *Store) EventsAfter(ctx context.Context, params db.EventsAfterParams) ([
 		conditions = append(conditions, "e.type IN ("+strings.Join(positions, ",")+")")
 	}
 	args = append(args, params.Limit)
-	query := eventSelect + ` WHERE ` + strings.Join(conditions, " AND ") +
+	query := localEventSelect(eventSelect) + ` WHERE ` + strings.Join(conditions, " AND ") +
 		fmt.Sprintf(` ORDER BY e.id ASC LIMIT $%d`, len(args))
 	rows, err := s.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -88,7 +88,7 @@ func (s *Store) EventsAfter(ctx context.Context, params db.EventsAfterParams) ([
 	}
 	events := make([]db.Event, 0)
 	for rows.Next() {
-		event, err := scanEvent(rows)
+		event, err := scanLocalEvent(rows)
 		if err != nil {
 			_ = rows.Close()
 			return nil, err
@@ -450,15 +450,20 @@ func (s *Store) insertEventTx(ctx context.Context, tx *sql.Tx, input eventInsert
 			return db.Event{}, fmt.Errorf("hash event content: %w", err)
 		}
 	}
+	var lookupNow time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT clock_timestamp()`).Scan(&lookupNow); err != nil {
+		return db.Event{}, fmt.Errorf("read model lookup clock: %w", err)
+	}
+	lookup, lookupDue := db.PendingModelLookup(ctx, input.Type, input.UID == "" && input.OriginInstanceUID == "" && input.ContentHash == "" && input.HLC == nil && input.CreatedAt == "", lookupNow)
 	var eventID int64
 	err = tx.QueryRowContext(ctx, `INSERT INTO events(
 		  uid, origin_instance_uid, project_id, project_name, issue_id, issue_uid,
 		  related_issue_id, related_issue_uid, type, actor, payload,
-		  hlc_physical_ms, hlc_counter, content_hash, created_at
-		) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+		  hlc_physical_ms, hlc_counter, content_hash, created_at, model_lookup, model_lookup_due
+		) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
 		eventUID, originInstanceUID, input.ProjectID, input.ProjectName, input.IssueID, input.IssueUID,
 		input.RelatedIssueID, input.RelatedIssueUID, input.Type, actor, input.Payload,
-		hlc.PhysicalMS, hlc.Counter, hash, createdAt,
+		hlc.PhysicalMS, hlc.Counter, hash, createdAt, lookup, lookupDue,
 	).Scan(&eventID)
 	if err != nil {
 		return db.Event{}, mapSQLError(err, nil)

@@ -17,6 +17,39 @@ function deferred<T>() {
 describe('Comments', () => {
   afterEach(cleanup)
 
+  it('shows verified model beside a distinct teammate', () => {
+    const model = issue()
+    Object.assign(model.comments[0]!, {
+      attributed_teammate: 'writer',
+      local_attribution: { model: 'example-model', harness: 'codex', matched_by: 'window' },
+    })
+    renderComments({ issue: model })
+    expect(screen.getByTitle('Matched by window').textContent).toContain('example-model (codex)')
+    expect(screen.getByText(/user-a \/ writer/)).toBeTruthy()
+  })
+
+  it('shows attribution for a visible reply target and hides it for a redacted target', () => {
+    const model = issue()
+    Object.assign(model.comments[0]!, {
+      reply: { kind: 'reply', author: 'target', uid: 'target', issue_uid: 'other', handle: 'c:target' },
+      reply_local_attribution: { model: 'quoted-model', harness: 'codex', matched_by: 'window' },
+    })
+    const view = renderComments({ issue: model })
+    expect(screen.getByText('quoted-model (codex)')).toBeTruthy()
+    view.unmount()
+    model.comments[0]!.reply = { kind: 'reply', status: 'redacted' }
+    renderComments({ issue: model })
+    expect(screen.queryByText('quoted-model (codex)')).toBeNull()
+  })
+
+  it('hides malformed local attribution while preserving the author', () => {
+    const model = issue()
+    Object.assign(model.comments[0]!, { local_attribution: { model: 42, harness: 'codex' } })
+    renderComments({ issue: model })
+    expect(screen.getAllByText('user-a')).toHaveLength(2)
+    expect(screen.queryByText(/codex/)).toBeNull()
+  })
+
   it('shows retained contributors and suppresses empty routing fallback', () => {
     const model = issue()
     Object.assign(model.comments[0]!, { teammate: 'route', attributed_teammate: 'writer' })

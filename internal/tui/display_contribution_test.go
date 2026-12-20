@@ -8,12 +8,41 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
 )
+
+func TestCommentDisplaysVerifiedModelAttribution(t *testing.T) {
+	defer snapshotInit(t)()
+	when := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
+	comments := []CommentEntry{{Author: "coordinator", AttributedTeammate: new("writer"), Body: "Evidence", CreatedAt: when, LocalAttribution: &db.CommentLocalAttribution{Model: "example-model", Harness: "pi", MatchedBy: "window"}}}
+	issue := Issue{UID: "01EXAMPLE", Title: "Example issue", Status: "open"}
+	dm := detailModel{issue: &issue, comments: comments, activeTab: tabComments}
+	plain := ansi.Strip(dm.View(120, 32, viewChrome{}))
+	require.Contains(t, plain, "coordinator / writer · example-model (pi)")
+	require.NotContains(t, plain, "local: model=")
+	comments[0].AttributedTeammate = new("pi")
+	dm.comments = comments
+	plain = ansi.Strip(dm.View(120, 32, viewChrome{}))
+	require.Contains(t, plain, "coordinator / example-model (pi)")
+	comments[0].LocalAttribution = nil
+	dm.comments = comments
+	require.Contains(t, ansi.Strip(dm.View(120, 32, viewChrome{})), "coordinator / pi")
+}
 
 func TestCommentDisplayContribution(t *testing.T) {
 	var comment CommentEntry
 	require.NoError(t, json.Unmarshal([]byte(`{"author":"actor","teammate":"route","attributed_teammate":"writer","body":"Hello"}`), &comment))
 	require.Equal(t, "actor / writer", commentAttribution(comment))
+}
+
+func TestHistoryDisplaysVerifiedModelAttribution(t *testing.T) {
+	defer snapshotInit(t)()
+	var event EventLogEntry
+	require.NoError(t, json.Unmarshal([]byte(`{"id":1,"type":"issue.updated","actor":"coordinator","attributed_teammate":"writer","model":"example-model","harness":"pi","matched_by":"window","created_at":"2026-08-01T12:00:00Z"}`), &event))
+	issue := Issue{UID: "01EXAMPLE", ShortID: "abcd", Title: "Example issue", Status: "open"}
+	dm := detailModel{issue: &issue, events: []EventLogEntry{event}, activeTab: tabEvents}
+	plain := ansi.Strip(dm.View(120, 32, viewChrome{}))
+	require.Contains(t, plain, "coordinator / writer · example-model (pi)")
 }
 
 func TestDisplayContributionRendering(t *testing.T) {

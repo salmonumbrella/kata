@@ -151,6 +151,9 @@ func countProjectPurge(ctx context.Context, c connExec, projectID int64) (projec
 // recurrences / issue_sync_bindings / issue_sync_status / import_mappings are not
 // listed here: they ON DELETE CASCADE off the final `DELETE FROM projects`.
 func deleteProjectScoped(ctx context.Context, c connExec, projectID int64) error {
+	if err := rotateAttributionGeneration(ctx, c); err != nil {
+		return fmt.Errorf("rotate attribution generation: %w", err)
+	}
 	if err := db.DeleteCronProject(ctx, c, projectID); err != nil {
 		return err
 	}
@@ -337,6 +340,9 @@ func (d *Store) hardDeleteProject(ctx context.Context, projectID int64) (int64, 
 	counts, err := countProjectPurge(ctx, conn, project.ID)
 	if err != nil {
 		return 0, err
+	}
+	if err := rotateAttributionGeneration(ctx, conn); err != nil {
+		return 0, fmt.Errorf("rotate attribution generation: %w", err)
 	}
 	if _, err := conn.ExecContext(ctx, `DELETE FROM events WHERE project_id = ?`, project.ID); err != nil {
 		return 0, fmt.Errorf("delete orphan project events: %w", err)

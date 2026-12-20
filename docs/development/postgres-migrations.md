@@ -679,3 +679,16 @@ sufficient, and runtime credentials cannot migrate. SQLite upgrades in place by
 building the index. Start the matching schema 62 binary after migration. Older
 binaries cannot open schema 62; rollback requires the pre-upgrade backup and
 matching older binary.
+
+## Schema 63: local verified attribution
+
+The 62→63 migration adds nullable local attribution and lookup fields to
+`events` and a partial index on lookup due times. Existing events remain
+unattributed. Building the index scans the event table and blocks writes for
+the duration, which can be significant on a populated store. SQLite builds
+its corresponding index during the in-place upgrade and also pauses writes.
+
+Stop daemons and imports, take a backup, and run the PostgreSQL migration with
+schema-owner credentials before starting the matching binary. Existing table
+grants cover the added columns. Older binaries cannot open the upgraded store;
+rollback requires the pre-upgrade backup and its matching binary.

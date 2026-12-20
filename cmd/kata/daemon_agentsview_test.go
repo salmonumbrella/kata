@@ -228,3 +228,47 @@ func TestReloadAgentsViewHonorsStartupTrustPrivateNetworkEnv(t *testing.T) {
 	require.Equal(t, "Bearer rotated", <-headers)
 	require.Equal(t, "Bearer rotated", <-headers)
 }
+
+func TestReloadAgentsViewInvalidatesVerifiedIdentityOnEarlyReturn(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		wantError    bool
+	}{
+		{"invalid config", "[agentsview\n", true},
+		{"changed target", "[agentsview]\nurl = 'https://other.example'\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("KATA_HOME", home)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/version":
+					_, _ = w.Write([]byte(`{"api_version":81}`))
+				case "/api/v1/invocations/identity":
+					_, _ = w.Write([]byte(`{"archive_id":"archive","principal":"principal"}`))
+				}
+			}))
+			t.Cleanup(upstream.Close)
+			service, err := agentsview.NewService(config.ResolvedAgentsView{URL: upstream.URL, BrowserURL: upstream.URL, VerifyModels: true}, false)
+			require.NoError(t, err)
+			_, err = service.VerifiedIdentity(t.Context())
+			require.NoError(t, err)
+			snapshot, ok := service.IdentitySnapshot()
+			require.True(t, ok)
+			require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(tc.config), 0o600))
+			changed, err := reloadAgentsView(t.Context(), service, false)
+			require.False(t, changed)
+			if tc.wantError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			_, ok = service.IdentitySnapshot()
+			require.False(t, ok)
+			require.ErrorIs(t, snapshot.Context.Err(), context.Canceled)
+			_, err = service.VerifiedIdentity(t.Context())
+			require.ErrorIs(t, err, agentsview.ErrDisabled)
+			require.True(t, service.Enabled())
+		})
+	}
+}

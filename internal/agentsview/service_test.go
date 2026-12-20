@@ -256,7 +256,7 @@ func TestIncompleteEmptySessionsRemainUnknown(t *testing.T) {
 }
 
 func TestUsageRejectsUnsupportedProducerVersion(t *testing.T) {
-	for _, version := range []string{"5", "16", "0", "null"} {
+	for _, version := range []string{"5", "16", "30", "80", "82", "0", "null"} {
 		t.Run(version, func(t *testing.T) {
 			var usageCalls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -281,7 +281,7 @@ func TestUsageRejectsUnsupportedProducerVersion(t *testing.T) {
 }
 
 func TestUsageSupportedProducerVersions(t *testing.T) {
-	for _, version := range []int{15, 29} {
+	for _, version := range []int{15, 29, 81} {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == "/api/v1/version" {

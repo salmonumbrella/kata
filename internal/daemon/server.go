@@ -49,9 +49,12 @@ import (
 // mutation handlers can fan out events unconditionally.
 type ServerConfig struct {
 	// CronExecution is daemon-local replica execution policy.
-	CronExecution             config.CronConfig
-	EmbeddingProjectAllowed   func(context.Context, string) (bool, error)
-	AgentsView                *agentsview.Service
+	CronExecution           config.CronConfig
+	EmbeddingProjectAllowed func(context.Context, string) (bool, error)
+	AgentsView              *agentsview.Service
+	// ModelIdentityReady is supplied by the daemon worker owner; nil keeps
+	// embedded servers fail-closed.
+	ModelIdentityReady func() bool
 	// CronRuntimes owns ephemeral advertisements for this server lifetime.
 	CronRuntimes              *CronRuntimeRegistry
 	FederationSigning         *federationsigning.Verifier
@@ -483,7 +486,7 @@ func NewServer(cfg ServerConfig) *Server {
 		noProjectDataRoutes(humaAPI.OpenAPI()))
 	s.authPolicy = policy
 
-	s.baseHandler = withEventTeammate(withHubBusy(mux), policy.SelfAuthenticatedRoutes)
+	s.baseHandler = withEventTeammateIdentityReady(withHubBusy(mux), policy.SelfAuthenticatedRoutes, cfg.AgentsView, cfg.ModelIdentityReady)
 	s.handler, _ = s.HandlerFor(ListenerPolicy{Kind: ListenerSocket})
 	return s
 }

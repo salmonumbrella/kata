@@ -1778,6 +1778,16 @@ func runDaemonProcess(
 	}
 	startDaemonTelemetryHeartbeat(ctx, workers, store, telemetryReporter)
 	startSetupFinished(ctx, workers, store, telemetryReporter)
+	modelReload := startModelWorker(ctx, workers, store, broadcaster, daemonLog)
+	var modelOwner modelGenerationOwner
+	var modelReady atomic.Bool
+	startModelIdentityGeneration(ctx, &modelOwner, startup.AgentsView, store, broadcaster, daemonLog, modelReady.Store)
+	workers.Go(func() {
+		<-ctx.Done()
+		modelReady.Store(false)
+		startup.AgentsView.InvalidateIdentity()
+		modelOwner.replace(ctx, nil)
+	})
 	stopCleanup := installStopWatcher(ns.DBHash, shutdownTrigger.Call)
 	backups := &daemonBackups{ctx: ctx, workers: workers, store: store, storageID: ns.DBHash, logger: daemonLog, idle: idleAdmission}
 	settings := newDaemonSettings(*dcfg, ns.DBHash, backups.Apply)
@@ -1788,10 +1798,19 @@ func runDaemonProcess(
 	sigs, reloadCleanup := installReloadSource(ctx, ns.DBHash)
 	workers.Go(func() {
 		runReloadLoop(ctx, sigs, hookCfgPath, disp, daemonLog, func() {
+			modelReady.Store(false)
+			startup.AgentsView.InvalidateIdentity()
+			modelOwner.replace(ctx, nil)
 			if swapped, err := reloadAgentsView(ctx, startup.AgentsView, dcfg.Auth.TrustPrivateNetwork); err != nil {
 				daemonLog.Printf("AgentsView credential reload failed: %v", err)
 			} else if !swapped {
 				daemonLog.Printf("AgentsView target or enabled state changed; restart required")
+			} else {
+				startModelIdentityGeneration(ctx, &modelOwner, startup.AgentsView, store, broadcaster, daemonLog, modelReady.Store)
+			}
+			select {
+			case modelReload <- struct{}{}:
+			default:
 			}
 			if err := reloadEmbeddingCredentials(ctx, dcfg.Search.Embeddings, startup.DBPath, embedder, embeddingWake); err != nil {
 				daemonLog.Printf("embedding credential reload failed: %v", err)
@@ -1993,6 +2012,7 @@ func runDaemonProcess(
 		EmbeddingsOff:             dcfg.Search.Embeddings.Off,
 		DaemonSettings:            settings,
 		AgentsView:                startup.AgentsView,
+		ModelIdentityReady:        modelReady.Load,
 		MCPHandler:                mcpHandler,
 		FederationSigning:         signingVerifier,
 		FederationSigningRequired: dcfg.Federation.Signing.Required,

@@ -81,17 +81,26 @@ func aggregate(sessions []SessionUsage, incomplete bool) (Total, error) {
 // credential reloads. Usage lookups are not queued: AgentsView sets no request
 // concurrency limit, and a run records at most 64 sessions.
 type Service struct {
-	mu            sync.RWMutex
-	cfg           config.ResolvedAgentsView
-	historyBase   string
-	historyFormer []string
-	current       *Client
-	probeSlots    chan struct{}
+	mu               sync.RWMutex
+	cfg              config.ResolvedAgentsView
+	historyBase      string
+	historyFormer    []string
+	current          *Client
+	identity         *AttributionIdentity
+	probeSlots       chan struct{}
+	generation       uint64
+	attributionReady bool
+	renewalPending   bool
+	trustPrivate     bool
+	generationCtx    context.Context
+	generationCancel context.CancelFunc
 }
 
 // NewService creates a usage service for the resolved configuration.
 func NewService(cfg config.ResolvedAgentsView, trustPrivate bool) (*Service, error) {
-	s := &Service{cfg: cfg, probeSlots: make(chan struct{}, 1)}
+	cfg.FormerURLs = slices.Clone(cfg.FormerURLs)
+	s := &Service{cfg: cfg, trustPrivate: trustPrivate, attributionReady: true, probeSlots: make(chan struct{}, 1)}
+	s.generationCtx, s.generationCancel = context.WithCancel(context.Background())
 	if len(cfg.FormerURLs) > 0 {
 		s.historyBase, _ = historyURLKey(cfg.BrowserURL)
 		for _, base := range cfg.FormerURLs {
@@ -113,24 +122,159 @@ func NewService(cfg config.ResolvedAgentsView, trustPrivate bool) (*Service, err
 // Enabled reports whether a usage source is active.
 func (s *Service) Enabled() bool { s.mu.RLock(); defer s.mu.RUnlock(); return s.current != nil }
 
+// InvalidateIdentity synchronously fences acquisition and cancels the current
+// attribution generation. A write already admitted using a snapshot before this
+// call must be handled by the caller's admission/dispatch lifecycle.
+func (s *Service) InvalidateIdentity() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.invalidateIdentityLocked()
+}
+
+func (s *Service) invalidateIdentityLocked() {
+	s.generation++
+	s.renewalPending = false
+	s.identity = nil
+	s.attributionReady = false
+	s.generationCancel()
+}
+
+// IdentitySnapshot is a point-in-time attribution generation. Context is
+// cancelled on invalidation; callers must coordinate admission and dispatch
+// with reload and must not log Config, which contains credentials.
+type IdentitySnapshot struct {
+	Config       config.ResolvedAgentsView
+	TrustPrivate bool
+	Client       *Client
+	Identity     AttributionIdentity
+	Generation   uint64
+	Context      context.Context
+}
+
+// String and GoString avoid exposing the credential in formatted snapshots.
+func (IdentitySnapshot) String() string { return "agentsview.IdentitySnapshot{redacted}" }
+
+// GoString keeps credentials out of Go-syntax formatting.
+func (IdentitySnapshot) GoString() string { return "agentsview.IdentitySnapshot{redacted}" }
+
+// IdentitySnapshot returns only a verified, currently enabled generation.
+func (s *Service) IdentitySnapshot() (IdentitySnapshot, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.attributionReady || !s.cfg.VerifyModels || s.current == nil || s.identity == nil || s.identity.Validate() != nil {
+		return IdentitySnapshot{}, false
+	}
+	cfg := s.cfg
+	cfg.FormerURLs = slices.Clone(cfg.FormerURLs)
+	return IdentitySnapshot{Config: cfg, TrustPrivate: s.trustPrivate, Client: s.current, Identity: *s.identity, Generation: s.generation, Context: s.generationCtx}, true
+}
+
+// ErrAttributionIdentityChanged means the target now identifies a different
+// archive or principal. The old generation is invalidated and must be rebuilt.
+var ErrAttributionIdentityChanged = errors.New("agentsview attribution identity changed")
+
+// RenewChangedIdentity permits acquisition for a new generation only after
+// RefreshIdentity fenced the supplied generation. The owner must first cancel
+// and join that generation's dispatch. A concurrent invalidation or reload wins.
+func (s *Service) RenewChangedIdentity(snapshot IdentitySnapshot) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.generation != snapshot.Generation+1 || !s.renewalPending || s.attributionReady || s.current != snapshot.Client || s.identity != nil || !s.cfg.VerifyModels {
+		return false
+	}
+	s.generationCtx, s.generationCancel = context.WithCancel(context.Background())
+	s.renewalPending = false
+	s.attributionReady = true
+	return true
+}
+
+// RefreshIdentity rechecks a published generation over a fresh bound identity
+// exchange. It never publishes a new identity; a changed pair fences the old
+// generation so the owner can cancel and join it before rebuilding.
+func (s *Service) RefreshIdentity(ctx context.Context, snapshot IdentitySnapshot) error {
+	s.mu.RLock()
+	valid := s.attributionReady && s.cfg.VerifyModels && s.current != nil && s.identity != nil && s.generation == snapshot.Generation && s.current == snapshot.Client && *s.identity == snapshot.Identity
+	client := s.current
+	s.mu.RUnlock()
+	if !valid {
+		return ErrDisabled
+	}
+	identity, err := client.AcquireIdentity(ctx)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.attributionReady || !s.cfg.VerifyModels || s.current != client || s.generation != snapshot.Generation || s.identity == nil || *s.identity != snapshot.Identity {
+		return ErrDisabled
+	}
+	if identity != snapshot.Identity {
+		s.invalidateIdentityLocked()
+		s.renewalPending = true
+		return ErrAttributionIdentityChanged
+	}
+	return nil
+}
+
 // Reload swaps credentials only for the same targets.
 // It returns false when a restart is required to change targets or enablement.
 func (s *Service) Reload(cfg config.ResolvedAgentsView, trustPrivate bool) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.invalidateIdentityLocked()
 	if !sameTarget(s.cfg, cfg) {
 		return false, nil
 	}
 	if !cfg.Enabled() {
+		cfg.FormerURLs = slices.Clone(cfg.FormerURLs)
+		s.cfg = cfg
+		s.trustPrivate = trustPrivate
+		s.generationCtx, s.generationCancel = context.WithCancel(context.Background())
+		s.attributionReady = true
 		return true, nil
 	}
 	client, err := NewClient(cfg, trustPrivate)
 	if err != nil {
 		return false, err
 	}
+	cfg.FormerURLs = slices.Clone(cfg.FormerURLs)
 	s.cfg = cfg
 	s.current = client
+	s.trustPrivate = trustPrivate
+	s.generationCtx, s.generationCancel = context.WithCancel(context.Background())
+	s.attributionReady = true
 	return true, nil
+}
+
+// VerifiedIdentity acquires identity using the current credential and caches it
+// only while that client remains current. Reload invalidates the cached value.
+func (s *Service) VerifiedIdentity(ctx context.Context) (AttributionIdentity, error) {
+	s.mu.RLock()
+	client, enabled, cached, generation := s.current, s.cfg.VerifyModels && s.attributionReady, s.identity, s.generation
+	if client == nil || !enabled {
+		s.mu.RUnlock()
+		return AttributionIdentity{}, ErrDisabled
+	}
+	if cached != nil {
+		identity := *cached
+		s.mu.RUnlock()
+		return identity, nil
+	}
+	s.mu.RUnlock()
+	identity, err := client.AcquireIdentity(ctx)
+	if err != nil {
+		return AttributionIdentity{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current != client || !s.cfg.VerifyModels || !s.attributionReady || s.generation != generation {
+		return AttributionIdentity{}, errors.New("agentsview configuration changed during identity acquisition")
+	}
+	if err := identity.Validate(); err != nil {
+		return AttributionIdentity{}, err
+	}
+	s.identity = &identity
+	return identity, nil
 }
 
 // Usage looks up and aggregates the recorded sessions for a run.

@@ -1351,7 +1351,7 @@ func (d *Store) annotateClaimWorkMutationTx(
 		events = append(events, evt)
 	}
 	if in.EventType == "issue.closed" {
-		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
+		_, evt, err := d.releaseClaimTx(db.WithoutModelLookupInvocation(ctx), tx, live, in.IssueID, in.ProjectName,
 			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err
@@ -1553,14 +1553,19 @@ func (d *Store) insertClaimEventTx(ctx context.Context, tx claimStore, in claimE
 	if err != nil {
 		return db.Event{}, fmt.Errorf("content hash: %w", err)
 	}
+	lookupNow, err := modelLookupClockTx(ctx, tx)
+	if err != nil {
+		return db.Event{}, err
+	}
+	lookup, lookupDue := db.PendingModelLookup(ctx, in.Type, in.Type == "claim.acquired" || ((in.Type == "claim.released" || in.Type == "claim.force_released") && in.Reason != "expired"), lookupNow)
 	res, err := tx.ExecContext(ctx, `
 		INSERT INTO events(
 		  uid, origin_instance_uid, project_id, project_name, issue_id, issue_uid,
-		  type, actor, payload, hlc_physical_ms, hlc_counter, content_hash, created_at
+		  type, actor, payload, hlc_physical_ms, hlc_counter, content_hash, created_at, model_lookup, model_lookup_due
 		)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		eventUID, d.instanceUID, in.ProjectID, projectName, in.IssueID, issueUID,
-		in.Type, in.Actor, string(b), clock.PhysicalMS, clock.Counter, contentHash, createdAt)
+		in.Type, in.Actor, string(b), clock.PhysicalMS, clock.Counter, contentHash, createdAt, lookup, lookupDue)
 	if err != nil {
 		return db.Event{}, fmt.Errorf("insert claim event: %w", err)
 	}
