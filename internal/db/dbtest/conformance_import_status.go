@@ -75,9 +75,7 @@ func checkImportStatusFreshness(t *testing.T, store db.Storage) error {
 	issue, err := store.IssueByID(ctx, *mapping.IssueID)
 	require.NoError(t, err)
 	require.Equal(t, "open", issue.Status)
-	var pending *string
-	require.NoError(t, sqlStore.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, linked.ID).Scan(&pending))
-	require.Equal(t, &reopened.UID, pending)
+	require.Equal(t, reopened.UID, issueStatusPendingUID(t, store, linked.ID))
 
 	// Equal-time conflicting reads are invalid; a genuinely newer completion
 	// advances both the raw watermark and effective classification.
@@ -92,8 +90,7 @@ func checkImportStatusFreshness(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.Equal(t, "closed", state.State.ObservedEffectiveStatus)
 	require.Equal(t, base.Add(4*time.Minute), state.State.Observed.Version)
-	require.NoError(t, sqlStore.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, linked.ID).Scan(&pending))
-	require.Equal(t, &events[0].UID, pending)
+	require.Equal(t, events[0].UID, issueStatusPendingUID(t, store, linked.ID))
 
 	// A completion timestamp can change the raw value without changing the
 	// source's effective classification or overriding a later native reopen.
@@ -109,8 +106,7 @@ func checkImportStatusFreshness(t *testing.T, store db.Storage) error {
 	issue, err = store.IssueByID(ctx, *mapping.IssueID)
 	require.NoError(t, err)
 	require.Equal(t, "open", issue.Status)
-	require.NoError(t, sqlStore.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, linked.ID).Scan(&pending))
-	require.Equal(t, &reopened.UID, pending)
+	require.Equal(t, reopened.UID, issueStatusPendingUID(t, store, linked.ID))
 	return nil
 }
 
@@ -407,6 +403,56 @@ type claimedDerivedStatusFixture struct {
 	at              time.Time
 }
 
+func checkRepeatedImportPreservesClosure(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	f := newClaimedDerivedStatusFixture(t, store)
+	b := f.batch
+	b.Items[0].Status, b.Items[0].ClosedReason, b.Items[0].ClosedAt = "closed", new("done"), &f.at
+	_, _, err := store.ImportBatch(ctx, b)
+	require.NoError(t, err)
+	b.Items[0].Title = "Updated title"
+	b.Items[0].UpdatedAt = time.Now().UTC().Add(time.Hour)
+	_, _, err = store.ImportBatch(ctx, b)
+	require.NoError(t, err)
+	got, err := store.IssueByID(ctx, *f.mapping.IssueID)
+	require.NoError(t, err)
+	require.Equal(t, "Updated title", got.Title)
+	require.Equal(t, f.closed.ClosedReason, got.ClosedReason)
+	require.Equal(t, f.closed.ClosedAt, got.ClosedAt)
+	return nil
+}
+
+func checkLegacyNewerImportDelivers(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	f := newClaimedDerivedStatusFixture(t, store)
+	_, _, _, err := store.ReopenIssue(ctx, *f.mapping.IssueID, "worker")
+	require.NoError(t, err)
+	_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *f.mapping.IssueID, Title: new("Local edit"), Actor: "worker"})
+	require.NoError(t, err)
+	sqlStore := store.(interface {
+		ExecContext(context.Context, string, ...any) (sql.Result, error)
+	})
+	_, err = sqlStore.ExecContext(ctx, `UPDATE import_mappings SET observed_effective_status=NULL WHERE id=$1`, f.mapping.ID)
+	require.NoError(t, err)
+	b := f.batch
+	b.Items[0].UpdatedAt = f.at.Add(time.Minute)
+	b.Items[0].Status, b.Items[0].ClosedReason, b.Items[0].ClosedAt = "closed", new("done"), &f.at
+	_, events, err := store.ImportBatch(ctx, b)
+	require.NoError(t, err)
+	issue, err := store.IssueByID(ctx, *f.mapping.IssueID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", issue.Status)
+	require.Equal(t, "Local edit", issue.Title)
+	require.NotEmpty(t, events)
+	pending := events[len(events)-1].UID
+	require.Equal(t, pending, issueStatusPendingUID(t, store, f.linked.ID))
+	_, events, err = store.ImportBatch(ctx, b)
+	require.NoError(t, err)
+	require.Empty(t, events)
+	require.Equal(t, pending, issueStatusPendingUID(t, store, f.linked.ID))
+	return nil
+}
+
 func newClaimedDerivedStatusFixture(t *testing.T, store db.Storage) claimedDerivedStatusFixture {
 	t.Helper()
 	ctx := t.Context()
@@ -535,7 +581,10 @@ func checkClaimedTransitionAfterTitleEdit(t *testing.T, store db.Storage) error 
 			if withSibling {
 				sibling, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{"status_sync":"two-way"}`), IntervalSeconds: 60})
 				require.NoError(t, err)
-				linked, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: project.ID, Source: sibling.SourceKey, ExternalID: "issue", ObjectType: "issue", IssueID: mapping.IssueID})
+				issue, err := store.IssueByID(ctx, *mapping.IssueID)
+				require.NoError(t, err)
+				remote := db.IssuePublicationRemote{ExternalID: "issue", Status: "open"}
+				linked, _, err = store.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: sibling, Issue: issue, Actor: "worker", Remote: &remote})
 				require.NoError(t, err)
 			}
 			_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *mapping.IssueID, Title: new("Local title"), Actor: "editor"})

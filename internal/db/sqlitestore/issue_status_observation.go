@@ -60,11 +60,12 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 	mode, err := db.IssueStatusMode(binding.Config)
 	if err != nil {
 		return false, nil, err
+
 	}
 	if p.ServicedEventUID != "" && mode != "two-way" {
 		return false, nil, db.ErrIssueSyncNotEnabled
 	}
-	accept, apply, deliver, err := db.PlanBoundIssueStatusObservation(current, p, issue.Status, binding.Config)
+	accept, apply, deliver, err := db.PlanBoundIssueStatusObservation(current, p, issue.Status, mode)
 	if err != nil || !accept {
 		return false, nil, err
 	}
@@ -113,8 +114,7 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 			payload["assignment_expires_on"] = nil
 		}
 	} else {
-		payload["status_sync_version"] = 1
-		payload["status_sync_target"] = p.Status
+		db.SetInboundStatusTarget(payload, p.Status)
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

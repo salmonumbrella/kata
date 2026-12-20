@@ -61,7 +61,7 @@ func (s *Store) UpsertIssueSyncBinding(
 		if params.AddSource && err == nil {
 			return db.ErrIssueSyncSourceExists
 		}
-		if overlapErr := db.RejectOverlappingLinearScopes(ctx, tx, params); overlapErr != nil {
+		if overlapErr := db.RejectOverlappingLinearScopes(ctx, tx, params, existing); overlapErr != nil {
 			return overlapErr
 		}
 		if expected := params.ExpectedBinding; expected != nil {
@@ -106,11 +106,7 @@ func (s *Store) UpsertIssueSyncBinding(
 			if err != nil {
 				return err
 			}
-			nextMode, err := db.IssueStatusMode(config)
-			if err != nil {
-				return err
-			}
-			if err := db.ReconcileIssueStatusMode(ctx, tx, publications, existing, oldMode, nextMode); err != nil {
+			if err := reconcileBindingStatusMode(ctx, tx, existing, oldMode, config); err != nil {
 				return err
 			}
 			matches, err := db.IssueSyncContentConfigMatches(existing.Config, config)
@@ -157,9 +153,20 @@ VALUES($1,$2) ON CONFLICT(binding_id) DO NOTHING`, existing.ID, existing.Project
 		}
 		binding, err = scanIssueSyncBinding(tx.QueryRowContext(ctx,
 			issueSyncBindingSelect+` WHERE b.id=$1`, bindingID))
-		return err
+		if err != nil {
+			return err
+		}
+		return reconcileBindingStatusMode(ctx, tx, binding, "one-way", binding.Config)
 	})
 	return binding, err
+}
+
+func reconcileBindingStatusMode(ctx context.Context, tx *sql.Tx, binding db.IssueSyncBinding, oldMode string, config jsontext.Value) error {
+	nextMode, err := db.IssueStatusMode(config)
+	if err != nil {
+		return err
+	}
+	return db.ReconcileIssueStatusMode(ctx, tx, publications, binding, oldMode, nextMode)
 }
 
 func rejectExternalRootIssueSyncSourceTx(

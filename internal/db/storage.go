@@ -402,6 +402,13 @@ type Storage interface {
 	UpsertIssueSyncBinding(ctx context.Context, p UpsertIssueSyncBindingParams) (IssueSyncBinding, error)
 	IssueSyncBindingsByProjectProvider(ctx context.Context, projectID int64, provider string) ([]IssueSyncBinding, error)
 	ChangeIssueStatusLink(context.Context, IssueStatusLink) (ImportMapping, []Event, error)
+	// Status sync methods are part of Storage so wrappers retain the backend's
+	// claim-fenced status capabilities when embedding this interface.
+	IssueStatusMappingByID(context.Context, IssueSyncImportGuard, int64) (IssueStatusMapping, error)
+	ListIssueStatusMappings(context.Context, IssueStatusQuery) (IssueStatusPage, error)
+	ObserveIssueStatus(context.Context, IssueStatusObservationParams) (bool, []Event, error)
+	UpdateIssueStatusScan(context.Context, IssueSyncImportGuard, IssueStatusScanState) (IssueSyncBinding, error)
+	SaveIssueStatusLocator(context.Context, IssueSyncImportGuard, IssueStatusLocator) (bool, error)
 	IssueSyncBindingBySource(ctx context.Context, projectID int64, provider, sourceKey string) (IssueSyncBinding, error)
 	IssueSyncStatusByBinding(ctx context.Context, bindingID int64) (IssueSyncStatus, error)
 	DisableIssueSyncBindingByID(ctx context.Context, bindingID int64) (IssueSyncBinding, error)

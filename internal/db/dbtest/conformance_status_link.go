@@ -397,8 +397,17 @@ func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
 	current, err = s.IssueByID(ctx, f.Issue.ID)
 	require.NoError(t, err)
 	require.Equal(t, "closed", current.Status)
-	_, _, _, err = s.ReopenIssue(ctx, f.Issue.ID, "worker")
+	_, reopen, _, err := s.ReopenIssue(ctx, f.Issue.ID, "worker")
 	require.NoError(t, err)
+	batch.Items[0].UpdatedAt = at.Add(90 * time.Second)
+	_, _, err = s.ImportBatch(ctx, batch)
+	require.NoError(t, err)
+	var pendingUID *string
+	query := s.(interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	})
+	require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, m.ID).Scan(&pendingUID))
+	require.Equal(t, &reopen.UID, pendingUID)
 	// A local comment after the remote update does not suppress the newer remote status.
 	_, _, err = s.CreateComment(ctx, db.CreateCommentParams{IssueID: f.Issue.ID, Author: "worker", Body: "Local comment"})
 	require.NoError(t, err)
@@ -416,6 +425,39 @@ func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
 	current, err = s.IssueByID(ctx, f.Issue.ID)
 	require.NoError(t, err)
 	require.Equal(t, "closed", current.Status)
+	require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, m.ID).Scan(&pendingUID))
+	require.Nil(t, pendingUID, "upstream transition supersedes stale reopen")
+	var effective *string
+	require.NoError(t, query.QueryRowContext(ctx, `SELECT observed_effective_status FROM import_mappings WHERE id=$1`, m.ID).Scan(&effective))
+	require.Equal(t, new("closed"), effective)
+	readAt := time.Now().UTC().Add(time.Hour).Truncate(time.Millisecond)
+	_, claimed, err = s.ClaimIssueSyncBinding(ctx, b.ID, b.Provider, readAt, readAt.Add(-time.Hour))
+	require.NoError(t, err)
+	require.True(t, claimed)
+	guard := db.IssueSyncImportGuard{BindingID: b.ID, Provider: b.Provider, StartedAt: readAt}
+	observation := db.IssueStatusObservationParams{Guard: guard, MappingID: m.ID, ExternalID: m.ExternalID, IssueUID: f.Issue.UID, Observation: db.IssueStatusObservation{Raw: new("closed"), Version: readAt}, Status: "closed"}
+	changed, _, err := s.ObserveIssueStatus(ctx, observation)
+	require.NoError(t, err)
+	require.False(t, changed)
+	_, fresh, _, err := s.ReopenIssue(ctx, f.Issue.ID, "worker")
+	require.NoError(t, err)
+	observation.Observation = db.IssueStatusObservation{Raw: new("open"), Version: readAt.Add(time.Minute)}
+	observation.Status, observation.ServicedEventUID = "open", reopen.UID
+	_, _, err = s.ObserveIssueStatus(ctx, observation)
+	require.NoError(t, err)
+	require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, m.ID).Scan(&pendingUID))
+	require.Equal(t, &fresh.UID, pendingUID)
+	observation.ServicedEventUID = fresh.UID
+	_, _, err = s.ObserveIssueStatus(ctx, observation)
+	require.NoError(t, err)
+	require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, m.ID).Scan(&pendingUID))
+	require.Nil(t, pendingUID)
+	_, _, _, err = s.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Completed locally", nil)
+	require.NoError(t, err)
+	_, err = s.(interface {
+		ExecContext(context.Context, string, ...any) (sql.Result, error)
+	}).ExecContext(ctx, `UPDATE issue_sync_status SET sync_started_at=NULL WHERE binding_id=$1`, b.ID)
+	require.NoError(t, err)
 	require.Equal(t, f.Issue.Title, current.Title)
 	require.Equal(t, f.Issue.Body, current.Body)
 	require.True(t, commented.UpdatedAt.Equal(current.UpdatedAt))

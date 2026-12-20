@@ -53,10 +53,11 @@ func checkIssueSyncDistinctProviders(t *testing.T, store db.Storage) error {
 	assert.Equal(t, first.ID, status.BindingID)
 	issue, err := createFixtureIssue(ctx, store, project.ID, "Shared task", "worker", nil)
 	require.NoError(t, err)
-	for _, binding := range []db.IssueSyncBinding{first, second} {
-		_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: project.ID, Source: binding.SourceKey, ExternalID: "task-1", ObjectType: "issue", IssueID: &issue.ID})
-		require.NoError(t, err)
-	}
+	_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: project.ID, Source: first.SourceKey, ExternalID: "task-1", ObjectType: "issue", IssueID: &issue.ID})
+	require.NoError(t, err)
+	remote := db.IssuePublicationRemote{ExternalID: "task-1", Status: "open"}
+	_, _, err = store.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: second, Issue: issue, Actor: "worker", Remote: &remote})
+	require.NoError(t, err)
 	summary := store.(interface {
 		CountPendingIssueStatuses(context.Context, int64) (int, error)
 	})
@@ -1178,5 +1179,32 @@ func checkIssueSyncAddSource(t *testing.T, store db.Storage) error {
 		}
 	}
 	require.Equal(t, 1, succeeded, "concurrent add-source calls create the identity once")
+	return nil
+}
+
+func checkIssueSyncLinearInterval(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "linear-interval")
+	require.NoError(t, err)
+	params := db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "linear", SourceKey: "linear:" + linearProject, RemoteID: linearProject, DisplayName: "source", Config: jsontext.Value(`{}`), IntervalSeconds: 300}
+	first, err := store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	// Simulate a legacy overlap. An interval edit cannot change the scope,
+	// but re-enabling a disabled binding must still check its siblings.
+	writer := store.(interface {
+		ExecContext(context.Context, string, ...any) (sql.Result, error)
+	})
+	_, err = writer.ExecContext(ctx, `INSERT INTO issue_sync_bindings
+		(project_id, provider, source_key, remote_id, display_name, config_json, interval_seconds)
+		VALUES ($1, 'linear', $2, $3, 'Team', '{}', 300)`, project.ID, "linear:"+syncfixture.LinearTeam, syncfixture.LinearTeam)
+	require.NoError(t, err)
+	params.IntervalSeconds = 600
+	updated, err := store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	require.Equal(t, 600, updated.IntervalSeconds)
+	_, err = store.DisableIssueSyncBindingByID(ctx, first.ID)
+	require.NoError(t, err)
+	_, err = store.UpsertIssueSyncBinding(ctx, params)
+	require.ErrorIs(t, err, db.ErrImportValidation)
 	return nil
 }

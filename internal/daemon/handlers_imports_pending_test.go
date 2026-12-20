@@ -24,7 +24,13 @@ func TestImportEndpointPreservesPendingTrackerDelivery(t *testing.T) {
 			for _, provider := range []string{"github", "notion", "todoist"} {
 				binding, err := b.store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: b.project, Provider: provider, SourceKey: provider + ":example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{"status_sync":"two-way"}`), IntervalSeconds: 60})
 				require.NoError(t, err)
-				mapping, err := b.store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: b.project, Source: binding.SourceKey, ExternalID: "item", ObjectType: "issue", IssueID: &issue.ID})
+				var mapping db.ImportMapping
+				if provider == "github" {
+					mapping, err = b.store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: b.project, Source: binding.SourceKey, ExternalID: "item", ObjectType: "issue", IssueID: &issue.ID})
+				} else {
+					remote := db.IssuePublicationRemote{ExternalID: "item", Status: "open"}
+					mapping, _, err = b.store.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: binding, Issue: issue, Actor: "worker", Remote: &remote})
+				}
 				require.NoError(t, err)
 				mappings = append(mappings, mapping)
 			}

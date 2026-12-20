@@ -79,12 +79,7 @@ func (r *Runner) runStatuses(ctx context.Context, binding db.IssueSyncBinding, s
 		return binding, false, err
 	}
 	separateStatus := mode == "two-way"
-	reader, readOK := r.config.Store.(db.IssueStatusReader)
-	writer, writeOK := r.config.Store.(db.IssueStatusWriter)
-	scans, scanOK := r.config.Store.(db.IssueStatusScanStore)
-	if !readOK || !writeOK || !scanOK {
-		return binding, separateStatus, fmt.Errorf("issue status storage is unavailable")
-	}
+	reader, writer, scans := r.config.Store, r.config.Store, r.config.Store
 	guard := db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: startedAt, BindingUpdatedAt: new(binding.UpdatedAt)}
 	probe, err := reader.ListIssueStatusMappings(ctx, db.IssueStatusQuery{Guard: guard, Limit: 1})
 	if err != nil {
@@ -376,10 +371,7 @@ type StatusLocatorRun interface {
 }
 
 func (r *Runner) saveStatusLocators(ctx context.Context, guard db.IssueSyncImportGuard, locators []db.IssueStatusLocator) error {
-	store, ok := r.config.Store.(db.IssueStatusLocatorStore)
-	if !ok {
-		return fmt.Errorf("issue status locator storage is unavailable")
-	}
+	store := r.config.Store
 	for _, locator := range locators {
 		if _, err := store.SaveIssueStatusLocator(ctx, guard, locator); err != nil {
 			return err

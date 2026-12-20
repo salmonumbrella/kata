@@ -1100,6 +1100,9 @@ func TestContentIsDatedWhenFetched(t *testing.T) {
 func TestOneWayAppliesCompletionCheckpointedByTwoWay(t *testing.T) {
 	ctx := t.Context()
 	s, b := adapterDB(t)
+	seedAt := time.Now().UTC().Add(-2 * time.Hour)
+	_, _, err := s.ImportBatch(ctx, db.ImportBatchParams{ProjectID: b.ProjectID, Source: b.SourceKey, Actor: "ticktick-sync", Items: []db.ImportItem{{ExternalID: "task:task-1", Title: "Task", Author: "sync", Status: "open", CreatedAt: seedAt, UpdatedAt: seedAt}}})
+	require.NoError(t, err)
 	setMode := func(mode string) {
 		current, err := s.IssueSyncBindingByID(ctx, b.ID)
 		require.NoError(t, err)
@@ -1113,7 +1116,7 @@ func TestOneWayAppliesCompletionCheckpointedByTwoWay(t *testing.T) {
 	f := sourceData()
 	at := time.Now().UTC().Add(-time.Hour)
 	r := NewRunner(RunnerConfig{Store: s, Fetcher: f, Clock: func() time.Time { return at }})
-	_, err := r.RunOnce(ctx, b.ID)
+	_, err = r.RunOnce(ctx, b.ID)
 	require.True(t, issuesync.IsBlockedStatusWarning(err))
 	f.missing["task-1"] = Task{ID: "task-1", ProjectID: "project-1", Title: "Task", Status: new(2)}
 	f.data.Tasks = nil

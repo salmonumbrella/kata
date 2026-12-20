@@ -35,7 +35,8 @@ func TestPendingInboundStatusTrustedCutover(t *testing.T) {
 	require.NoError(t, err)
 	binding, err := src.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: p.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 60})
 	require.NoError(t, err)
-	mapping, err := src.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: p.ID, Source: binding.SourceKey, ExternalID: "item", ObjectType: "issue", IssueID: &issue.ID})
+	remote := db.IssuePublicationRemote{ExternalID: "item", Status: "open"}
+	mapping, _, err := src.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: binding, Issue: issue, Actor: "worker", Remote: &remote})
 	require.NoError(t, err)
 	guard := claimedLinearMapping(t, src, p.ID, issue.ID)
 	at := issue.UpdatedAt.Add(time.Minute)

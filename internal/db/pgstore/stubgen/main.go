@@ -266,6 +266,11 @@ var alreadyImplemented = map[string]bool{
 	"IssueSyncBindingBySource":             true, // issue_sync.go
 	"IssueSyncBindingsByProjectProvider":   true, // issue_sync.go
 	"ChangeIssueStatusLink":                true, // issue_publish.go
+	"IssueStatusMappingByID":               true, // issue_status_sync.go
+	"ListIssueStatusMappings":              true, // issue_status_sync.go
+	"ObserveIssueStatus":                   true, // issue_status_observation.go
+	"UpdateIssueStatusScan":                true, // issue_status_scan.go
+	"SaveIssueStatusLocator":               true, // issue_status_locator.go
 	"IssueSyncStatusByBinding":             true, // issue_sync.go
 	"EditComment":                          true, // comments.go
 	"EditIssue":                            true, // issue_lifecycle.go

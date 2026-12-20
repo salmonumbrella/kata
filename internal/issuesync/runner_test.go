@@ -327,6 +327,9 @@ func TestRunnerOnceOnlyClassifiesStatusPassBlocksAsWarnings(t *testing.T) {
 			b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 300})
 			require.NoError(t, err)
 			at := time.Date(2026, 9, 29, 10, 0, 0, 0, time.UTC)
+			// A status session is opened only when there is a mapping to service.
+			_, _, err = s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: b.SourceKey, Actor: "sync", Items: []db.ImportItem{{ExternalID: "existing", Title: "existing", Author: "author", Status: "open", CreatedAt: at.Add(-time.Hour), UpdatedAt: at.Add(-time.Minute)}}})
+			require.NoError(t, err)
 			statusErr := &StatusError{Message: "status read blocked", Blocked: true}
 			a := &statusErrorTestAdapter{
 				testAdapter: &testAdapter{prepare: func(_ context.Context, binding db.IssueSyncBinding, _ time.Time) (Prepared, error) {
