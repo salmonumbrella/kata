@@ -110,6 +110,7 @@ var storageScenarios = []scenario{
 	{name: "cron passover merge", methods: []string{"DispatchRecurringCron", "CreateProject", "CreateIssue", "PutCronJob", "IssueByID", "ProjectByID", "CloseIssue", "ReopenIssue", "ResumeCronJob", "MergeProjects", "ChildrenOfIssue", "CronJob"}, runWithBackend: checkCronPassoverMerge},
 	{name: "cron control ingress", methods: []string{"CreateProject", "UpsertFederationBinding", "IngestFederationEvents", "ProjectByID", "PinRootAuthority", "SetRelayBindingConfig", "CreateAPIToken", "CreateRelayEnrollment", "AcceptRelayDeliveries"}, run: checkCronControlIngress},
 	{name: "setup finished delivery", methods: []string{"PrepareSetupFinished", "CompleteSetupFinished", "SystemProject", "CloseIssue", "SoftDeleteIssue", "RemoveProject"}, runWithBackend: checkSetupFinishedDelivery},
+	{name: "IssueMirrorQueue", runWithBackend: checkIssueMirrorQueue},
 	{name: "IssuePublishPendingDetails", runWithBackend: checkIssuePublishPendingDetails},
 	{name: "IssuePublishFederatedLifecycle", runWithBackend: checkIssuePublishFederatedLifecycle},
 	{name: "IssuePublishKnownRemoteMappingFence", runWithBackend: checkIssuePublishKnownRemoteMappingFence},

@@ -108,6 +108,9 @@ type ImportBatchParams struct {
 	Source         string
 	Actor          string
 	IssueSyncGuard *IssueSyncImportGuard
+	// MirrorDestinations selects exact source keys for newly created open issues.
+	// Only a claimed provider import may request these daemon-local writes.
+	MirrorDestinations []string
 	// ManageStatusSeparately preserves existing native status and close fields
 	// during content imports. Only a claimed internal provider run may set it.
 	ManageStatusSeparately bool

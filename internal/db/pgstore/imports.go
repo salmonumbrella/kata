@@ -372,6 +372,9 @@ func (s *Store) importIssue(
 				return nil, nil, err
 			}
 		}
+		if err := db.EnqueueIssueMirrors(ctx, tx, params, issue); err != nil {
+			return nil, nil, err
+		}
 		return &importIssueState{item: item, issue: issue, created: true, sourceNewer: true}, &event, nil
 	}
 	if mapping.IssueID == nil {
@@ -721,4 +724,14 @@ func (s *Store) healImportedCreatedAt(
 	}
 	healed, err := scanIssue(ctx, tx.QueryRowContext(ctx, issueSelect+` WHERE i.id=$1`, existing.ID))
 	return healed, event, err
+}
+
+// ListIssueMirrors returns a bounded sample of this project's queued mirrors.
+func (s *Store) ListIssueMirrors(ctx context.Context, projectID int64, limit int) ([]db.IssueMirror, error) {
+	return db.ListIssueMirrors(ctx, s, projectID, limit)
+}
+
+// ClearIssueMirror removes a queued destination that no longer needs publishing.
+func (s *Store) ClearIssueMirror(ctx context.Context, m db.IssueMirror) error {
+	return db.ClearIssueMirror(ctx, s, m)
 }
