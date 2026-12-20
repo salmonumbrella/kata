@@ -148,5 +148,5 @@ func planeSyncFetcher(cfg ServerConfig) planesync.Fetcher {
 	return planesync.NewClient(planesync.ClientConfig{Daemon: cfg.PlaneSyncConfig})
 }
 func planeSyncRunner(cfg ServerConfig) *issuesync.Runner {
-	return planesync.NewRunner(planesync.RunnerConfig{Store: cfg.DB, Fetcher: planeSyncFetcher(cfg), Progress: cfg.PlaneSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
+	return planesync.NewRunner(planesync.RunnerConfig{Mirrors: cfg.StatusMirrors, Store: cfg.DB, Fetcher: planeSyncFetcher(cfg), Progress: cfg.PlaneSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
 }

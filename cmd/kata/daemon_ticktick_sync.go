@@ -28,6 +28,7 @@ func startTickTickSyncRunner(
 	publisher daemon.EventPublisher,
 	daemonLog *log.Logger,
 	progress *issuesync.ProgressTracker,
+	mirrors *issuesync.StatusMirrors,
 ) func() {
 	if fetcher == nil {
 		fetcher = newConfiguredTickTickSyncFetcher(config.TickTickSyncConfig{})
@@ -36,6 +37,7 @@ func startTickTickSyncRunner(
 		return newTickTickSyncDaemonRunner(tickticksync.RunnerConfig{
 			Store:          store,
 			Fetcher:        fetcher,
+			Mirrors:        mirrors,
 			Progress:       progress,
 			Logger:         logger,
 			Interval:       30 * time.Second,

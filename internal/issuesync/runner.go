@@ -35,6 +35,7 @@ type Runner struct {
 
 // RunnerConfig configures an issue sync runner.
 type RunnerConfig struct {
+	Mirrors  *StatusMirrors
 	Progress *ProgressTracker
 	Store    db.Storage
 	Adapter  Adapter
@@ -139,6 +140,9 @@ func (r *Runner) runOnce(
 		r.config.Progress.Update(bindingID, syncStartedAt, phase, completed, total, r.now())
 	})
 	result, err := r.runClaimed(ctx, binding, syncStartedAt, eventFork)
+	if r.config.Mirrors != nil && (err == nil || IsBlockedStatusWarning(err)) {
+		r.deliverMirrors(ctx, binding.ProjectID, eventFork)
+	}
 	if r.config.Progress != nil && r.config.Progress.OnResult != nil {
 		r.config.Progress.OnResult(binding.Provider, binding.ID, err)
 	}
@@ -374,6 +378,13 @@ func (r *Runner) runClaimed(ctx context.Context, binding db.IssueSyncBinding, sy
 	binding = prepared.Binding
 	batch := prepared.Batch
 	batch.ManageStatusSeparately = separateStatus
+	batch.MirrorDestinations = nil
+	if r.config.Mirrors != nil && binding.LastCursorAt != nil && separateStatus && len(batch.Items) > 0 {
+		batch.MirrorDestinations, err = r.mirrorDestinations(ctx, binding)
+		if err != nil {
+			return r.recordError(ctx, binding, syncStartedAt, errors.Join(statusErr, err), db.ImportBatchResult{})
+		}
+	}
 	batch.ProjectID = binding.ProjectID
 	batch.Source = binding.SourceKey
 	batch.IssueSyncGuard = &db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: syncStartedAt, BindingUpdatedAt: new(binding.UpdatedAt)}

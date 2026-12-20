@@ -1824,47 +1824,57 @@ func runDaemonProcess(
 		ctx, workers, waitableDrainAdmission, store, publisher, daemonLog, federationRetries, federationWakes, notifyProviderRefused, syncOutcome, embeddingWake,
 	)
 	gitHubSyncFetcher := newConfiguredGitHubSyncFetcher(dcfg.GitHubSync)
+	notionSyncFetcher := newConfiguredNotionSyncFetcher(dcfg.NotionSync)
+	planeSyncFetcher := newConfiguredPlaneSyncFetcher(dcfg.PlaneSync)
+	linearSyncFetcher := newConfiguredLinearSyncFetcher(dcfg.LinearSync)
+	twentySyncFetcher := newConfiguredTwentySyncFetcher(dcfg.TwentySync)
+	todoistSyncFetcher := newConfiguredTodoistSyncFetcher(dcfg.TodoistSync)
+	tickTickSyncFetcher := newConfiguredTickTickSyncFetcher(dcfg.TickTickSync)
+	mirrors := daemon.NewStatusMirrors(dcfg.StatusMirrors, daemon.ServerConfig{
+		DB:                  store,
+		GitHubSyncFetcher:   gitHubSyncFetcher,
+		NotionSyncFetcher:   notionSyncFetcher,
+		PlaneSyncFetcher:    planeSyncFetcher,
+		LinearSyncFetcher:   linearSyncFetcher,
+		TwentySyncFetcher:   twentySyncFetcher,
+		TodoistSyncFetcher:  todoistSyncFetcher,
+		TickTickSyncFetcher: tickTickSyncFetcher,
+	})
 	gitHubSyncProgress := githubsync.NewProgressTracker()
 	gitHubSyncProgress.OnResult = syncOutcome
 	gitHubSyncWake := startGitHubSyncRunner(
-		ctx, workers, waitableDrainAdmission, store, gitHubSyncFetcher, publisher, daemonLog, gitHubSyncProgress,
+		ctx, workers, waitableDrainAdmission, store, gitHubSyncFetcher, publisher, daemonLog, gitHubSyncProgress, mirrors,
 	)
-	notionSyncFetcher := newConfiguredNotionSyncFetcher(dcfg.NotionSync)
 	notionSyncProgress := issuesync.NewProgressTracker()
 	notionSyncProgress.OnResult = syncOutcome
 	notionSyncWake := startNotionSyncRunner(
-		ctx, workers, waitableDrainAdmission, store, notionSyncFetcher, publisher, daemonLog, notionSyncProgress,
+		ctx, workers, waitableDrainAdmission, store, notionSyncFetcher, publisher, daemonLog, notionSyncProgress, mirrors,
 	)
 
-	planeSyncFetcher := newConfiguredPlaneSyncFetcher(dcfg.PlaneSync)
 	planeSyncProgress := issuesync.NewProgressTracker()
 	planeSyncProgress.OnResult = syncOutcome
 	planeSyncWake := startPlaneSyncRunner(
-		ctx, workers, waitableDrainAdmission, store, planeSyncFetcher, publisher, daemonLog, planeSyncProgress,
+		ctx, workers, waitableDrainAdmission, store, planeSyncFetcher, publisher, daemonLog, planeSyncProgress, mirrors,
 	)
-	linearSyncFetcher := newConfiguredLinearSyncFetcher(dcfg.LinearSync)
 	linearSyncProgress := issuesync.NewProgressTracker()
 	linearSyncProgress.OnResult = syncOutcome
 	linearSyncWake := startLinearSyncRunner(
-		ctx, workers, waitableDrainAdmission, store, linearSyncFetcher, publisher, daemonLog, linearSyncProgress,
+		ctx, workers, waitableDrainAdmission, store, linearSyncFetcher, publisher, daemonLog, linearSyncProgress, mirrors,
 	)
-	twentySyncFetcher := newConfiguredTwentySyncFetcher(dcfg.TwentySync)
 	twentySyncProgress := issuesync.NewProgressTracker()
 	twentySyncProgress.OnResult = syncOutcome
 	twentySyncWake := startTwentySyncRunner(
-		ctx, workers, waitableDrainAdmission, store, twentySyncFetcher, publisher, daemonLog, twentySyncProgress,
+		ctx, workers, waitableDrainAdmission, store, twentySyncFetcher, publisher, daemonLog, twentySyncProgress, mirrors,
 	)
-	todoistSyncFetcher := newConfiguredTodoistSyncFetcher(dcfg.TodoistSync)
 	todoistSyncProgress := issuesync.NewProgressTracker()
 	todoistSyncProgress.OnResult = syncOutcome
 	todoistSyncWake := startTodoistSyncRunner(
-		ctx, workers, waitableDrainAdmission, store, todoistSyncFetcher, publisher, daemonLog, todoistSyncProgress,
+		ctx, workers, waitableDrainAdmission, store, todoistSyncFetcher, publisher, daemonLog, todoistSyncProgress, mirrors,
 	)
-	tickTickSyncFetcher := newConfiguredTickTickSyncFetcher(dcfg.TickTickSync)
 	tickTickSyncProgress := issuesync.NewProgressTracker()
 	tickTickSyncProgress.OnResult = syncOutcome
 	tickTickSyncWake := startTickTickSyncRunner(
-		ctx, workers, waitableDrainAdmission, store, tickTickSyncFetcher, publisher, daemonLog, tickTickSyncProgress,
+		ctx, workers, waitableDrainAdmission, store, tickTickSyncFetcher, publisher, daemonLog, tickTickSyncProgress, mirrors,
 	)
 	gitLabSyncFetcher := newConfiguredGitLabSyncFetcher(dcfg.GitLabSync)
 	gitLabSyncProgress := issuesync.NewProgressTracker()
@@ -2018,6 +2028,7 @@ func runDaemonProcess(
 		WebDaemons:             append([]config.CatalogDaemonConfig(nil), dcfg.Daemons...),
 		WebSyncHubs:            dcfg.WebSyncHubs(),
 		ActiveWebDaemon:        dcfg.ActiveDaemon,
+		StatusMirrors:          mirrors,
 		GitHubSyncFetcher:      gitHubSyncFetcher,
 		GitHubSyncConfig:       dcfg.GitHubSync,
 		GitHubSyncWake:         gitHubSyncWake,
@@ -2597,12 +2608,14 @@ func startGitHubSyncRunner(
 	publisher daemon.EventPublisher,
 	daemonLog *log.Logger,
 	progress *githubsync.ProgressTracker,
+	mirrors *issuesync.StatusMirrors,
 ) func() {
 	if fetcher == nil {
 		fetcher = newConfiguredGitHubSyncFetcher(config.GitHubSyncConfig{})
 	}
 	return startIssueSyncRunner(ctx, workers, daemonLog, "github", func(wake <-chan struct{}, logger *slog.Logger) issueSyncDaemonRunner {
 		return newGitHubSyncDaemonRunner(githubsync.RunnerConfig{
+			Mirrors:        mirrors,
 			Progress:       progress,
 			Store:          store,
 			Fetcher:        fetcher,
@@ -2632,6 +2645,7 @@ func startNotionSyncRunner(
 	publisher daemon.EventPublisher,
 	daemonLog *log.Logger,
 	progress *issuesync.ProgressTracker,
+	mirrors *issuesync.StatusMirrors,
 ) func() {
 	if fetcher == nil {
 		fetcher = newConfiguredNotionSyncFetcher(config.NotionSyncConfig{})
@@ -2640,6 +2654,7 @@ func startNotionSyncRunner(
 		return newNotionSyncDaemonRunner(notionsync.RunnerConfig{
 			Store:          store,
 			Fetcher:        fetcher,
+			Mirrors:        mirrors,
 			Progress:       progress,
 			Logger:         logger,
 			Interval:       30 * time.Second,
@@ -2662,6 +2677,7 @@ func startPlaneSyncRunner(
 	publisher daemon.EventPublisher,
 	daemonLog *log.Logger,
 	progress *issuesync.ProgressTracker,
+	mirrors *issuesync.StatusMirrors,
 ) func() {
 	if fetcher == nil {
 		fetcher = newConfiguredPlaneSyncFetcher(config.PlaneSyncConfig{})
@@ -2670,6 +2686,7 @@ func startPlaneSyncRunner(
 		return newPlaneSyncDaemonRunner(planesync.RunnerConfig{
 			Store:          store,
 			Fetcher:        fetcher,
+			Mirrors:        mirrors,
 			Progress:       progress,
 			Logger:         logger,
 			Interval:       30 * time.Second,
@@ -2691,6 +2708,7 @@ func startTwentySyncRunner(
 	publisher daemon.EventPublisher,
 	daemonLog *log.Logger,
 	progress *issuesync.ProgressTracker,
+	mirrors *issuesync.StatusMirrors,
 ) func() {
 	if fetcher == nil {
 		fetcher = newConfiguredTwentySyncFetcher(config.TwentySyncConfig{})
@@ -2699,6 +2717,7 @@ func startTwentySyncRunner(
 		return newTwentySyncDaemonRunner(twentysync.RunnerConfig{
 			Store:          store,
 			Fetcher:        fetcher,
+			Mirrors:        mirrors,
 			Progress:       progress,
 			Logger:         logger,
 			Interval:       30 * time.Second,
@@ -2721,6 +2740,7 @@ func startLinearSyncRunner(
 	publisher daemon.EventPublisher,
 	daemonLog *log.Logger,
 	progress *issuesync.ProgressTracker,
+	mirrors *issuesync.StatusMirrors,
 ) func() {
 	if fetcher == nil {
 		fetcher = newConfiguredLinearSyncFetcher(config.LinearSyncConfig{})
@@ -2729,6 +2749,7 @@ func startLinearSyncRunner(
 		return newLinearSyncDaemonRunner(linearsync.RunnerConfig{
 			Store:          store,
 			Fetcher:        fetcher,
+			Mirrors:        mirrors,
 			Progress:       progress,
 			Logger:         logger,
 			Interval:       30 * time.Second,
@@ -2751,6 +2772,7 @@ func startTodoistSyncRunner(
 	publisher daemon.EventPublisher,
 	daemonLog *log.Logger,
 	progress *issuesync.ProgressTracker,
+	mirrors *issuesync.StatusMirrors,
 ) func() {
 	if fetcher == nil {
 		fetcher = newConfiguredTodoistSyncFetcher(config.TodoistSyncConfig{})
@@ -2759,6 +2781,7 @@ func startTodoistSyncRunner(
 		return newTodoistSyncDaemonRunner(todoistsync.RunnerConfig{
 			Store:          store,
 			Fetcher:        fetcher,
+			Mirrors:        mirrors,
 			Progress:       progress,
 			Logger:         logger,
 			Interval:       30 * time.Second,

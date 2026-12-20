@@ -112,6 +112,7 @@ type ServerConfig struct {
 	// DisableFederationRebind omits the rebind operation when the embedding
 	// host does not expose a catalog and exact credential replacement.
 	DisableFederationRebind  bool
+	StatusMirrors            *issuesync.StatusMirrors
 	IssuePublishAdapter      issuesync.PublishAdapter
 	GitHubSyncProgress       *githubsync.ProgressTracker
 	GitHubSyncFetcher        githubsync.Fetcher
@@ -310,6 +311,7 @@ type GitHubSyncRunner interface {
 // GitHubSyncRunnerConfig is the daemon-side configuration passed to a runner
 // factory. Tests use this seam to replace the runner without replacing DB state.
 type GitHubSyncRunnerConfig struct {
+	Mirrors   *issuesync.StatusMirrors
 	Progress  *githubsync.ProgressTracker
 	Store     db.Storage
 	Fetcher   githubsync.Fetcher
@@ -323,6 +325,7 @@ type GitHubSyncRunnerFactory func(GitHubSyncRunnerConfig) GitHubSyncRunner
 // NewDefaultGitHubSyncRunner adapts the public daemon seam to githubsync.Runner.
 func NewDefaultGitHubSyncRunner(cfg GitHubSyncRunnerConfig) GitHubSyncRunner {
 	return githubsync.NewRunner(githubsync.RunnerConfig{
+		Mirrors:   cfg.Mirrors,
 		Progress:  cfg.Progress,
 		Store:     cfg.Store,
 		Fetcher:   cfg.Fetcher,

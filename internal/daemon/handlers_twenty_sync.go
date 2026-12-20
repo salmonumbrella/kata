@@ -203,5 +203,5 @@ func twentySyncFetcher(cfg ServerConfig) twentysync.Fetcher {
 	return twentysync.NewClient(twentysync.ClientConfig{Daemon: cfg.TwentySyncConfig})
 }
 func twentySyncRunner(cfg ServerConfig) *issuesync.Runner {
-	return twentysync.NewRunner(twentysync.RunnerConfig{Store: cfg.DB, Fetcher: twentySyncFetcher(cfg), Progress: cfg.TwentySyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
+	return twentysync.NewRunner(twentysync.RunnerConfig{Mirrors: cfg.StatusMirrors, Store: cfg.DB, Fetcher: twentySyncFetcher(cfg), Progress: cfg.TwentySyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
 }

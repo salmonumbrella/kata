@@ -92,7 +92,7 @@ func TestDaemonLinearScheduledProgress(t *testing.T) {
 	bcast := daemon.NewEventBroadcaster()
 	sub := bcast.Subscribe(daemon.SubFilter{ProjectID: p.ID})
 	defer sub.Unsub()
-	wake := startLinearSyncRunner(ctx, workers, nil, store, f, daemon.NewEventPublisher(bcast, hooks.NewNoop()), nil, tracker)
+	wake := startLinearSyncRunner(ctx, workers, nil, store, f, daemon.NewEventPublisher(bcast, hooks.NewNoop()), nil, tracker, nil)
 	defer func() { cancel(); require.True(t, workers.Wait(t.Context())) }()
 	server := daemon.NewServer(daemon.ServerConfig{DB: store, LinearSyncFetcher: f, LinearSyncProgress: tracker})
 	defer func() { require.NoError(t, server.Close()) }()

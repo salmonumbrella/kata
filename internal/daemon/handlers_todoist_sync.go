@@ -198,5 +198,5 @@ func todoistSyncFetcher(cfg ServerConfig) todoistsync.Fetcher {
 	return todoistsync.NewClient(todoistsync.ClientConfig{Daemon: cfg.TodoistSyncConfig})
 }
 func todoistSyncRunner(cfg ServerConfig) *issuesync.Runner {
-	return todoistsync.NewRunner(todoistsync.RunnerConfig{Store: cfg.DB, Fetcher: todoistSyncFetcher(cfg), Progress: cfg.TodoistSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
+	return todoistsync.NewRunner(todoistsync.RunnerConfig{Mirrors: cfg.StatusMirrors, Store: cfg.DB, Fetcher: todoistSyncFetcher(cfg), Progress: cfg.TodoistSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
 }

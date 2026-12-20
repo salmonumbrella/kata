@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/githubsync"
 	"go.kenn.io/kata/internal/issuesync"
@@ -63,6 +64,17 @@ func registerIssuePublishHandlers(humaAPI huma.API, cfg ServerConfig) {
 		return &api.PublishIssueResponse{Body: api.PublishIssueResponseBody{Provider: result.Provider, IssueUID: result.IssueUID, IssueRef: result.IssueRef, SourceKey: result.SourceKey, ExternalID: result.ExternalID, URL: result.URL, Result: result.Result}}, nil
 	})
 }
+
+// NewStatusMirrors reuses the same provider clients as explicit publication.
+func NewStatusMirrors(routes []config.StatusMirror, cfg ServerConfig) *issuesync.StatusMirrors {
+	if len(routes) == 0 {
+		return nil
+	}
+	return &issuesync.StatusMirrors{Routes: routes, Adapter: func(provider string) issuesync.PublishAdapter {
+		return issuePublishAdapter(cfg, provider)
+	}}
+}
+
 func issuePublishAdapter(cfg ServerConfig, provider string) issuesync.PublishAdapter {
 	if cfg.IssuePublishAdapter != nil {
 		return cfg.IssuePublishAdapter

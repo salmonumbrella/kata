@@ -148,5 +148,5 @@ func linearSyncFetcher(cfg ServerConfig) linearsync.Fetcher {
 	return linearsync.NewClient(linearsync.ClientConfig{Daemon: cfg.LinearSyncConfig})
 }
 func linearSyncRunner(cfg ServerConfig) *issuesync.Runner {
-	return linearsync.NewRunner(linearsync.RunnerConfig{Store: cfg.DB, Fetcher: linearSyncFetcher(cfg), Progress: cfg.LinearSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
+	return linearsync.NewRunner(linearsync.RunnerConfig{Mirrors: cfg.StatusMirrors, Store: cfg.DB, Fetcher: linearSyncFetcher(cfg), Progress: cfg.LinearSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
 }

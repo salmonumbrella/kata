@@ -1,7 +1,7 @@
 ---
 title: Notion sync
 description: Mirror a Notion task data source into Kata with workflow groups, optional two-way status, and bounded polling.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # Notion sync
@@ -13,6 +13,44 @@ to send your explicit Kata close and reopen actions back to the Notion task.
 Other local edits stay in Kata. A close or reopen that reaches the issue from
 another tracker it syncs with is sent too, never back to the tracker it came
 from.
+
+## Mirror new Todoist tasks in Notion
+
+To create a Notion page for each new open task from a
+[Todoist project](todoist-sync.md), enable both sources in the same Kata
+project with `--status-sync two-way`. Give the Notion connection insert-content
+access as well as read and update access. Copy each **Source key** from
+`kata sync todoist status` and `kata sync notion status`. In
+`<KATA_HOME>/config.toml` on the daemon host, replace these example keys
+and the Kata project name, then restart the daemon.
+
+```toml
+[[status_mirror]]
+project = "work"
+source = "todoist:https://api.todoist.com/12345/67890"
+destinations = ["notion:11111111-1111-4111-8111-111111111111"]
+```
+
+Mirroring is off by default. The first content sync, including after a cursor
+reset, establishes a baseline. Enabling a route leaves existing issues alone.
+A later manual or scheduled sync copies each newly imported open issue's
+initial title once. Notes, dates and later edits stay out of the copy. Closing
+the Notion page closes the Kata issue and Todoist task. Reopening in Kata
+reopens both. A copy never starts another route.
+
+Use one entry per project and source. You can list several distinct
+destinations. GitHub, Linear, Notion, Plane, TickTick, Todoist and Twenty
+can serve on either side. Both bindings must be enabled with two-way status
+when the task arrives and when Kata sends it.
+
+After a sync, Kata checks up to ten queued copies for the project. A busy
+destination can wait until a later sync, even across restarts. If the issue
+is already closed when Kata tries to send it, Kata skips the copy. Removing
+the route pauses queued copies until you restore it. If a create times out,
+check `kata sync notion status` and inspect Notion. Kata can recover a saved
+page ID automatically. For an unknown result, follow
+[publication recovery](../reference/cli.md#recover-an-uncertain-result).
+Confirming that no page was created allows the next sync to try again.
 
 ## Publish a native issue
 
