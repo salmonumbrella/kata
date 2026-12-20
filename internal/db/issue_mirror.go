@@ -72,11 +72,13 @@ func ListIssueMirrors(ctx context.Context, store interface {
 	if pending != nil {
 		first = pending.MirrorQueueKey
 	}
+	// The issue ULID starts with 0–7. Bound the scan by the indexed key
+	// before shuffling this project's candidates to avoid starving retries.
 	rows, err := store.QueryContext(ctx, `SELECT m.value FROM projects p JOIN meta m
-		ON substr(m.key,1,length($1)+length(p.uid)+1) = $1 || p.uid || ':'
-		LEFT JOIN issues i ON i.project_id=p.id AND i.uid=substr(m.key,length($1)+length(p.uid)+2,$4)
-		WHERE p.id=$2 AND ($5 OR m.key=$3 OR (i.status='open' AND i.deleted_at IS NULL))
-		ORDER BY (m.key=$3) DESC, random()`, IssueMirrorMetaPrefix, projectID, first, uid.EncodedLen, routes == nil)
+		ON m.key >= $1 || p.uid || ':0' AND m.key < $1 || p.uid || ':8'
+		LEFT JOIN issues i ON i.project_id=p.id AND i.uid=substr(m.key,length($1)+length(p.uid)+2,$2)
+		WHERE p.id=$3 AND ($4 OR m.key=$5 OR (i.status='open' AND i.deleted_at IS NULL))
+		ORDER BY (m.key=$5) DESC, random()`, IssueMirrorMetaPrefix, uid.EncodedLen, projectID, routes == nil, first)
 	if err != nil {
 		return nil, err
 	}
