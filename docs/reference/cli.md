@@ -1984,6 +1984,8 @@ aliases, so verification requires provider access. When creating a link, if the
 open or closed states differ, reconcile them first. Linking the same verified
 pair again leaves it in place even if its status has since changed. An active
 external root or a conflicting mapping prevents linking.
+An existing content mapping in the same source also prevents linking that
+pair; it remains a content mapping and continues receiving ordinary imports.
 The same issue can have a link under another source. Unlink removes only the
 selected status link and any queued delivery for it. Both tasks remain.
 
@@ -1998,6 +2000,10 @@ After unlink, a later import can create an issue for that remote task.
 Linked status is polled independently of the content `--since` cutoff, including
 on one-way bindings that also import content. A content import failure does not
 prevent the status pass from running.
+
+For Todoist, completed tasks must fall within the binding's completion-history
+window. To link older completed tasks, set `--history-since` when first enabling
+the binding; the history floor cannot be changed afterward.
 
 ### Publish a native issue
 

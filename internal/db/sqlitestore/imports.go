@@ -172,7 +172,7 @@ func (d *Store) importBatch(ctx context.Context, p db.ImportBatchParams) (db.Imp
 		linkPlans = append(linkPlans, plannedLinks{state: state, item: item, plan: plan})
 	}
 	for _, planned := range linkPlans {
-		linkEvents, n, err := d.addImportLinks(ctx, tx, p, planned.state.issue, planned.item, states, projectName, planned.plan)
+		linkEvents, n, err := d.addImportLinks(ctx, tx, p, planned.state.issue, planned.item, projectName, planned.plan)
 		if err != nil {
 			return db.ImportBatchResult{}, nil, err
 		}
@@ -346,9 +346,9 @@ func (d *Store) importStatusOnlyIssue(ctx context.Context, tx *sql.Tx, p db.Impo
 		if err != nil {
 			return nil, nil, err
 		}
-		if !accepted || (previous != nil && *previous == item.Status) {
-			applyStatus = false
-		} else if previous != nil && *previous != item.Status && existing.Status == item.Status {
+		var siblingTransition bool
+		applyStatus, siblingTransition = db.DirectImportStatusTransition(previous, accepted, existing.Status, item.Status, applyStatus)
+		if siblingTransition {
 			eligible, err := hasIssueStatusSiblingTx(ctx, tx, existing.ID, p.ProjectID, p.Source)
 			if err != nil {
 				return nil, nil, err
@@ -376,10 +376,8 @@ func (d *Store) importStatusOnlyIssue(ctx context.Context, tx *sql.Tx, p db.Impo
 	}
 	// Direct status-only imports have no runner guard, but still deliver a
 	// genuine upstream transition to sibling sources and pending publications.
-	if p.IssueSyncGuard == nil {
-		if err := enqueueIssueStatusIntentTx(ctx, tx, evt, p.Source); err != nil {
-			return nil, nil, err
-		}
+	if err := enqueueIssueStatusIntentTx(ctx, tx, evt, p.Source); err != nil {
+		return nil, nil, err
 	}
 	state.issue, state.presentationUpdated, state.revisionBumped = updated, true, updated.Revision != existing.Revision
 	return state, &evt, nil
@@ -896,12 +894,17 @@ func (d *Store) insertLabelEvent(ctx context.Context, tx *sql.Tx, p db.ImportBat
 	return d.insertEventTx(ctx, tx, eventInsert{ProjectID: p.ProjectID, ProjectName: projectName, IssueID: &issue.ID, Type: eventType, Actor: p.Actor, Payload: string(payload)})
 }
 
+type plannedImportLink struct {
+	link         db.ImportLink
+	fromID, toID int64
+}
+
 // importLinkPlan carries one item's wanted links from pruneImportLinks to
 // addImportLinks. ImportBatch prunes every item before it adds any link, so a
 // batch that moves a parent link between items (A under C, and C no longer
 // under A) is judged on its end state, not on the order of its items.
 type importLinkPlan struct {
-	desired map[string]db.ImportLink
+	desired map[string]plannedImportLink
 	mapped  map[string]int64
 }
 
@@ -909,7 +912,7 @@ type importLinkPlan struct {
 // lists, and returns the links still to add.
 func (d *Store) pruneImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBatchParams, issue db.Issue, item db.ImportItem, states map[string]*importIssueState, projectName string, linkTypeFilter map[string]bool) ([]db.Event, importLinkPlan, error) {
 	events := []db.Event{}
-	desired := map[string]db.ImportLink{}
+	desired := map[string]plannedImportLink{}
 	for _, l := range item.Links {
 		if !db.ImportLinkTypeAllowed(linkTypeFilter, l.Type) {
 			continue
@@ -925,7 +928,7 @@ func (d *Store) pruneImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBat
 		if protected {
 			continue
 		}
-		desired[db.ImportLinkExternalID(item.ExternalID, l)] = l
+		desired[db.ImportLinkExternalID(item.ExternalID, l)] = plannedImportLink{link: l, fromID: fromID, toID: toID}
 	}
 
 	rows, err := tx.QueryContext(ctx, `SELECT id, external_id, link_id FROM import_mappings WHERE project_id = ? AND source = ? AND object_type = 'link' AND issue_id = ?`, p.ProjectID, p.Source, issue.ID)
@@ -958,7 +961,7 @@ func (d *Store) pruneImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBat
 	for _, m := range sourceMappings {
 		if importLink, keep := desired[m.externalID]; keep {
 			if m.linkID.Valid {
-				matches, err := importLinkMappingMatches(ctx, tx, p, issue, importLink, states, m.linkID.Int64)
+				matches, err := importLinkMappingMatches(ctx, tx, importLink, m.linkID.Int64)
 				if err != nil {
 					return nil, importLinkPlan{}, err
 				}
@@ -1013,18 +1016,15 @@ func (d *Store) pruneImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBat
 }
 
 // addImportLinks adds the links pruneImportLinks left to add.
-func (d *Store) addImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBatchParams, issue db.Issue, item db.ImportItem, states map[string]*importIssueState, projectName string, plan importLinkPlan) ([]db.Event, int, error) {
+func (d *Store) addImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBatchParams, issue db.Issue, item db.ImportItem, projectName string, plan importLinkPlan) ([]db.Event, int, error) {
 	events := []db.Event{}
 	created := 0
 	desired, mappedLinks := plan.desired, plan.mapped
-	for externalID, importLink := range desired {
+	for externalID, planned := range desired {
 		if _, ok := mappedLinks[externalID]; ok {
 			continue
 		}
-		fromID, toID, err := importLinkEndpoints(ctx, tx, p, issue, importLink, states)
-		if err != nil {
-			return nil, 0, err
-		}
+		importLink, fromID, toID := planned.link, planned.fromID, planned.toID
 		if err := checkLinkEndpointsProjectAccessTx(ctx, tx, fromID, toID); err != nil {
 			return nil, 0, err
 		}
@@ -1138,11 +1138,7 @@ func issueIdentByID(ctx context.Context, tx *sql.Tx, issueID int64) (string, str
 	return shortID, uid, nil
 }
 
-func importLinkMappingMatches(ctx context.Context, tx *sql.Tx, p db.ImportBatchParams, issue db.Issue, importLink db.ImportLink, states map[string]*importIssueState, linkID int64) (bool, error) {
-	fromID, toID, err := importLinkEndpoints(ctx, tx, p, issue, importLink, states)
-	if err != nil {
-		return false, err
-	}
+func importLinkMappingMatches(ctx context.Context, tx *sql.Tx, planned plannedImportLink, linkID int64) (bool, error) {
 	link, err := scanLink(tx.QueryRowContext(ctx, linkSelect+` WHERE id = ?`, linkID))
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
@@ -1150,7 +1146,7 @@ func importLinkMappingMatches(ctx context.Context, tx *sql.Tx, p db.ImportBatchP
 		}
 		return false, err
 	}
-	return link.FromIssueID == fromID && link.ToIssueID == toID && link.Type == importLink.Type, nil
+	return link.FromIssueID == planned.fromID && link.ToIssueID == planned.toID && link.Type == planned.link.Type, nil
 }
 
 func importLinkEndpoints(ctx context.Context, tx *sql.Tx, p db.ImportBatchParams, issue db.Issue, importLink db.ImportLink, states map[string]*importIssueState) (int64, int64, error) {

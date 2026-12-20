@@ -96,7 +96,7 @@ func checkStatusOptInPreservesKnownTransition(t *testing.T, store db.Storage) er
 	originParams := db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "notion", SourceKey: "notion:example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{"status_sync":"one-way"}`), IntervalSeconds: 60}
 	origin, err := store.UpsertIssueSyncBinding(ctx, originParams)
 	require.NoError(t, err)
-	siblingParams := db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{"status_sync":"one-way"}`), IntervalSeconds: 60}
+	siblingParams := db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{"status_sync":"two-way"}`), IntervalSeconds: 60}
 	sibling, err := store.UpsertIssueSyncBinding(ctx, siblingParams)
 	require.NoError(t, err)
 	_, claimed, err := store.ClaimIssueSyncBinding(ctx, origin.ID, origin.Provider, base.Add(time.Hour), base)
@@ -108,15 +108,12 @@ func checkStatusOptInPreservesKnownTransition(t *testing.T, store db.Storage) er
 	require.NoError(t, err)
 	mapping, err := store.ImportMappingBySource(ctx, project.ID, origin.SourceKey, "issue", item.ExternalID)
 	require.NoError(t, err)
-	linkedIssue, err := store.IssueByID(ctx, *mapping.IssueID)
-	require.NoError(t, err)
-	remote := db.IssuePublicationRemote{ExternalID: "item", Status: "open"}
-	linked, _, err := store.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: sibling, Issue: linkedIssue, Actor: "worker", Remote: &remote})
-	require.NoError(t, err)
 	_, _, _, err = store.CloseIssue(ctx, *mapping.IssueID, "wontfix", "worker", "", nil)
 	require.NoError(t, err)
-	siblingParams.Config = jsontext.Value(`{"status_sync":"two-way"}`)
-	_, err = store.UpsertIssueSyncBinding(ctx, siblingParams)
+	linkedIssue, err := store.IssueByID(ctx, *mapping.IssueID)
+	require.NoError(t, err)
+	remote := db.IssuePublicationRemote{ExternalID: "item", Status: "closed"}
+	linked, _, err := store.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: sibling, Issue: linkedIssue, Actor: "worker", Remote: &remote})
 	require.NoError(t, err)
 	originParams.Config = jsontext.Value(`{"status_sync":"two-way"}`)
 	_, err = store.UpsertIssueSyncBinding(ctx, originParams)

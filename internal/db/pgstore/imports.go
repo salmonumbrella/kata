@@ -161,7 +161,7 @@ func (s *Store) ImportBatch(
 		}
 		for _, planned := range linkPlans {
 			linkEvents, count, err := s.addImportLinks(
-				ctx, tx, attemptParams, planned.state.issue, planned.item, states, project, planned.plan,
+				ctx, tx, attemptParams, planned.state.issue, planned.item, project, planned.plan,
 			)
 			if err != nil {
 				return err
@@ -312,9 +312,9 @@ func (s *Store) importStatusOnlyIssue(ctx context.Context, tx *sql.Tx, params db
 		if err != nil {
 			return nil, nil, err
 		}
-		if !accepted || (previous != nil && *previous == item.Status) {
-			applyStatus = false
-		} else if previous != nil && *previous != item.Status && existing.Status == item.Status {
+		var siblingTransition bool
+		applyStatus, siblingTransition = db.DirectImportStatusTransition(previous, accepted, existing.Status, item.Status, applyStatus)
+		if siblingTransition {
 			eligible, err := hasIssueStatusSiblingTx(ctx, tx, existing.ID, params.ProjectID, params.Source)
 			if err != nil {
 				return nil, nil, err
@@ -342,10 +342,8 @@ func (s *Store) importStatusOnlyIssue(ctx context.Context, tx *sql.Tx, params db
 	}
 	// Direct status-only imports have no runner guard, but still deliver a
 	// genuine upstream transition to sibling sources and pending publications.
-	if params.IssueSyncGuard == nil {
-		if err := enqueueIssueStatusIntentTx(ctx, tx, evt, params.Source); err != nil {
-			return nil, nil, err
-		}
+	if err := enqueueIssueStatusIntentTx(ctx, tx, evt, params.Source); err != nil {
+		return nil, nil, err
 	}
 	state.issue, state.presentationUpdated, state.revisionBumped = updated, true, updated.Revision != existing.Revision
 	return state, &evt, nil

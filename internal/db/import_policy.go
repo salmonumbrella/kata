@@ -279,6 +279,15 @@ func StatusOnlyImportPolicy(mapping ImportMapping, item ImportItem, existing Iss
 	return false, existing.Status != item.Status && (hasStatusObservation || sourceNew || (mapping.SourceUpdatedAt == nil && item.UpdatedAt.After(existing.UpdatedAt))), mapping.SourceUpdatedAt == nil || sourceNew
 }
 
+// DirectImportStatusTransition decides whether a direct linked import changes
+// the issue or must deliver a source transition to sibling bindings.
+func DirectImportStatusTransition(previous *string, accepted bool, existing, incoming string, apply bool) (bool, bool) {
+	if !accepted || (previous != nil && *previous == incoming) {
+		return false, false
+	}
+	return apply, previous != nil && *previous != incoming && existing == incoming
+}
+
 // ImportAppliesStatusOnly separates provider status freshness from the local
 // content clock without granting same-version reclassification new authority.
 func ImportAppliesStatusOnly(newObservation, sourceTransition bool, mapping ImportMapping, existing Issue, item ImportItem) bool {

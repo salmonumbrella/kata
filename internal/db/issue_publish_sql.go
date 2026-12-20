@@ -133,7 +133,7 @@ func (a IssuePublicationSQL) owner(ctx context.Context, tx *sql.Tx, projectID, i
 	if err != nil {
 		return nil, err
 	}
-	if count > 1 || m.Source != source || m.StatusOnly {
+	if count > 1 || m.Source != source {
 		return nil, fmt.Errorf("%w: issue already has another source owner", ErrImportValidation)
 	}
 	return &m, nil

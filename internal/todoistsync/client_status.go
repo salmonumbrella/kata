@@ -179,6 +179,7 @@ func (s *clientSession) WriteStatus(ctx context.Context, c Config, t StatusTarge
 	}
 	// A write may change completion history, even when its response is lost.
 	s.statusHistory, s.statusHistoryLoaded = nil, false
+	started := time.Now()
 	traced, sent := issuesync.TrackRequestWrite(ctx)
 	var resp *http.Response
 	if desired == "closed" {
@@ -201,12 +202,43 @@ func (s *clientSession) WriteStatus(ctx context.Context, c Config, t StatusTarge
 	if err != nil {
 		return zero, writeError(resp, sent())
 	}
-	before := &db.IssueStatusObservation{Raw: observed.RawStatus, Version: observed.Version}
-	verified, err := s.ReadStatus(ctx, c, StatusTarget{ID: t.ID, Prior: before})
+	verified, err := s.verifyWrite(ctx, c, StatusTarget{ID: t.ID, Prior: &db.IssueStatusObservation{Raw: observed.RawStatus, Version: observed.Version}}, desired, started)
 	if err != nil || verified.Status != desired {
 		return zero, &issuesync.StatusError{Message: "Todoist status write could not be verified", Ambiguous: true}
 	}
 	return verified, nil
+}
+
+// verifyWrite searches recent completion history first after a close. A miss
+// falls back to the full configured window, including for delayed responses.
+func (s *clientSession) verifyWrite(ctx context.Context, c Config, t StatusTarget, desired string, started time.Time) (issuesync.StatusObservation, error) {
+	if desired != "closed" {
+		return s.ReadStatus(ctx, c, t)
+	}
+	row, found, err := s.activeTask(ctx, c, t.ID)
+	if err != nil || found {
+		if err != nil {
+			return issuesync.StatusObservation{}, err
+		}
+		return observation(row), nil
+	}
+	history, err := s.completed(ctx, c, started.Add(-historyOverlap), time.Now())
+	if err != nil {
+		return issuesync.StatusObservation{}, err
+	}
+	for _, row := range mergeTasks(nil, history) {
+		if row.ID == t.ID && (t.Prior == nil || !row.UpdatedAt.Before(t.Prior.Version)) {
+			active, found, err := s.activeTask(ctx, c, t.ID)
+			if err != nil {
+				return issuesync.StatusObservation{}, err
+			}
+			if found {
+				return observation(active), nil
+			}
+			return observation(row), nil
+		}
+	}
+	return s.ReadStatus(ctx, c, t)
 }
 
 // writeError classifies a failed close or reopen. Without a response, the
