@@ -42,7 +42,7 @@ func (a IssuePublicationSQL) pending(ctx context.Context, tx Transaction, projec
 	if err != nil {
 		return nil, err
 	}
-	return decodeIssuePublication(raw)
+	return a.decodePending(ctx, tx, raw)
 }
 
 func decodeIssuePublication(raw string) (*IssuePublication, error) {
@@ -51,6 +51,34 @@ func decodeIssuePublication(raw string) (*IssuePublication, error) {
 		return nil, fmt.Errorf("%w: invalid publication recovery state", ErrImportValidation)
 	}
 	return &p, nil
+}
+
+// decodePending recovers mirror purpose if an older daemon rewrote the v1
+// journal without fields it did not understand. The matching durable queue
+// supplies the purpose; claim and attachment still verify original ownership.
+func (a IssuePublicationSQL) decodePending(ctx context.Context, tx Transaction, raw string) (*IssuePublication, error) {
+	p, err := decodeIssuePublication(raw)
+	if err != nil || p.MirrorOriginKey != "" || p.MirrorQueueKey != "" {
+		return p, err
+	}
+	key := IssueMirrorMetaKey(p.ProjectUID, p.IssueUID, p.SourceKey)
+	var work string
+	err = tx.QueryRowContext(ctx, `SELECT value FROM meta WHERE key=$1`, key).Scan(&work)
+	if errors.Is(err, sql.ErrNoRows) {
+		return p, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m IssueMirror
+	if err := json.Unmarshal([]byte(work), &m); err != nil {
+		return nil, fmt.Errorf("%w: invalid issue mirror", ErrImportValidation)
+	}
+	if m.ProjectUID != p.ProjectUID || m.IssueUID != p.IssueUID || m.DestinationKey != p.SourceKey || m.SourceKey == "" || m.SourceKey == p.SourceKey {
+		return nil, fmt.Errorf("%w: invalid issue mirror identity", ErrImportValidation)
+	}
+	p.MirrorOriginKey, p.MirrorQueueKey = m.SourceKey, key
+	return p, nil
 }
 
 // Pending returns the project's unfinished publication, if any. lock makes
@@ -109,7 +137,7 @@ func (a IssuePublicationSQL) PendingIssuePublication(ctx context.Context, query 
 	if err != nil {
 		return nil, err
 	}
-	return decodeIssuePublication(raw)
+	return a.decodePending(ctx, query, raw)
 }
 
 // owner returns the issue's mapping in source, and rejects an issue owned by
@@ -230,7 +258,7 @@ func (a IssuePublicationSQL) guardedIssue(ctx context.Context, tx *sql.Tx, g Iss
 
 // validateMirrorBindings checks the live source and destination in the same
 // transaction that admits a mirror attempt. Recovery deliberately bypasses it.
-func (a IssuePublicationSQL) validateMirrorBindings(ctx context.Context, tx *sql.Tx, projectID int64, destination IssueSyncBinding, origin string) error {
+func (a IssuePublicationSQL) validateMirrorBindings(ctx context.Context, tx *sql.Tx, projectID int64, destination *IssueSyncBinding, origin string) error {
 	var id int64
 	err := tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=$1 AND source_key=$2`, projectID, origin).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -243,7 +271,11 @@ func (a IssuePublicationSQL) validateMirrorBindings(ctx context.Context, tx *sql
 	if err != nil {
 		return err
 	}
-	for _, b := range []IssueSyncBinding{source, destination} {
+	bindings := []IssueSyncBinding{source}
+	if destination != nil {
+		bindings = append(bindings, *destination)
+	}
+	for _, b := range bindings {
 		if !b.Enabled {
 			return ErrIssueSyncNotEnabled
 		}
@@ -318,7 +350,7 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 				out = IssuePublicationClaim{Binding: b, Issue: issue, MirrorSkippedClosed: true}
 				return nil
 			}
-			if err := a.validateMirrorBindings(ctx, tx, in.ProjectID, b, origin); err != nil {
+			if err := a.validateMirrorBindings(ctx, tx, in.ProjectID, &b, origin); err != nil {
 				return err
 			}
 		}
@@ -328,7 +360,7 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 		if !recovery && issue.Status != "open" {
 			return fmt.Errorf("%w: only open issues can be published", ErrImportValidation)
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE issue_sync_status SET sync_started_at=$1, last_attempt_at=$1 WHERE binding_id=$2 AND (sync_started_at IS NULL OR sync_started_at<$3)`, a.Time(in.Now), b.ID, a.Time(in.StaleBefore))
+		res, err := tx.ExecContext(ctx, `UPDATE issue_sync_status SET sync_started_at=$1, last_attempt_at=CASE WHEN $4 THEN last_attempt_at ELSE $1 END WHERE binding_id=$2 AND (sync_started_at IS NULL OR sync_started_at<$3)`, a.Time(in.Now), b.ID, a.Time(in.StaleBefore), origin != "")
 		if err != nil {
 			return err
 		}
@@ -360,11 +392,11 @@ func (a IssuePublicationSQL) BeginIssuePublication(ctx context.Context, g IssueP
 		if err != nil {
 			return err
 		}
-		if !b.Enabled {
+		if g.MirrorOriginKey == "" && !b.Enabled {
 			return ErrIssueSyncNotEnabled
 		}
 		if g.MirrorOriginKey != "" {
-			if err := a.validateMirrorBindings(ctx, tx, g.ProjectID, b, g.MirrorOriginKey); err != nil {
+			if err := a.validateMirrorBindings(ctx, tx, g.ProjectID, nil, g.MirrorOriginKey); err != nil {
 				return err
 			}
 		}
