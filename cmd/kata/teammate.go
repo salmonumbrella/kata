@@ -37,14 +37,14 @@ func inferredHarness() string {
 }
 
 func inferenceAllowed(cmd *cobra.Command) bool {
-	if os.Getenv(hooks.HookVersionEnv) != "" {
+	if os.Getenv(hooks.HookVersionEnv) != "" || isAgentFacingCommand(cmd) {
 		return false
 	}
 	for cmd.HasParent() && cmd.Parent().HasParent() {
 		cmd = cmd.Parent()
 	}
 	switch cmd.Name() {
-	case "daemon", "mcp", "tui", "agent-hook", "agent-contract-hook", "attention-hook":
+	case "daemon", "mcp", "tui":
 		return false
 	}
 	return true

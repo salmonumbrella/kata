@@ -64,12 +64,20 @@ func TestTeammateSessionSelection(t *testing.T) {
 
 func TestTeammateInferenceScope(t *testing.T) {
 	t.Setenv("CODEX_THREAD_ID", transcriptSessionOne)
+	original := agentFacingCommands
+	agentFacingCommands = append(append([]string(nil), original...), "fixture-hook")
+	t.Cleanup(func() { agentFacingCommands = original })
+	root := newRootCmd()
+	root.AddCommand(&cobra.Command{Use: "fixture-hook"})
+	fixture, _, err := root.Find([]string{"fixture-hook"})
+	require.NoError(t, err)
+	require.False(t, inferenceAllowed(fixture), "new agent-facing command families must share the exclusion")
 	for _, tc := range []struct {
 		command, want string
 	}{
 		{"daemon start", ""}, {"mcp serve", ""}, {"tui", ""},
 		{"agent-hook contract", ""}, {"agent-contract-hook", ""},
-		{"attention-hook", ""}, {"comment edit", "codex"},
+		{"attention-hook", ""}, {"mcp", ""}, {"comment edit", "codex"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			cmd, rest, err := newRootCmd().Find(strings.Fields(tc.command))
@@ -125,6 +133,28 @@ func TestTeammateInferredContribution(t *testing.T) {
 	issue := fetchIssueViaHTTPWithComments(t, env, pid, ref)
 	require.Len(t, issue.Comments, 1)
 	require.Empty(t, issue.Comments[0].Teammate)
+	require.Contains(t, runCLI(t, env, dir, "show", ref), "alice / codex")
+	runCLIAs(t, env, dir, "alice", "meta", "set", ref, "work.attention", "ok")
+
+	var created struct {
+		Issue db.Issue `json:"issue"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(runCLIAs(t, env, dir, "alice", "--json", "create", "Inferred creation", "--body", "Fixture")), &created))
+	var metadata map[string]any
+	require.NoError(t, json.Unmarshal([]byte(created.Issue.Metadata), &metadata))
+	require.NotContains(t, metadata, "teammate")
+	events, err = env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Limit: 100})
+	require.NoError(t, err)
+	seen := map[string]bool{}
+	for _, event := range events {
+		if event.Actor == "alice" && (event.Type == "issue.created" || event.Type == "issue.metadata_updated") {
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal([]byte(event.Payload), &payload))
+			require.Equal(t, "codex", payload["attributed_teammate"], event.Type)
+			seen[event.Type] = true
+		}
+	}
+	require.Equal(t, map[string]bool{"issue.created": true, "issue.metadata_updated": true}, seen)
 
 	// A request from the inferred session still routes the answer to alice.
 	target := issue.Comments[0].UID
@@ -132,9 +162,10 @@ func TestTeammateInferredContribution(t *testing.T) {
 	runCLIAs(t, env, dir, "bob", "comment", ref, "--reply", target, "--body", "Checked the change")
 	current, err := env.DB.IssueByShortID(t.Context(), pid, ref, db.IncludeDeletedNo)
 	require.NoError(t, err)
-	var slots map[string]notificationValue
+	var slots map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
-	reply := slots[notificationMetadataKey("alice")]
+	var reply notificationValue
+	require.NoError(t, json.Unmarshal(slots[notificationMetadataKey("alice")], &reply))
 	require.Equal(t, "bob", reply.From)
 	require.Empty(t, reply.Teammate)
 	require.NotContains(t, slots, notificationMetadataKey("alice/codex"))
@@ -147,9 +178,11 @@ func TestTeammateInterruptedCloseContribution(t *testing.T) {
 	}{
 		{"explicit", "reviewer-1", new("reviewer-1")},
 		{"suppressed", "", new("")},
+		{"inferred", "codex", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env, dir, pid, ref := setupWorkspaceWithIssue(t, "Retained close")
+			t.Setenv("CODEX_THREAD_ID", transcriptSessionOne)
 			if tc.env != nil {
 				t.Setenv("KATA_TEAMMATE", *tc.env)
 			}
