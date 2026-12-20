@@ -24,9 +24,11 @@ func checkIssueStatusFederationIntent(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	oneWay, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: fixture.Project.ID, Provider: "github", SourceKey: "github:example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{"status_sync":"one-way"}`), IntervalSeconds: 60})
 	require.NoError(t, err)
-	oneWayMapping, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: oneWay.SourceKey, ExternalID: "issue-2", ObjectType: "issue", IssueID: &fixture.Issue.ID})
+	oneWayRemote := db.IssuePublicationRemote{ExternalID: "issue-2", Status: "open"}
+	oneWayMapping, _, err := store.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: oneWay, Issue: fixture.Issue, Actor: "worker", Remote: &oneWayRemote})
 	require.NoError(t, err)
-	otherMapping, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: other.SourceKey, ExternalID: "issue-1", ObjectType: "issue", IssueID: &fixture.Issue.ID})
+	otherRemote := db.IssuePublicationRemote{ExternalID: "issue-1", Status: "open"}
+	otherMapping, _, err := store.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: other, Issue: fixture.Issue, Actor: "worker", Remote: &otherRemote})
 	require.NoError(t, err)
 	mapping, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: binding.SourceKey, ExternalID: "page-1", ObjectType: "issue", IssueID: &fixture.Issue.ID})
 	require.NoError(t, err)

@@ -7,21 +7,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 	"go.kenn.io/kata/internal/issuesync"
 )
 
 func TestLinkOnlyConfigRoundTrip(t *testing.T) {
-	raw, err := EncodeConfig(testConfig())
-	require.NoError(t, err)
-	linked, err := db.WithLinkOnly(raw)
-	require.NoError(t, err)
-	c, err := DecodeConfig(linked)
-	require.NoError(t, err)
-	encoded, err := EncodeConfig(c)
-	require.NoError(t, err)
-	matches, err := db.IssueSyncConfigMatches(linked, encoded)
-	require.NoError(t, err)
-	require.True(t, matches)
+	syncfixture.AssertLinkOnlyConfigRoundTrip(t, testConfig(), EncodeConfig, DecodeConfig)
 }
 
 type linkedStatusSource struct{ *adapterSession }

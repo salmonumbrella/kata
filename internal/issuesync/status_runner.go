@@ -78,41 +78,46 @@ func (r *Runner) runStatuses(ctx context.Context, binding db.IssueSyncBinding, s
 	if err != nil {
 		return binding, false, err
 	}
-	// One-way bindings normally take status from content imports. A link-only
-	// binding has no content pass, so read its statuses here in either mode.
-	if mode != "two-way" && !binding.LinkOnly() {
-		return binding, false, nil
+	separateStatus := mode == "two-way"
+	reader, readOK := r.config.Store.(db.IssueStatusReader)
+	writer, writeOK := r.config.Store.(db.IssueStatusWriter)
+	scans, scanOK := r.config.Store.(db.IssueStatusScanStore)
+	if !readOK || !writeOK || !scanOK {
+		return binding, separateStatus, fmt.Errorf("issue status storage is unavailable")
+	}
+	guard := db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: startedAt, BindingUpdatedAt: new(binding.UpdatedAt)}
+	probe, err := reader.ListIssueStatusMappings(ctx, db.IssueStatusQuery{Guard: guard, Limit: 1})
+	if err != nil {
+		return binding, separateStatus, err
+	}
+	if len(probe.Mappings) == 0 {
+		return binding, separateStatus, nil
 	}
 	adapter, ok := r.config.Adapter.(StatusAdapter)
 	if !ok {
-		return binding, true, &StatusError{Message: "provider does not support two-way status sync", Blocked: true}
+		return binding, separateStatus, &StatusError{Message: "provider does not support status sync", Blocked: true}
 	}
 	statusCtx, cancel := context.WithTimeout(ctx, statusRunTimeout)
 	defer cancel()
 	run, err := adapter.OpenStatus(statusCtx, binding, startedAt)
 	if err != nil {
-		return binding, true, err
+		return binding, separateStatus, err
 	}
 	if run == nil {
-		return binding, true, &StatusError{Message: "provider does not support two-way status sync", Blocked: true}
-	}
-	reader, readOK := r.config.Store.(db.IssueStatusReader)
-	writer, writeOK := r.config.Store.(db.IssueStatusWriter)
-	scans, scanOK := r.config.Store.(db.IssueStatusScanStore)
-	if !readOK || !writeOK || !scanOK {
-		return binding, true, fmt.Errorf("issue status storage is unavailable")
+		return binding, separateStatus, &StatusError{Message: "provider does not support status sync", Blocked: true}
 	}
 	state, err := db.DecodeIssueStatusScan(binding.Config)
 	if err != nil {
-		return binding, true, err
+		return binding, separateStatus, err
 	}
 	pass := &statusPass{
 		r: r, ctx: ctx, statusCtx: statusCtx, run: run, reader: reader, writer: writer, scans: scans,
-		guard:   db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: startedAt, BindingUpdatedAt: new(binding.UpdatedAt)},
+		guard:   guard,
 		binding: binding, state: state, startedAt: startedAt, eventFork: eventFork, updated: statusUpdated,
+		mode: mode,
 	}
 	err = pass.execute()
-	return pass.binding, true, err
+	return pass.binding, separateStatus, err
 }
 
 // statusPass carries one run's status session and claim-fenced storage.
@@ -130,12 +135,17 @@ type statusPass struct {
 	startedAt time.Time
 	eventFork activity.Admission
 	updated   *int
+	mode      string
 }
 
 func (p *statusPass) execute() error {
 	var failures []error
 	if locatorRun, ok := p.run.(StatusLocatorRun); ok {
-		if err := p.refreshLocators(locatorRun); err != nil {
+		missing, err := p.reader.ListIssueStatusMappings(p.statusCtx, db.IssueStatusQuery{Guard: p.guard, Limit: 1, MissingLocatorOnly: true})
+		if err == nil && len(missing.Mappings) > 0 {
+			err = p.refreshLocators(locatorRun)
+		}
+		if err != nil {
 			failures = append(failures, err)
 			if p.stopsPass(err) {
 				return errors.Join(failures...)
@@ -143,7 +153,11 @@ func (p *statusPass) execute() error {
 		}
 	}
 	attempted := map[int64]bool{}
-	for _, pending := range []bool{true, false} {
+	laps := []bool{false}
+	if p.mode == "two-way" {
+		laps = []bool{true, false}
+	}
+	for _, pending := range laps {
 		stop, err := p.lap(pending, attempted, &failures)
 		if err != nil {
 			return errors.Join(append(failures, err)...)

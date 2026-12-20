@@ -454,6 +454,40 @@ func TestStatusRunSharesValidatedSchemaAcrossSweepReads(t *testing.T) {
 	require.Equal(t, 2, databases)
 }
 
+func TestStatusReadReclassifiesUnchangedPageWithLiveMembership(t *testing.T) {
+	complete := false
+	state := "active"
+	c, _ := testClient(t, func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/v1/data_sources/" + sourceID:
+			wire := statusSchemaWire()
+			if complete {
+				status := wire["properties"].(map[string]any)["Workflow"].(map[string]any)["status"].(map[string]any)
+				groups := status["groups"].([]map[string]any)
+				groups[0]["option_ids"] = []string{"complete-b", "complete-a", "active"}
+				groups[1]["option_ids"] = []string{}
+			}
+			return jsonResponse(t, wire), nil
+		case "/v1/databases/" + databaseID:
+			return jsonResponse(t, databaseWire()), nil
+		default:
+			return jsonResponse(t, statusPageWire(&state)), nil
+		}
+	})
+	config, err := ResolveConfig(groupSchema(), Selectors{StatusSync: "one-way"}, "")
+	require.NoError(t, err)
+	s := session(t, c).(StatusSession)
+	first, err := s.ReadStatus(t.Context(), config, testPageID)
+	require.NoError(t, err)
+	complete = true
+	second, err := s.ReadStatus(t.Context(), config, testPageID)
+	require.NoError(t, err)
+	require.Equal(t, "open", first.Status)
+	require.Equal(t, "closed", second.Status)
+	require.Equal(t, first.RawStatus, second.RawStatus)
+	require.Equal(t, first.Version, second.Version)
+}
+
 func TestStatusReadPermissionAndBlockedResponsesArePerItemErrors(t *testing.T) {
 	for _, status := range []int{403, 404, 429} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

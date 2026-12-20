@@ -462,7 +462,7 @@ func TestMatch_ExternalAndPublicationEventsRecognized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	publicationEvents := []string{"issue.published", "issue.publication_resolved", "issue.status_linked", "issue.status_unlinked"}
+	publicationEvents := []string{"issue.published", "issue.publication_resolved"}
 	for _, eventType := range append(eventTypes, publicationEvents...) {
 		t.Run(eventType, func(t *testing.T) {
 			_, exact, err := compileEventMatcher(eventType)
@@ -473,6 +473,14 @@ func TestMatch_ExternalAndPublicationEventsRecognized(t *testing.T) {
 				t.Fatalf("exact, issue.*, and * must match %s", eventType)
 			}
 		})
+	}
+}
+
+func TestMatch_StatusLinkEventsAreNotSubscriptions(t *testing.T) {
+	for _, eventType := range []string{"issue.status_linked", "issue.status_unlinked"} {
+		if _, _, err := compileEventMatcher(eventType); err == nil {
+			t.Errorf("%s must not be an explicit hook subscription", eventType)
+		}
 	}
 }
 

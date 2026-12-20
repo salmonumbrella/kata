@@ -55,6 +55,7 @@ func upsertImportMappingWithExternalRootAccess(
 	ON CONFLICT(source, external_id, object_type, project_id) DO UPDATE SET
 		observed_status=CASE WHEN import_mappings.issue_id IS excluded.issue_id AND import_mappings.comment_id IS excluded.comment_id AND import_mappings.link_id IS excluded.link_id AND import_mappings.label IS excluded.label THEN import_mappings.observed_status ELSE NULL END,
 		observed_status_at=CASE WHEN import_mappings.issue_id IS excluded.issue_id AND import_mappings.comment_id IS excluded.comment_id AND import_mappings.link_id IS excluded.link_id AND import_mappings.label IS excluded.label THEN import_mappings.observed_status_at ELSE NULL END,
+		observed_effective_status=CASE WHEN import_mappings.issue_id IS excluded.issue_id AND import_mappings.comment_id IS excluded.comment_id AND import_mappings.link_id IS excluded.link_id AND import_mappings.label IS excluded.label THEN import_mappings.observed_effective_status ELSE NULL END,
 		pending_event_uid=CASE WHEN import_mappings.issue_id IS excluded.issue_id AND import_mappings.comment_id IS excluded.comment_id AND import_mappings.link_id IS excluded.link_id AND import_mappings.label IS excluded.label THEN import_mappings.pending_event_uid ELSE NULL END,
 		remote_locator=CASE WHEN import_mappings.issue_id IS excluded.issue_id AND import_mappings.comment_id IS excluded.comment_id AND import_mappings.link_id IS excluded.link_id AND import_mappings.label IS excluded.label THEN import_mappings.remote_locator ELSE NULL END,
 		issue_id=excluded.issue_id,
@@ -71,6 +72,9 @@ func upsertImportMappingWithExternalRootAccess(
 }
 
 func validateImportMappingAccess(ctx context.Context, e execQuerier, p db.ImportMappingParams, allowExternalRootUpdate bool) error {
+	if err := db.ValidateSyncMappingWrite(ctx, e, p); err != nil {
+		return err
+	}
 	if err := validateBindingScopedCommentMapping(ctx, e, p); err != nil {
 		return err
 	}
@@ -197,7 +201,7 @@ func adoptImportMapping(ctx context.Context, e execQuerier, projectID int64, sou
 
 // ImportMappingBySource fetches one mapping by source identity.
 func (d *Store) ImportMappingBySource(ctx context.Context, projectID int64, source, objectType, externalID string) (db.ImportMapping, error) {
-	return importMappingBySource(ctx, d.DB, projectID, source, objectType, externalID)
+	return importMappingBySource(ctx, d, projectID, source, objectType, externalID)
 }
 
 func importMappingBySource(ctx context.Context, q queryer, projectID int64, source, objectType, externalID string) (db.ImportMapping, error) {

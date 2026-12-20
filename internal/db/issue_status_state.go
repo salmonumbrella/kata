@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"time"
@@ -16,9 +17,12 @@ const IssueStatusProviderPredicate = "b.provider IN ('notion','github','plane','
 // IssueStatusState is private to an import identity. Desired status and order
 // are obtained from the referenced event, never copied into this checkpoint.
 type IssueStatusState struct {
-	Observed        *IssueStatusObservation
-	PendingEventUID string
-	RemoteLocator   string
+	Observed *IssueStatusObservation
+	// ObservedEffectiveStatus is the last accepted source classification; an
+	// empty value means that the source has not established a baseline.
+	ObservedEffectiveStatus string
+	PendingEventUID         string
+	RemoteLocator           string
 }
 
 // IssueStatusObservation distinguishes no observation from an observed null
@@ -34,8 +38,14 @@ func invalidIssueStatusState() error {
 
 // DecodeIssueStatusColumns validates nullable persisted values. An observation
 // exists only when its provider timestamp is present, including a null raw status.
-func DecodeIssueStatusColumns(raw, observedAt, pending, locator *string) (IssueStatusState, error) {
+func DecodeIssueStatusColumns(raw, observedAt, pending, locator, effective *string) (IssueStatusState, error) {
 	var state IssueStatusState
+	if effective != nil {
+		if *effective != "open" && *effective != "closed" {
+			return state, invalidIssueStatusState()
+		}
+		state.ObservedEffectiveStatus = *effective
+	}
 	if observedAt == nil {
 		if raw != nil {
 			return state, invalidIssueStatusState()
@@ -62,13 +72,13 @@ func DecodeIssueStatusColumns(raw, observedAt, pending, locator *string) (IssueS
 	return state, nil
 }
 
-// NormalizeIssueStatusExport validates the four nullable status columns and
+// NormalizeIssueStatusExport validates the nullable status columns and
 // canonicalizes the observation timestamp to UTC.
 func NormalizeIssueStatusExport(record ImportMappingExport) (ImportMappingExport, error) {
 	if record.StatusOnly && (record.ObjectType != "issue" || record.IssueID == nil) {
 		return record, invalidIssueStatusState()
 	}
-	state, err := DecodeIssueStatusColumns(record.ObservedStatus, record.ObservedStatusAt, record.PendingEventUID, record.RemoteLocator)
+	state, err := DecodeIssueStatusColumns(record.ObservedStatus, record.ObservedStatusAt, record.PendingEventUID, record.RemoteLocator, record.ObservedEffectiveStatus)
 	if err != nil {
 		return record, err
 	}
@@ -92,11 +102,12 @@ type IssueStatusMapping struct {
 
 // IssueStatusQuery bounds one scan lap independently of the content cursor.
 type IssueStatusQuery struct {
-	Guard       IssueSyncImportGuard
-	AfterID     int64
-	ThroughID   int64
-	Limit       int
-	PendingOnly bool
+	Guard              IssueSyncImportGuard
+	AfterID            int64
+	ThroughID          int64
+	Limit              int
+	PendingOnly        bool
+	MissingLocatorOnly bool
 }
 
 // IssueStatusPage contains one bounded mapping page and its lap high-watermark.
@@ -133,10 +144,9 @@ type IssueStatusWriter interface {
 }
 
 // MarkInboundIssueStatus adds the versioned delivery instruction to an issue update.
-// The ordinary scalar fields remain available to event folding and consumers.
-func MarkInboundIssueStatus(payload map[string]any, source, status string) {
+// The payload must already identify the source for event folding and delivery.
+func MarkInboundIssueStatus(payload map[string]any, status string) {
 	payload["status_sync_version"] = 1
-	payload["source"] = source
 	payload["status"] = status
 }
 
@@ -158,14 +168,30 @@ func IssueStatusEventDesiredForSource(eventType string, payload []byte, source s
 		return "open", true
 	case "issue.updated":
 		var change struct {
-			Version int    `json:"status_sync_version"`
-			Source  string `json:"source"`
-			Status  string `json:"status"`
+			Version int            `json:"status_sync_version"`
+			Source  string         `json:"source"`
+			Status  jsontext.Value `json:"status"`
+			Target  jsontext.Value `json:"status_sync_target"`
 		}
-		if json.Unmarshal(payload, &change) != nil || change.Version != 1 || change.Source == "" || change.Source == source || (change.Status != "open" && change.Status != "closed") {
+		if json.Unmarshal(payload, &change) != nil || change.Version != 1 || change.Source == "" || change.Source == source {
 			return "", false
 		}
-		return change.Status, true
+		hasStatus, hasTarget := len(change.Status) != 0, len(change.Target) != 0
+		if hasStatus == hasTarget {
+			return "", false
+		}
+		value := change.Status
+		if hasTarget {
+			value = change.Target
+		}
+		var desired string
+		if json.Unmarshal(value, &desired) != nil {
+			return "", false
+		}
+		if desired != "open" && desired != "closed" {
+			return "", false
+		}
+		return desired, true
 	}
 	return "", false
 }
@@ -173,22 +199,29 @@ func IssueStatusEventDesiredForSource(eventType string, payload []byte, source s
 // PlanIssueStatusObservation separates provider timestamp authority from local
 // content clocks. Only an exact pending event can be acknowledged; older
 // acknowledgements never become inward status writes after cancellation.
-func PlanIssueStatusObservation(current IssueStatusMapping, p IssueStatusObservationParams, localStatus string) (accept, apply bool, err error) {
+func PlanIssueStatusObservation(current IssueStatusMapping, p IssueStatusObservationParams, localStatus string) (accept, apply, deliver bool, err error) {
 	if (p.ClosedReason != "" && p.ClosedReason != "done" && p.ClosedReason != "wontfix") || p.MappingID <= 0 || p.ExternalID == "" || !uid.Valid(p.IssueUID) || p.Observation.Version.IsZero() || (p.Status != "open" && p.Status != "closed") || (p.ServicedEventUID != "" && !uid.Valid(p.ServicedEventUID)) || (p.RemoteLocator != nil && *p.RemoteLocator == "") {
-		return false, false, invalidIssueStatusState()
+		return false, false, false, invalidIssueStatusState()
 	}
 	if prior := current.State.Observed; prior != nil && p.Observation.Version.Before(prior.Version) {
-		return false, false, nil
+		return false, false, false, nil
+	}
+	if current.State.PendingEventUID != "" && p.ServicedEventUID == "" || p.ServicedEventUID != "" && p.ServicedEventUID != current.State.PendingEventUID {
+		return false, false, false, nil
 	}
 	if p.ServicedEventUID != "" && p.ServicedEventUID == current.State.PendingEventUID {
 		if current.PendingEvent == nil {
-			return false, false, invalidIssueStatusState()
+			return false, false, false, invalidIssueStatusState()
 		}
 		if desired, ok := IssueStatusEventDesiredForSource(current.PendingEvent.Type, []byte(current.PendingEvent.Payload), current.Mapping.Source); !ok || desired != p.Status {
-			return false, false, invalidIssueStatusState()
+			return false, false, false, invalidIssueStatusState()
 		}
+		return true, false, false, nil
 	}
-	return true, current.State.PendingEventUID == "" && p.ServicedEventUID == "" && localStatus != p.Status, nil
+	previous := current.State.ObservedEffectiveStatus
+	apply = localStatus != p.Status && (previous == "" || previous != p.Status)
+	deliver = previous != "" && previous != p.Status || previous == "" && apply
+	return true, apply, deliver, nil
 }
 
 // IssueStatusSummaryReader exposes only a count to operator status output.

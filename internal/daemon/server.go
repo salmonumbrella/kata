@@ -111,8 +111,7 @@ type ServerConfig struct {
 	FederationRebindFetchMetadata FederationRebindMetadataFetcher
 	// DisableFederationRebind omits the rebind operation when the embedding
 	// host does not expose a catalog and exact credential replacement.
-	DisableFederationRebind bool
-	// IssuePublishAdapter overrides provider publication for embedded hosts.
+	DisableFederationRebind  bool
 	IssuePublishAdapter      issuesync.PublishAdapter
 	GitHubSyncProgress       *githubsync.ProgressTracker
 	GitHubSyncFetcher        githubsync.Fetcher

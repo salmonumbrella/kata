@@ -1,0 +1,1 @@
+Add status-only import mappings for linked issue synchronization.

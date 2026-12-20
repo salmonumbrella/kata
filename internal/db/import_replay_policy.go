@@ -102,6 +102,9 @@ func ValidateImportRecords(records []ImportRecord) error {
 	if err := validateReplayExternalFieldMappingIdentities(records); err != nil {
 		return err
 	}
+	if err := validateReplaySyncMappingOwnership(records); err != nil {
+		return err
+	}
 	if err := validateReplayStatusIntent(records); err != nil {
 		return err
 	}
@@ -112,6 +115,58 @@ func ValidateImportRecords(records []ImportRecord) error {
 		return err
 	}
 	return validateProvenanceReplay(records)
+}
+
+// Sync mappings share an issue only when at most one owns its content.
+// Check the complete replay, including mappings without pending status work.
+func validateReplaySyncMappingOwnership(records []ImportRecord) error {
+	type sourceKey struct {
+		project int64
+		source  string
+	}
+	type issueKey struct{ project, issue int64 }
+	type mappingKey struct {
+		issueKey
+		source string
+	}
+	bindings := make(map[sourceKey]bool)
+	issues := make(map[int64]*IssueExport)
+	for _, record := range records {
+		switch r := record.(type) {
+		case *IssueSyncBindingExport:
+			bindings[sourceKey{r.ProjectID, r.SourceKey}] = true
+		case *ImportMappingExport:
+			if r.ObjectType == "issue" && r.StatusOnly {
+				bindings[sourceKey{r.ProjectID, r.Source}] = true
+			}
+		case *IssueExport:
+			issues[r.ID] = r
+		}
+	}
+	seen := make(map[mappingKey]bool)
+	owners := make(map[issueKey]bool)
+	for _, record := range records {
+		m, ok := record.(*ImportMappingExport)
+		if !ok || m.ObjectType != "issue" || (!m.StatusOnly && !bindings[sourceKey{m.ProjectID, m.Source}]) {
+			continue
+		}
+		if m.IssueID == nil || issues[*m.IssueID] == nil || issues[*m.IssueID].ProjectID != m.ProjectID {
+			return fmt.Errorf("sync mapping %q: issue does not belong to project", m.Source)
+		}
+		issue := issueKey{m.ProjectID, *m.IssueID}
+		key := mappingKey{issue, m.Source}
+		if seen[key] {
+			return fmt.Errorf("sync mapping %q: duplicate mapping for issue", m.Source)
+		}
+		seen[key] = true
+		if !m.StatusOnly {
+			if owners[issue] {
+				return errors.New("issue has multiple sync content owners")
+			}
+			owners[issue] = true
+		}
+	}
+	return nil
 }
 
 // Validate complete portable cron documents before either backend clears

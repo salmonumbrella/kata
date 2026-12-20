@@ -243,6 +243,17 @@ func (s *Store) pruneImportLinks(
 	desired := map[string]db.ImportLink{}
 	for _, link := range item.Links {
 		if db.ImportLinkTypeAllowed(linkTypeFilter, link.Type) {
+			fromID, toID, err := importLinkEndpoints(ctx, tx, params, issue, link, states)
+			if err != nil {
+				return nil, importLinkPlan{}, err
+			}
+			protected, err := db.ImportLinkTouchesStatusOnly(ctx, tx, params.ProjectID, params.Source, fromID, toID)
+			if err != nil {
+				return nil, importLinkPlan{}, err
+			}
+			if protected {
+				continue
+			}
 			desired[db.ImportLinkExternalID(item.ExternalID, link)] = link
 		}
 	}
@@ -297,6 +308,13 @@ ORDER BY id FOR UPDATE`, params.ProjectID, params.Source, issue.ID)
 		if mapping.linkID.Valid {
 			link, err := scanLink(tx.QueryRowContext(ctx, linkSelect+` WHERE id=$1`, mapping.linkID.Int64))
 			if err == nil {
+				protected, err := db.ImportLinkTouchesStatusOnly(ctx, tx, params.ProjectID, params.Source, link.FromIssueID, link.ToIssueID)
+				if err != nil {
+					return nil, importLinkPlan{}, err
+				}
+				if protected {
+					continue
+				}
 				if !db.ImportLinkTypeAllowed(linkTypeFilter, link.Type) ||
 					!db.ImportItemLinkTypeAuthoritative(item, link.Type) {
 					continue

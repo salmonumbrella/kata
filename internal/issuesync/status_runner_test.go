@@ -120,9 +120,13 @@ func TestStatusRunnerDeliveryPrecedesBrokenContentAndAcknowledgesExactEvent(t *t
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, b, ms, at := statusFixture(t, 1)
-			issue, err := s.IssueByID(t.Context(), *ms[0].Mapping.IssueID)
+			s, b, _, at := statusFixture(t, 0)
+			issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Example task", Author: "worker"})
 			require.NoError(t, err)
+			remote := db.IssuePublicationRemote{ExternalID: "page-0", Status: "open"}
+			mapping, _, err := s.ChangeIssueStatusLink(t.Context(), db.IssueStatusLink{Binding: b, Issue: issue, Actor: "worker", Remote: &remote})
+			require.NoError(t, err)
+			ms := []db.IssueStatusMapping{{Mapping: mapping}}
 			event := tc.pending(t, s, b, issue)
 			calls := 0
 			run := &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
@@ -153,12 +157,17 @@ func TestStatusRunnerDeliveryPrecedesBrokenContentAndAcknowledgesExactEvent(t *t
 }
 
 func TestStatusRunnerInboundFanOutDeliversSiblingsIndependently(t *testing.T) {
-	s, first, mappings, at := statusFixture(t, 1)
-	issue, err := s.IssueByID(t.Context(), *mappings[0].Mapping.IssueID)
+	s, first, _, at := statusFixture(t, 0)
+	issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: first.ProjectID, Title: "Example task", Author: "worker"})
 	require.NoError(t, err)
+	firstRemote := db.IssuePublicationRemote{ExternalID: "page-0", Status: "open"}
+	firstMapping, _, err := s.ChangeIssueStatusLink(t.Context(), db.IssueStatusLink{Binding: first, Issue: issue, Actor: "worker", Remote: &firstRemote})
+	require.NoError(t, err)
+	mappings := []db.IssueStatusMapping{{Mapping: firstMapping}}
 	second, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: first.ProjectID, Provider: "notion", SourceKey: "notion:second", RemoteID: "second", DisplayName: "Second", AddSource: true, Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 300})
 	require.NoError(t, err)
-	secondMapping, err := s.UpsertImportMapping(t.Context(), db.ImportMappingParams{ProjectID: first.ProjectID, Source: second.SourceKey, ExternalID: "second-page", ObjectType: "issue", IssueID: &issue.ID})
+	secondRemote := db.IssuePublicationRemote{ExternalID: "second-page", Status: "open"}
+	secondMapping, _, err := s.ChangeIssueStatusLink(t.Context(), db.IssueStatusLink{Binding: second, Issue: issue, Actor: "worker", Remote: &secondRemote})
 	require.NoError(t, err)
 	origin, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: first.ProjectID, Provider: "github", SourceKey: "github:origin", RemoteID: "origin", DisplayName: "Origin", Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 300})
 	require.NoError(t, err)
@@ -478,7 +487,29 @@ func TestStatusRunnerBackfillsVerifiedLocatorBeforeDeliveryAndKeepsEnumerationPr
 	require.Equal(t, []int{1}, pages)
 	_, err = NewRunner(config).RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
-	require.Equal(t, []int{1, 2}, pages)
+	require.Equal(t, []int{1}, pages, "a verified locator makes the next collection page unnecessary")
+}
+
+func TestStatusRunnerSkipsLocatorScanWhenAllMappingsHaveLocators(t *testing.T) {
+	s, b, mappings, at := statusProviderFixture(t, 1, "github")
+	_, err := s.ExecContext(t.Context(), `UPDATE import_mappings SET remote_locator='42' WHERE id=$1`, mappings[0].Mapping.ID)
+	require.NoError(t, err)
+	var pages []int
+	reads := 0
+	run := &locatorTestRun{pages: &pages, statusTestRun: &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
+		reads++
+		return observed("open", at), nil
+	}, write: func(context.Context, db.IssueStatusMapping, string, func() error) (StatusObservation, error) {
+		t.Fatal("no pending intent")
+		return StatusObservation{}, nil
+	}}}
+	a := &locatorTestAdapter{testAdapter: &testAdapter{prepare: func(_ context.Context, b db.IssueSyncBinding, _ time.Time) (Prepared, error) {
+		return Prepared{Binding: b, Batch: db.ImportBatchParams{Actor: "github-sync"}}, nil
+	}}, run: run}
+	_, err = NewRunner(RunnerConfig{Store: s, Adapter: a, Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, reads)
+	require.Empty(t, pages, "verified locators make a collection scan unnecessary")
 }
 
 func TestStatusRunnerLocatorBackfillSkipsDeletedLocalMappingsAndAdvancesPage(t *testing.T) {

@@ -1078,3 +1078,32 @@ func TestGitHubImportAddsGitHubBesideAnotherProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, other, kept)
 }
+
+func TestGitHubImportRejectsLinkedOnlyBinding(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			h := newGitHubSyncHandlerHarnessWithFakeRunner(t)
+			project, err := h.store.CreateProject(t.Context(), "example-owner/example-repo")
+			require.NoError(t, err)
+			h.project = project
+			cfg, err := db.WithLinkOnly(mustDaemonGitHubSyncConfig(t, "github.com", "example-owner", "example-repo", 12345))
+			require.NoError(t, err)
+			binding, err := h.store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
+				ProjectID: project.ID, Provider: "github", SourceKey: "github:R_exampleNode", RemoteID: "R_exampleNode",
+				DisplayName: "example-owner/example-repo", Config: cfg, IntervalSeconds: 300,
+			})
+			require.NoError(t, err)
+			if !enabled {
+				binding, err = h.store.DisableIssueSyncBindingByID(t.Context(), binding.ID)
+				require.NoError(t, err)
+			}
+			resp, body := postJSON(t, h.server, "/api/v1/ui/github-import", map[string]any{"repository": "example-owner/example-repo", "actor": "user-a"})
+			require.Equal(t, http.StatusConflict, resp.StatusCode, string(body))
+			after, err := h.store.IssueSyncBindingByID(t.Context(), binding.ID)
+			require.NoError(t, err)
+			require.Equal(t, binding, after)
+			require.Zero(t, h.wakeCount())
+			require.Zero(t, h.runnerRunCount())
+		})
+	}
+}

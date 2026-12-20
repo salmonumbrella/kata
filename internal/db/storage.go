@@ -402,6 +402,7 @@ type Storage interface {
 	UpsertIssueSyncBinding(ctx context.Context, p UpsertIssueSyncBindingParams) (IssueSyncBinding, error)
 	IssueSyncBindingsByProjectProvider(ctx context.Context, projectID int64, provider string) ([]IssueSyncBinding, error)
 	ChangeIssueStatusLink(context.Context, IssueStatusLink) (ImportMapping, []Event, error)
+	IssueSyncBindingBySource(ctx context.Context, projectID int64, provider, sourceKey string) (IssueSyncBinding, error)
 	IssueSyncStatusByBinding(ctx context.Context, bindingID int64) (IssueSyncStatus, error)
 	DisableIssueSyncBindingByID(ctx context.Context, bindingID int64) (IssueSyncBinding, error)
 	IssueSyncBindingByID(ctx context.Context, bindingID int64) (IssueSyncBinding, error)

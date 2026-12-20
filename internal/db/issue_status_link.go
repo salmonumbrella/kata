@@ -132,15 +132,12 @@ func (a IssuePublicationSQL) insertStatusLink(ctx context.Context, tx *sql.Tx, b
 	} else if pending != nil && (pending.IssueUID == i.UID || (pending.BindingID == b.ID && pending.Remote != nil && pending.Remote.ExternalID == r.ExternalID)) {
 		return zero, a.pendingError(ctx, tx, pending)
 	}
-	for _, alias := range r.LegacyExternalIDs {
-		if alias == "" || alias == r.ExternalID {
-			continue
-		}
-		if _, err := a.MappingBySource(ctx, tx, b.ProjectID, b.SourceKey, alias); err == nil {
-			return zero, fmt.Errorf("%w: remote alias already mapped", ErrIssueStatusConflict)
-		} else if !errors.Is(err, ErrNotFound) {
-			return zero, err
-		}
+	conflict, err := a.remoteAliasesConflict(ctx, tx, b.ProjectID, b.SourceKey, r.ExternalID, r.LegacyExternalIDs, nil)
+	if err != nil {
+		return zero, err
+	}
+	if conflict {
+		return zero, fmt.Errorf("%w: remote alias already mapped", ErrIssueStatusConflict)
 	}
 	var observed, raw, sourceUpdated any
 	if !r.Version.IsZero() {
@@ -150,8 +147,8 @@ func (a IssuePublicationSQL) insertStatusLink(ctx context.Context, tx *sql.Tx, b
 	if r.SourceUpdatedAt != nil && !r.SourceUpdatedAt.IsZero() {
 		sourceUpdated = r.SourceUpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,status_only,project_id,issue_id,remote_locator,observed_status,observed_status_at,source_updated_at)
- VALUES($1,$2,'issue',TRUE,$3,$4,NULLIF($5,''),$6,$7,$8) ON CONFLICT(source,external_id,object_type,project_id) DO NOTHING`, b.SourceKey, r.ExternalID, i.ProjectID, i.ID, r.Locator, raw, observed, sourceUpdated)
+	res, err := tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,status_only,project_id,issue_id,remote_locator,observed_status,observed_status_at,source_updated_at,observed_effective_status)
+ VALUES($1,$2,'issue',TRUE,$3,$4,NULLIF($5,''),$6,$7,$8,$9) ON CONFLICT(source,external_id,object_type,project_id) DO NOTHING`, b.SourceKey, r.ExternalID, i.ProjectID, i.ID, r.Locator, raw, observed, sourceUpdated, r.Status)
 	if err != nil {
 		return zero, err
 	}

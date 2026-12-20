@@ -20,15 +20,13 @@ func checkStatusLinkClosureTimestamps(t *testing.T, s db.Storage) error {
 			body := "Native body"
 			edited, err := s.EditIssueAtomic(ctx, db.EditIssueAtomicParams{IssueID: f.Issue.ID, Actor: "worker", Body: &body})
 			require.NoError(t, err)
-			_, _, _, err = s.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Completed locally", nil)
-			require.NoError(t, err)
-			closedIssue, err := s.IssueByID(ctx, f.Issue.ID)
-			require.NoError(t, err)
 			b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: fmt.Sprintf("github:closure-%v", early), RemoteID: "example", DisplayName: "Example", Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 60})
 			require.NoError(t, err)
 			remoteAt := f.Issue.CreatedAt.Add(-time.Hour)
-			remote := db.IssuePublicationRemote{ExternalID: "remote", Status: "closed", RawStatus: new("closed"), Version: remoteAt, SourceUpdatedAt: &remoteAt}
-			_, _, err = s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: closedIssue, Actor: "worker", Remote: &remote})
+			remote := db.IssuePublicationRemote{ExternalID: "remote", Status: "open", RawStatus: new("open"), Version: remoteAt, SourceUpdatedAt: &remoteAt}
+			_, _, err = s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: edited.Issue, Actor: "worker", Remote: &remote})
+			require.NoError(t, err)
+			_, _, _, err = s.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Completed locally", nil)
 			require.NoError(t, err)
 			_, _, _, err = s.ReopenIssue(ctx, f.Issue.ID, "worker")
 			require.NoError(t, err)
@@ -67,6 +65,192 @@ func checkStatusLinkClosureTimestamps(t *testing.T, s db.Storage) error {
 }
 
 func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
+	t.Run("two-way observation reconciles after direction change", func(t *testing.T) {
+		ctx := t.Context()
+		f, err := createIssueFixture(ctx, s, "linked-direction-project", "Native", "worker", nil)
+		require.NoError(t, err)
+		params := db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:linked-direction", RemoteID: "example", DisplayName: "Example", Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 60}
+		b, err := s.UpsertIssueSyncBinding(ctx, params)
+		require.NoError(t, err)
+		at := f.Issue.CreatedAt.Add(time.Minute)
+		remote := db.IssuePublicationRemote{ExternalID: "linked", Status: "open", RawStatus: new("open"), Version: at}
+		mapping, _, err := s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: f.Issue, Actor: "worker", Remote: &remote})
+		require.NoError(t, err)
+		_, _, _, err = s.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Completed locally", nil)
+		require.NoError(t, err)
+		params.Config = []byte(`{"status_sync":"two-way"}`)
+		b, err = s.UpsertIssueSyncBinding(ctx, params)
+		require.NoError(t, err)
+		_, claimed, err := s.ClaimIssueSyncBinding(ctx, b.ID, b.Provider, at, at.Add(-time.Hour))
+		require.NoError(t, err)
+		require.True(t, claimed)
+		guard := db.IssueSyncImportGuard{BindingID: b.ID, Provider: b.Provider, StartedAt: at}
+		changed, _, err := s.(db.IssueStatusWriter).ObserveIssueStatus(ctx, db.IssueStatusObservationParams{Guard: guard, MappingID: mapping.ID, ExternalID: mapping.ExternalID, IssueUID: f.Issue.UID, Observation: db.IssueStatusObservation{Raw: new("open"), Version: at.Add(time.Minute)}, Status: "open"})
+		require.NoError(t, err)
+		require.True(t, changed)
+		current, err := s.IssueByID(ctx, f.Issue.ID)
+		require.NoError(t, err)
+		require.Equal(t, "open", current.Status)
+	})
+	t.Run("direct import preserves local edits on repeated upstream status", func(t *testing.T) {
+		ctx := t.Context()
+		f, err := createIssueFixture(ctx, s, "linked-direct-project", "Native", "worker", nil)
+		require.NoError(t, err)
+		b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:linked-direct", RemoteID: "example", DisplayName: "Example", Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 60})
+		require.NoError(t, err)
+		version := f.Issue.CreatedAt.Add(time.Minute)
+		remote := db.IssuePublicationRemote{ExternalID: "linked", Status: "open", RawStatus: new("open"), Version: version, SourceUpdatedAt: &version}
+		_, _, err = s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: f.Issue, Actor: "worker", Remote: &remote})
+		require.NoError(t, err)
+		_, _, _, err = s.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Completed locally", nil)
+		require.NoError(t, err)
+		item := db.ImportItem{ExternalID: remote.ExternalID, Title: "Remote", Author: "remote", Status: "open", CreatedAt: f.Issue.CreatedAt, UpdatedAt: version.Add(time.Minute)}
+		batch := db.ImportBatchParams{ProjectID: f.Project.ID, Source: b.SourceKey, Actor: "sync", Items: []db.ImportItem{item}}
+		_, events, err := s.ImportBatch(ctx, batch)
+		require.NoError(t, err)
+		require.Empty(t, events)
+		current, err := s.IssueByID(ctx, f.Issue.ID)
+		require.NoError(t, err)
+		require.Equal(t, "closed", current.Status)
+		require.Equal(t, "Native", current.Title)
+	})
+	t.Run("one-way links settle and preserve paused delivery", func(t *testing.T) {
+		ctx := t.Context()
+		f, err := createIssueFixture(ctx, s, "linked-fanout-project", "Native", "worker", nil)
+		require.NoError(t, err)
+		type target struct {
+			binding db.IssueSyncBinding
+			mapping db.ImportMapping
+		}
+		bind := func(provider, mode string) target {
+			b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: provider, SourceKey: provider + ":linked-fanout", RemoteID: "example", DisplayName: "Example", AddSource: true, Config: []byte(`{"status_sync":"` + mode + `"}`), IntervalSeconds: 60})
+			require.NoError(t, err)
+			remote := db.IssuePublicationRemote{ExternalID: provider + "-item", Status: "open", RawStatus: new("open"), Version: f.Issue.CreatedAt}
+			if provider == "linear" {
+				remote.Version = time.Time{}
+			}
+			m, _, err := s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: f.Issue, Actor: "worker", Remote: &remote})
+			require.NoError(t, err)
+			return target{binding: b, mapping: m}
+		}
+		first, second, paused := bind("notion", "one-way"), bind("linear", "one-way"), bind("github", "two-way")
+		_, err = s.DisableIssueSyncBindingByID(ctx, paused.binding.ID)
+		require.NoError(t, err)
+		at := f.Issue.CreatedAt.Add(time.Minute)
+		claim := func(tg target) db.IssueSyncImportGuard {
+			_, ok, err := s.ClaimIssueSyncBinding(ctx, tg.binding.ID, tg.binding.Provider, at, at.Add(-time.Hour))
+			require.NoError(t, err)
+			require.True(t, ok)
+			return db.IssueSyncImportGuard{BindingID: tg.binding.ID, Provider: tg.binding.Provider, StartedAt: at}
+		}
+		firstGuard, secondGuard := claim(first), claim(second)
+		observe := func(tg target, guard db.IssueSyncImportGuard, status string, version time.Time) []db.Event {
+			_, events, err := s.(db.IssueStatusWriter).ObserveIssueStatus(ctx, db.IssueStatusObservationParams{Guard: guard, MappingID: tg.mapping.ID, ExternalID: tg.mapping.ExternalID, IssueUID: f.Issue.UID, Observation: db.IssueStatusObservation{Raw: &status, Version: version}, Status: status})
+			require.NoError(t, err)
+			return events
+		}
+		events := observe(first, firstGuard, "closed", at)
+		require.Len(t, events, 1)
+		query := s.(interface {
+			QueryRowContext(context.Context, string, ...any) *sql.Row
+		})
+		pending := func() string {
+			var uid *string
+			require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, paused.mapping.ID).Scan(&uid))
+			if uid == nil {
+				return ""
+			}
+			return *uid
+		}
+		require.Equal(t, events[0].UID, pending())
+		for n := range 3 {
+			require.Empty(t, observe(second, secondGuard, "open", at.Add(time.Duration(n+1)*time.Minute)))
+			require.Empty(t, observe(first, firstGuard, "closed", at.Add(time.Duration(n+1)*time.Minute)))
+			require.Equal(t, events[0].UID, pending())
+		}
+		issue, err := s.IssueByID(ctx, f.Issue.ID)
+		require.NoError(t, err)
+		require.Equal(t, "closed", issue.Status)
+	})
+	t.Run("link rejects a mapped legacy alias", func(t *testing.T) {
+		ctx := t.Context()
+		f, err := createIssueFixture(ctx, s, "linked-alias-project", "Owner", "worker", nil)
+		require.NoError(t, err)
+		b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:linked-alias", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+		require.NoError(t, err)
+		_, err = s.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: f.Project.ID, Source: b.SourceKey, ExternalID: "old-id", ObjectType: "issue", IssueID: &f.Issue.ID})
+		require.NoError(t, err)
+		candidate, _, err := s.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.Project.ID, Title: "Candidate", Author: "worker"})
+		require.NoError(t, err)
+		remote := db.IssuePublicationRemote{ExternalID: "new-id", LegacyExternalIDs: []string{"old-id"}, Status: "open"}
+		_, _, err = s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: candidate, Actor: "worker", Remote: &remote})
+		require.ErrorIs(t, err, db.ErrIssueStatusConflict)
+	})
+	t.Run("mapping writes preserve sync ownership", func(t *testing.T) {
+		ctx := t.Context()
+		f, err := createIssueFixture(ctx, s, "mapping-ownership-project", "Native issue", "worker", nil)
+		require.NoError(t, err)
+		linkBinding, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:mapping-ownership", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+		require.NoError(t, err)
+		ownerBinding, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "notion", SourceKey: "notion:mapping-ownership", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+		require.NoError(t, err)
+		remote := db.IssuePublicationRemote{ExternalID: "linked", Status: "open"}
+		_, _, err = s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: linkBinding, Issue: f.Issue, Actor: "worker", Remote: &remote})
+		require.NoError(t, err)
+		_, err = s.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: f.Project.ID, Source: ownerBinding.SourceKey, ExternalID: "owner", ObjectType: "issue", IssueID: &f.Issue.ID})
+		require.NoError(t, err)
+		_, err = s.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: f.Project.ID, Source: linkBinding.SourceKey, ExternalID: "duplicate", ObjectType: "issue", IssueID: &f.Issue.ID})
+		require.Error(t, err, "one source cannot map the same issue twice")
+		other, _, err := s.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.Project.ID, Title: "Other", Author: "worker"})
+		require.NoError(t, err)
+		_, err = s.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: f.Project.ID, Source: linkBinding.SourceKey, ExternalID: remote.ExternalID, ObjectType: "issue", IssueID: &other.ID})
+		require.Error(t, err, "a status-only link cannot be retargeted through content mapping")
+		kept, err := s.ImportMappingBySource(ctx, f.Project.ID, linkBinding.SourceKey, "issue", remote.ExternalID)
+		require.NoError(t, err)
+		require.True(t, kept.StatusOnly)
+		require.Equal(t, f.Issue.ID, *kept.IssueID)
+	})
+	t.Run("imported edges do not touch linked targets", func(t *testing.T) {
+		ctx := t.Context()
+		f, err := createIssueFixture(ctx, s, "linked-edge-project", "Native parent", "worker", nil)
+		require.NoError(t, err)
+		b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:linked-edge", RemoteID: "example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60})
+		require.NoError(t, err)
+		remote := db.IssuePublicationRemote{ExternalID: "parent", Status: "open"}
+		_, _, err = s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: f.Issue, Actor: "worker", Remote: &remote})
+		require.NoError(t, err)
+		at := f.Issue.CreatedAt.Add(time.Minute)
+		batch := db.ImportBatchParams{ProjectID: f.Project.ID, Source: b.SourceKey, Actor: "sync", Items: []db.ImportItem{
+			{ExternalID: "parent", Title: "Remote parent", Author: "remote", Status: "open", CreatedAt: at, UpdatedAt: at},
+			{ExternalID: "child", Title: "Remote child", Author: "remote", Status: "open", CreatedAt: at, UpdatedAt: at, Links: []db.ImportLink{{Type: "parent", TargetExternalID: "parent"}}},
+		}}
+		_, _, err = s.ImportBatch(ctx, batch)
+		require.NoError(t, err)
+		links, err := s.LinksByIssue(ctx, f.Issue.ID)
+		require.NoError(t, err)
+		require.Empty(t, links, "the source cannot import relationships onto its status-only link")
+		batch.Items = []db.ImportItem{
+			{ExternalID: "other", Title: "Other", Author: "remote", Status: "open", CreatedAt: at, UpdatedAt: at.Add(time.Minute)},
+			{ExternalID: "child", Title: "Remote child", Author: "remote", Status: "open", CreatedAt: at, UpdatedAt: at.Add(time.Minute), Links: []db.ImportLink{{Type: "related", TargetExternalID: "parent"}, {Type: "related", TargetExternalID: "other"}}},
+		}
+		_, _, err = s.ImportBatch(ctx, batch)
+		require.NoError(t, err)
+		links, err = s.LinksByIssue(ctx, f.Issue.ID)
+		require.NoError(t, err)
+		require.Empty(t, links, "a stored linked target remains protected when omitted from the batch")
+		child, err := s.ImportMappingBySource(ctx, f.Project.ID, b.SourceKey, "issue", "child")
+		require.NoError(t, err)
+		links, err = s.LinksByIssue(ctx, *child.IssueID)
+		require.NoError(t, err)
+		require.Len(t, links, 1, "unrelated imported edges remain allowed")
+		batch.Items[1].Links = nil
+		batch.Items[1].UpdatedAt = at.Add(2 * time.Minute)
+		_, _, err = s.ImportBatch(ctx, batch)
+		require.NoError(t, err)
+		links, err = s.LinksByIssue(ctx, *child.IssueID)
+		require.NoError(t, err)
+		require.Empty(t, links, "omitting an ordinary imported edge removes it")
+	})
 	statusLinkRegressions(t, s, backend)
 	ctx := t.Context()
 	f, err := createIssueFixture(ctx, s, "example-project", "Native title", "worker", nil)

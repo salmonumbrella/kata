@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"encoding/json/v2"
 	"testing"
 	"time"
 
@@ -8,14 +9,42 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+func TestImportedIssueUpdatedPayloadStatusAuthority(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	existing := db.Issue{Title: "Old", Status: "open", CreatedAt: now}
+	for _, tc := range []struct {
+		name, status string
+		wantDelivery bool
+	}{
+		{"content only", "open", false},
+		{"status change", "closed", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			item := db.ImportItem{Title: "New", Status: tc.status, CreatedAt: now, UpdatedAt: now}
+			payload, err := db.ImportedIssueUpdatedPayload("github:example", "123", existing, item)
+			require.NoError(t, err)
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal([]byte(payload), &fields))
+			require.Equal(t, "github:example", fields["source"])
+			status, ok := db.IssueStatusEventDesiredForSource("issue.updated", []byte(payload), "todoist:example")
+			require.Equal(t, tc.wantDelivery, ok)
+			if tc.wantDelivery {
+				require.Equal(t, "closed", status)
+				_, originOK := db.IssueStatusEventDesiredForSource("issue.updated", []byte(payload), "github:example")
+				require.False(t, originOK)
+			}
+		})
+	}
+}
+
 func TestIssueStatusColumnsPreserveNullObservation(t *testing.T) {
 	stamp := "2026-09-29T14:00:00+02:00"
 	pending := "01HZZZZZZZZZZZZZZZZZZZZZ13"
 	locator := "7"
-	absent, err := db.DecodeIssueStatusColumns(nil, nil, nil, nil)
+	absent, err := db.DecodeIssueStatusColumns(nil, nil, nil, nil, nil)
 	require.NoError(t, err)
 	require.Nil(t, absent.Observed)
-	observed, err := db.DecodeIssueStatusColumns(nil, &stamp, &pending, &locator)
+	observed, err := db.DecodeIssueStatusColumns(nil, &stamp, &pending, &locator, nil)
 	require.NoError(t, err)
 	require.NotNil(t, observed.Observed)
 	require.Nil(t, observed.Observed.Raw)
@@ -33,7 +62,7 @@ func TestIssueStatusColumnsRejectIncompleteOrMalformedValues(t *testing.T) {
 	for _, input := range []struct{ raw, at, pending, locator *string }{
 		{raw: &raw}, {at: &empty}, {at: &badStamp}, {pending: &badUID}, {pending: &empty}, {locator: &empty},
 	} {
-		_, err := db.DecodeIssueStatusColumns(input.raw, input.at, input.pending, input.locator)
+		_, err := db.DecodeIssueStatusColumns(input.raw, input.at, input.pending, input.locator, nil)
 		require.Error(t, err)
 	}
 }
@@ -115,6 +144,10 @@ func TestIssueStatusEventDesired(t *testing.T) {
 		{"reopen", "issue.reopened", `{}`, "open", true},
 		{"close from another source", "issue.updated", `{"status_sync_version":1,"source":"github:example","status":"closed"}`, "closed", true},
 		{"reopen from another source", "issue.updated", `{"status_sync_version":1,"source":"github:example","status":"open"}`, "open", true},
+		{"delivery only", "issue.updated", `{"status_sync_version":1,"source":"github:example","status_sync_target":"closed"}`, "closed", true},
+		{"ambiguous delivery", "issue.updated", `{"status_sync_version":1,"source":"github:example","status":"closed","status_sync_target":"closed"}`, "", false},
+		{"null sibling", "issue.updated", `{"status_sync_version":1,"source":"github:example","status":null,"status_sync_target":"closed"}`, "", false},
+		{"invalid delivery target", "issue.updated", `{"status_sync_version":1,"source":"github:example","status_sync_target":"done"}`, "", false},
 		{"unmarked", "issue.updated", `{"source":"github:example","status":"closed"}`, "", false},
 		{"future version", "issue.updated", `{"status_sync_version":2,"source":"github:example","status":"closed"}`, "", false},
 		{"malformed", "issue.updated", `{"status_sync_version":1`, "", false},

@@ -48,56 +48,67 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 	if current.Mapping.ExternalID != p.ExternalID || issue.UID != p.IssueUID || issue.ProjectID != binding.ProjectID {
 		return false, nil, fmt.Errorf("%w: status observation identity changed", db.ErrImportValidation)
 	}
-	if p.ServicedEventUID != "" {
-		var config struct {
-			Mode string `json:"status_sync"`
-		}
-		if err := json.Unmarshal(binding.Config, &config); err != nil {
-			return false, nil, err
-		}
-		if config.Mode != "two-way" {
-			return false, nil, db.ErrIssueSyncNotEnabled
-		}
+	mode, err := db.IssueStatusMode(binding.Config)
+	if err != nil {
+		return false, nil, err
 	}
-	accept, apply, err := db.PlanIssueStatusObservation(current, p, issue.Status)
+	if p.ServicedEventUID != "" && mode != "two-way" {
+		return false, nil, db.ErrIssueSyncNotEnabled
+	}
+	accept, apply, deliver, err := db.PlanIssueStatusObservation(current, p, issue.Status)
 	if err != nil || !accept {
 		return false, nil, err
 	}
+	if mode == "two-way" && p.ServicedEventUID == "" && issue.Status != p.Status {
+		apply, deliver = true, true
+	}
 	_, err = tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1,observed_status_at=$2,
- remote_locator=COALESCE($3,remote_locator),pending_event_uid=CASE WHEN pending_event_uid=$4 THEN NULL ELSE pending_event_uid END WHERE id=$5`,
-		p.Observation.Raw, p.Observation.Version.UTC().Format(time.RFC3339Nano), p.RemoteLocator, p.ServicedEventUID, p.MappingID)
+ remote_locator=COALESCE($3,remote_locator),pending_event_uid=CASE WHEN pending_event_uid=$4 THEN NULL ELSE pending_event_uid END, observed_effective_status=$6 WHERE id=$5`,
+		p.Observation.Raw, p.Observation.Version.UTC().Format(time.RFC3339Nano), p.RemoteLocator, p.ServicedEventUID, p.MappingID, p.Status)
 	if err != nil {
 		return false, nil, err
 	}
-	if !apply {
+	if !apply && !deliver {
 		return false, nil, nil
 	}
-	at := p.Observation.Version.UTC()
-	// Status timestamps cannot violate the native creation/close invariant.
-	if at.Before(issue.CreatedAt) {
-		at = issue.CreatedAt
-	}
-	var reason, closedAt any
-	if p.Status == "closed" {
-		reason = "done"
-		if p.ClosedReason != "" {
-			reason = p.ClosedReason
+	if !apply {
+		eligible, err := hasIssueStatusSiblingTx(ctx, tx, issue.ID, binding.ProjectID, binding.SourceKey)
+		if err != nil || !eligible {
+			return false, nil, err
 		}
-		closeTime := at
-		if p.ClosedAt != nil && !p.ClosedAt.IsZero() && !p.ClosedAt.Before(issue.CreatedAt) {
-			closeTime = p.ClosedAt.UTC()
+	}
+	payload := map[string]any{"updated_at": issue.UpdatedAt.UTC().Format(time.RFC3339Nano), "source": binding.SourceKey, "external_id": p.ExternalID}
+	if apply {
+		at := p.Observation.Version.UTC()
+		// Status timestamps cannot violate the native creation/close invariant.
+		if at.Before(issue.CreatedAt) {
+			at = issue.CreatedAt
 		}
-		closedAt = closeTime.Format(time.RFC3339Nano)
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE issues SET status=$1,closed_reason=$2,closed_at=$3,
-	 assignment_expires_on=CASE WHEN $1='closed' THEN NULL ELSE assignment_expires_on END,revision=revision+1 WHERE id=$4`, p.Status, reason, closedAt, issue.ID)
-	if err != nil {
-		return false, nil, err
-	}
-	payload := map[string]any{"status": p.Status, "closed_reason": reason, "closed_at": closedAt, "updated_at": issue.UpdatedAt.UTC().Format(time.RFC3339Nano), "source": binding.SourceKey, "external_id": p.ExternalID}
-	db.MarkInboundIssueStatus(payload, binding.SourceKey, p.Status)
-	if p.Status == "closed" {
-		payload["assignment_expires_on"] = nil
+		var reason, closedAt any
+		if p.Status == "closed" {
+			reason = "done"
+			if p.ClosedReason != "" {
+				reason = p.ClosedReason
+			}
+			closeTime := at
+			if p.ClosedAt != nil && !p.ClosedAt.IsZero() && !p.ClosedAt.Before(issue.CreatedAt) {
+				closeTime = p.ClosedAt.UTC()
+			}
+			closedAt = closeTime.Format(time.RFC3339Nano)
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE issues SET status=$1,closed_reason=$2,closed_at=$3,
+		 assignment_expires_on=CASE WHEN $1='closed' THEN NULL ELSE assignment_expires_on END,revision=revision+1 WHERE id=$4`, p.Status, reason, closedAt, issue.ID)
+		if err != nil {
+			return false, nil, err
+		}
+		payload["closed_reason"], payload["closed_at"] = reason, closedAt
+		db.MarkInboundIssueStatus(payload, p.Status)
+		if p.Status == "closed" {
+			payload["assignment_expires_on"] = nil
+		}
+	} else {
+		payload["status_sync_version"] = 1
+		payload["status_sync_target"] = p.Status
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -114,5 +125,5 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 	if err := enqueueIssueStatusIntentTx(ctx, tx, event, binding.SourceKey); err != nil {
 		return false, nil, err
 	}
-	return true, []db.Event{event}, nil
+	return apply, []db.Event{event}, nil
 }

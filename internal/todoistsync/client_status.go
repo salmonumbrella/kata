@@ -53,17 +53,11 @@ func (s *clientSession) activeTask(ctx context.Context, c Config, id string) (Ta
 }
 
 // completedTask finds a task that is no longer active in completion history.
-// A task last seen open is searched from just before that observation; other
-// lookups start at the history floor. It never infers completion from
-// disappearance, and a task that reopens during the history read stays open.
+// Search from the history floor because an older completion can be replayed
+// after a newer observation. It never infers completion from disappearance,
+// and a task that reopens during the history read stays open.
 func (s *clientSession) completedTask(ctx context.Context, c Config, t StatusTarget) (Task, error) {
-	var since time.Time
-	// Only an open observation bounds the completion. A closed task may have
-	// been edited after completion, so its version can follow completed_at.
-	if t.Prior != nil && t.Prior.Raw != nil && *t.Prior.Raw == "open" {
-		since = t.Prior.Version.Add(-historyOverlap)
-	}
-	history, err := s.completed(ctx, c, since, time.Now())
+	history, err := s.completed(ctx, c, time.Time{}, time.Now())
 	if err != nil {
 		return Task{}, err
 	}
@@ -133,7 +127,10 @@ func (s *clientSession) ReadStatus(ctx context.Context, c Config, t StatusTarget
 			return issuesync.StatusObservation{}, err
 		}
 	}
-	return observationAfter(row, t.Prior), nil
+	if !row.Checked && row.UpdatedAtUnknown {
+		return observationAfter(row, t.Prior), nil
+	}
+	return observation(row), nil
 }
 
 // WriteStatus closes or reopens one task. It refuses writes that Todoist

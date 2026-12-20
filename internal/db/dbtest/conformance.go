@@ -480,6 +480,7 @@ var storageScenarios = []scenario{
 	{name: "status link closure timestamps", run: checkStatusLinkClosureTimestamps},
 	{name: "issue status fan-out between bindings", methods: []string{"CreateProject", "CreateIssue", "ClaimIssueSyncBinding", "UpsertIssueSyncBinding", "UpsertImportMapping", "ImportBatch", "ReopenIssue"}, run: checkIssueStatusFanOut},
 	{name: "issue status fan-out settles after a one-way take-back", methods: []string{"CreateProject", "ClaimIssueSyncBinding", "UpsertIssueSyncBinding", "UpsertImportMapping", "ImportBatch", "ImportMappingBySource"}, run: checkIssueStatusFanOutSettles},
+	{name: "issue status import freshness", run: checkImportStatusFreshness},
 	{name: "issue status native intent", methods: []string{"CloseIssueWithEvents", "ReopenIssue", "CreateIssue", "UpsertIssueSyncBinding"}, runWithBackend: checkIssueStatusNativeIntent},
 	{name: "issue status mapping reads", methods: []string{"CreateProject", "CreateIssue", "ClaimIssueSyncBinding", "UpsertIssueSyncBinding"}, run: checkIssueStatusMappingReads},
 	{name: "issue status mapping storage", methods: []string{"CreateProject", "CreateIssue", "UpsertImportMapping"}, run: checkIssueStatusMappingStorage},
@@ -1003,6 +1004,11 @@ var storageScenarios = []scenario{
 		name:    "issue_sync_add_source",
 		methods: []string{"CreateProject", "UpsertIssueSyncBinding", "IssueSyncBindingsByProjectProvider", "ClaimIssueSyncBinding", "RecordIssueSyncSuccess", "IssueSyncBindingByID", "IssueSyncStatusByBinding", "DisableIssueSyncBindingByID"},
 		run:     checkIssueSyncAddSource,
+	},
+	{
+		name:    "issue_sync_linear_overlapping_scopes",
+		methods: []string{"CreateProject", "UpsertIssueSyncBinding"},
+		run:     checkIssueSyncLinearOverlappingScopes,
 	},
 	{
 		name:    "issue_status_content_warning",

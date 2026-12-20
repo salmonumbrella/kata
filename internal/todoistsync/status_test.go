@@ -162,3 +162,23 @@ func TestStatusReopenDuringHistoryReadWins(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "open", got.Status)
 }
+
+// Versioned reads must retain the provider's clock so the store can reject
+// a stale reversal instead of inventing a newer observation.
+func TestStatusReadRetainsOlderProviderVersion(t *testing.T) {
+	for _, completed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "active", true: "completion"}[completed], func(t *testing.T) {
+			f := newAPIFixture(t)
+			if completed {
+				f.row.Checked = true
+				f.row.CompletedAt = new(f.row.UpdatedAt)
+			}
+			s, c := statusSession(t, f)
+			priorRaw := "closed"
+			prior := &db.IssueStatusObservation{Raw: &priorRaw, Version: f.row.UpdatedAt.Add(time.Hour)}
+			got, err := s.ReadStatus(t.Context(), c, StatusTarget{ID: f.row.ID, Prior: prior})
+			require.NoError(t, err)
+			require.True(t, got.Version.Equal(f.row.UpdatedAt.Truncate(time.Millisecond)))
+		})
+	}
+}

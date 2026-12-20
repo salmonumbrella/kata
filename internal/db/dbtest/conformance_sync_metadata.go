@@ -1001,6 +1001,45 @@ func checkIssueSyncExpectedBinding(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func checkIssueSyncLinearOverlappingScopes(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	for _, order := range [][]string{{"workspace/team", "workspace/team/project"}, {"workspace/team/project", "workspace/team"}} {
+		project, err := store.CreateProject(ctx, "linear-overlap-"+strings.ReplaceAll(order[0], "/", "-"))
+		require.NoError(t, err)
+		params := db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "linear", SourceKey: "linear:" + order[0], RemoteID: order[0], DisplayName: "source", Config: jsontext.Value(`{}`), IntervalSeconds: 300}
+		_, err = store.UpsertIssueSyncBinding(ctx, params)
+		require.NoError(t, err)
+		params.SourceKey, params.RemoteID, params.AddSource = "linear:"+order[1], order[1], true
+		_, err = store.UpsertIssueSyncBinding(ctx, params)
+		require.Error(t, err, "overlapping team and project scopes must be rejected")
+	}
+	project, err := store.CreateProject(ctx, "linear-distinct-projects")
+	require.NoError(t, err)
+	params := db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "linear", SourceKey: "linear:workspace/team/one", RemoteID: "workspace/team/one", DisplayName: "source", Config: jsontext.Value(`{}`), IntervalSeconds: 300}
+	_, err = store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	params.SourceKey, params.RemoteID, params.AddSource = "linear:workspace/team/two", "workspace/team/two", true
+	_, err = store.UpsertIssueSyncBinding(ctx, params)
+	require.NoError(t, err)
+	raceProject, err := store.CreateProject(ctx, "linear-overlap-race")
+	require.NoError(t, err)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, remote := range []string{"workspace/team", "workspace/team/project"} {
+		wg.Go(func() {
+			_, errs[i] = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: raceProject.ID, Provider: "linear", SourceKey: "linear:" + remote, RemoteID: remote, DisplayName: "source", Config: jsontext.Value(`{}`), IntervalSeconds: 300, AddSource: true})
+		})
+	}
+	wg.Wait()
+	require.True(t, (errs[0] == nil) != (errs[1] == nil), "concurrent overlapping scopes must not both be accepted: %v", errs)
+	for _, err := range errs {
+		if err != nil {
+			require.ErrorIs(t, err, db.ErrImportValidation)
+		}
+	}
+	return nil
+}
+
 // A second source of one provider is added only on request, and each source
 // keeps its own configuration, cursor, status and precondition.
 func checkIssueSyncAddSource(t *testing.T, store db.Storage) error {
@@ -1021,7 +1060,15 @@ func checkIssueSyncAddSource(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.NotEqual(t, first.ID, second.ID)
 	_, err = store.UpsertIssueSyncBinding(ctx, web)
-	require.ErrorIs(t, err, db.ErrIssueSyncBindingChanged, "adding an existing source fails its absent precondition")
+	require.ErrorIs(t, err, db.ErrIssueSyncSourceExists, "adding an existing source is rejected")
+	web.ExpectedBinding = nil
+	_, err = store.UpsertIssueSyncBinding(ctx, web)
+	require.ErrorIs(t, err, db.ErrIssueSyncSourceExists, "the store enforces add semantics even without a precondition")
+	selectedByKey, err := store.IssueSyncBindingBySource(ctx, project.ID, "github", web.SourceKey)
+	require.NoError(t, err)
+	require.Equal(t, second.ID, selectedByKey.ID)
+	_, err = store.IssueSyncBindingBySource(ctx, project.ID, "github", "github:R_missing")
+	require.ErrorIs(t, err, db.ErrNotFound)
 	bindings, err := store.IssueSyncBindingsByProjectProvider(ctx, project.ID, "github")
 	require.NoError(t, err)
 	require.Len(t, bindings, 2)
@@ -1113,5 +1160,23 @@ func checkIssueSyncAddSource(t *testing.T, store db.Storage) error {
 	bindings, err = store.IssueSyncBindingsByProjectProvider(ctx, race.ID, "github")
 	require.NoError(t, err)
 	require.Len(t, bindings, 1)
+
+	duplicateRace, err := store.CreateProject(ctx, "add-same-source-race")
+	require.NoError(t, err)
+	for i := range errs {
+		wg.Go(func() {
+			_, errs[i] = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: duplicateRace.ID, Provider: "github", SourceKey: "github:R_same", RemoteID: "R_same", DisplayName: "example/same", Config: jsontext.Value(`{}`), IntervalSeconds: 300, AddSource: true, ExpectedBinding: &db.IssueSyncBindingPrecondition{}})
+		})
+	}
+	wg.Wait()
+	succeeded = 0
+	for _, err := range errs {
+		if err == nil {
+			succeeded++
+		} else {
+			require.ErrorIs(t, err, db.ErrIssueSyncSourceExists)
+		}
+	}
+	require.Equal(t, 1, succeeded, "concurrent add-source calls create the identity once")
 	return nil
 }

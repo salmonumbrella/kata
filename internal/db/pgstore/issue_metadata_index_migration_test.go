@@ -37,8 +37,12 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 // cron_runs step is skipped when the table is gone.
 func stampSchemaVersion(ctx context.Context, t *testing.T, admin *sql.DB, schema, version string) {
 	t.Helper()
-	if n, err := strconv.Atoi(version); err != nil || n < 64 {
+	if n, err := strconv.Atoi(version); err != nil || n < 65 {
 		_, err := admin.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE IF EXISTS %s.import_mappings DROP COLUMN IF EXISTS status_only`, schema)) // #nosec G201 -- schema is a fixed test identifier.
+		require.NoError(t, err)
+	}
+	if n, err := strconv.Atoi(version); err != nil || n < 64 {
+		_, err := admin.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE IF EXISTS %s.import_mappings DROP COLUMN IF EXISTS observed_effective_status`, schema)) // #nosec G201 -- schema is a fixed test identifier.
 		require.NoError(t, err)
 	}
 	if n, err := strconv.Atoi(version); err != nil || n < 63 {

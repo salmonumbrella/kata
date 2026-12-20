@@ -139,6 +139,27 @@ func (a IssuePublicationSQL) owner(ctx context.Context, tx *sql.Tx, projectID, i
 	return &m, nil
 }
 
+// remoteAliasesConflict allows an existing same-issue alias only when a
+// publication is adopting that mapping, never when creating a status link.
+func (a IssuePublicationSQL) remoteAliasesConflict(ctx context.Context, tx *sql.Tx, projectID int64, source, externalID string, aliases []string, adoptIssue *int64) (bool, error) {
+	for _, alias := range aliases {
+		if alias == "" || alias == externalID {
+			continue
+		}
+		mapping, err := a.MappingBySource(ctx, tx, projectID, source, alias)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if adoptIssue == nil || mapping.IssueID == nil || *mapping.IssueID != *adoptIssue {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (a IssuePublicationSQL) claimHeld(ctx context.Context, tx *sql.Tx, g IssuePublicationGuard) error {
 	var held int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM issue_sync_status WHERE binding_id=$1 AND sync_started_at=$2`, g.BindingID, a.Time(g.StartedAt)).Scan(&held); err != nil {
@@ -358,20 +379,12 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 		if owned != nil && owned.ExternalID != remote.ExternalID {
 			return fmt.Errorf("%w: issue already published", ErrImportValidation)
 		}
-		for _, alias := range remote.LegacyExternalIDs {
-			if alias == "" || alias == remote.ExternalID {
-				continue
-			}
-			legacy, err := a.MappingBySource(ctx, tx, g.ProjectID, b.SourceKey, alias)
-			if errors.Is(err, ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			if legacy.IssueID == nil || *legacy.IssueID != g.IssueID {
-				return fmt.Errorf("%w: remote object already maps to another issue", ErrImportValidation)
-			}
+		conflict, err := a.remoteAliasesConflict(ctx, tx, g.ProjectID, b.SourceKey, remote.ExternalID, remote.LegacyExternalIDs, &g.IssueID)
+		if err != nil {
+			return err
+		}
+		if conflict {
+			return fmt.Errorf("%w: remote object already maps to another issue", ErrImportValidation)
 		}
 		var found bool
 		mapping, found, err = a.AdoptMapping(ctx, tx, g.ProjectID, b.SourceKey, remote.ExternalID, remote.LegacyExternalIDs)
@@ -410,7 +423,11 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 		if remote.ObservationOnly && remote.Status != issue.Status && pendingEvent == nil && (issue.Status != "closed" || remote.Status != "open") {
 			observedAt, rawStatus = nil, nil
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1,observed_status_at=$2,remote_locator=NULLIF($3,''),pending_event_uid=$4 WHERE id=$5`, rawStatus, observedAt, remote.Locator, pendingEvent, mapping.ID); err != nil {
+		var effectiveStatus any
+		if observedAt != nil {
+			effectiveStatus = remote.Status
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1,observed_status_at=$2,remote_locator=NULLIF($3,''),pending_event_uid=$4,observed_effective_status=$6 WHERE id=$5`, rawStatus, observedAt, remote.Locator, pendingEvent, mapping.ID, effectiveStatus); err != nil {
 			return err
 		}
 		if remote.ObservationOnly && !found {

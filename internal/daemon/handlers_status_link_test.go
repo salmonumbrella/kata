@@ -20,6 +20,54 @@ type linkSession struct {
 	readErr error
 }
 
+type sourcePublishFake struct {
+	opened  []string
+	creates int
+}
+
+func (f *sourcePublishFake) OpenPublish(_ context.Context, b db.IssueSyncBinding) (issuesync.PublishSession, error) {
+	f.opened = append(f.opened, b.SourceKey)
+	return f, nil
+}
+
+func (f *sourcePublishFake) Create(ctx context.Context, _ db.Issue, admit func(context.Context) error) (db.IssuePublicationRemote, error) {
+	if err := admit(ctx); err != nil {
+		return db.IssuePublicationRemote{}, err
+	}
+	f.creates++
+	return db.IssuePublicationRemote{ExternalID: "issue:remote", Status: "open", Version: time.Now().UTC()}, nil
+}
+
+func (*sourcePublishFake) ReadCreated(context.Context, db.IssuePublicationRemote) (db.IssuePublicationRemote, error) {
+	return db.IssuePublicationRemote{ExternalID: "issue:remote", Status: "open", Version: time.Now().UTC()}, nil
+}
+
+func TestIssuePublishSelectsSecondSource(t *testing.T) {
+	fake := &sourcePublishFake{}
+	h := newGitHubSyncHandlerHarnessWithOpts(t, gitHubSyncHarnessOpts{publishAdapter: fake})
+	first, second := enableTwoGitHubSources(t, h)
+	issue, _, err := h.store.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: h.project.ID, Title: "Native", Author: "worker"})
+	require.NoError(t, err)
+	resp, body := postJSON(t, h.server, issueSyncSourceEndpoint(h.project.ID, "publish", url.Values{"source_key": {second.SourceKey}}), map[string]any{"issue_ref": issue.ShortID, "actor": "worker"})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var result struct {
+		SourceKey  string `json:"source_key"`
+		ExternalID string `json:"external_id"`
+	}
+	decodeJSON(t, body, &result)
+	require.Equal(t, second.SourceKey, result.SourceKey)
+	require.Equal(t, []string{second.SourceKey}, fake.opened)
+	require.Equal(t, 1, fake.creates)
+	mapping, err := h.store.ImportMappingBySource(t.Context(), h.project.ID, second.SourceKey, "issue", result.ExternalID)
+	require.NoError(t, err)
+	require.Equal(t, issue.ID, *mapping.IssueID)
+	_, err = h.store.ImportMappingBySource(t.Context(), h.project.ID, first.SourceKey, "issue", result.ExternalID)
+	require.ErrorIs(t, err, db.ErrNotFound)
+	status, err := h.store.IssueSyncStatusByBinding(t.Context(), first.ID)
+	require.NoError(t, err)
+	require.Nil(t, status.SyncStartedAt)
+}
+
 func (f *linkSession) OpenPublish(_ context.Context, b db.IssueSyncBinding) (issuesync.PublishSession, error) {
 	f.opened = append(f.opened, b.SourceKey)
 	return f, nil
