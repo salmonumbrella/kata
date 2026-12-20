@@ -83,11 +83,12 @@ type IssuePublicationGuard struct {
 // and no sync claim is taken, when the issue is already published. Pending is
 // the unfinished attempt for this issue, if any.
 type IssuePublicationClaim struct {
-	Binding IssueSyncBinding
-	Issue   Issue
-	Guard   IssuePublicationGuard
-	Pending *IssuePublication
-	Mapping *ImportMapping
+	MirrorSkippedClosed bool
+	Binding             IssueSyncBinding
+	Issue               Issue
+	Guard               IssuePublicationGuard
+	Pending             *IssuePublication
+	Mapping             *ImportMapping
 }
 
 // IssuePublicationAttach links a verified remote object to the claimed issue.

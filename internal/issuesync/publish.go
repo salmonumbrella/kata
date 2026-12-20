@@ -169,6 +169,10 @@ func (p *Publisher) Publish(ctx context.Context, request PublishRequest) (Publis
 	}
 	issue, pending := r.claim.Issue, r.claim.Pending
 	result := PublishResult{Provider: request.Provider, IssueUID: issue.UID, IssueRef: issue.ShortID, SourceKey: r.claim.Binding.SourceKey}
+	if r.claim.MirrorSkippedClosed {
+		result.Result = "mirror_skipped_closed"
+		return result, nil
+	}
 	if mapping := r.claim.Mapping; mapping != nil {
 		if request.ResolveNotCreated {
 			return zero, r.failure(ctx, "publication_attempt_mismatch", nil)

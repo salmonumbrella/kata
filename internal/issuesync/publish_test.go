@@ -2,6 +2,7 @@ package issuesync
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/sqlitestore"
 )
 
 type publishFake struct {
@@ -375,19 +377,33 @@ func TestPublishSelectedSource(t *testing.T) {
 	require.ErrorIs(t, err, db.ErrNotFound)
 }
 
-func TestMirrorPublicationPayloadAndRecovery(t *testing.T) {
+func mirrorPublicationFixture(t *testing.T) (*sqlitestore.Store, db.IssueSyncBinding, db.UpsertIssueSyncBindingParams, db.UpsertIssueSyncBindingParams, db.Issue, string, time.Time) {
+	t.Helper()
 	s := testStore(t)
 	b := testBinding(t, s, "example-project", "notion")
+	destination := db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 300}
+	b, err := s.UpsertIssueSyncBinding(t.Context(), destination)
+	require.NoError(t, err)
+	source := db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: "github", SourceKey: "github:origin", RemoteID: "origin", DisplayName: "Origin", Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 300}
+	_, err = s.UpsertIssueSyncBinding(t.Context(), source)
+	require.NoError(t, err)
 	now := time.Now().UTC().Truncate(time.Millisecond)
-	_, _, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: "origin", Actor: "sync", Items: []db.ImportItem{{ExternalID: "original", Title: "Current", Body: "private", Author: "worker", Status: "open", CreatedAt: now, UpdatedAt: now}}})
+	_, _, err = s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: source.SourceKey, Actor: "sync", Items: []db.ImportItem{{ExternalID: "original", Title: "Current", Body: "private", Author: "worker", Status: "open", CreatedAt: now, UpdatedAt: now}}})
 	require.NoError(t, err)
-	original, err := s.ImportMappingBySource(t.Context(), b.ProjectID, "origin", "issue", "original")
+	mapping, err := s.ImportMappingBySource(t.Context(), b.ProjectID, source.SourceKey, "issue", "original")
 	require.NoError(t, err)
-	imported, err := s.IssueByID(t.Context(), *original.IssueID)
+	issue, err := s.IssueByID(t.Context(), *mapping.IssueID)
 	require.NoError(t, err)
-	queueKey := db.IssueMirrorMetaKey(imported.ProjectUID, imported.UID, b.SourceKey)
-	_, err = s.ExecContext(t.Context(), `INSERT INTO meta(key,value) VALUES(?,?)`, queueKey, `{}`)
+	key := db.IssueMirrorMetaKey(issue.ProjectUID, issue.UID, b.SourceKey)
+	raw, err := json.Marshal(db.IssueMirror{ProjectID: b.ProjectID, ProjectUID: issue.ProjectUID, IssueID: issue.ID, IssueUID: issue.UID, SourceKey: source.SourceKey, DestinationKey: b.SourceKey, Title: "Initial"})
 	require.NoError(t, err)
+	_, err = s.ExecContext(t.Context(), `INSERT INTO meta(key,value) VALUES(?,?)`, key, string(raw))
+	require.NoError(t, err)
+	return s, b, source, destination, issue, key, now
+}
+
+func TestMirrorPublicationPayloadAndRecovery(t *testing.T) {
+	s, b, _, _, imported, queueKey, now := mirrorPublicationFixture(t)
 	f := &publishFake{preflight: func(_ context.Context, issue db.Issue) {
 		require.Equal(t, "Initial", issue.Title)
 		require.Empty(t, issue.Body)
@@ -396,22 +412,25 @@ func TestMirrorPublicationPayloadAndRecovery(t *testing.T) {
 		return db.IssuePublicationRemote{}, errors.New("lost response")
 	}}
 	p := NewPublisher(PublisherConfig{Store: s, Adapter: f, Clock: func() time.Time { return now }})
-	req := PublishRequest{ProjectID: b.ProjectID, IssueID: *original.IssueID, Provider: "notion", Actor: "worker", MirrorOriginKey: "origin", MirrorTitle: "Initial", MirrorQueueKey: queueKey}
+	req := PublishRequest{ProjectID: b.ProjectID, IssueID: imported.ID, Provider: "notion", Actor: "worker", MirrorOriginKey: "github:origin", MirrorTitle: "Initial", MirrorQueueKey: queueKey}
 	bad := req
 	bad.MirrorQueueKey = "unrelated-meta"
-	_, err = p.Publish(t.Context(), bad)
+	_, err := p.Publish(t.Context(), bad)
 	require.Error(t, err)
 	require.Zero(t, f.creates)
 	_, err = p.Publish(t.Context(), req)
 	require.ErrorContains(t, err, "publication_create_unconfirmed")
 	pending, err := s.PendingIssuePublication(t.Context(), b.ProjectID)
 	require.NoError(t, err)
-	require.Equal(t, "origin", pending.MirrorOriginKey)
-	queued, err := s.ListIssueMirrors(t.Context(), b.ProjectID, 10)
+	require.Equal(t, "github:origin", pending.MirrorOriginKey)
+	queued, err := s.ListIssueMirrors(t.Context(), b.ProjectID, 10, nil)
 	require.NoError(t, err)
 	require.Len(t, queued, 1)
 	now = now.Add(time.Hour)
 	// Operator recovery has no mirror settings and must still attach status-only.
+	f.read = func(context.Context, string) (db.IssuePublicationRemote, error) {
+		return db.IssuePublicationRemote{ExternalID: "page:remote", Status: "closed", Version: now}, nil
+	}
 	req.MirrorOriginKey, req.MirrorTitle, req.MirrorQueueKey, req.Adopt = "", "", "", "page:remote"
 	result, err := p.Publish(t.Context(), req)
 	require.NoError(t, err)
@@ -419,8 +438,83 @@ func TestMirrorPublicationPayloadAndRecovery(t *testing.T) {
 	mapping, err := s.ImportMappingBySource(t.Context(), b.ProjectID, b.SourceKey, "issue", "page:remote")
 	require.NoError(t, err)
 	require.True(t, mapping.StatusOnly)
-	queued, err = s.ListIssueMirrors(t.Context(), b.ProjectID, 10)
+	queued, err = s.ListIssueMirrors(t.Context(), b.ProjectID, 10, nil)
 	require.NoError(t, err)
 	require.Empty(t, queued)
 	require.Equal(t, 1, f.creates)
+	remoteStatus := &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
+		return observed("closed", now), nil
+	}}
+	adapter := statusAdapter(b, remoteStatus)
+	adapter.prepare = func(context.Context, db.IssueSyncBinding, time.Time) (Prepared, error) {
+		return Prepared{}, errors.New("content unavailable")
+	}
+	runner := NewRunner(RunnerConfig{Store: s, Adapter: adapter, Clock: func() time.Time { return now.Add(time.Minute) }})
+	_, _ = runner.RunOnce(t.Context(), b.ID)
+	imported, err = s.IssueByID(t.Context(), imported.ID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", imported.Status)
+}
+
+func TestMirrorPublicationSkipsClosedAndFencesModeChanges(t *testing.T) {
+	for _, scenario := range []string{"closed", "closed_during_preflight", "source_mode", "destination_mode"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, b, source, destination, issue, key, _ := mirrorPublicationFixture(t)
+			var err error
+			if scenario == "closed" {
+				_, _, _, err = s.CloseIssue(t.Context(), issue.ID, "done", "worker", "done", nil)
+				require.NoError(t, err)
+			}
+			f := &publishFake{preflight: func(ctx context.Context, _ db.Issue) {
+				if scenario == "closed_during_preflight" {
+					_, _, _, err = s.CloseIssue(ctx, issue.ID, "done", "worker", "done", nil)
+					require.NoError(t, err)
+				}
+				if scenario == "source_mode" {
+					source.Config = []byte(`{"status_sync":"one-way"}`)
+					_, err = s.UpsertIssueSyncBinding(ctx, source)
+					require.NoError(t, err)
+				}
+				if scenario == "destination_mode" {
+					destination.Config = []byte(`{"status_sync":"one-way"}`)
+					_, err = s.UpsertIssueSyncBinding(ctx, destination)
+					require.NoError(t, err)
+				}
+			}, create: func(ctx context.Context, admit func(context.Context) error) (db.IssuePublicationRemote, error) {
+				return db.IssuePublicationRemote{}, admit(ctx)
+			}}
+			p := NewPublisher(PublisherConfig{Store: s, Adapter: f})
+			result, err := p.Publish(t.Context(), PublishRequest{ProjectID: b.ProjectID, IssueID: issue.ID, Provider: b.Provider, SourceKey: b.SourceKey, Actor: "worker", MirrorOriginKey: source.SourceKey, MirrorTitle: "Task", MirrorQueueKey: key})
+			if scenario == "closed" {
+				require.NoError(t, err)
+				require.Equal(t, "mirror_skipped_closed", result.Result)
+				require.Zero(t, f.creates)
+				var count int
+				require.NoError(t, s.QueryRowContext(t.Context(), `SELECT count(*) FROM meta WHERE key=?`, key).Scan(&count))
+				require.Equal(t, 1, count)
+				_, _, _, err = s.ReopenIssue(t.Context(), issue.ID, "worker")
+				require.NoError(t, err)
+				f.create = func(ctx context.Context, admit func(context.Context) error) (db.IssuePublicationRemote, error) {
+					if err := admit(ctx); err != nil {
+						return db.IssuePublicationRemote{}, err
+					}
+					return publishRemote(), nil
+				}
+				result, err = p.Publish(t.Context(), PublishRequest{ProjectID: b.ProjectID, IssueID: issue.ID, Provider: b.Provider, SourceKey: b.SourceKey, Actor: "worker", MirrorOriginKey: source.SourceKey, MirrorTitle: "Task", MirrorQueueKey: key})
+				require.NoError(t, err)
+				require.Equal(t, "created", result.Result)
+				require.Equal(t, 1, f.creates)
+			} else {
+				require.Error(t, err)
+				pending, e := s.PendingIssuePublication(t.Context(), b.ProjectID)
+				require.NoError(t, e)
+				require.Nil(t, pending)
+				if scenario == "closed_during_preflight" {
+					result, err = p.Publish(t.Context(), PublishRequest{ProjectID: b.ProjectID, IssueID: issue.ID, Provider: b.Provider, SourceKey: b.SourceKey, Actor: "worker", MirrorOriginKey: source.SourceKey, MirrorTitle: "Task", MirrorQueueKey: key})
+					require.NoError(t, err)
+					require.Equal(t, "mirror_skipped_closed", result.Result)
+				}
+			}
+		})
+	}
 }

@@ -228,6 +228,36 @@ func (a IssuePublicationSQL) guardedIssue(ctx context.Context, tx *sql.Tx, g Iss
 	return issue, nil
 }
 
+// validateMirrorBindings checks the live source and destination in the same
+// transaction that admits a mirror attempt. Recovery deliberately bypasses it.
+func (a IssuePublicationSQL) validateMirrorBindings(ctx context.Context, tx *sql.Tx, projectID int64, destination IssueSyncBinding, origin string) error {
+	var id int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=$1 AND source_key=$2`, projectID, origin).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrIssueSyncNotEnabled
+	}
+	if err != nil {
+		return err
+	}
+	source, err := a.Binding(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	for _, b := range []IssueSyncBinding{source, destination} {
+		if !b.Enabled {
+			return ErrIssueSyncNotEnabled
+		}
+		mode, err := IssueStatusMode(b.Config)
+		if err != nil {
+			return err
+		}
+		if mode != "two-way" {
+			return fmt.Errorf("%w: status mirrors require two-way sync", ErrImportValidation)
+		}
+	}
+	return nil
+}
+
 // ClaimIssuePublication takes the binding's sync claim for one issue, or
 // reports the mapping of an issue that is already published.
 func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in IssuePublicationClaimParams) (IssuePublicationClaim, error) {
@@ -283,6 +313,15 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 			return a.pendingError(ctx, tx, pending)
 		}
 		recovery := in.Recovery || pending != nil
+		if !recovery && origin != "" {
+			if issue.Status != "open" {
+				out = IssuePublicationClaim{Binding: b, Issue: issue, MirrorSkippedClosed: true}
+				return nil
+			}
+			if err := a.validateMirrorBindings(ctx, tx, in.ProjectID, b, origin); err != nil {
+				return err
+			}
+		}
 		if !recovery && !b.Enabled {
 			return ErrIssueSyncNotEnabled
 		}
@@ -323,6 +362,11 @@ func (a IssuePublicationSQL) BeginIssuePublication(ctx context.Context, g IssueP
 		}
 		if !b.Enabled {
 			return ErrIssueSyncNotEnabled
+		}
+		if g.MirrorOriginKey != "" {
+			if err := a.validateMirrorBindings(ctx, tx, g.ProjectID, b, g.MirrorOriginKey); err != nil {
+				return err
+			}
 		}
 		old, err := a.pending(ctx, tx, g.ProjectUID)
 		if err != nil {
@@ -464,7 +508,7 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 		// unobserved. The exception is a native close made after publication
 		// began: the remote is still open, and recording that keeps the first
 		// import from reopening the issue.
-		if remote.ObservationOnly && remote.Status != issue.Status && pendingEvent == nil && (issue.Status != "closed" || remote.Status != "open") {
+		if remote.Status != issue.Status && pendingEvent == nil && ((p != nil && p.MirrorOriginKey != "") || (remote.ObservationOnly && (issue.Status != "closed" || remote.Status != "open"))) {
 			observedAt, rawStatus = nil, nil
 		}
 		var effectiveStatus any
