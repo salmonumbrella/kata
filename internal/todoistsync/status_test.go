@@ -343,10 +343,13 @@ func TestStatusRecentCompletionUsesPriorWindow(t *testing.T) {
 			var earliest time.Time
 			f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				switch {
-				case r.URL.Path == "/api/v1/user":
-					require.NoError(t, json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID}))
-				case r.URL.Path == "/api/v1/tasks/completed/by_completion_date":
+				switch r.URL.Path {
+				case "/api/v1/user":
+					if err := json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID}); err != nil {
+						t.Errorf("write response: %v", err)
+						return
+					}
+				case "/api/v1/tasks/completed/by_completion_date":
 					reads++
 					since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
 					until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
@@ -357,7 +360,10 @@ func TestStatusRecentCompletionUsesPriorWindow(t *testing.T) {
 					if !completed.Before(since) && completed.Before(until) {
 						items = append(items, taskJSON(row))
 					}
-					require.NoError(t, json.MarshalWrite(w, map[string]any{"items": items}))
+					if err := json.MarshalWrite(w, map[string]any{"items": items}); err != nil {
+						t.Errorf("write response: %v", err)
+						return
+					}
 				default:
 					w.WriteHeader(http.StatusNotFound)
 				}

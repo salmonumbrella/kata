@@ -76,7 +76,9 @@ func TestStatusCheckpointExportAndRestore(t *testing.T) {
 					require.NoError(t, ImportWithOptions(ctx, bytes.NewReader(output.Bytes()), target, ImportOptions{PreserveIssueSyncBindingEnabled: trusted}))
 					for i, mapping := range mappings {
 						var raw, at, pending, locator, effective sql.NullString
-						require.NoError(t, target.QueryRowContext(ctx, `SELECT observed_status,CAST(observed_status_at AS TEXT),pending_event_uid,remote_locator,observed_effective_status FROM import_mappings WHERE id=?`, mapping.ID).Scan(&raw, &at, &pending, &locator, &effective))
+						var statusOnly bool
+						require.NoError(t, target.QueryRowContext(ctx, `SELECT observed_status,CAST(observed_status_at AS TEXT),pending_event_uid,remote_locator,observed_effective_status,status_only FROM import_mappings WHERE id=?`, mapping.ID).Scan(&raw, &at, &pending, &locator, &effective, &statusOnly))
+						require.False(t, statusOnly)
 						if trusted && version == "64" && i == 2 {
 							require.Equal(t, sql.NullString{String: "closed", Valid: true}, effective)
 						} else {
