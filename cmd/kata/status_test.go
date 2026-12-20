@@ -140,3 +140,37 @@ func TestStatusDisplaysTimedAssignmentExpiry(t *testing.T) {
 	assert.Regexp(t, `(?m)^assignment expires: \d{4}-\d{2}-\d{2}T`, human)
 	assert.Regexp(t, `owner=worker assignment_expires_on=\d{4}-\d{2}-\d{2}T[^ ]* hold=assigned`, agent)
 }
+
+func TestStatusMissingIssueRef(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"human", []string{"status"}},
+		{"agent", []string{"status", "--agent"}},
+		{"json", []string{"status", "--json"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetRunEEntered(t)
+			stdout, stderr, err := executeRootCapture(t, t.Context(), tc.args...)
+			require.Error(t, err)
+			assert.Equal(t, ExitUsage, exitCodeForErr(err, runEEntered))
+			assert.Empty(t, stdout)
+
+			message := stderr
+			switch tc.name {
+			case "human":
+				assert.True(t, strings.HasPrefix(stderr, "kata:"), stderr)
+			case "agent":
+				assert.True(t, strings.HasPrefix(stderr, "ERR status usage:"), stderr)
+			case "json":
+				got := parseErrorEnvelope(t, []byte(stderr))
+				assert.Equal(t, "usage", got.Error.Kind)
+				message = got.Error.Message
+			}
+			for _, hint := range []string{"kata status <issue-ref>", "kata status abc4", "kata list", "kata ready"} {
+				assert.Contains(t, message, hint)
+			}
+		})
+	}
+}
