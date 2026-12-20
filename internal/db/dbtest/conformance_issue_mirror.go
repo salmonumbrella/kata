@@ -82,5 +82,29 @@ func checkIssueMirrorQueue(t *testing.T, store db.Storage, backend Backend) erro
 	work, err := restored.(db.IssueMirrorStore).ListIssueMirrors(ctx, project.ID, 10)
 	require.NoError(t, err)
 	require.Empty(t, work)
+
+	// Purging one issue preserves other queued work. A project purge must
+	// remove the underlying rows even when the project can no longer be listed.
+	batch.Items = batch.Items[:1]
+	batch.Items[0].ExternalID = "other"
+	_, _, err = store.ImportBatch(ctx, batch)
+	require.NoError(t, err)
+	_, err = store.PurgeIssue(ctx, issue.ID, "worker", nil)
+	require.NoError(t, err)
+	remaining := list(10)
+	require.Len(t, remaining, 2)
+	for _, m := range remaining {
+		require.NotEqual(t, issue.UID, m.IssueUID)
+	}
+	_, _, err = store.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: project.ID, Actor: "worker", Force: true})
+	require.NoError(t, err)
+	_, err = store.PurgeProject(ctx, db.PurgeProjectParams{ProjectID: project.ID, Actor: "worker"})
+	require.NoError(t, err)
+	for _, m := range remaining {
+		var count int
+		key := db.IssueMirrorMetaKey(project.UID, m.IssueUID, m.DestinationKey)
+		require.NoError(t, store.(db.Transaction).QueryRowContext(ctx, `SELECT COUNT(*) FROM meta WHERE key=$1`, key).Scan(&count))
+		require.Zero(t, count)
+	}
 	return nil
 }

@@ -158,6 +158,9 @@ func deleteProjectScoped(ctx context.Context, c connExec, projectID int64) error
 	if err := c.QueryRowContext(ctx, `SELECT uid FROM projects WHERE id = ?`, projectID).Scan(&projectUID); err != nil {
 		return fmt.Errorf("load purged project UID: %w", err)
 	}
+	if err := db.PurgeIssueMirrors(ctx, c, projectUID, ""); err != nil {
+		return err
+	}
 	if err := deleteProjectRelayMetadata(ctx, c, projectUID); err != nil {
 		return fmt.Errorf("delete project relay metadata: %w", err)
 	}

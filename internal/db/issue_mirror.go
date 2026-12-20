@@ -96,3 +96,14 @@ func ClearIssueMirror(ctx context.Context, tx Transaction, m IssueMirror) error 
 	_, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE key=$1`, IssueMirrorMetaKey(m.ProjectUID, m.IssueUID, m.DestinationKey))
 	return err
 }
+
+// PurgeIssueMirrors deletes every queued title for an issue, or the entire
+// project when issueUID is empty. Call in the permanent deletion transaction.
+func PurgeIssueMirrors(ctx context.Context, tx Transaction, projectUID, issueUID string) error {
+	prefix := IssueMirrorMetaPrefix + projectUID + ":"
+	if issueUID != "" {
+		prefix = IssueMirrorMetaKey(projectUID, issueUID, "")
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE substr(key,1,length($1))=$1`, prefix)
+	return err
+}
