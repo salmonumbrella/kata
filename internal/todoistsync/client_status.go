@@ -57,17 +57,22 @@ func (s *clientSession) activeTask(ctx context.Context, c Config, id string) (Ta
 // after a newer observation. It never infers completion from disappearance,
 // and a task that reopens during the history read stays open.
 func (s *clientSession) completedTask(ctx context.Context, c Config, t StatusTarget) (Task, error) {
-	history, err := s.completed(ctx, c, time.Time{}, time.Now())
-	if err != nil {
-		return Task{}, err
+	if !s.statusHistoryLoaded {
+		history, err := s.completed(ctx, c, time.Time{}, time.Now())
+		if err != nil {
+			return Task{}, err
+		}
+		s.statusHistory = make(map[string]Task, len(history))
+		for _, row := range mergeTasks(nil, history) {
+			s.statusHistory[row.ID] = row
+		}
+		s.statusHistoryLoaded = true
 	}
 	if row, found, err := s.activeTask(ctx, c, t.ID); err != nil || found {
 		return row, err
 	}
-	for _, row := range mergeTasks(nil, history) {
-		if row.ID == t.ID {
-			return row, nil
-		}
+	if row, ok := s.statusHistory[t.ID]; ok {
+		return row, nil
 	}
 	return Task{}, blocked("Todoist task is missing, deleted, moved or completed before the history floor")
 }
@@ -172,6 +177,8 @@ func (s *clientSession) WriteStatus(ctx context.Context, c Config, t StatusTarge
 	if err := admit(); err != nil {
 		return zero, err
 	}
+	// A write may change completion history, even when its response is lost.
+	s.statusHistory, s.statusHistoryLoaded = nil, false
 	traced, sent := issuesync.TrackRequestWrite(ctx)
 	var resp *http.Response
 	if desired == "closed" {

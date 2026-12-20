@@ -130,7 +130,7 @@ func validateReplaySyncMappingOwnership(records []ImportRecord) error {
 		source string
 	}
 	bindings := make(map[sourceKey]bool)
-	issues := make(map[int64]*IssueExport)
+	issues := make(map[int64]int64)
 	for _, record := range records {
 		switch r := record.(type) {
 		case *IssueSyncBindingExport:
@@ -140,7 +140,7 @@ func validateReplaySyncMappingOwnership(records []ImportRecord) error {
 				bindings[sourceKey{r.ProjectID, r.Source}] = true
 			}
 		case *IssueExport:
-			issues[r.ID] = r
+			issues[r.ID] = r.ProjectID
 		}
 	}
 	seen := make(map[mappingKey]bool)
@@ -150,7 +150,11 @@ func validateReplaySyncMappingOwnership(records []ImportRecord) error {
 		if !ok || m.ObjectType != "issue" || (!m.StatusOnly && !bindings[sourceKey{m.ProjectID, m.Source}]) {
 			continue
 		}
-		if m.IssueID == nil || issues[*m.IssueID] == nil || issues[*m.IssueID].ProjectID != m.ProjectID {
+		if m.IssueID == nil {
+			return fmt.Errorf("sync mapping %q: issue does not belong to project", m.Source)
+		}
+		projectID, exists := issues[*m.IssueID]
+		if !exists || projectID != m.ProjectID {
 			return fmt.Errorf("sync mapping %q: issue does not belong to project", m.Source)
 		}
 		issue := issueKey{m.ProjectID, *m.IssueID}

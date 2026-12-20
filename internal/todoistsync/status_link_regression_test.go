@@ -92,6 +92,7 @@ func TestRunnerStatusLinkIgnoresOlderClocklessCompletion(t *testing.T) {
 type mappingOnlyStore struct {
 	db.Storage
 	mapping db.ImportMapping
+	issue   db.Issue
 	err     error
 }
 
@@ -99,10 +100,17 @@ func (s mappingOnlyStore) ImportMappingBySource(context.Context, int64, string, 
 	return s.mapping, s.err
 }
 
-func TestPrepareTaskVersionsDoesNotReadLinkedStatus(t *testing.T) {
-	a := &Adapter{store: mappingOnlyStore{mapping: db.ImportMapping{StatusOnly: true}}}
-	batch := &db.ImportBatchParams{Items: []db.ImportItem{{ExternalID: "task:example"}}}
-	err := a.prepareTaskVersions(t.Context(), db.IssueSyncBinding{}, batch, []Task{{}})
-	require.NoError(t, err, "the independent status pass owns link reads")
+func (s mappingOnlyStore) IssueByID(context.Context, int64) (db.Issue, error) {
+	return s.issue, s.err
+}
+
+func TestClocklessLinkedTaskKeepsSourceVersion(t *testing.T) {
+	at := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	id := int64(1)
+	a := &Adapter{store: mappingOnlyStore{mapping: db.ImportMapping{StatusOnly: true, IssueID: &id, SourceUpdatedAt: &at}, issue: db.Issue{UpdatedAt: at}}}
+	batch := &db.ImportBatchParams{Items: []db.ImportItem{{ExternalID: "task:example", UpdatedAt: at.Add(-time.Hour)}}}
+	err := a.versionUnknownUpdates(t.Context(), db.IssueSyncBinding{}, batch, []Task{{ID: "example", UpdatedAtUnknown: true}})
+	require.NoError(t, err)
+	require.Equal(t, at, batch.Items[0].UpdatedAt)
 	require.Empty(t, batch.ImportStatusObservations)
 }

@@ -1183,7 +1183,7 @@ func exportLinksV1(ctx context.Context, d exportQuerier, enc *Encoder, opts Expo
 
 func exportImportMappings(ctx context.Context, d exportQuerier, enc *Encoder, opts ExportOptions, sourceSchemaVersion int) error {
 	statusOnlyColumn := "0"
-	if sourceSchemaVersion >= 64 {
+	if sourceSchemaVersion >= 65 {
 		statusOnlyColumn = "status_only"
 	}
 	statusColumns := "NULL,NULL,NULL,NULL"

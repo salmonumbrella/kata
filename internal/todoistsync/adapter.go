@@ -67,7 +67,7 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 		return prepared, err
 	}
 	batch.ProjectID = binding.ProjectID
-	if err := a.prepareTaskVersions(ctx, binding, &batch, tasks); err != nil {
+	if err := a.versionUnknownUpdates(ctx, binding, &batch, tasks); err != nil {
 		return prepared, err
 	}
 	issuesync.ReportProgress(ctx, "content", len(tasks), len(tasks))
@@ -84,11 +84,6 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 	}
 	prepared.Batch = batch
 	return prepared, nil
-}
-
-// prepareTaskVersions preserves ordinary content versioning.
-func (a *Adapter) prepareTaskVersions(ctx context.Context, binding db.IssueSyncBinding, batch *db.ImportBatchParams, tasks []Task) error {
-	return a.versionUnknownUpdates(ctx, binding, batch, tasks)
 }
 
 // versionUnknownUpdates keeps a task whose updated_at Todoist reports as null

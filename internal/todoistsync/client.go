@@ -49,9 +49,11 @@ type Client struct {
 }
 
 type clientSession struct {
-	client *Client
-	config Config
-	api    *todoistapi.Client
+	statusHistory       map[string]Task
+	statusHistoryLoaded bool
+	client              *Client
+	config              Config
+	api                 *todoistapi.Client
 }
 
 // NewClient constructs a client without reading credentials or contacting Todoist.
