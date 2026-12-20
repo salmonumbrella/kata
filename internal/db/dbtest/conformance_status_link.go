@@ -501,6 +501,94 @@ func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
 }
 
 func statusLinkRegressions(t *testing.T, s db.Storage, backend Backend) {
+	for _, lostClose := range []bool{false, true} {
+		t.Run(fmt.Sprintf("direct_import_older_than_observation_%t", lostClose), func(t *testing.T) {
+			ctx := t.Context()
+			f, err := createIssueFixture(ctx, s, fmt.Sprintf("stale-direct-%t", lostClose), "Native", "worker", nil)
+			require.NoError(t, err)
+			b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:stale-direct", RemoteID: "example", DisplayName: "Example", Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 60})
+			require.NoError(t, err)
+			at := f.Issue.CreatedAt.Add(time.Minute)
+			remote := db.IssuePublicationRemote{ExternalID: "remote", Status: "open", RawStatus: new("open"), Version: at, SourceUpdatedAt: &at}
+			m, _, err := s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: f.Issue, Actor: "worker", Remote: &remote})
+			require.NoError(t, err)
+			sibling, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "notion", SourceKey: "notion:stale-direct", RemoteID: "example", DisplayName: "Sibling", Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 60})
+			require.NoError(t, err)
+			other, _, err := s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: sibling, Issue: f.Issue, Actor: "worker", Remote: &remote})
+			require.NoError(t, err)
+			_, ok, err := s.ClaimIssueSyncBinding(ctx, b.ID, b.Provider, at, at.Add(-time.Hour))
+			require.NoError(t, err)
+			require.True(t, ok)
+			guard := db.IssueSyncImportGuard{BindingID: b.ID, Provider: b.Provider, StartedAt: at}
+			status := "closed"
+			if lostClose {
+				status = "open"
+			}
+			obs := db.IssueStatusObservationParams{Guard: guard, MappingID: m.ID, ExternalID: m.ExternalID, IssueUID: f.Issue.UID, Observation: db.IssueStatusObservation{Raw: &status, Version: at.Add(2 * time.Minute)}, Status: status}
+			_, _, err = s.(db.IssueStatusWriter).ObserveIssueStatus(ctx, obs)
+			require.NoError(t, err)
+			var closeEvent *db.Event
+			if lostClose {
+				_, closeEvent, _, err = s.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Completed locally", nil)
+				require.NoError(t, err)
+			}
+			query := s.(interface {
+				QueryRowContext(context.Context, string, ...any) *sql.Row
+			})
+			var siblingPending *string
+			require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, other.ID).Scan(&siblingPending))
+			require.NotNil(t, siblingPending)
+			incoming := "open"
+			if lostClose {
+				incoming = "closed"
+			}
+			item := db.ImportItem{ExternalID: m.ExternalID, Title: "Remote", Author: "remote", Status: incoming, CreatedAt: at, UpdatedAt: at.Add(time.Minute)}
+			if incoming == "closed" {
+				item.ClosedReason = new("done")
+				item.ClosedAt = &item.UpdatedAt
+			}
+			batch := db.ImportBatchParams{ProjectID: f.Project.ID, Source: b.SourceKey, Actor: "sync", Items: []db.ImportItem{item}}
+			_, events, err := s.ImportBatch(ctx, batch)
+			require.NoError(t, err)
+			require.Empty(t, events)
+			var siblingAfter *string
+			require.NoError(t, query.QueryRowContext(ctx, `SELECT pending_event_uid FROM import_mappings WHERE id=$1`, other.ID).Scan(&siblingAfter))
+			require.Equal(t, siblingPending, siblingAfter)
+			current, err := s.IssueByID(ctx, f.Issue.ID)
+			require.NoError(t, err)
+			require.Equal(t, "closed", current.Status)
+			state, err := s.(db.IssueStatusReader).IssueStatusMappingByID(ctx, guard, m.ID)
+			require.NoError(t, err)
+			require.NotNil(t, state.Mapping.SourceUpdatedAt)
+			require.True(t, state.Mapping.SourceUpdatedAt.Equal(item.UpdatedAt))
+			require.True(t, state.State.Observed.Version.Equal(at.Add(2*time.Minute)))
+			if lostClose {
+				require.Equal(t, closeEvent.UID, state.State.PendingEventUID)
+				obs.Status = "closed"
+				obs.Observation = db.IssueStatusObservation{Raw: new("closed"), Version: at.Add(3 * time.Minute)}
+				obs.ServicedEventUID = f.Issue.UID
+				_, _, err = s.(db.IssueStatusWriter).ObserveIssueStatus(ctx, obs)
+				require.NoError(t, err)
+				state, err = s.(db.IssueStatusReader).IssueStatusMappingByID(ctx, guard, m.ID)
+				require.NoError(t, err)
+				require.Equal(t, closeEvent.UID, state.State.PendingEventUID)
+				obs.ServicedEventUID = closeEvent.UID
+				_, _, err = s.(db.IssueStatusWriter).ObserveIssueStatus(ctx, obs)
+				require.NoError(t, err)
+				state, err = s.(db.IssueStatusReader).IssueStatusMappingByID(ctx, guard, m.ID)
+				require.NoError(t, err)
+				require.Empty(t, state.State.PendingEventUID)
+			} else {
+				batch.Items[0].UpdatedAt = at.Add(3 * time.Minute)
+				_, events, err = s.ImportBatch(ctx, batch)
+				require.NoError(t, err)
+				require.Len(t, events, 1)
+				current, err = s.IssueByID(ctx, f.Issue.ID)
+				require.NoError(t, err)
+				require.Equal(t, "open", current.Status)
+			}
+		})
+	}
 	t.Run("verified_clock_survives_local_edit", func(t *testing.T) {
 		ctx := t.Context()
 		f, err := createIssueFixture(ctx, s, "clock-project", "Original", "worker", nil)

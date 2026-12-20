@@ -336,27 +336,14 @@ func acknowledgeImportStatusObservationTx(
 
 func (d *Store) importStatusOnlyIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchParams, item db.ImportItem, existing db.Issue, mapping db.ImportMapping, hasStatusObservation bool, projectName string) (*importIssueState, *db.Event, error) {
 	state := &importIssueState{issue: existing, item: item, statusOnly: true}
-	skip, applyStatus, advanceSource := db.StatusOnlyImportPolicy(mapping, item, existing, hasStatusObservation)
+	skip, applyStatus, advanceSource, sourceTarget, err := db.PlanDirectLinkedImport(ctx, tx, mapping, item, existing, hasStatusObservation, func() (bool, error) {
+		return hasIssueStatusSiblingTx(ctx, tx, existing.ID, p.ProjectID, p.Source)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
 	if skip {
 		return state, nil, nil
-	}
-	var sourceTarget string
-	if advanceSource || hasStatusObservation {
-		previous, accepted, err := db.RecordDirectImportEffectiveStatus(ctx, tx, mapping.ID, item.Status)
-		if err != nil {
-			return nil, nil, err
-		}
-		var siblingTransition bool
-		applyStatus, siblingTransition = db.DirectImportStatusTransition(previous, accepted, existing.Status, item.Status, applyStatus)
-		if siblingTransition {
-			eligible, err := hasIssueStatusSiblingTx(ctx, tx, existing.ID, p.ProjectID, p.Source)
-			if err != nil {
-				return nil, nil, err
-			}
-			if eligible {
-				sourceTarget = item.Status
-			}
-		}
 	}
 	if advanceSource {
 		_, err := upsertImportMapping(ctx, tx, db.ImportMappingParams{Source: p.Source, ExternalID: item.ExternalID, ObjectType: "issue", ProjectID: p.ProjectID, IssueID: &existing.ID, SourceUpdatedAt: &item.UpdatedAt})

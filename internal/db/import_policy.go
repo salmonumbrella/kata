@@ -17,36 +17,46 @@ func normalizeEffectiveStatus(value *string) (*string, error) {
 	return &effective, nil
 }
 
-func readEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int64) (*string, *string, error) {
-	var previous, pending *string
-	if err := tx.QueryRowContext(ctx, `SELECT observed_effective_status,pending_event_uid FROM import_mappings WHERE id=$1`, mappingID).Scan(&previous, &pending); err != nil {
-		return nil, nil, err
+func readEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int64) (*string, *string, *time.Time, error) {
+	var previous, pending, observedAt *string
+	if err := tx.QueryRowContext(ctx, `SELECT observed_effective_status,pending_event_uid,CAST(observed_status_at AS TEXT) FROM import_mappings WHERE id=$1`, mappingID).Scan(&previous, &pending, &observedAt); err != nil {
+		return nil, nil, nil, err
 	}
 	previous, err := normalizeEffectiveStatus(previous)
-	return previous, pending, err
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if observedAt == nil {
+		return previous, pending, nil, nil
+	}
+	observed, err := time.Parse(time.RFC3339Nano, *observedAt)
+	if err != nil || observed.IsZero() {
+		return nil, nil, nil, invalidIssueStatusState()
+	}
+	return previous, pending, &observed, nil
 }
 
 // RecordImportEffectiveStatus records a claimed source classification without
 // disturbing pending outbound authority. An unchanged checkpoint needs no write.
 func RecordImportEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int64, status string) (*string, bool, error) {
-	return recordImportEffectiveStatus(ctx, tx, mappingID, status, false)
+	return recordImportEffectiveStatus(ctx, tx, mappingID, status, false, nil)
 }
 
 // RecordDirectImportEffectiveStatus accepts a direct import even when an older
 // outbound event is pending; an actual incoming transition supersedes it.
-func RecordDirectImportEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int64, status string) (*string, bool, error) {
-	return recordImportEffectiveStatus(ctx, tx, mappingID, status, true)
+func RecordDirectImportEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int64, status string, updatedAt time.Time) (*string, bool, error) {
+	return recordImportEffectiveStatus(ctx, tx, mappingID, status, true, &updatedAt)
 }
 
-func recordImportEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int64, status string, allowPending bool) (*string, bool, error) {
+func recordImportEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int64, status string, allowPending bool, updatedAt *time.Time) (*string, bool, error) {
 	if status != "open" && status != "closed" {
 		return nil, false, invalidIssueStatusState()
 	}
-	previous, pending, err := readEffectiveStatus(ctx, tx, mappingID)
+	previous, pending, observedAt, err := readEffectiveStatus(ctx, tx, mappingID)
 	if err != nil {
 		return nil, false, err
 	}
-	if pending != nil && !allowPending {
+	if (updatedAt != nil && observedAt != nil && updatedAt.Before(*observedAt)) || (pending != nil && !allowPending) {
 		return previous, false, nil
 	}
 	if previous == nil || *previous != status {
@@ -295,6 +305,32 @@ func DirectImportStatusTransition(previous *string, accepted bool, existing, inc
 		return false, false
 	}
 	return apply, previous != nil && *previous != incoming && existing == incoming
+}
+
+// PlanDirectLinkedImport applies the shared transactional status policy before
+// either backend writes the issue or schedules a sibling delivery.
+func PlanDirectLinkedImport(ctx context.Context, tx *sql.Tx, mapping ImportMapping, item ImportItem, existing Issue, hasObservation bool, hasSibling func() (bool, error)) (skip, apply, advance bool, target string, err error) {
+	skip, apply, advance = StatusOnlyImportPolicy(mapping, item, existing, hasObservation)
+	if skip || (!advance && !hasObservation) {
+		return
+	}
+	previous, accepted, err := RecordDirectImportEffectiveStatus(ctx, tx, mapping.ID, item.Status, item.UpdatedAt)
+	if err != nil {
+		return false, false, false, "", err
+	}
+	var siblingTransition bool
+	apply, siblingTransition = DirectImportStatusTransition(previous, accepted, existing.Status, item.Status, apply)
+	if siblingTransition {
+		var sibling bool
+		sibling, err = hasSibling()
+		if err != nil {
+			return false, false, false, "", err
+		}
+		if sibling {
+			target = item.Status
+		}
+	}
+	return
 }
 
 // ImportAppliesStatusOnly separates provider status freshness from the local
