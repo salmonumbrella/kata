@@ -135,8 +135,7 @@ per match.`,
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionSameComment, "same-comment search"); err != nil {
 					return err
 				}
-			}
-			if lexical {
+			} else if lexical {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionDiscoveryPagination, "lexical search pagination"); err != nil {
 					return err
 				}
