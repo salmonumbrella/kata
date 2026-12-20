@@ -679,6 +679,7 @@ type federatedMaterialization struct {
 	projectID       int64
 	binding         db.FederationBinding
 	groupProjectIDs []int64
+	parentScope     []string
 	issueScope      []string
 	events          map[int64][]db.FoldEvent
 	existingIssues  map[string]federatedIssueRow
@@ -1003,6 +1004,10 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		m.groupProjectIDs, err = federationBindingGroupProjectIDs(ctx, tx, m.binding)
 		if err != nil {
 			return err
+		}
+		// Endpoint creation or pruning can resolve unrelated pending edges.
+		if len(opts.issueScope) > 0 && !hasStale && len(m.existingIssues) == len(issueIDs) && !added && len(moved.Moves) == 0 {
+			m.parentScope = acceptedParentScope(events, opts.acceptedEventUIDs)
 		}
 		if err := reconcileFederatedLinkGroup(ctx, tx, m, issueIDs); err != nil {
 			return err

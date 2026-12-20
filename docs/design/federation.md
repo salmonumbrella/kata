@@ -414,14 +414,28 @@ materialized inside one compatible federation group. Hub projects on one daemon 
 Spoke projects form a group when they are enabled and their stored hub URLs have the same
 scheme, lowercase hostname, and effective port.
 
-Link folding and reconciliation run across the complete group whenever any
-member project materializes. The event log therefore acts as durable pending
-state: whichever endpoint arrives second causes the edge to appear. An
+The event log keeps pending links for the group. When the second endpoint
+arrives, the next reconciliation can project the edge. An
 unfederated peer, a peer on a different hub origin, or a peer that never arrives
 stays absent without blocking later events. Clients must enroll both endpoint
 projects through the same hub to project the edge locally. Different DNS names
 and IP aliases are deliberately different spoke groups even if they route to
 the same daemon.
+
+For an issue-scoped push that changes only parent links for up to eight
+children, both stores can select retained events by matching those children
+in either `issue_uid` or `related_issue_uid`. The stores first check that this
+selection includes every event that could change a link in the group.
+A link operation outside the selection, a potentially link-bearing document
+outside it (including escaped field names), a group author rewrite, or a
+move or reset involving a group issue triggers a full group fold. Larger
+batches, mixed link types, endpoint changes and incomplete batch history
+also use the full fold. The coverage check can still read unrelated payloads.
+
+Both paths apply relay visibility rules, replay in clock order and reconcile
+the entire group's links. Local creation can resolve pending links between
+pushes, so cycle and depth checks use the complete desired graph. Replacing
+a parent then unlinking the replacement leaves the child without a parent.
 
 ### Relay receipt recovery
 

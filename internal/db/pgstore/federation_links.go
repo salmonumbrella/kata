@@ -244,6 +244,19 @@ func federationGroupFoldProjection(
 	tx *sql.Tx,
 	m *federatedMaterialization,
 ) (db.FoldProjection, error) {
+	if len(m.parentScope) > 0 {
+		events, complete, err := federationParentHistory(ctx, tx, m.groupProjectIDs, m.parentScope)
+		if err != nil {
+			return db.FoldProjection{}, err
+		}
+		if complete {
+			events, err = filterRelayCrossProjectLinkEvents(ctx, tx, m.groupProjectIDs, events)
+			if err != nil {
+				return db.FoldProjection{}, err
+			}
+			return db.FoldEvents(events), nil
+		}
+	}
 	var events []db.FoldEvent
 	var uncached []int64
 	for _, projectID := range m.groupProjectIDs {

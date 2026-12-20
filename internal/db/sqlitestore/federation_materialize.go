@@ -46,6 +46,7 @@ type federationMaterialization struct {
 	status          []federatedStatusIntentUpdate
 	binding         db.FederationBinding
 	linkProjects    []int64
+	parentScope     []string
 	links           db.FoldProjection
 	issueRows       map[string]federatedIssueRow
 	issueIDs        map[string]int64
@@ -261,6 +262,14 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 			return federationMaterialization{}, err
 		}
 	}
+	// Check the full projection before prepareRows removes unchanged rows.
+	// The same snapshot is fenced by the writer upgrade (BUSY_SNAPSHOT retries).
+	if err := publications.EnsureProjection(ctx, tx, projectID, m.projection, issueScope); err != nil {
+		return federationMaterialization{}, err
+	}
+	if err := m.prepareRows(ctx, tx, projectID, issueScope); err != nil {
+		return federationMaterialization{}, err
+	}
 	if linksAffected {
 		if err := m.foldLinks(ctx, tx, fresh, alreadyStored, nil); err != nil {
 			return federationMaterialization{}, err
@@ -270,14 +279,6 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		if err := m.stampFullHistoryLinks(ctx, tx, projectID); err != nil {
 			return federationMaterialization{}, err
 		}
-	}
-	// Check the full projection before prepareRows removes unchanged rows.
-	// The same snapshot is fenced by the writer upgrade (BUSY_SNAPSHOT retries).
-	if err := publications.EnsureProjection(ctx, tx, projectID, m.projection, issueScope); err != nil {
-		return federationMaterialization{}, err
-	}
-	if err := m.prepareRows(ctx, tx, projectID, issueScope); err != nil {
-		return federationMaterialization{}, err
 	}
 	if m.fullHistory {
 		for uid := range m.issueRows {
@@ -323,12 +324,27 @@ func (m *federationMaterialization) foldLinks(ctx context.Context, tx *sql.Tx, f
 		return err
 	}
 	var events []db.FoldEvent
-	for _, id := range m.linkProjects {
-		history, err := federationFoldEventsOfTypes(ctx, tx, id, db.FederationLinkAffectingEventTypes())
-		if err != nil {
-			return err
+	// A newly resolved or stale endpoint can affect unrelated pending edges.
+	if !alreadyStored && len(m.issueScope) > 0 && len(m.staleIssues) == 0 && len(m.issueIDs) == len(m.foldedIssueUIDs) {
+		if children := db.FederationParentScope(fresh); len(children) > 0 {
+			var complete bool
+			events, complete, err = federationParentHistory(ctx, tx, m.linkProjects, children)
+			if err != nil {
+				return err
+			}
+			if complete {
+				m.parentScope = children
+			}
 		}
-		events = append(events, history...)
+	}
+	if len(m.parentScope) == 0 {
+		for _, id := range m.linkProjects {
+			history, err := federationFoldEventsOfTypes(ctx, tx, id, db.FederationLinkAffectingEventTypes())
+			if err != nil {
+				return err
+			}
+			events = append(events, history...)
+		}
 	}
 	if m.fullHistory {
 		m.recordMoveIssueUIDs(events)
