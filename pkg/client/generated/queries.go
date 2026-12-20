@@ -744,8 +744,11 @@ type SearchIssuesQuery struct {
 	Limit          *int64                   `json:"limit,omitempty"`
 	IncludeDeleted *bool                    `json:"include_deleted,omitempty"`
 	Mode           *SearchIssuesQueryMode   `json:"mode,omitempty"`
-	Label          []string                 `json:"label,omitempty"`
-	ExcludeLabel   []string                 `json:"exclude_label,omitempty"`
+
+	// SameComment Require every query term to occur in one comment; only valid with mode=lexical.
+	SameComment  *bool    `json:"same_comment,omitempty"`
+	Label        []string `json:"label,omitempty"`
+	ExcludeLabel []string `json:"exclude_label,omitempty"`
 }
 
 func (s SearchIssuesQuery) Validate() error {

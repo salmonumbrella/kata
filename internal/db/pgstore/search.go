@@ -11,7 +11,7 @@ import (
 
 // SearchFTS returns issues that contain all normalized query terms.
 func (s *Store) SearchFTS(ctx context.Context, p db.SearchFTSParams) ([]db.SearchCandidate, error) {
-	return s.searchFTS(ctx, searchFTSRequest{params: p})
+	return s.searchFTS(ctx, searchFTSRequest{params: p, sameComment: p.SameComment})
 }
 
 // SearchFTSAny finds at least one normalized query term in title and body
@@ -21,8 +21,9 @@ func (s *Store) SearchFTSAny(ctx context.Context, p db.SearchFTSParams) ([]db.Se
 }
 
 type searchFTSRequest struct {
-	params db.SearchFTSParams
-	any    bool
+	params      db.SearchFTSParams
+	any         bool
+	sameComment bool
 }
 
 func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.SearchCandidate, error) {
@@ -75,7 +76,7 @@ func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.S
 		minimum = "1"
 	}
 	commentHits := ""
-	if !request.any {
+	if !request.any && !request.sameComment {
 		commentHits = fmt.Sprintf(`
  UNION ALL
  SELECT i.id, terms.word, ts_rank_cd(to_tsvector('kata_simple_unaccent', c.body), terms.q), true
@@ -91,7 +92,36 @@ func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.S
 	}
 	// Quote normalized lexemes directly so punctuation and URLs survive without
 	// a second parse through the text-search dictionary.
-	query := fmt.Sprintf(`WITH words AS (
+	var query string
+	if request.sameComment {
+		query = fmt.Sprintf(`WITH words AS (
+ SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('kata_simple_unaccent', value))) AS word
+ FROM jsonb_array_elements_text($1::jsonb)
+), comment_query AS (
+ SELECT string_agg(quote_literal(word), ' & ' ORDER BY word)::tsquery AS q FROM words
+), comment_candidates AS (
+ SELECT c.issue_id,
+        max(ts_rank_cd(to_tsvector('kata_simple_unaccent', c.body), comment_query.q)) AS score
+ FROM comment_query CROSS JOIN comments c JOIN issues i ON i.id = c.issue_id
+ WHERE to_tsvector('kata_simple_unaccent', c.body) @@ comment_query.q AND %s
+ GROUP BY c.issue_id
+), candidates AS (
+ SELECT issue_id AS doc_key, score, true AS in_comments
+ FROM comment_candidates
+), page AS MATERIALIZED (
+ SELECT * FROM candidates ORDER BY %s LIMIT %s
+)
+SELECT `+issueColumns+`,
+       candidates.score,
+       false AS in_title,
+       false AS in_body,
+       candidates.in_comments
+FROM page AS candidates
+JOIN issues i ON i.id = candidates.doc_key
+JOIN projects p ON p.id = i.project_id
+ORDER BY %s`, rowFilter.String(), pageOrder, bind(limit), order)
+	} else {
+		query = fmt.Sprintf(`WITH words AS (
  SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('kata_simple_unaccent', value))) AS word
  FROM jsonb_array_elements_text($1::jsonb)
 ), terms AS (
@@ -118,6 +148,7 @@ SELECT `+issueColumns+`,
  JOIN issues i ON i.id = candidates.doc_key
  JOIN projects p ON p.id = i.project_id
  ORDER BY %s`, rowFilter.String(), commentHits, minimum, pageOrder, bind(limit), order)
+	}
 	args := predicateArgs
 
 	rows, err := s.QueryContext(ctx, query, args...)

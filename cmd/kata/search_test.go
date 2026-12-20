@@ -351,6 +351,15 @@ func TestSearch_ModeFlagsMutuallyExclusive(t *testing.T) {
 	}
 }
 
+func TestSearch_SameCommentRequiresLexical(t *testing.T) {
+	for _, mode := range [][]string{{"--same-comment"}, {"--same-comment", "--hybrid"}, {"--same-comment", "--semantic"}} {
+		args := append([]string{"search", "x"}, mode...)
+		_, err := runCmdOutput(t, nil, args...)
+		cliErr := requireCLIError(t, err, ExitValidation)
+		assert.Contains(t, cliErr.Error(), "--same-comment requires --lexical")
+	}
+}
+
 // TestSearchHumanDegradedLexicalKeepsTwoDecimals pins that degraded-lexical
 // results (BM25 scores) keep %.2f — only hybrid/semantic use %.4f.
 func TestSearchHumanDegradedLexicalKeepsTwoDecimals(t *testing.T) {

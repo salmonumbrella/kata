@@ -38,6 +38,7 @@ const (
 	apiVersionNotifyGuards              = api.NotifyGuardsAPIVersion
 	apiVersionNotifyFollowUp            = "0.120.0"
 	apiVersionReadyAndSearchFilters     = "0.8.0"
+	apiVersionSameComment               = "0.148.0"
 	apiVersionReadyPrioritySort         = "0.41.0"
 	apiVersionGlobalListFilters         = "0.9.0"
 	apiVersionDeleteReason              = "0.73.0"

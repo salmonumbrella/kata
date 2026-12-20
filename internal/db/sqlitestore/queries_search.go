@@ -237,38 +237,55 @@ func (d *Store) searchFTS(ctx context.Context, r searchFTSReq) ([]db.SearchCandi
 		if err != nil {
 			return nil, fmt.Errorf("search fts: %w", err)
 		}
-		// Every match contains every word, so the rarest word bounds the issues
-		// worth scoring. Scoring walks each posting of a word, while skipping
-		// postings outside that set is far cheaper.
-		var anchor string
-		if len(phrases) > 1 {
-			var none bool
-			anchor, none, err = d.anchorWord(ctx, words)
-			if err != nil {
-				return nil, fmt.Errorf("search fts: %w", err)
+		if r.params.SameComment {
+			// A single MATCH expression keeps all terms in one FTS document,
+			// then the issue-level grouping collapses multiple qualifying
+			// comments without allowing title/comment or comment/comment splits.
+			args = append(args, strings.Join(phrases, " AND "), r.params.ProjectID)
+			args = append(args, filterArgs...)
+			candidates = fmt.Sprintf(`WITH hits AS MATERIALIZED (
+	SELECT c.issue_id, -bm25(comments_fts) AS score
+	FROM comments_fts
+	CROSS JOIN comments c ON c.id = comments_fts.rowid
+	WHERE comments_fts MATCH ? AND EXISTS (
+	 SELECT 1 FROM issues i WHERE i.id = c.issue_id AND i.project_id = ? %s
+	)
+), candidates AS (
+	SELECT issue_id AS doc_key, max(score) AS score, 1 AS in_comments
+	FROM hits GROUP BY issue_id`, rowFilter)
+		} else {
+			// Every match contains every word, so the rarest word bounds the issues
+			// worth scoring. Scoring walks each posting of a word, while skipping
+			// postings outside that set is far cheaper.
+			var anchor string
+			if len(phrases) > 1 {
+				var none bool
+				anchor, none, err = d.anchorWord(ctx, words)
+				if err != nil {
+					return nil, fmt.Errorf("search fts: %w", err)
+				}
+				if none {
+					return nil, nil
+				}
 			}
-			if none {
-				return nil, nil
-			}
-		}
-		anchorCTE, issueIn, commentIn := "", "", ""
-		if anchor != "" {
-			anchorCTE = `anchor AS MATERIALIZED (
+			anchorCTE, issueIn, commentIn := "", "", ""
+			if anchor != "" {
+				anchorCTE = `anchor AS MATERIALIZED (
   SELECT rowid AS id FROM issues_fts WHERE issues_fts MATCH ?1
   UNION
   SELECT c.issue_id FROM comments_fts CROSS JOIN comments c ON c.id = comments_fts.rowid WHERE comments_fts MATCH ?1
  ), `
-			issueIn = " AND issues_fts.rowid + 0 IN (SELECT id FROM anchor)"
-			commentIn = " AND c.issue_id + 0 IN (SELECT id FROM anchor)"
-			args = append(args, anchor)
-		}
-		args = append(args, string(words), r.params.ProjectID)
-		args = append(args, filterArgs...)
-		args = append(args, r.params.ProjectID)
-		args = append(args, filterArgs...)
-		args = append(args, len(phrases))
-		// Keep per-word aggregation across issue and comment documents for AND search.
-		candidates = fmt.Sprintf(`WITH %sterms AS (
+				issueIn = " AND issues_fts.rowid + 0 IN (SELECT id FROM anchor)"
+				commentIn = " AND c.issue_id + 0 IN (SELECT id FROM anchor)"
+				args = append(args, anchor)
+			}
+			args = append(args, string(words), r.params.ProjectID)
+			args = append(args, filterArgs...)
+			args = append(args, r.params.ProjectID)
+			args = append(args, filterArgs...)
+			args = append(args, len(phrases))
+			// Keep per-word aggregation across issue and comment documents for AND search.
+			candidates = fmt.Sprintf(`WITH %sterms AS (
   SELECT value AS word FROM json_each(?)
  ), hits AS MATERIALIZED (
   SELECT issues_fts.rowid AS issue_id, terms.word, -bm25(issues_fts) AS score, 0 AS in_comments
@@ -288,7 +305,8 @@ func (d *Store) searchFTS(ctx context.Context, r searchFTSReq) ([]db.SearchCandi
   FROM hits GROUP BY issue_id, word
  ), candidates AS (
   SELECT issue_id AS doc_key, count(*) AS matched_words, sum(score) AS score, max(in_comments) AS in_comments
-  FROM word_hits GROUP BY issue_id HAVING count(*) >= ?`, anchorCTE, issueIn, rowFilter, commentIn, rowFilter)
+	  FROM word_hits GROUP BY issue_id HAVING count(*) >= ?`, anchorCTE, issueIn, rowFilter, commentIn, rowFilter)
+		}
 	}
 	query := candidates + fmt.Sprintf(`
  ), page AS MATERIALIZED (
@@ -307,8 +325,10 @@ func (d *Store) searchFTS(ctx context.Context, r searchFTSReq) ([]db.SearchCandi
 	if err != nil {
 		return nil, err
 	}
-	if err := pageMatchedIn(ctx, colPhrase, out); err != nil {
-		return nil, fmt.Errorf("search fts: %w", err)
+	if !r.params.SameComment {
+		if err := pageMatchedIn(ctx, colPhrase, out); err != nil {
+			return nil, fmt.Errorf("search fts: %w", err)
+		}
 	}
 	return out, nil
 }

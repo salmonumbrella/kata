@@ -856,6 +856,7 @@ kata status <issue-ref>
 kata search <query> [--limit N] [--include-deleted]
 kata search <query> [--lexical [--cursor CURSOR] | --hybrid | --semantic]
 kata search <query> [--status open|closed|all] [--label LABEL] [--no-label LABEL]
+kata search <query> --lexical --same-comment
 ```
 
 Use `kata brief abc4 --agent` to hand an issue to someone without the
@@ -1037,6 +1038,11 @@ query word. If the first page of a multi-word lexical search finds nothing,
 even when status or label filters are set. `--quiet` suppresses this hint. JSON
 output adds a `hints` entry with code `every_word_required` and that message.
 
+Pass `--same-comment` with `--lexical` to require every query word in one
+comment. Title and body matches do not satisfy this option, and terms split
+across comments do not match; multiple qualifying comments still return one
+issue. It requires daemon API `0.148.0`.
+
 `--status` takes `open`, `closed` or `all`. When you omit it, `kata search` uses
 `[search].default_status` from your config and otherwise searches both statuses;
 see [Default status for search](configuration.md#default-status-for-search). A
@@ -1064,6 +1070,7 @@ fuses lexical and vector results. To force a strategy, pass one of these
 mutually exclusive mode flags:
 
 - `--lexical`: FTS only, in oldest-creation order with continuation (API 0.27.0).
+- `--same-comment`: with `--lexical`, require all query words in one comment (API 0.148.0).
 - `--hybrid`: fuse the lexical and vector legs (reciprocal rank fusion).
 - `--semantic`: vector (embedding) results only.
 
