@@ -12,97 +12,81 @@ import (
 )
 
 func newIssueSyncLinkCmd(provider string) *cobra.Command {
-	var source issueSyncSource
-	cmd := &cobra.Command{
-		Use: "link <issue-ref> <remote-id>", Short: "link an existing issue to a remote status object", Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, baseURL, projectID, ref, err := resolveIssueRefForCommand(cmd, args[0])
-			if err != nil {
-				return err
-			}
-			hc, err := longRunningClientFor(ctx, baseURL)
-			if err != nil {
-				return err
-			}
-			actor, _ := resolveActor(ctx, flags.As, nil)
-			if err := source.check(cmd, daemonAPI{ctx: ctx, baseURL: baseURL, client: hc}); err != nil {
-				return err
-			}
-			if err := requireDaemonAPIVersion(ctx, hc, baseURL, apiVersionIssueStatusLinks, "link"); err != nil {
-				return err
-			}
-			a, err := kataclient.NewWithHTTPClient(baseURL, hc)
-			if err != nil {
-				return err
-			}
-			response, callErr := a.LinkIssueStatusWithResponse(ctx, &generated.LinkIssueStatusRequestOptions{PathParams: &generated.LinkIssueStatusPath{ProjectID: projectID, Provider: provider, Ref: ref.RefForAPI}, Query: linkQuery(&source), Body: &generated.LinkIssueStatusBody{Actor: &actor, RemoteID: args[1]}})
-			if err := externalCLITransportError(response, callErr); err != nil {
-				return err
-			}
-			if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
-				return err
-			}
-			if currentOutputMode() == outputJSON {
-				return emitJSON(cmd.OutOrStdout(), jsontext.Value(response.Body))
-			}
-			var body generated.LinkIssueStatusResponseBody
-			if err := json.Unmarshal(response.Body, &body); err != nil {
-				return err
-			}
-			if currentOutputMode() == outputAgent {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK %s-sync action=link external_id=%s status=%s source=%s\n", provider, agentValue(body.Mapping.ExternalID), agentValue(body.Mapping.Status), agentValue(body.Mapping.Source))
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s status link: %s (%s)\n", issueSyncLabel(provider), textsafe.Line(body.Mapping.ExternalID), textsafe.Line(body.Mapping.Status))
-			return err
-		},
-	}
-	source.register(cmd, false)
-	return cmd
+	return newIssueSyncStatusLinkCmd(provider, false)
 }
 
 func newIssueSyncUnlinkCmd(provider string) *cobra.Command {
+	return newIssueSyncStatusLinkCmd(provider, true)
+}
+
+func newIssueSyncStatusLinkCmd(provider string, unlink bool) *cobra.Command {
 	var source issueSyncSource
-	cmd := &cobra.Command{
-		Use: "unlink <issue-ref>", Short: "remove an existing issue status link", Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			ctx, baseURL, projectID, ref, err := resolveIssueRefForCommand(cmd, args[0])
-			if err != nil {
-				return err
-			}
-			hc, err := longRunningClientFor(ctx, baseURL)
-			if err != nil {
-				return err
-			}
-			actor, _ := resolveActor(ctx, flags.As, nil)
-			if err := source.check(cmd, daemonAPI{ctx: ctx, baseURL: baseURL, client: hc}); err != nil {
-				return err
-			}
-			if err := requireDaemonAPIVersion(ctx, hc, baseURL, apiVersionIssueStatusLinks, "unlink"); err != nil {
-				return err
-			}
-			client, err := kataclient.NewWithHTTPClient(baseURL, hc)
-			if err != nil {
-				return err
-			}
+	action, use, short, argc := "link", "link <issue-ref> <remote-id>", "link an existing issue to a remote status object", 2
+	if unlink {
+		action, use, short, argc = "unlink", "unlink <issue-ref>", "remove an existing issue status link", 1
+	}
+	cmd := &cobra.Command{Use: use, Short: short, Args: cobra.ExactArgs(argc), RunE: func(cmd *cobra.Command, args []string) error {
+		ctx, baseURL, projectID, ref, err := resolveIssueRefForCommand(cmd, args[0])
+		if err != nil {
+			return err
+		}
+		hc, err := longRunningClientFor(ctx, baseURL)
+		if err != nil {
+			return err
+		}
+		actor, _ := resolveActor(ctx, flags.As, nil)
+		if err := source.check(cmd, daemonAPI{ctx: ctx, baseURL: baseURL, client: hc}); err != nil {
+			return err
+		}
+		if err := requireDaemonAPIVersion(ctx, hc, baseURL, apiVersionIssueStatusLinks, action); err != nil {
+			return err
+		}
+		client, err := kataclient.NewWithHTTPClient(baseURL, hc)
+		if err != nil {
+			return err
+		}
+		var body []byte
+		var status int
+		if unlink {
 			response, callErr := client.UnlinkIssueStatusWithResponse(ctx, &generated.UnlinkIssueStatusRequestOptions{PathParams: &generated.UnlinkIssueStatusPath{ProjectID: projectID, Provider: provider, Ref: ref.RefForAPI}, Query: unlinkQuery(&source), Body: &generated.UnlinkIssueStatusBody{Actor: &actor}})
 			if err := externalCLITransportError(response, callErr); err != nil {
 				return err
 			}
-			if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+			body, status = response.Body, response.StatusCode
+			err = callErr
+		} else {
+			response, callErr := client.LinkIssueStatusWithResponse(ctx, &generated.LinkIssueStatusRequestOptions{PathParams: &generated.LinkIssueStatusPath{ProjectID: projectID, Provider: provider, Ref: ref.RefForAPI}, Query: linkQuery(&source), Body: &generated.LinkIssueStatusBody{Actor: &actor, RemoteID: args[1]}})
+			if err := externalCLITransportError(response, callErr); err != nil {
 				return err
 			}
-			if currentOutputMode() == outputJSON {
-				return emitJSON(cmd.OutOrStdout(), jsontext.Value(response.Body))
-			}
+			body, status = response.Body, response.StatusCode
+			err = callErr
+		}
+		if err := externalCLIResponseError(status, body, err); err != nil {
+			return err
+		}
+		if currentOutputMode() == outputJSON {
+			return emitJSON(cmd.OutOrStdout(), jsontext.Value(body))
+		}
+		if unlink {
 			if currentOutputMode() == outputAgent {
 				_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK %s-sync action=unlink\n", provider)
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s status link removed\n", issueSyncLabel(provider))
 			return err
-		},
-	}
+		}
+		var result generated.LinkIssueStatusResponseBody
+		if err := json.Unmarshal(body, &result); err != nil {
+			return err
+		}
+		if currentOutputMode() == outputAgent {
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "OK %s-sync action=link external_id=%s status=%s source=%s\n", provider, agentValue(result.Mapping.ExternalID), agentValue(result.Mapping.Status), agentValue(result.Mapping.Source))
+			return err
+		}
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s status link: %s (%s)\n", issueSyncLabel(provider), textsafe.Line(result.Mapping.ExternalID), textsafe.Line(result.Mapping.Status))
+		return err
+	}}
 	source.register(cmd, false)
 	return cmd
 }

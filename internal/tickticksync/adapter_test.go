@@ -1223,3 +1223,37 @@ func TestFailedFirstImportStillImportsTaskCompletedBeforeRetry(t *testing.T) {
 	require.Equal(t, "Second", got.Title)
 	require.Equal(t, "closed", got.Status)
 }
+
+func TestMissingContentRecoveryIgnoresStatusOnlyMappings(t *testing.T) {
+	ctx := t.Context()
+	s, b := adapterDB(t)
+	f := sourceData()
+	f.data.Tasks = append(f.data.Tasks, Task{ID: "task-2", ProjectID: "project-1", Title: "Second", Status: new(0)}, Task{ID: "task-3", ProjectID: "project-1", Title: "Visible", Status: new(0)})
+	at := time.Now().UTC().Add(-time.Minute)
+	_, err := NewRunner(RunnerConfig{Store: s, Fetcher: f, Clock: func() time.Time { return at }}).RunOnce(ctx, b.ID)
+	require.NoError(t, err)
+	for _, id := range []string{"task-1", "task-2"} {
+		m, err := s.ImportMappingBySource(ctx, b.ProjectID, b.SourceKey, "issue", "task:"+id)
+		require.NoError(t, err)
+		_, err = s.ExecContext(ctx, `UPDATE import_mappings SET status_only=1 WHERE id=?`, m.ID)
+		require.NoError(t, err)
+	}
+	closed := mappedIssue(t, s, b, "task-2")
+	_, _, _, err = s.CloseIssue(ctx, closed.ID, "done", "test", "", nil)
+	require.NoError(t, err)
+	f.data.Tasks = f.data.Tasks[2:]
+	f.data.Tasks[0].Title = "Updated"
+	at = at.Add(time.Second)
+	current, claimed, err := s.ClaimIssueSyncBinding(ctx, b.ID, "ticktick", at, at.Add(-30*time.Minute))
+	require.NoError(t, err)
+	require.True(t, claimed)
+	prepared, err := NewAdapter(s, f).Prepare(ctx, current, at)
+	require.NoError(t, err)
+	require.Empty(t, f.reads)
+	require.Len(t, prepared.Batch.Items, 1)
+	require.Equal(t, "Updated", prepared.Batch.Items[0].Title)
+	prepared.Batch.ProjectID, prepared.Batch.Source = b.ProjectID, b.SourceKey
+	_, _, err = s.ImportBatch(ctx, prepared.Batch)
+	require.NoError(t, err)
+	require.Equal(t, "Updated", mappedIssue(t, s, b, "task-3").Title)
+}

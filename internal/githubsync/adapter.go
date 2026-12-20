@@ -213,7 +213,7 @@ func (r *adapter) selectedIssuesCoverImports(ctx context.Context, binding db.Iss
 		}
 	}
 	for _, mapping := range mappings {
-		if mapping.ObjectType == "issue" && !selected[mapping.ExternalID] {
+		if mapping.ObjectType == "issue" && !mapping.StatusOnly && !selected[mapping.ExternalID] {
 			return false, nil
 		}
 	}

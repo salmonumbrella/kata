@@ -321,37 +321,58 @@ func TestStatusMultipleCompletionsShareHistory(t *testing.T) {
 
 // A recently completed linked task needs only its recent history window.
 func TestStatusRecentCompletionUsesPriorWindow(t *testing.T) {
-	f := &apiFixture{t: t}
-	completed := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-	row := testTask()
-	row.Checked, row.CompletedAt, row.UpdatedAt = true, &completed, completed
-	reads := 0
-	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.URL.Path == "/api/v1/user":
-			require.NoError(t, json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID}))
-		case r.URL.Path == "/api/v1/tasks/completed/by_completion_date":
-			reads++
-			since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
-			until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
-			items := []any{}
-			if !completed.Before(since) && completed.Before(until) {
-				items = append(items, taskJSON(row))
+	for _, tc := range []struct {
+		name        string
+		priorOffset time.Duration
+		wantFloor   bool
+	}{{"recent", -time.Hour, false}, {"older-than-prior", time.Hour, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &apiFixture{t: t}
+			completed := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+			row := testTask()
+			row.Checked, row.CompletedAt, row.UpdatedAt = true, &completed, completed
+			reads := 0
+			var earliest time.Time
+			f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.URL.Path == "/api/v1/user":
+					require.NoError(t, json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID}))
+				case r.URL.Path == "/api/v1/tasks/completed/by_completion_date":
+					reads++
+					since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
+					until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
+					if earliest.IsZero() || since.Before(earliest) {
+						earliest = since
+					}
+					items := []any{}
+					if !completed.Before(since) && completed.Before(until) {
+						items = append(items, taskJSON(row))
+					}
+					require.NoError(t, json.MarshalWrite(w, map[string]any{"items": items}))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(f.server.Close)
+			c := f.cfg()
+			c.HistorySince = time.Now().UTC().AddDate(-1, 0, 0).Format(time.RFC3339)
+			session, err := f.client().ForRun(t.Context(), c)
+			require.NoError(t, err)
+			open := "open"
+			got, err := session.(StatusSession).ReadStatus(t.Context(), c, StatusTarget{ID: row.ID, Prior: &db.IssueStatusObservation{Raw: &open, Version: completed.Add(tc.priorOffset)}})
+			require.NoError(t, err)
+			require.Equal(t, "closed", got.Status)
+			if tc.wantFloor {
+				require.Greater(t, reads, 1)
+				require.Equal(t, c.historyFloor(), earliest)
+			} else {
+				require.Equal(t, 1, reads)
 			}
-			require.NoError(t, json.MarshalWrite(w, map[string]any{"items": items}))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(f.server.Close)
-	c := f.cfg()
-	c.HistorySince = time.Now().UTC().AddDate(-1, 0, 0).Format(time.RFC3339)
-	session, err := f.client().ForRun(t.Context(), c)
-	require.NoError(t, err)
-	open := "open"
-	got, err := session.(StatusSession).ReadStatus(t.Context(), c, StatusTarget{ID: row.ID, Prior: &db.IssueStatusObservation{Raw: &open, Version: completed.Add(-time.Hour)}})
-	require.NoError(t, err)
-	require.Equal(t, "closed", got.Status)
-	require.Equal(t, 1, reads)
+			require.Equal(t, completed, got.Version)
+			if tc.priorOffset > 0 {
+				require.True(t, got.Version.Before(completed.Add(tc.priorOffset)))
+			}
+		})
+	}
 }

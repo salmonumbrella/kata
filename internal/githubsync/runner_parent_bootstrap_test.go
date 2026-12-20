@@ -277,3 +277,19 @@ func TestRunnerFilteredParentBootstrapCoversLegacyMappings(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, mapping.IssueID)
 }
+
+func TestFilteredParentBootstrapIgnoresStatusOnlyMappings(t *testing.T) {
+	b := newFilteredBootstrap(t)
+	old := testIssue(103, 3, "old", b.cutoff.Add(-time.Second))
+	batch := BuildImportBatch(b.h.binding.SourceKey, []Issue{old}, nil, b.h.now)
+	batch.ProjectID = b.h.project.ID
+	_, _, err := b.h.db.ImportBatch(b.h.ctx, batch)
+	require.NoError(t, err)
+	mapping, err := b.h.db.ImportMappingBySource(b.h.ctx, b.h.project.ID, b.h.binding.SourceKey, "issue", "issue-id:103")
+	require.NoError(t, err)
+	_, err = b.h.db.ExecContext(b.h.ctx, `UPDATE import_mappings SET status_only=1 WHERE id=?`, mapping.ID)
+	require.NoError(t, err)
+	request, err := (&adapter{config: b.h.runner.config}).parentRequest(b.h.ctx, b.h.binding, b.issues[:2], &b.cutoff)
+	require.NoError(t, err)
+	require.Equal(t, []int{1, 2}, request.IssueNumbers)
+}

@@ -367,7 +367,7 @@ func (a *Adapter) openMissingTasks(ctx context.Context, b db.IssueSyncBinding, v
 	taskByIssue := map[int64]string{}
 	issueIDs := []int64{}
 	for _, m := range mappings {
-		if m.ObjectType != "issue" || m.IssueID == nil {
+		if m.ObjectType != "issue" || m.IssueID == nil || m.StatusOnly {
 			continue
 		}
 		id, err := mappingTaskID(m.ExternalID)
@@ -411,7 +411,7 @@ func (a *Adapter) closedMissingTaskCandidates(ctx context.Context, b db.IssueSyn
 	taskByIssue := map[int64]string{}
 	issueIDs := []int64{}
 	for _, mapping := range mappings {
-		if mapping.ObjectType != "issue" || mapping.IssueID == nil {
+		if mapping.ObjectType != "issue" || mapping.IssueID == nil || mapping.StatusOnly {
 			continue
 		}
 		id, err := mappingTaskID(mapping.ExternalID)
