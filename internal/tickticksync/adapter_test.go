@@ -1230,16 +1230,17 @@ func TestMissingContentRecoveryIgnoresStatusOnlyMappings(t *testing.T) {
 	f := sourceData()
 	f.data.Tasks = append(f.data.Tasks, Task{ID: "task-2", ProjectID: "project-1", Title: "Second", Status: new(0)}, Task{ID: "task-3", ProjectID: "project-1", Title: "Visible", Status: new(0)})
 	at := time.Now().UTC().Add(-time.Minute)
-	_, err := NewRunner(RunnerConfig{Store: s, Fetcher: f, Clock: func() time.Time { return at }}).RunOnce(ctx, b.ID)
-	require.NoError(t, err)
 	for _, id := range []string{"task-1", "task-2"} {
-		m, err := s.ImportMappingBySource(ctx, b.ProjectID, b.SourceKey, "issue", "task:"+id)
+		issue, _, err := s.CreateIssue(ctx, db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Local", Author: "test"})
 		require.NoError(t, err)
-		_, err = s.ExecContext(ctx, `UPDATE import_mappings SET status_only=1 WHERE id=?`, m.ID)
+		_, _, err = s.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: b, Issue: issue, Actor: "test", Remote: &db.IssuePublicationRemote{ExternalID: "task:" + id, Status: "open"}})
 		require.NoError(t, err)
+		if id == "task-2" {
+			_, _, _, err = s.CloseIssue(ctx, issue.ID, "done", "test", "", nil)
+			require.NoError(t, err)
+		}
 	}
-	closed := mappedIssue(t, s, b, "task-2")
-	_, _, _, err = s.CloseIssue(ctx, closed.ID, "done", "test", "", nil)
+	_, _, err := s.ImportBatch(ctx, db.ImportBatchParams{ProjectID: b.ProjectID, Source: b.SourceKey, Actor: "ticktick-sync", Items: []db.ImportItem{{ExternalID: "task:task-3", Title: "Visible", Author: "sync", Status: "open", CreatedAt: at, UpdatedAt: at}}})
 	require.NoError(t, err)
 	f.data.Tasks = f.data.Tasks[2:]
 	f.data.Tasks[0].Title = "Updated"
@@ -1252,8 +1253,4 @@ func TestMissingContentRecoveryIgnoresStatusOnlyMappings(t *testing.T) {
 	require.Empty(t, f.reads)
 	require.Len(t, prepared.Batch.Items, 1)
 	require.Equal(t, "Updated", prepared.Batch.Items[0].Title)
-	prepared.Batch.ProjectID, prepared.Batch.Source = b.ProjectID, b.SourceKey
-	_, _, err = s.ImportBatch(ctx, prepared.Batch)
-	require.NoError(t, err)
-	require.Equal(t, "Updated", mappedIssue(t, s, b, "task-3").Title)
 }

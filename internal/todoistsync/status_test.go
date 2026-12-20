@@ -238,10 +238,14 @@ func TestStatusMultipleCompletionsShareHistory(t *testing.T) {
 		s, err := f.client().ForRun(t.Context(), c)
 		require.NoError(t, err)
 		reader := s.(StatusSession)
-		for _, id := range []string{"first", "second"} {
+		for i, id := range []string{"first", "second"} {
+			before := historyReads
 			got, err := reader.ReadStatus(t.Context(), c, StatusTarget{ID: id})
 			require.NoError(t, err)
 			require.Equal(t, "closed", got.Status)
+			if i == 1 {
+				require.Equal(t, before, historyReads, "second read must reuse history")
+			}
 		}
 		require.LessOrEqual(t, historyReads, 5, "completion history is scanned once per session")
 
@@ -309,10 +313,14 @@ func TestStatusMultipleCompletionsShareHistory(t *testing.T) {
 		c.HistorySince = time.Now().UTC().AddDate(-1, 0, 0).Format(time.RFC3339)
 		session, err := f.client().ForRun(t.Context(), c)
 		require.NoError(t, err)
-		for _, id := range []string{"first", "second"} {
+		for i, id := range []string{"first", "second"} {
+			before := historyReads
 			got, err := session.(StatusSession).WriteStatus(t.Context(), c, StatusTarget{ID: id}, "closed", admitAll)
 			require.NoError(t, err)
 			require.Equal(t, "closed", got.Status)
+			if i == 1 {
+				require.Equal(t, before+1, historyReads, "verification must refresh the recent window only")
+			}
 		}
 		require.LessOrEqual(t, historyReads, 5, "one history scan should serve both writes")
 

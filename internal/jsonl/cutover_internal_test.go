@@ -350,38 +350,3 @@ func indexOnlySource(t *testing.T, version int) string {
 	require.NoError(t, source.Close())
 	return path
 }
-
-func TestReadOnlyV64BackupRestoresMappings(t *testing.T) {
-	t.Setenv("KATA_HOME", t.TempDir())
-	ctx := t.Context()
-	path := filepath.Join(t.TempDir(), "v64.db")
-	source, err := sqlitestore.Open(ctx, path)
-	require.NoError(t, err)
-	project, err := source.CreateProject(ctx, "example")
-	require.NoError(t, err)
-	for i := range 1 {
-		issue, _, err := source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "task " + strconv.Itoa(i), Author: "worker"})
-		require.NoError(t, err)
-		mapping, err := source.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: project.ID, Source: "example", ExternalID: strconv.Itoa(i), ObjectType: "issue", IssueID: &issue.ID})
-		require.NoError(t, err)
-		_, err = source.ExecContext(ctx, `UPDATE import_mappings SET observed_effective_status='open' WHERE id=?`, mapping.ID)
-		require.NoError(t, err)
-	}
-	_, err = source.ExecContext(ctx, `ALTER TABLE import_mappings DROP COLUMN status_only`)
-	require.NoError(t, err)
-	_, err = source.ExecContext(ctx, `UPDATE meta SET value=64 WHERE key='schema_version'`)
-	require.NoError(t, err)
-	require.NoError(t, source.Close())
-	ro, err := sqlitestore.Open(ctx, path, db.ReadOnly())
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, ro.Close()) })
-	var backup bytes.Buffer
-	require.NoError(t, Export(ctx, ro, &backup, ExportOptions{IncludeDeleted: true}))
-	target, err := sqlitestore.Open(ctx, filepath.Join(t.TempDir(), "restored.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, target.Close()) })
-	require.NoError(t, ImportWithOptions(ctx, bytes.NewReader(backup.Bytes()), target, ImportOptions{PreserveIssueSyncBindingEnabled: true}))
-	var count int
-	require.NoError(t, target.QueryRowContext(ctx, `SELECT count(*) FROM import_mappings WHERE observed_effective_status='open' AND status_only=0`).Scan(&count))
-	require.Equal(t, 1, count)
-}

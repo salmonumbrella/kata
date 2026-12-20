@@ -280,14 +280,11 @@ func TestRunnerFilteredParentBootstrapCoversLegacyMappings(t *testing.T) {
 
 func TestFilteredParentBootstrapIgnoresStatusOnlyMappings(t *testing.T) {
 	b := newFilteredBootstrap(t)
-	old := testIssue(103, 3, "old", b.cutoff.Add(-time.Second))
-	batch := BuildImportBatch(b.h.binding.SourceKey, []Issue{old}, nil, b.h.now)
-	batch.ProjectID = b.h.project.ID
-	_, _, err := b.h.db.ImportBatch(b.h.ctx, batch)
+	issue, _, err := b.h.db.CreateIssue(b.h.ctx, db.CreateIssueParams{ProjectID: b.h.project.ID, Title: "Local", Author: "worker"})
 	require.NoError(t, err)
-	mapping, err := b.h.db.ImportMappingBySource(b.h.ctx, b.h.project.ID, b.h.binding.SourceKey, "issue", "issue-id:103")
+	binding, err := b.h.db.IssueSyncBindingByID(b.h.ctx, b.h.binding.ID)
 	require.NoError(t, err)
-	_, err = b.h.db.ExecContext(b.h.ctx, `UPDATE import_mappings SET status_only=1 WHERE id=?`, mapping.ID)
+	_, _, err = b.h.db.ChangeIssueStatusLink(b.h.ctx, db.IssueStatusLink{Binding: binding, Issue: issue, Actor: "worker", Remote: &db.IssuePublicationRemote{ExternalID: "issue-id:103", Status: "open"}})
 	require.NoError(t, err)
 	request, err := (&adapter{config: b.h.runner.config}).parentRequest(b.h.ctx, b.h.binding, b.issues[:2], &b.cutoff)
 	require.NoError(t, err)

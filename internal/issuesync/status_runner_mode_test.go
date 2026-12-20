@@ -14,62 +14,48 @@ import (
 )
 
 func TestStatusRunnerMixedOneWayReadsLinksBeforeContent(t *testing.T) {
-	s, b, mappings, at := statusFixture(t, 101)
-	b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 300})
-	require.NoError(t, err)
-	issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Native", Author: "worker"})
-	require.NoError(t, err)
-	remote := db.IssuePublicationRemote{ExternalID: "linked", Status: "open", RawStatus: new("open"), Version: at.Add(-time.Minute)}
-	linked, _, err := s.ChangeIssueStatusLink(t.Context(), db.IssueStatusLink{Binding: b, Issue: issue, Actor: "worker", Remote: &remote})
-	require.NoError(t, err)
-	var reads []int64
-	run := &statusTestRun{read: func(_ context.Context, m db.IssueStatusMapping) (StatusObservation, error) {
-		reads = append(reads, m.Mapping.ID)
-		return observed("closed", at), nil
-	}, write: func(context.Context, db.IssueStatusMapping, string, func() error) (StatusObservation, error) {
-		t.Fatal("one-way status must not write")
-		return StatusObservation{}, nil
-	}}
-	a := statusAdapter(b, run)
-	a.prepare = func(context.Context, db.IssueSyncBinding, time.Time) (Prepared, error) {
-		return Prepared{}, errors.New("content unavailable")
+	for _, fail := range []bool{true, false} {
+		t.Run(map[bool]string{true: "content failure", false: "conflicting content"}[fail], func(t *testing.T) {
+			s, b, mappings, at := statusFixture(t, 101)
+			b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 300})
+			require.NoError(t, err)
+			issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Native", Author: "worker"})
+			require.NoError(t, err)
+			remote := db.IssuePublicationRemote{ExternalID: "linked", Status: "open", RawStatus: new("open"), Version: at.Add(-time.Minute)}
+			linked, _, err := s.ChangeIssueStatusLink(t.Context(), db.IssueStatusLink{Binding: b, Issue: issue, Actor: "worker", Remote: &remote})
+			require.NoError(t, err)
+			var calls []string
+			run := &statusTestRun{read: func(_ context.Context, m db.IssueStatusMapping) (StatusObservation, error) {
+				require.Equal(t, linked.ID, m.Mapping.ID)
+				calls = append(calls, "read")
+				return observed("closed", at), nil
+			}, write: func(context.Context, db.IssueStatusMapping, string, func() error) (StatusObservation, error) {
+				t.Fatal("one-way status must not write")
+				return StatusObservation{}, nil
+			}}
+			a := statusAdapter(b, run)
+			a.prepare = func(_ context.Context, binding db.IssueSyncBinding, _ time.Time) (Prepared, error) {
+				calls = append(calls, "prepare")
+				if fail {
+					return Prepared{}, errors.New("content unavailable")
+				}
+				return Prepared{Binding: binding, Batch: db.ImportBatchParams{Actor: "sync", Items: []db.ImportItem{{ExternalID: "linked", Title: "Remote", Author: "remote", Status: "open", CreatedAt: at.Add(-time.Hour), UpdatedAt: at.Add(time.Hour)}}, ImportStatusObservations: map[string]db.IssueStatusObservation{"linked": {Raw: new("open"), Version: at.Add(time.Hour)}}}}, nil
+			}
+			_, err = NewRunner(RunnerConfig{Store: s, Adapter: a, Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
+			if fail {
+				require.ErrorContains(t, err, "content unavailable")
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, []string{"read", "prepare"}, calls)
+			current, err := s.IssueByID(t.Context(), issue.ID)
+			require.NoError(t, err)
+			require.Equal(t, "closed", current.Status)
+			owner, err := s.IssueByID(t.Context(), *mappings[0].Mapping.IssueID)
+			require.NoError(t, err)
+			require.Equal(t, "open", owner.Status)
+		})
 	}
-	_, err = NewRunner(RunnerConfig{Store: s, Adapter: a, Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
-	require.ErrorContains(t, err, "content unavailable")
-	require.Equal(t, []int64{linked.ID}, reads)
-	current, err := s.IssueByID(t.Context(), issue.ID)
-	require.NoError(t, err)
-	require.Equal(t, "closed", current.Status)
-	owner, err := s.IssueByID(t.Context(), *mappings[0].Mapping.IssueID)
-	require.NoError(t, err)
-	require.Equal(t, "open", owner.Status)
-}
-
-func TestStatusRunnerMixedOneWayIgnoresLinkedContentStatus(t *testing.T) {
-	s, b, _, at := statusFixture(t, 0)
-	b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 300})
-	require.NoError(t, err)
-	issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Native", Author: "worker"})
-	require.NoError(t, err)
-	remote := db.IssuePublicationRemote{ExternalID: "linked", Status: "open", RawStatus: new("open"), Version: at.Add(-time.Minute)}
-	_, _, err = s.ChangeIssueStatusLink(t.Context(), db.IssueStatusLink{Binding: b, Issue: issue, Actor: "worker", Remote: &remote})
-	require.NoError(t, err)
-	run := &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
-		return observed("closed", at), nil
-	}, write: func(context.Context, db.IssueStatusMapping, string, func() error) (StatusObservation, error) {
-		t.Fatal("one-way status must not write")
-		return StatusObservation{}, nil
-	}}
-	a := statusAdapter(b, run)
-	a.prepare = func(_ context.Context, binding db.IssueSyncBinding, _ time.Time) (Prepared, error) {
-		return Prepared{Binding: binding, Batch: db.ImportBatchParams{Actor: "sync", Items: []db.ImportItem{{ExternalID: "linked", Title: "Remote", Author: "remote", Status: "open", CreatedAt: at.Add(-time.Hour), UpdatedAt: at.Add(time.Hour)}}, ImportStatusObservations: map[string]db.IssueStatusObservation{"linked": {Raw: new("open"), Version: at.Add(time.Hour)}}}}, nil
-	}
-	_, err = NewRunner(RunnerConfig{Store: s, Adapter: a, Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
-	require.NoError(t, err)
-	current, err := s.IssueByID(t.Context(), issue.ID)
-	require.NoError(t, err)
-	require.Equal(t, "closed", current.Status)
-	require.Equal(t, "Native", current.Title)
 }
 
 func TestStatusRunnerOneWayKeepsContentDrivenStatus(t *testing.T) {

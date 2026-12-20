@@ -430,6 +430,22 @@ func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
 	var effective *string
 	require.NoError(t, query.QueryRowContext(ctx, `SELECT observed_effective_status FROM import_mappings WHERE id=$1`, m.ID).Scan(&effective))
 	require.Equal(t, new("closed"), effective)
+	require.Equal(t, f.Issue.Title, current.Title)
+	require.Equal(t, f.Issue.Body, current.Body)
+	require.True(t, commented.UpdatedAt.Equal(current.UpdatedAt))
+	// An equal-state newer version also fences an older opposite-state replay.
+	batch.Items[0].UpdatedAt = closedAt.Add(time.Minute)
+	_, _, err = s.ImportBatch(ctx, batch)
+	require.NoError(t, err)
+	batch.Items[0].Status = "open"
+	batch.Items[0].ClosedReason = nil
+	batch.Items[0].ClosedAt = nil
+	batch.Items[0].UpdatedAt = closedAt.Add(30 * time.Second)
+	_, _, err = s.ImportBatch(ctx, batch)
+	require.NoError(t, err)
+	current, err = s.IssueByID(ctx, f.Issue.ID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", current.Status)
 	readAt := time.Now().UTC().Add(time.Hour).Truncate(time.Millisecond)
 	_, claimed, err = s.ClaimIssueSyncBinding(ctx, b.ID, b.Provider, readAt, readAt.Add(-time.Hour))
 	require.NoError(t, err)
@@ -458,22 +474,6 @@ func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
 		ExecContext(context.Context, string, ...any) (sql.Result, error)
 	}).ExecContext(ctx, `UPDATE issue_sync_status SET sync_started_at=NULL WHERE binding_id=$1`, b.ID)
 	require.NoError(t, err)
-	require.Equal(t, f.Issue.Title, current.Title)
-	require.Equal(t, f.Issue.Body, current.Body)
-	require.True(t, commented.UpdatedAt.Equal(current.UpdatedAt))
-	// An equal-state newer version also fences an older opposite-state replay.
-	batch.Items[0].UpdatedAt = closedAt.Add(time.Minute)
-	_, _, err = s.ImportBatch(ctx, batch)
-	require.NoError(t, err)
-	batch.Items[0].Status = "open"
-	batch.Items[0].ClosedReason = nil
-	batch.Items[0].ClosedAt = nil
-	batch.Items[0].UpdatedAt = closedAt.Add(30 * time.Second)
-	_, _, err = s.ImportBatch(ctx, batch)
-	require.NoError(t, err)
-	current, err = s.IssueByID(ctx, f.Issue.ID)
-	require.NoError(t, err)
-	require.Equal(t, "closed", current.Status)
 	_, _, _, err = s.ReopenIssue(ctx, f.Issue.ID, "worker")
 	require.NoError(t, err)
 	_, _, _, err = s.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Finished the example task", nil)

@@ -98,7 +98,7 @@ func TestIssueStatusLinkAndUnlink(t *testing.T) {
 	require.ErrorIs(t, err, db.ErrNotFound)
 	f.status = "open"
 	link(b.SourceKey, http.StatusOK)
-	link(b.SourceKey, http.StatusOK)
+	require.Equal(t, []string{b.SourceKey, b.SourceKey}, f.opened)
 	link(a.SourceKey, http.StatusOK)
 	require.Zero(t, f.creates)
 	resp, raw := postJSON(t, h.server, endpoint("unlink", b.SourceKey), map[string]any{"actor": "worker"})
