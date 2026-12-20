@@ -1,7 +1,7 @@
 ---
 title: Todoist sync
 description: Import one Todoist project and optionally synchronize standalone task completion and reopening.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # Todoist sync
@@ -159,9 +159,11 @@ Two-way status scans read each mapped task's active state. Once Kata has
 verified a task's completion, it stops looking that task up in history as long
 as the task stays inactive and the Kata issue stays closed. Todoist returns
 `404` for both completed and deleted tasks, so an open Kata issue always needs
-fresh history evidence before Kata closes it. For a task last seen open, Kata
-searches history from that observation onward; other lookups start at the
-configured floor.
+fresh history evidence before Kata closes it. When a status scan needs history,
+Kata reads from the configured floor and reuses the results for other tasks
+until a write clears them. To verify a close, Kata first checks completions
+since two minutes before the write. If it finds no matching completion, it
+checks the full configured window.
 
 Todoist sometimes reports unknown, `null`, creation or update times. When that
 happens, Kata uses the task's other known timestamps instead, or falls back to
