@@ -1,7 +1,9 @@
 package issuesync
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -39,6 +41,8 @@ func TestRunnerStatusMirrors(t *testing.T) {
 		{Project: "another-project", Source: source.SourceKey, Destinations: []string{other.SourceKey}},
 		{Project: "example-project", Source: target.SourceKey, Destinations: []string{other.SourceKey}},
 	}}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	sync := func(b db.IssueSyncBinding, id, title string, routes *StatusMirrors) {
 		at = at.Add(time.Minute)
 		a := statusAdapter(b, &statusTestRun{
@@ -60,7 +64,7 @@ func TestRunnerStatusMirrors(t *testing.T) {
 			item.ExternalID, item.Title, item.Body = id, title, "Private notes"
 			return p, nil
 		}
-		r := NewRunner(RunnerConfig{Store: s, Adapter: a, Mirrors: routes, Clock: func() time.Time { return at }})
+		r := NewRunner(RunnerConfig{Store: s, Adapter: a, Mirrors: routes, Logger: logger, Clock: func() time.Time { return at }})
 		_, err := r.RunOnce(ctx, b.ID)
 		require.NoError(t, err)
 	}
@@ -72,6 +76,10 @@ func TestRunnerStatusMirrors(t *testing.T) {
 	lock := claimStatusImport(t, s, target)
 	sync(source, "new", "Original", mirrors)
 	require.Zero(t, pub.creates)
+	for _, key := range []string{disabled.SourceKey, oneWay.SourceKey, "notion:missing"} {
+		require.Contains(t, logs.String(), "destination="+key)
+	}
+	require.Contains(t, logs.String(), "enable two-way status sync")
 	_, err = s.RecordIssueSyncSuccess(ctx, db.IssueSyncSuccessParams{BindingID: target.ID, StartedAt: lock.StartedAt, At: at, CursorAt: at})
 	require.NoError(t, err)
 	paused := *mirrors

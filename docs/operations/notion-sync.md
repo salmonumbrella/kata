@@ -36,7 +36,9 @@ reset, establishes a baseline. Enabling a route leaves existing issues alone.
 A later manual or scheduled sync copies each newly imported open issue's
 initial title once. Notes, dates and later edits stay out of the copy. Closing
 the Notion page closes the Kata issue and Todoist task. Reopening in Kata
-reopens both. A copy never starts another route.
+reopens both. A linked copy never starts another route. If you deliberately
+`unlink` it, a later content import can create an independent issue from that
+task and start a route of its own.
 
 Use one entry per project and source. You can list several distinct
 destinations. GitHub, Linear, Notion, Plane, TickTick, Todoist and Twenty
@@ -45,7 +47,7 @@ when the task arrives and when Kata sends it.
 
 After a sync, Kata checks up to ten queued copies for the project. A busy
 destination can wait until a later sync, even across restarts. If the issue
-is already closed when Kata tries to send it, Kata skips the copy. Removing
+is closed before delivery, the copy waits until you reopen it. Removing
 the route pauses queued copies until you restore it. If a create times out,
 check `kata sync notion status` and inspect Notion. Kata can recover a saved
 page ID automatically. For an unknown result, follow

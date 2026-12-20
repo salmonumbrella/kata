@@ -380,10 +380,11 @@ func (r *Runner) runClaimed(ctx context.Context, binding db.IssueSyncBinding, sy
 	batch.ManageStatusSeparately = separateStatus
 	batch.MirrorDestinations = nil
 	if r.config.Mirrors != nil && binding.LastCursorAt != nil && separateStatus && len(batch.Items) > 0 {
-		batch.MirrorDestinations, err = r.mirrorDestinations(ctx, binding)
+		routes, err := r.activeMirrorRoutes(ctx, binding.ProjectID, binding.SourceKey)
 		if err != nil {
 			return r.recordError(ctx, binding, syncStartedAt, errors.Join(statusErr, err), db.ImportBatchResult{})
 		}
+		batch.MirrorDestinations = routes[binding.SourceKey]
 	}
 	batch.ProjectID = binding.ProjectID
 	batch.Source = binding.SourceKey

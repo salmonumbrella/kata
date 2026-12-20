@@ -3,7 +3,6 @@ package issuesync
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -19,15 +18,6 @@ type StatusMirrors struct {
 	Adapter func(provider string) PublishAdapter
 }
 
-func (m *StatusMirrors) destinations(project, source string) []string {
-	for _, route := range m.Routes {
-		if route.Project == project && route.Source == source {
-			return route.Destinations
-		}
-	}
-	return nil
-}
-
 func (r *Runner) mirrorBinding(ctx context.Context, projectID int64, key string) (bool, error) {
 	provider, _, _ := strings.Cut(key, ":")
 	b, err := r.config.Store.IssueSyncBindingBySource(ctx, projectID, provider, key)
@@ -41,22 +31,41 @@ func (r *Runner) mirrorBinding(ctx context.Context, projectID int64, key string)
 	return mode == "two-way", err
 }
 
-func (r *Runner) mirrorDestinations(ctx context.Context, source db.IssueSyncBinding) ([]string, error) {
-	project, err := r.config.Store.ProjectByID(ctx, source.ProjectID)
+// activeMirrorRoutes selects one source at import or all current routes before
+// applying the delivery limit. Paused routes must not crowd out eligible work.
+func (r *Runner) activeMirrorRoutes(ctx context.Context, projectID int64, source string) (map[string][]string, error) {
+	project, err := r.config.Store.ProjectByID(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	var destinations []string
-	for _, key := range r.config.Mirrors.destinations(project.Name, source.SourceKey) {
-		ok, err := r.mirrorBinding(ctx, project.ID, key)
+	routes := make(map[string][]string)
+	for _, route := range r.config.Mirrors.Routes {
+		if route.Project != project.Name || (source != "" && route.Source != source) {
+			continue
+		}
+		active, err := r.mirrorBinding(ctx, projectID, route.Source)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			destinations = append(destinations, key)
+		if !active {
+			continue
+		}
+		for _, key := range route.Destinations {
+			ok, err := r.mirrorBinding(ctx, projectID, key)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				if source != "" {
+					r.config.Logger.Warn("status mirror skipped: check the destination key and enable two-way status sync",
+						"project", project.Name, "source", route.Source, "destination", key)
+				}
+				continue
+			}
+			routes[route.Source] = append(routes[route.Source], key)
 		}
 	}
-	return destinations, nil
+	return routes, nil
 }
 
 // Run after releasing the sync claim. Queued work survives a busy destination,
@@ -68,25 +77,22 @@ func (r *Runner) deliverMirrors(ctx context.Context, projectID int64, fork activ
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	work, err := queue.ListIssueMirrors(ctx, projectID, 10)
+	routes, err := r.activeMirrorRoutes(ctx, projectID, "")
+	if err != nil {
+		r.config.Logger.Warn("load status mirror routes", "error", err)
+		return
+	}
+	if len(routes) == 0 {
+		return
+	}
+	work, err := queue.ListIssueMirrors(ctx, projectID, 10, routes)
 	if err != nil {
 		r.config.Logger.Warn("list status mirrors", "error", err)
-		return
-	}
-	if len(work) == 0 {
-		return
-	}
-	project, err := r.config.Store.ProjectByID(ctx, projectID)
-	if err != nil {
-		r.config.Logger.Warn("load status mirror project", "error", err)
 		return
 	}
 	for _, m := range work {
 		if ctx.Err() != nil {
 			return
-		}
-		if m.ProjectUID != project.UID || !slices.Contains(r.config.Mirrors.destinations(project.Name, m.SourceKey), m.DestinationKey) {
-			continue
 		}
 		if err := r.deliverMirror(ctx, queue, m, fork); err != nil && !errors.Is(err, db.ErrIssueSyncAlreadyRunning) {
 			r.config.Logger.Warn("status mirror pending", "issue_uid", m.IssueUID, "destination", m.DestinationKey, "error", err)
@@ -95,11 +101,6 @@ func (r *Runner) deliverMirrors(ctx context.Context, projectID int64, fork activ
 }
 
 func (r *Runner) deliverMirror(ctx context.Context, queue db.IssueMirrorStore, m db.IssueMirror, fork activity.Admission) error {
-	for _, key := range []string{m.SourceKey, m.DestinationKey} {
-		if ok, err := r.mirrorBinding(ctx, m.ProjectID, key); err != nil || !ok {
-			return err
-		}
-	}
 	provider, _, _ := strings.Cut(m.DestinationKey, ":")
 	publisher := NewPublisher(PublisherConfig{
 		Store: r.config.Store, Clock: r.config.Clock, Adapter: r.config.Mirrors.Adapter(provider),
