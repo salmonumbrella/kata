@@ -14,7 +14,7 @@ import (
 )
 
 func TestStatusRunnerMixedOneWayReadsLinksBeforeContent(t *testing.T) {
-	s, b, mappings, at := statusFixture(t, 1)
+	s, b, mappings, at := statusFixture(t, 101)
 	b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 300})
 	require.NoError(t, err)
 	issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Native", Author: "worker"})
@@ -43,35 +43,6 @@ func TestStatusRunnerMixedOneWayReadsLinksBeforeContent(t *testing.T) {
 	owner, err := s.IssueByID(t.Context(), *mappings[0].Mapping.IssueID)
 	require.NoError(t, err)
 	require.Equal(t, "open", owner.Status)
-}
-
-func TestStatusRunnerMixedOneWayFiltersBeforePagination(t *testing.T) {
-	s, b, _, at := statusFixture(t, 101)
-	b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 300})
-	require.NoError(t, err)
-	issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Native", Author: "worker"})
-	require.NoError(t, err)
-	remote := db.IssuePublicationRemote{ExternalID: "linked-after-page", Status: "open", RawStatus: new("open"), Version: at.Add(-time.Minute)}
-	linked, _, err := s.ChangeIssueStatusLink(t.Context(), db.IssueStatusLink{Binding: b, Issue: issue, Actor: "worker", Remote: &remote})
-	require.NoError(t, err)
-	var reads []int64
-	run := &statusTestRun{read: func(_ context.Context, m db.IssueStatusMapping) (StatusObservation, error) {
-		reads = append(reads, m.Mapping.ID)
-		return observed("closed", at), nil
-	}, write: func(context.Context, db.IssueStatusMapping, string, func() error) (StatusObservation, error) {
-		t.Fatal("one-way status must not write")
-		return StatusObservation{}, nil
-	}}
-	a := statusAdapter(b, run)
-	a.prepare = func(context.Context, db.IssueSyncBinding, time.Time) (Prepared, error) {
-		return Prepared{}, errors.New("content unavailable")
-	}
-	_, err = NewRunner(RunnerConfig{Store: s, Adapter: a, Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
-	require.ErrorContains(t, err, "content unavailable")
-	require.Equal(t, []int64{linked.ID}, reads)
-	current, err := s.IssueByID(t.Context(), issue.ID)
-	require.NoError(t, err)
-	require.Equal(t, "closed", current.Status)
 }
 
 func TestStatusRunnerMixedOneWayIgnoresLinkedContentStatus(t *testing.T) {
@@ -255,7 +226,7 @@ func TestStatusRunnerSummarizesManyBlockedItems(t *testing.T) {
 func TestStatusRunnerLinkOnlySkipsContent(t *testing.T) {
 	for _, mode := range []string{"one-way", "two-way"} {
 		t.Run(mode, func(t *testing.T) {
-			s, b, _, at := statusFixture(t, 1)
+			s, b, _, at := statusFixture(t, 0)
 			b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"` + mode + `","link_only":true}`), IntervalSeconds: 300})
 			require.NoError(t, err)
 			issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Native", Author: "worker"})

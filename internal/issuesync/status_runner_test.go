@@ -60,19 +60,6 @@ func statusProviderFixture(t *testing.T, n int, provider string) (*sqlitestore.S
 	return s, b, mappings, at
 }
 
-// statusMappingFixture creates a target mapping without importing content from it.
-func statusMappingFixture(t *testing.T) (*sqlitestore.Store, db.IssueSyncBinding, []db.IssueStatusMapping, time.Time) {
-	t.Helper()
-	s := testStore(t)
-	b := testBinding(t, s, "example-project", "notion")
-	b, err := s.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 300})
-	require.NoError(t, err)
-	issue, _, err := s.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: b.ProjectID, Title: "Example task", Author: "worker"})
-	require.NoError(t, err)
-	m, err := s.UpsertImportMapping(t.Context(), db.ImportMappingParams{ProjectID: b.ProjectID, Source: b.SourceKey, ExternalID: "page-0", ObjectType: "issue", IssueID: &issue.ID})
-	require.NoError(t, err)
-	return s, b, []db.IssueStatusMapping{{Mapping: m}}, time.Now().UTC().Truncate(time.Millisecond)
-}
 func claimStatusImport(t *testing.T, s *sqlitestore.Store, binding db.IssueSyncBinding) *db.IssueSyncImportGuard {
 	t.Helper()
 	now := time.Now().UTC()
@@ -490,7 +477,9 @@ func TestStatusRunnerBackfillsVerifiedLocatorBeforeDeliveryAndKeepsEnumerationPr
 	require.NoError(t, err)
 	var pages []int
 	writes := 0
+	reads := 0
 	run := &locatorTestRun{pages: &pages, statusTestRun: &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
+		reads++
 		return observed("closed", at), nil
 	}, write: func(_ context.Context, m db.IssueStatusMapping, _ string, admit func() error) (StatusObservation, error) {
 		require.Equal(t, "issue-id:123", m.Mapping.ExternalID)
@@ -507,31 +496,12 @@ func TestStatusRunnerBackfillsVerifiedLocatorBeforeDeliveryAndKeepsEnumerationPr
 	require.NoError(t, err)
 	require.Equal(t, 1, writes)
 	require.Equal(t, []int{1}, pages)
+	reads = 0
 	_, err = NewRunner(config).RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
-	require.Equal(t, []int{1}, pages, "a verified locator makes the next collection page unnecessary")
-}
-
-func TestStatusRunnerSkipsLocatorScanWhenAllMappingsHaveLocators(t *testing.T) {
-	s, b, mappings, at := statusProviderFixture(t, 1, "github")
-	_, err := s.ExecContext(t.Context(), `UPDATE import_mappings SET remote_locator='42' WHERE id=$1`, mappings[0].Mapping.ID)
-	require.NoError(t, err)
-	var pages []int
-	reads := 0
-	run := &locatorTestRun{pages: &pages, statusTestRun: &statusTestRun{read: func(context.Context, db.IssueStatusMapping) (StatusObservation, error) {
-		reads++
-		return observed("open", at), nil
-	}, write: func(context.Context, db.IssueStatusMapping, string, func() error) (StatusObservation, error) {
-		t.Fatal("no pending intent")
-		return StatusObservation{}, nil
-	}}}
-	a := &locatorTestAdapter{testAdapter: &testAdapter{prepare: func(_ context.Context, b db.IssueSyncBinding, _ time.Time) (Prepared, error) {
-		return Prepared{Binding: b, Batch: db.ImportBatchParams{Actor: "github-sync"}}, nil
-	}}, run: run}
-	_, err = NewRunner(RunnerConfig{Store: s, Adapter: a, Clock: func() time.Time { return at }}).RunOnce(t.Context(), b.ID)
-	require.NoError(t, err)
 	require.Equal(t, 1, reads)
-	require.Empty(t, pages, "verified locators make a collection scan unnecessary")
+	require.Equal(t, 1, writes)
+	require.Equal(t, []int{1}, pages, "a verified locator makes the next collection page unnecessary")
 }
 
 func TestStatusRunnerLocatorBackfillSkipsDeletedLocalMappingsAndAdvancesPage(t *testing.T) {

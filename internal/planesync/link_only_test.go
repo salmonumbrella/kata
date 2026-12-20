@@ -15,12 +15,16 @@ func TestLinkOnlyConfigRoundTrip(t *testing.T) {
 	syncfixture.AssertLinkOnlyConfigRoundTrip(t, testConfig(), EncodeConfig, DecodeConfig)
 }
 
-type linkedStatusSource struct{ *adapterSession }
+type linkedStatusSource struct {
+	*adapterSession
+	itemID string
+}
 
 func (s *linkedStatusSource) ForRun(ctx context.Context, _ Config) (Session, error) {
 	return s, ctx.Err()
 }
-func (s *linkedStatusSource) ReadStatus(_ context.Context, _ Config, _ string) (issuesync.StatusObservation, error) {
+func (s *linkedStatusSource) ReadStatus(_ context.Context, _ Config, id string) (issuesync.StatusObservation, error) {
+	s.itemID = id
 	return issuesync.StatusObservation{Status: "open"}, nil
 }
 func (s *linkedStatusSource) WriteStatus(context.Context, Config, string, string, func() error) (issuesync.StatusObservation, error) {
@@ -40,4 +44,5 @@ func TestLinkOnlyAdapterRead(t *testing.T) {
 	obs, err := run.ReadStatus(t.Context(), db.IssueStatusMapping{Mapping: db.ImportMapping{ExternalID: "work-item:" + testItemID}})
 	require.NoError(t, err)
 	require.Equal(t, "open", obs.Status)
+	require.Equal(t, testItemID, source.itemID)
 }

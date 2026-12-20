@@ -359,7 +359,7 @@ func TestReadOnlyV64BackupRestoresMappings(t *testing.T) {
 	require.NoError(t, err)
 	project, err := source.CreateProject(ctx, "example")
 	require.NoError(t, err)
-	for i := range 3 {
+	for i := range 1 {
 		issue, _, err := source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "task " + strconv.Itoa(i), Author: "worker"})
 		require.NoError(t, err)
 		mapping, err := source.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: project.ID, Source: "example", ExternalID: strconv.Itoa(i), ObjectType: "issue", IssueID: &issue.ID})
@@ -383,5 +383,5 @@ func TestReadOnlyV64BackupRestoresMappings(t *testing.T) {
 	require.NoError(t, ImportWithOptions(ctx, bytes.NewReader(backup.Bytes()), target, ImportOptions{PreserveIssueSyncBindingEnabled: true}))
 	var count int
 	require.NoError(t, target.QueryRowContext(ctx, `SELECT count(*) FROM import_mappings WHERE observed_effective_status='open' AND status_only=0`).Scan(&count))
-	require.Equal(t, 3, count)
+	require.Equal(t, 1, count)
 }

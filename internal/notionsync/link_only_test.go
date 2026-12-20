@@ -27,4 +27,5 @@ func TestLinkOnlyAdapterRead(t *testing.T) {
 	obs, err := run.ReadStatus(t.Context(), db.IssueStatusMapping{Mapping: db.ImportMapping{ExternalID: "page:" + p.Page.ID}})
 	require.NoError(t, err)
 	require.Equal(t, "closed", obs.Status)
+	require.Equal(t, p.Page.ID, session.page)
 }

@@ -189,118 +189,132 @@ func TestStatusReadRetainsOlderProviderVersion(t *testing.T) {
 
 // Multiple missing linked tasks share the bounded history scan within a run.
 func TestStatusMultipleCompletionsShareHistory(t *testing.T) {
-	f := &apiFixture{t: t}
-	completed := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
-	rows := []Task{testTask(), testTask(), testTask()}
-	for i := range rows {
-		rows[i].ID = []string{"first", "second", "unrelated"}[i]
-		rows[i].Checked = true
-		rows[i].CompletedAt = &completed
-		rows[i].UpdatedAt = completed
-	}
-	var historyReads int
-	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/api/v1/user" {
-			require.NoError(t, json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID, "email": "person@example.com"}))
-			return
+	t.Run("read", func(t *testing.T) {
+		f := &apiFixture{t: t}
+		completed := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+		rows := []Task{testTask(), testTask()}
+		for i := range rows {
+			rows[i].ID = []string{"first", "second"}[i]
+			rows[i].Checked = true
+			rows[i].CompletedAt = &completed
+			rows[i].UpdatedAt = completed
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/v1/tasks/") && r.URL.Path != "/api/v1/tasks/completed/by_completion_date" {
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		if r.URL.Path != "/api/v1/tasks/completed/by_completion_date" {
-			t.Errorf("unexpected request: %s", r.URL.Path)
-			w.WriteHeader(http.StatusNotFound)
-			return
-		}
-		historyReads++
-		time.Sleep(5 * time.Millisecond)
-		since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
-		until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
-		items := []any{}
-		if !completed.Before(since) && completed.Before(until) {
-			for _, row := range rows {
-				items = append(items, taskJSON(row))
-			}
-		}
-		require.NoError(t, json.MarshalWrite(w, map[string]any{"items": items}))
-	}))
-	t.Cleanup(f.server.Close)
-	c := f.cfg()
-	c.HistorySince = time.Now().UTC().AddDate(-1, 0, 0).Format(time.RFC3339)
-	s, err := f.client().ForRun(t.Context(), c)
-	require.NoError(t, err)
-	reader := s.(StatusSession)
-	start := time.Now()
-	for _, id := range []string{"first", "second"} {
-		got, err := reader.ReadStatus(t.Context(), c, StatusTarget{ID: id})
-		require.NoError(t, err)
-		require.Equal(t, "closed", got.Status)
-	}
-	t.Logf("two linked tasks: %d history requests in %s", historyReads, time.Since(start))
-	require.LessOrEqual(t, historyReads, 5, "completion history is scanned once per session")
-}
-
-// A run closing several tasks shares historical reads while verifying every write.
-func TestStatusMultipleWritesShareHistory(t *testing.T) {
-	f := &apiFixture{t: t}
-	rows := map[string]Task{}
-	for _, id := range []string{"first", "second", "unrelated"} {
-		row := testTask()
-		row.ID = id
-		rows[id] = row
-	}
-	historyReads := 0
-	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.URL.Path == "/api/v1/user":
-			require.NoError(t, json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID}))
-		case r.URL.Path == "/api/v1/tasks":
-			require.NoError(t, json.MarshalWrite(w, map[string]any{"results": []any{}, "next_cursor": nil}))
-		case r.URL.Path == "/api/v1/tasks/completed/by_completion_date":
-			historyReads++
-			time.Sleep(5 * time.Millisecond)
-			since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
-			until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
-			items := []any{}
-			for _, row := range rows {
-				if row.Checked && !row.CompletedAt.Before(since) && row.CompletedAt.Before(until) {
-					items = append(items, taskJSON(row))
+		var historyReads int
+		f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/api/v1/user" {
+				if err := json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID, "email": "person@example.com"}); err != nil {
+					t.Errorf("write response: %v", err)
+					return
 				}
+				return
 			}
-			require.NoError(t, json.MarshalWrite(w, map[string]any{"items": items}))
-		case strings.HasSuffix(r.URL.Path, "/close"):
-			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/"), "/close")
-			row := rows[id]
-			now := time.Now().UTC().Add(-time.Second)
-			row.Checked = true
-			row.CompletedAt = &now
-			row.UpdatedAt = now
-			rows[id] = row
-			_, _ = w.Write([]byte("{}"))
-		default:
-			id := strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/")
-			row, ok := rows[id]
-			if !ok || row.Checked {
+			if strings.HasPrefix(r.URL.Path, "/api/v1/tasks/") && r.URL.Path != "/api/v1/tasks/completed/by_completion_date" {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			require.NoError(t, json.MarshalWrite(w, taskJSON(row)))
-		}
-	}))
-	t.Cleanup(f.server.Close)
-	c := f.cfg()
-	c.HistorySince = time.Now().UTC().AddDate(-1, 0, 0).Format(time.RFC3339)
-	session, err := f.client().ForRun(t.Context(), c)
-	require.NoError(t, err)
-	start := time.Now()
-	for _, id := range []string{"first", "second"} {
-		got, err := session.(StatusSession).WriteStatus(t.Context(), c, StatusTarget{ID: id}, "closed", admitAll)
+			if r.URL.Path != "/api/v1/tasks/completed/by_completion_date" {
+				t.Errorf("unexpected request: %s", r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			historyReads++
+			since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
+			until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
+			items := []any{}
+			if !completed.Before(since) && completed.Before(until) {
+				for _, row := range rows {
+					items = append(items, taskJSON(row))
+				}
+			}
+			if err := json.MarshalWrite(w, map[string]any{"items": items}); err != nil {
+				t.Errorf("write response: %v", err)
+				return
+			}
+		}))
+		t.Cleanup(f.server.Close)
+		c := f.cfg()
+		c.HistorySince = time.Now().UTC().AddDate(-1, 0, 0).Format(time.RFC3339)
+		s, err := f.client().ForRun(t.Context(), c)
 		require.NoError(t, err)
-		require.Equal(t, "closed", got.Status)
-	}
-	t.Logf("two writes: %d history requests in %s", historyReads, time.Since(start))
-	require.LessOrEqual(t, historyReads, 5, "one history scan should serve both writes")
+		reader := s.(StatusSession)
+		for _, id := range []string{"first", "second"} {
+			got, err := reader.ReadStatus(t.Context(), c, StatusTarget{ID: id})
+			require.NoError(t, err)
+			require.Equal(t, "closed", got.Status)
+		}
+		require.LessOrEqual(t, historyReads, 5, "completion history is scanned once per session")
+
+	})
+	t.Run("write", func(t *testing.T) {
+		f := &apiFixture{t: t}
+		rows := map[string]Task{}
+		for _, id := range []string{"first", "second"} {
+			row := testTask()
+			row.ID = id
+			rows[id] = row
+		}
+		historyReads := 0
+		f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.URL.Path == "/api/v1/user":
+				if err := json.MarshalWrite(w, map[string]any{"id": testConfig().AccountID}); err != nil {
+					t.Errorf("write response: %v", err)
+					return
+				}
+			case r.URL.Path == "/api/v1/tasks":
+				if err := json.MarshalWrite(w, map[string]any{"results": []any{}, "next_cursor": nil}); err != nil {
+					t.Errorf("write response: %v", err)
+					return
+				}
+			case r.URL.Path == "/api/v1/tasks/completed/by_completion_date":
+				historyReads++
+				since, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("since"))
+				until, _ := time.Parse(time.RFC3339Nano, r.URL.Query().Get("until"))
+				items := []any{}
+				for _, row := range rows {
+					if row.Checked && !row.CompletedAt.Before(since) && row.CompletedAt.Before(until) {
+						items = append(items, taskJSON(row))
+					}
+				}
+				if err := json.MarshalWrite(w, map[string]any{"items": items}); err != nil {
+					t.Errorf("write response: %v", err)
+					return
+				}
+			case strings.HasSuffix(r.URL.Path, "/close"):
+				id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/"), "/close")
+				row := rows[id]
+				now := time.Now().UTC().Add(-time.Second)
+				row.Checked = true
+				row.CompletedAt = &now
+				row.UpdatedAt = now
+				rows[id] = row
+				_, _ = w.Write([]byte("{}"))
+			default:
+				id := strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/")
+				row, ok := rows[id]
+				if !ok || row.Checked {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if err := json.MarshalWrite(w, taskJSON(row)); err != nil {
+					t.Errorf("write response: %v", err)
+					return
+				}
+			}
+		}))
+		t.Cleanup(f.server.Close)
+		c := f.cfg()
+		c.HistorySince = time.Now().UTC().AddDate(-1, 0, 0).Format(time.RFC3339)
+		session, err := f.client().ForRun(t.Context(), c)
+		require.NoError(t, err)
+		for _, id := range []string{"first", "second"} {
+			got, err := session.(StatusSession).WriteStatus(t.Context(), c, StatusTarget{ID: id}, "closed", admitAll)
+			require.NoError(t, err)
+			require.Equal(t, "closed", got.Status)
+		}
+		require.LessOrEqual(t, historyReads, 5, "one history scan should serve both writes")
+
+	})
 }

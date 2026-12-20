@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -116,22 +117,6 @@ func TestIssueStatusLinkAndUnlink(t *testing.T) {
 	require.Equal(t, i.ID, *m.IssueID)
 }
 
-func TestStatusLinkOnlyEnable(t *testing.T) {
-	h := newGitHubSyncHandlerHarness(t)
-	body := map[string]any{"config": map[string]any{"owner": "example-owner", "repo": "example-repo"}}
-	for _, mode := range []string{"?import_mode=linked", "", "?import_mode=all"} {
-		resp, raw := postJSON(t, h.server, githubSyncEndpoint(h.project.ID, "enable")+mode, body)
-		require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
-		var out issueSyncResponseBody
-		decodeJSON(t, raw, &out)
-		if mode == "?import_mode=all" {
-			require.NotContains(t, out.Binding.Config, "link_only")
-		} else {
-			require.Equal(t, true, out.Binding.Config["link_only"])
-		}
-	}
-}
-
 func TestIssueStatusLinkRemoteErrors(t *testing.T) {
 	f := &linkSession{status: "open"}
 	h := newGitHubSyncHandlerHarnessWithOpts(t, gitHubSyncHarnessOpts{publishAdapter: f})
@@ -183,19 +168,28 @@ func TestIssuePublishRetryAfterStatusLink(t *testing.T) {
 	require.Equal(t, 1, fake.creates)
 }
 
-func TestLinkOnlyReenableAllRestoresImports(t *testing.T) {
-	for _, provider := range []string{"todoist", "twenty"} {
+func TestLinkOnlyReenableReturnsImportMode(t *testing.T) {
+	for _, provider := range []string{"github", "todoist", "twenty"} {
 		t.Run(provider, func(t *testing.T) {
-			d := openTestDB(t)
-			p, err := d.db.CreateProject(t.Context(), "example-project")
-			require.NoError(t, err)
-			server := startTestServer(t, daemon.ServerConfig{DB: d.db, TodoistSyncFetcher: &lifecycleTodoist{}, TwentySyncFetcher: newLifecycleTwentyFetcher()})
+			var server *httptest.Server
+			var projectID int64
 			body := map[string]any{}
+			if provider == "github" {
+				h := newGitHubSyncHandlerHarness(t)
+				server, projectID = h.server, h.project.ID
+				body["config"] = map[string]any{"owner": "example-owner", "repo": "example-repo"}
+			} else {
+				d := openTestDB(t)
+				p, err := d.db.CreateProject(t.Context(), "example-project")
+				require.NoError(t, err)
+				projectID = p.ID
+				server = startTestServer(t, daemon.ServerConfig{DB: d.db, TodoistSyncFetcher: &lifecycleTodoist{}, TwentySyncFetcher: newLifecycleTwentyFetcher()})
+			}
 			if provider == "todoist" {
 				body["config"] = map[string]any{"project_id": "project123"}
 			}
 			for _, mode := range []string{"linked", "", "all"} {
-				endpoint := issueSyncEndpoint(p.ID, provider, "enable")
+				endpoint := issueSyncEndpoint(projectID, provider, "enable")
 				if mode != "" {
 					endpoint += "?import_mode=" + mode
 				}

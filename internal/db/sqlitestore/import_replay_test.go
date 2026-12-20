@@ -133,7 +133,13 @@ func TestImportReplayInsertsEveryEntity(t *testing.T) {
 	require.NoError(t, err)
 	_, err = src.AddLabel(ctx, issue.ID, "urgent", "a")
 	require.NoError(t, err)
-	_, _, err = src.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "a", Body: "hi"})
+	comment, _, err := src.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "a", Body: "hi"})
+	require.NoError(t, err)
+
+	_, err = src.UpsertImportMapping(ctx, db.ImportMappingParams{Source: "example", ExternalID: "comment", ObjectType: "comment", ProjectID: p.ID, IssueID: &issue.ID, CommentID: &comment.ID})
+	require.NoError(t, err)
+	binding := mustUpsertIssueSyncBinding(ctx, t, src, p.ID)
+	_, _, err = src.ChangeIssueStatusLink(ctx, db.IssueStatusLink{Binding: binding, Issue: issue, Actor: "a", Remote: &db.IssuePublicationRemote{ExternalID: "task", Status: "open"}})
 	require.NoError(t, err)
 
 	recs := collectImportRecords(t, ctx, src)
@@ -144,21 +150,6 @@ func TestImportReplayInsertsEveryEntity(t *testing.T) {
 	for _, table := range []string{"projects", "issues", "comments", "issue_labels", "links", "events"} {
 		require.Equalf(t, tableCount(t, ctx, src, table), tableCount(t, ctx, dst, table), "%s row count", table)
 	}
-}
-
-func TestImportReplayRoundTripsImportMappings(t *testing.T) {
-	t.Parallel()
-	src, ctx, p, issue := setupTestIssue(t)
-	comment, _, err := src.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "a", Body: "note"})
-	require.NoError(t, err)
-	_, err = src.UpsertImportMapping(ctx, db.ImportMappingParams{Source: "example", ExternalID: "task", ObjectType: "issue", ProjectID: p.ID, IssueID: &issue.ID})
-	require.NoError(t, err)
-	_, err = src.ExecContext(ctx, `UPDATE import_mappings SET status_only=1 WHERE external_id='task'`)
-	require.NoError(t, err)
-	_, err = src.UpsertImportMapping(ctx, db.ImportMappingParams{Source: "example", ExternalID: "comment", ObjectType: "comment", ProjectID: p.ID, IssueID: &issue.ID, CommentID: &comment.ID})
-	require.NoError(t, err)
-	dst := openTestDB(t)
-	require.NoError(t, dst.ImportReplay(ctx, collectImportRecords(t, ctx, src), db.ImportOptions{}))
 	got := collectExport(t, dst.ExportImportMappings(ctx, db.ExportFilter{ProjectID: &p.ID}))
 	require.Len(t, got, 2)
 	for _, m := range got {

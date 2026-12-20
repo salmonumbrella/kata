@@ -356,6 +356,7 @@ func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
 	_, _, err = s.ChangeIssueStatusLink(ctx, candidate)
 	require.NoError(t, err, "an unrelated pending publication must not block linking")
 	candidate.Issue = other
+	candidate.Remote = &db.IssuePublicationRemote{ExternalID: "unclaimed", Status: "open"}
 	_, _, err = s.ChangeIssueStatusLink(ctx, candidate)
 	require.Error(t, err, "the pending publication's issue conflicts")
 	candidate.Issue = third
