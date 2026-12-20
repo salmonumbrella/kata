@@ -530,7 +530,7 @@ func putBundleRecord(ctx context.Context, d BundleDaemon, project BundleProject,
 }
 
 func validateBundleCurrent(current bundleRecord, project BundleProject, kind, expectedUID string) error {
-	if current.UID != expectedUID || current.ProjectID != project.ID || !validUID(current.DefinitionEventUID) {
+	if current.UID != expectedUID || current.ProjectID != project.ID || !ValidUID(current.DefinitionEventUID) {
 		return fmt.Errorf("current %s identity does not match destination", kind)
 	}
 	if current.DeletedAt != nil {

@@ -910,6 +910,7 @@ func registerRecurrences(humaAPI huma.API, cfg ServerConfig) {
 	registerCronDefinitionHandlers(humaAPI, cfg)
 	registerCronRunHandlers(humaAPI, cfg)
 	registerCronRuntimeHandlers(humaAPI, cfg)
+	registerCronEligibilityHandlers(humaAPI, cfg)
 }
 
 // registerMetadata registers metadata patch routes.

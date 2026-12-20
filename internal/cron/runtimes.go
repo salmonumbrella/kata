@@ -49,6 +49,12 @@ type RuntimeInventory struct {
 
 var runtimeToken = regexp.MustCompile(`^[a-z0-9_.-]{1,64}$`)
 
+// ValidRuntimeAdapter checks the portable adapter name shared by beats,
+// grants and confirmations.
+func ValidRuntimeAdapter(adapter string) bool { return runtimeToken.MatchString(adapter) }
+
+func validRuntimeInterval(seconds int) bool { return seconds >= 10 && seconds <= 3600 }
+
 // NormalizeRuntimeBeat validates a runtime heartbeat and applies defaults.
 func NormalizeRuntimeBeat(b RuntimeBeat) (RuntimeBeat, error) {
 	invalid := func(field string) (RuntimeBeat, error) {
@@ -57,7 +63,7 @@ func NormalizeRuntimeBeat(b RuntimeBeat) (RuntimeBeat, error) {
 	if len(b.Label) > 256 || strings.TrimSpace(b.Label) == "" || !utf8.ValidString(b.Label) {
 		return invalid("label")
 	}
-	if !runtimeToken.MatchString(b.Adapter) {
+	if !ValidRuntimeAdapter(b.Adapter) {
 		return invalid("adapter")
 	}
 	if len(b.AdapterVersion) > 64 {
@@ -71,7 +77,7 @@ func NormalizeRuntimeBeat(b RuntimeBeat) (RuntimeBeat, error) {
 	if b.IntervalSeconds == 0 {
 		b.IntervalSeconds = 60
 	}
-	if b.IntervalSeconds < 10 || b.IntervalSeconds > 3600 {
+	if !validRuntimeInterval(b.IntervalSeconds) {
 		return invalid("interval_seconds")
 	}
 	if b.State == "" {
@@ -126,4 +132,55 @@ func EvaluateRuntimes(entries []Runtime, now, startedAt time.Time) RuntimeInvent
 		return cmp.Compare(a.Adapter, b.Adapter)
 	})
 	return out
+}
+
+// RuntimeSelection pins both documents the installation evaluated.
+type RuntimeSelection struct {
+	JobUID                     string `json:"job_uid"`
+	DefinitionEventUID         string `json:"definition_event_uid"`
+	WorkflowUID                string `json:"workflow_uid,omitempty"`
+	WorkflowDefinitionEventUID string `json:"workflow_definition_event_uid,omitempty"`
+}
+
+// RuntimeConfirmation replaces the entire selection, including on withdrawal.
+type RuntimeConfirmation struct {
+	Epoch           string             `json:"epoch"`
+	Generation      string             `json:"generation"`
+	Sequence        int64              `json:"sequence" minimum:"1"`
+	Adapter         string             `json:"adapter"`
+	Active          bool               `json:"active"`
+	IntervalSeconds int                `json:"interval_seconds" minimum:"10" maximum:"3600"`
+	Selections      []RuntimeSelection `json:"selections"`
+}
+
+// Validate checks identifiers and cross-field constraints after HTTP schema validation.
+func (c RuntimeConfirmation) Validate() error {
+	switch {
+	case !ValidUID(c.Epoch):
+		return invalid("epoch must be a canonical ULID")
+	case !ValidUID(c.Generation):
+		return invalid("generation must be a canonical ULID")
+	case !ValidRuntimeAdapter(c.Adapter):
+		return invalid("invalid adapter")
+	case !c.Active && len(c.Selections) > 0:
+		return invalid("selections must be empty when active is false")
+	}
+	seen := map[string]bool{}
+	for i, s := range c.Selections {
+		hasWorkflow := s.WorkflowUID != "" || s.WorkflowDefinitionEventUID != ""
+		switch {
+		case !ValidUID(s.JobUID):
+			return fmt.Errorf("%w: selections[%d].job_uid must be a canonical ULID", ErrInvalid, i)
+		case seen[s.JobUID]:
+			return fmt.Errorf("%w: duplicate selections[%d].job_uid", ErrInvalid, i)
+		case !ValidUID(s.DefinitionEventUID):
+			return fmt.Errorf("%w: selections[%d].definition_event_uid must be a canonical ULID", ErrInvalid, i)
+		case hasWorkflow && !ValidUID(s.WorkflowUID):
+			return fmt.Errorf("%w: selections[%d].workflow_uid must be a canonical ULID", ErrInvalid, i)
+		case hasWorkflow && !ValidUID(s.WorkflowDefinitionEventUID):
+			return fmt.Errorf("%w: selections[%d].workflow_definition_event_uid must be a canonical ULID", ErrInvalid, i)
+		}
+		seen[s.JobUID] = true
+	}
+	return nil
 }

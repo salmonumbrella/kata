@@ -1,7 +1,7 @@
 ---
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-18
+last_edited: 2026-12-19
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.
@@ -21,8 +21,7 @@ run. Filtering still matches every column.
 Open a definition to see who is responsible for running it:
 
 - **Actor** and **Runtime** read `unknown` for adapter jobs and workflows,
-  because Kata has no runtime registration that says who runs the next
-  occurrence.
+  because a candidate list cannot assign the next occurrence.
 - Native recurring issue jobs show **Runtime** `owning daemon (health unknown)`.
   This names the delivery mechanism, not a particular host.
 - A definition version this Kata build does not support shows
@@ -41,16 +40,99 @@ is the run's `executor_label`; missing or blank labels read `unreported`. Labels
 are self-reported evidence. Past runs do not assign future work. The teammate is
 separately available in run details.
 
-Kata has no registry of active adapter installations. `unknown` means no runtime
-assignment is known, not that no runtime exists. Federation enrollment proves
-replication/access, not execution eligibility. Detecting a known empty set of
-eligible runtimes requires a future registration mechanism; see
-[the runtime eligibility design note](https://github.com/kenn-io/kata/issues/824).
+An installation can report which jobs it selected. The root exposes these
+[confirmed candidates](#runtime-candidates) through the API. A local heartbeat
+or federation enrollment alone tells you nothing about job selection.
 
 For a run organized as dependent issues with human approval, see [Gated workflows](../workflows/gated-workflows.md).
 
 Before authoring a job, read [Author cron jobs with an agent](../guide/cron-authoring.md)
 or run `kata cron guide` for decision rules matched to your CLI.
+
+## Runtime candidates
+
+From API 0.147.0, project readers can call
+`GET /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/candidates`.
+The response includes the evaluated job `definition_event_uid` and, for a
+referenced workflow, its `workflow_uid` and `workflow_definition_event_uid`.
+Compare those revisions with the ones you are viewing on a replica.
+Each entry identifies the runtime, adapter, execution actor, last confirmation
+and expiry. Coverage is always `unknown`, even when the array is empty.
+An installation may be offline, have changed its policy or use an older
+adapter that never reports. A confirmation neither reserves an occurrence
+nor authorizes execution. Recheck live policy and definitions before launch.
+
+Use one active root daemon per project. Route all grant changes, reports and
+candidate reads to that process. Daemons sharing a database have independent
+in-memory grants. A revoke on a daemon without the grant returns 404.
+
+Only updated reporters participate. All paths below are relative to
+`/api/v1/projects/{project_id}/cron/runtimes/{runtime_uid}`. Use a stable
+uppercase ULID per installation. The ordinary heartbeat at this path remains
+local to the receiving daemon and never updates the candidate list.
+
+1. A project administrator on the root creates or replaces a grant with
+   `PUT /grant`. For a local installation using the owner-only transport,
+   send `{"reporter":"owner","execution_actor":"worker","adapter":"example"}`.
+   A configured static bearer uses `static_token`. For `db_token` or a direct
+   spoke's `enrollment`, include the numeric `reporter_id` of that token or
+   enrollment. For `trusted_proxy`, include the verified `reporter_actor`.
+   The grant binds the reporting identity separately from the execution actor.
+   Both accounts must retain project access. The execution actor also needs
+   the cron `observe` grant.
+2. The reporter reads `GET /grant` to learn the root epoch, grant generation,
+   adapter, execution actor and last accepted sequence (initially zero).
+   Read current local definitions and execution policy. Select only enabled
+   jobs the installation supports and explicitly selected. Check both authors
+   under the replica policy. Match any job `options.adapter` selector.
+3. Send the complete selection with `PUT /confirmation`. Use the exact job
+   and workflow revisions from [declared inputs](#declared-inputs). Omit both
+   workflow fields for a job without a workflow. Keep checkout details, paths
+   and credentials local.
+
+```json
+{
+  "epoch": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+  "generation": "01ARZ3NDEKTSV4RRFFQ69G5FAW",
+  "sequence": 1,
+  "adapter": "example",
+  "active": true,
+  "interval_seconds": 60,
+  "selections": [
+    {
+      "job_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAX",
+      "definition_event_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAY",
+      "workflow_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAZ",
+      "workflow_definition_event_uid": "01ARZ3NDEKTSV4RRFFQ69G5FB0"
+    }
+  ]
+}
+```
+
+Use 10–3600 seconds between reports. The complete request body must fit
+within 64 KiB. Each confirmation replaces the entire selection, so you
+cannot split a larger selection across confirmations.
+
+The root returns the accepted sequence, `confirmed_at` and `expires_at`.
+Refresh before three intervals elapse and whenever activation, selection,
+policy or definitions change. Increase the sequence for every change or
+refresh. An identical retry returns the original acknowledgement without
+extending expiry. Older sequences and changed retries conflict. To withdraw
+immediately, send a higher sequence with `active: false` and `selections: []`.
+
+A project pause blocks fresh selections. When the root observes a pause on a
+candidate read or confirmation, it invalidates the project's active reports.
+After resume, each installation must send a higher sequence to appear again.
+The same rule applies when a grant check detects lost access. The root cannot
+detect a pause or access loss reversed between checks. Revoke the runtime
+grant to invalidate it explicitly.
+
+A new grant generation clears previous selections. Administrators can revoke
+a grant with `DELETE /grant`. Expiry and withdrawal retain the sequence until
+revocation or replacement. At 4096 grants the daemon refuses new installations
+until space is freed. Restarting the root clears all grants and confirmations
+and changes the epoch. Recreate grants and confirm again. See
+[direct-spoke forwarding](../operations/federation.md#runtime-confirmations).
 
 ## Declared inputs
 

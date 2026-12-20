@@ -72,6 +72,10 @@ type PauseCronProjectBody = CronProjectPauseBody
 
 type RequestCronRunCancelBody = CronRequestBody
 
+type ConfirmCronRuntimeBody = RuntimeConfirmation
+
+type GrantCronRuntimeBody = RuntimeGrant
+
 type CreateCronWorkflowBody = PutCronWorkflowBody
 
 type ValidateCronWorkflowBody = CronValidationBody

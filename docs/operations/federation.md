@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-12-16
+last_edited: 2026-12-19
 ---
 
 # Federation
@@ -555,6 +555,31 @@ token and attributes returns the same grant. Treat the response as a secret.
 the environment variable's name, and Kata reads its value inside the process.
 If the selected variable is unset or empty, Kata returns an error and does not
 fall back to catalog credentials.
+
+### Runtime confirmations
+
+Direct all runtime requests for a project to one active root process. Sharing
+a database across root processes does not share grants or confirmations.
+
+An enabled root advertises `cron_runtime_confirmations` in project federation
+metadata. Set up the [runtime grant](../reference/cron.md#runtime-candidates)
+on that root using the direct project enrollment ID. The root checks its
+spoke instance, bound account and push permission. It sees the enrolled
+account as the reporter, without identifying individual spoke users.
+
+On an enabled direct spoke, the local owner or the authenticated bound actor
+can fetch the grant and send confirmations or withdrawals through the
+project's push credential. Project readers can request candidates through
+the pull credential. The spoke checks local project access and execution
+policy, then the root checks its own current definitions and grant. Sync
+definition changes before confirming. Local heartbeats stay on the spoke.
+
+These calls require a matching credential and project binding. They follow
+the federation signing policy. Relays and redirects are unsupported.
+The spoke waits up to five seconds for the root and never queues a report.
+If the root is unavailable or too old, there is no local substitute for its
+candidate list. A lost response leaves acceptance uncertain. Retry the same
+confirmation or read the grant to check its sequence.
 
 ## Credential-bound relay transport
 

@@ -31,6 +31,10 @@ type ReplaceCronJobHeaders struct {
 	Authorization *string `json:"Authorization,omitempty"`
 }
 
+type ListCronCandidatesHeaders struct {
+	Authorization *string `json:"Authorization,omitempty"`
+}
+
 type PauseCronJobHeaders struct {
 	Authorization *string `json:"Authorization,omitempty"`
 }
@@ -53,6 +57,14 @@ type PauseCronProjectHeaders struct {
 
 type PruneCronRunsHeaders struct {
 	XKataConfirm *string `json:"X-Kata-Confirm,omitempty"`
+}
+
+type ConfirmCronRuntimeHeaders struct {
+	Authorization *string `json:"Authorization,omitempty"`
+}
+
+type GetCronRuntimeGrantHeaders struct {
+	Authorization *string `json:"Authorization,omitempty"`
 }
 
 type FederatedDocbankCapabilitiesHeaders struct {

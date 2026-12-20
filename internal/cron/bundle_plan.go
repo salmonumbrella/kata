@@ -42,16 +42,16 @@ type ImportPlan struct {
 // It expects a validated bundle and never changes the input, consults runtime state, or grants write authority.
 func PlanBundle(b Bundle, target BundleTarget) (ImportPlan, error) {
 	plan := ImportPlan{Workflows: []PlannedDefinition{}, Jobs: []PlannedDefinition{}, Review: []BundleReview{}, KeepEnabled: target.KeepEnabled}
-	if !validUID(target.ProjectUID) {
+	if !ValidUID(target.ProjectUID) {
 		return plan, invalid("invalid target project UID")
 	}
 	for from, to := range target.IssueMappings {
-		if !validUID(from) || !validUID(to) {
+		if !ValidUID(from) || !ValidUID(to) {
 			return plan, invalid("invalid issue mapping UID")
 		}
 	}
 	destination := func(source string) (string, error) {
-		if !validUID(source) {
+		if !ValidUID(source) {
 			return "", invalid("invalid source definition UID")
 		}
 		return uid.FromStableSeed([]byte("kata-cron-copy\x00"+source+"\x00"+target.ProjectUID), uid.MustTime(source))

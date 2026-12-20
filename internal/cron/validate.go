@@ -55,7 +55,8 @@ func ParseWorkflow(input []byte) (WorkflowDefinition, error) {
 // maxDurationSeconds is the largest seconds count time.Duration can represent.
 const maxDurationSeconds = math.MaxInt64 / int64(time.Second)
 
-func validUID(value string) bool { return value == strings.ToUpper(value) && uid.Valid(value) }
+// ValidUID accepts only canonical uppercase ULIDs.
+func ValidUID(value string) bool { return value == strings.ToUpper(value) && uid.Valid(value) }
 func portableKey(value string) bool {
 	if value == "" || len(value) > 256 || value == "." || value == ".." {
 		return false
@@ -124,7 +125,7 @@ func (j JobDefinition) Validate() error {
 			if err := validateRecurring(j); err != nil {
 				return err
 			}
-		} else if j.Issue != nil && (j.Issue.ParentUID != "" || j.Issue.Kind != "existing" || !validUID(j.Issue.UID) || j.Issue.Title != "" || j.Issue.Body != "" || j.Issue.ScheduledOffsetSeconds != nil || j.Issue.DeadlineOffsetSeconds != nil) {
+		} else if j.Issue != nil && (j.Issue.ParentUID != "" || j.Issue.Kind != "existing" || !ValidUID(j.Issue.UID) || j.Issue.Title != "" || j.Issue.Body != "" || j.Issue.ScheduledOffsetSeconds != nil || j.Issue.DeadlineOffsetSeconds != nil) {
 			return invalid("notify requires an existing issue target")
 		}
 	case "execute":
@@ -140,7 +141,7 @@ func (j JobDefinition) Validate() error {
 		if j.Action.WorkflowUID != "" && j.Action.Prompt != "" || j.Action.WorkflowUID == "" && strings.TrimSpace(j.Action.Prompt) == "" {
 			return invalid("execute requires exactly one prompt or workflow UID")
 		}
-		if j.Action.WorkflowUID != "" && !validUID(j.Action.WorkflowUID) {
+		if j.Action.WorkflowUID != "" && !ValidUID(j.Action.WorkflowUID) {
 			return invalid("invalid workflow UID")
 		}
 		if j.Issue == nil {
@@ -148,7 +149,7 @@ func (j JobDefinition) Validate() error {
 		}
 		switch j.Issue.Kind {
 		case "existing":
-			if !validUID(j.Issue.UID) || j.Issue.Title != "" || j.Issue.Body != "" || j.Issue.ScheduledOffsetSeconds != nil || j.Issue.DeadlineOffsetSeconds != nil {
+			if !ValidUID(j.Issue.UID) || j.Issue.Title != "" || j.Issue.Body != "" || j.Issue.ScheduledOffsetSeconds != nil || j.Issue.DeadlineOffsetSeconds != nil {
 				return invalid("invalid existing issue policy")
 			}
 		case "per-run":

@@ -62,7 +62,7 @@ func (b Bundle) validate(maxDefinitions, maxBytes int) error {
 	if b.Format != "kata.cron.bundle" || b.Version != 1 {
 		return invalid("unsupported bundle format or version")
 	}
-	if !validUID(b.Source.ProjectUID) || strings.TrimSpace(b.Source.ProjectName) == "" {
+	if !ValidUID(b.Source.ProjectUID) || strings.TrimSpace(b.Source.ProjectName) == "" {
 		return invalid("invalid bundle source project")
 	}
 	if _, err := time.Parse(time.RFC3339, b.Source.ExportedAt); err != nil || !bundleTimestamp.MatchString(b.Source.ExportedAt) {
@@ -78,7 +78,7 @@ func (b Bundle) validate(maxDefinitions, maxBytes int) error {
 	}{{"workflow", b.Workflows}, {"job", b.Jobs}} {
 		seen := make(map[string]bool, len(group.entries))
 		for _, entry := range group.entries {
-			if !validUID(entry.UID) || seen[entry.UID] {
+			if !ValidUID(entry.UID) || seen[entry.UID] {
 				return invalid("invalid or duplicate " + group.kind + " identity")
 			}
 			seen[entry.UID] = true

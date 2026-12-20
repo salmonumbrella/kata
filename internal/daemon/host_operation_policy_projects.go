@@ -18,7 +18,7 @@ func registerProjectOperationPolicies(policies map[string]HostOperationPolicy) {
 	registerHostOperations(policies, HostOperationPolicy{
 		Kind: hostOperationTokenAdministration, Capability: hostCapabilityManage,
 		Mutation: true, restricted: true,
-	}, "createToken", "revokeToken", "createTeam", "deleteTeam", "addTeamMember", "removeTeamMember", "setProjectAccess", "setCronAccess")
+	}, "createToken", "revokeToken", "createTeam", "deleteTeam", "addTeamMember", "removeTeamMember", "setProjectAccess", "setCronAccess", "grantCronRuntime", "revokeCronRuntime")
 
 	registerHostOperations(policies, HostOperationPolicy{
 		Kind: hostOperationIntegrationAdministration, Capability: hostCapabilityManage,

@@ -228,6 +228,22 @@ func (c CreateLinkRequestBodyType) Validate() error {
 	}
 }
 
+type CronCandidatesCoverage string
+
+const (
+	Unknown CronCandidatesCoverage = "unknown"
+)
+
+// Validate checks if the CronCandidatesCoverage value is valid
+func (c CronCandidatesCoverage) Validate() error {
+	switch c {
+	case Unknown:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CronCandidatesCoverage value, got: %v", c))
+	}
+}
+
 type CronExecutionPolicyMode string
 
 const (
@@ -704,18 +720,18 @@ func (m MetadataPatchGuardOneOf1IfAbsent) Validate() error {
 type ObserveCronRunBodyStatus string
 
 const (
-	Cancelled ObserveCronRunBodyStatus = "cancelled"
-	Failed    ObserveCronRunBodyStatus = "failed"
-	Running   ObserveCronRunBodyStatus = "running"
-	Skipped   ObserveCronRunBodyStatus = "skipped"
-	Succeeded ObserveCronRunBodyStatus = "succeeded"
-	Unknown   ObserveCronRunBodyStatus = "unknown"
+	Cancelled                       ObserveCronRunBodyStatus = "cancelled"
+	Failed                          ObserveCronRunBodyStatus = "failed"
+	ObserveCronRunBodyStatusUnknown ObserveCronRunBodyStatus = "unknown"
+	Running                         ObserveCronRunBodyStatus = "running"
+	Skipped                         ObserveCronRunBodyStatus = "skipped"
+	Succeeded                       ObserveCronRunBodyStatus = "succeeded"
 )
 
 // Validate checks if the ObserveCronRunBodyStatus value is valid
 func (o ObserveCronRunBodyStatus) Validate() error {
 	switch o {
-	case Cancelled, Failed, Running, Skipped, Succeeded, Unknown:
+	case Cancelled, Failed, ObserveCronRunBodyStatusUnknown, Running, Skipped, Succeeded:
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ObserveCronRunBodyStatus value, got: %v", o))
@@ -921,6 +937,26 @@ func (r RuntimeStatus) Validate() error {
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid RuntimeStatus value, got: %v", r))
+	}
+}
+
+type RuntimeGrantReporter string
+
+const (
+	DBToken      RuntimeGrantReporter = "db_token"
+	Enrollment   RuntimeGrantReporter = "enrollment"
+	Owner        RuntimeGrantReporter = "owner"
+	StaticToken  RuntimeGrantReporter = "static_token"
+	TrustedProxy RuntimeGrantReporter = "trusted_proxy"
+)
+
+// Validate checks if the RuntimeGrantReporter value is valid
+func (r RuntimeGrantReporter) Validate() error {
+	switch r {
+	case DBToken, Enrollment, Owner, StaticToken, TrustedProxy:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid RuntimeGrantReporter value, got: %v", r))
 	}
 }
 

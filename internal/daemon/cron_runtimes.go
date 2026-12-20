@@ -70,6 +70,10 @@ func (r *CronRuntimeRegistry) evictOldestExpired(now time.Time) bool {
 	return found
 }
 
+func runtimeExpiry(now time.Time, intervalSeconds int) time.Time {
+	return now.Add(time.Duration(intervalSeconds) * 3 * time.Second)
+}
+
 // Beat validates and records one runtime heartbeat.
 func (r *CronRuntimeRegistry) Beat(projectID int64, id, actor string, b cron.RuntimeBeat) (cron.Runtime, error) {
 	b, err := cron.NormalizeRuntimeBeat(b)
@@ -99,7 +103,7 @@ func (r *CronRuntimeRegistry) Beat(projectID int64, id, actor string, b cron.Run
 		Actor:       actor,
 		FirstSeenAt: first,
 		LastSeenAt:  now,
-		ExpiresAt:   now.Add(time.Duration(b.IntervalSeconds) * 3 * time.Second),
+		ExpiresAt:   runtimeExpiry(now, b.IntervalSeconds),
 	}
 	if b.State == "stopping" {
 		v.ExpiresAt = now

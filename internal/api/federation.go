@@ -119,14 +119,15 @@ type FederationProjectMetadataRequest struct {
 // ProjectFederationBody is the hub metadata a trusted spoke needs before it
 // begins project-scoped event polling.
 type ProjectFederationBody struct {
-	NativeCronWrites       bool            `json:"native_cron_writes,omitempty" doc:"Supports native recurring job writes using direct project-scoped push enrollments."`
-	Relay                  *RelayHandshake `json:"relay,omitempty"`
-	ProjectID              int64           `json:"project_id"`
-	ProjectUID             string          `json:"project_uid"`
-	ProjectName            string          `json:"project_name"`
-	ReplayHorizonEventID   int64           `json:"replay_horizon_event_id"`
-	BaselineThroughEventID int64           `json:"baseline_through_event_id"`
-	RelayLinksChecked      bool            `json:"relay_links_checked,omitempty" doc:"True when relay_protocol_version was requested and all existing cross-project links are allowed within the shared group. Older daemons omit it."`
+	CronRuntimeConfirmations bool            `json:"cron_runtime_confirmations,omitempty"`
+	NativeCronWrites         bool            `json:"native_cron_writes,omitempty" doc:"Supports native recurring job writes using direct project-scoped push enrollments."`
+	Relay                    *RelayHandshake `json:"relay,omitempty"`
+	ProjectID                int64           `json:"project_id"`
+	ProjectUID               string          `json:"project_uid"`
+	ProjectName              string          `json:"project_name"`
+	ReplayHorizonEventID     int64           `json:"replay_horizon_event_id"`
+	BaselineThroughEventID   int64           `json:"baseline_through_event_id"`
+	RelayLinksChecked        bool            `json:"relay_links_checked,omitempty" doc:"True when relay_protocol_version was requested and all existing cross-project links are allowed within the shared group. Older daemons omit it."`
 }
 
 // ProjectFederationResponse wraps ProjectFederationBody.
