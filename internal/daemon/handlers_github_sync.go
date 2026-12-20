@@ -640,6 +640,7 @@ func githubSyncRunner(cfg ServerConfig) GitHubSyncRunner {
 		factory = NewDefaultGitHubSyncRunner
 	}
 	return factory(GitHubSyncRunnerConfig{
+		Mirrors:   cfg.StatusMirrors,
 		Progress:  cfg.GitHubSyncProgress,
 		Store:     cfg.DB,
 		Fetcher:   githubSyncFetcher(cfg),

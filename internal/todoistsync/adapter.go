@@ -130,6 +130,7 @@ func (a *Adapter) versionUnknownUpdates(ctx context.Context, binding db.IssueSyn
 
 // RunnerConfig supplies the existing durable worker, scheduling and event lifecycle.
 type RunnerConfig struct {
+	Mirrors        *issuesync.StatusMirrors
 	Store          db.Storage
 	Fetcher        Fetcher
 	Progress       *issuesync.ProgressTracker
@@ -144,5 +145,5 @@ type RunnerConfig struct {
 
 // NewRunner connects Todoist observations and verified status delivery to the shared worker.
 func NewRunner(c RunnerConfig) *issuesync.Runner {
-	return issuesync.NewRunner(issuesync.RunnerConfig{Store: c.Store, Adapter: NewAdapter(c.Store, c.Fetcher), Progress: c.Progress, Clock: c.Clock, Logger: c.Logger, Interval: c.Interval, Wake: c.Wake, EventSink: c.EventSink, EventSinkFrom: c.EventSinkFrom, DrainAdmission: c.DrainAdmission, RunTimeout: 20 * time.Minute, StaleLockTTL: 30 * time.Minute})
+	return issuesync.NewRunner(issuesync.RunnerConfig{Store: c.Store, Adapter: NewAdapter(c.Store, c.Fetcher), Mirrors: c.Mirrors, Progress: c.Progress, Clock: c.Clock, Logger: c.Logger, Interval: c.Interval, Wake: c.Wake, EventSink: c.EventSink, EventSinkFrom: c.EventSinkFrom, DrainAdmission: c.DrainAdmission, RunTimeout: 20 * time.Minute, StaleLockTTL: 30 * time.Minute})
 }

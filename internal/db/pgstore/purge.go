@@ -98,6 +98,9 @@ WHERE project_uid = $1 AND ((kind = 'issue' AND entity_uid = $2)
 			issue.ProjectUID, issue.UID, issue.ID); err != nil {
 			return mapSQLError(err, nil)
 		}
+		if err := db.PurgeIssueMirrors(ctx, tx, issue.ProjectUID, issue.UID); err != nil {
+			return err
+		}
 		if err := deleteIssuePendingCreationTx(ctx, tx, issue); err != nil {
 			return fmt.Errorf("delete pending creation intent: %w", err)
 		}

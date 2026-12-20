@@ -230,5 +230,5 @@ func notionSyncFetcher(cfg ServerConfig) notionsync.Fetcher {
 }
 
 func notionSyncRunner(cfg ServerConfig) *issuesync.Runner {
-	return notionsync.NewRunner(notionsync.RunnerConfig{Store: cfg.DB, Fetcher: notionSyncFetcher(cfg), Progress: cfg.NotionSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
+	return notionsync.NewRunner(notionsync.RunnerConfig{Mirrors: cfg.StatusMirrors, Store: cfg.DB, Fetcher: notionSyncFetcher(cfg), Progress: cfg.NotionSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
 }

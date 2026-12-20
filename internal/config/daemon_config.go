@@ -93,6 +93,8 @@ type DaemonConfig struct {
 	TickTickSync TickTickSyncConfig `toml:"ticktick_sync"`
 	// GitLabSync names the daemon-owned GitLab token variable and its host.
 	GitLabSync GitLabSyncConfig `toml:"gitlab_sync"`
+	// StatusMirrors selects where to copy new imported tasks.
+	StatusMirrors []StatusMirror `toml:"status_mirror"`
 	// Connectors declares operator-controlled external root connector processes.
 	Connectors []ConnectorConfig `toml:"connector"`
 }
@@ -714,6 +716,9 @@ func readDaemonConfig(path string, mergeEnv, skipSupervisedAuth bool) (*DaemonCo
 		return nil, err
 	}
 	cfg.GitLabSync = gitLabSync
+	if err := validateStatusMirrors(cfg.StatusMirrors); err != nil {
+		return nil, err
+	}
 	connectors, err := NormalizeConnectorConfigs(cfg.Connectors)
 	if err != nil {
 		return nil, err

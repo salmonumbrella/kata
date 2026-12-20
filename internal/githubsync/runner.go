@@ -23,6 +23,7 @@ type Runner struct{ config RunnerConfig }
 
 // RunnerConfig configures a GitHub sync runner.
 type RunnerConfig struct {
+	Mirrors   *issuesync.StatusMirrors
 	Progress  *ProgressTracker
 	Store     db.Storage
 	Fetcher   Fetcher
@@ -69,6 +70,7 @@ func (r *Runner) shared() (*issuesync.Runner, error) {
 	return issuesync.NewRunner(issuesync.RunnerConfig{
 		Store:            r.config.Store,
 		Adapter:          &adapter{config: r.config},
+		Mirrors:          r.config.Mirrors,
 		Progress:         r.config.Progress,
 		Clock:            r.config.Clock,
 		EventSink:        r.config.EventSink,

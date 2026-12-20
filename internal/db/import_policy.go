@@ -69,6 +69,9 @@ func recordImportEffectiveStatus(ctx context.Context, tx *sql.Tx, mappingID int6
 
 // ValidateImportBatch validates backend-neutral import shape and timestamp rules.
 func ValidateImportBatch(params ImportBatchParams) error {
+	if len(params.MirrorDestinations) > 0 && params.IssueSyncGuard == nil {
+		return fmt.Errorf("%w: status mirrors require a claimed provider import", ErrImportValidation)
+	}
 	if params.ManageStatusSeparately && params.IssueSyncGuard == nil {
 		return fmt.Errorf("%w: independent status requires a claimed provider import", ErrImportValidation)
 	}

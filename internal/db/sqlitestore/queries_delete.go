@@ -415,6 +415,9 @@ func purgeCascade(
 		issue.ProjectUID, issue.UID, issue.ID); err != nil {
 		return 0, fmt.Errorf("delete entity attribution: %w", err)
 	}
+	if err := db.PurgeIssueMirrors(ctx, c, issue.ProjectUID, issue.UID); err != nil {
+		return 0, err
+	}
 	if err := deleteIssuePendingCreationTx(ctx, c, issue); err != nil {
 		return 0, fmt.Errorf("delete pending creation intent: %w", err)
 	}

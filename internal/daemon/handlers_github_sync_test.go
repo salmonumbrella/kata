@@ -499,6 +499,34 @@ func TestGitHubSyncHandlers_StatusReturnsDisabledAndMissingStates(t *testing.T) 
 	})
 }
 
+func TestGitHubSyncHandlers_OnceMirrorsNewIssue(t *testing.T) {
+	fake := &sourcePublishFake{}
+	route := config.StatusMirror{Project: "spoke-project", Source: "github:R_exampleNode", Destinations: []string{"notion:tasks"}}
+	h := newGitHubSyncHandlerHarnessWithOpts(t, gitHubSyncHarnessOpts{publishAdapter: fake, statusMirrors: []config.StatusMirror{route}})
+	cfg, err := githubsync.EncodeConfig(githubsync.Config{
+		Host: "github.com", Owner: "example-owner", Repo: "example-repo", RepoID: 12345, StatusSync: "two-way",
+	})
+	require.NoError(t, err)
+	for _, params := range []db.UpsertIssueSyncBindingParams{
+		{ProjectID: h.project.ID, Provider: "github", SourceKey: route.Source, RemoteID: "R_exampleNode", DisplayName: "example-owner/example-repo", Config: cfg, IntervalSeconds: 300},
+		{ProjectID: h.project.ID, Provider: "notion", SourceKey: "notion:tasks", RemoteID: "tasks", DisplayName: "Tasks", Config: []byte(`{"status_sync":"two-way"}`), IntervalSeconds: 300},
+	} {
+		_, err := h.store.UpsertIssueSyncBinding(t.Context(), params)
+		require.NoError(t, err)
+	}
+	once := func() {
+		resp, body := postJSON(t, h.server, githubSyncEndpoint(h.project.ID, "once"), map[string]any{})
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	}
+	once()
+	at := time.Now().UTC()
+	h.fetcher.issues = []githubsync.Issue{{ID: 1001, Number: 7, NodeID: "I_exampleIssue", Title: "New task",
+		State: "open", User: &githubsync.User{Login: "example-author"}, CreatedAt: &at, UpdatedAt: &at}}
+	once()
+	require.Equal(t, []string{"notion:tasks"}, fake.opened)
+	require.Equal(t, 1, fake.creates)
+}
+
 func TestGitHubSyncHandlers_OnceRunsSyncAndBroadcastsImportEvents(t *testing.T) {
 	h := newGitHubSyncHandlerHarness(t)
 	h.fetcher.repo = githubsync.Repository{
@@ -708,6 +736,7 @@ type gitHubSyncHandlerHarness struct {
 }
 
 type gitHubSyncHarnessOpts struct {
+	statusMirrors  []config.StatusMirror
 	publishAdapter issuesync.PublishAdapter
 	progress       *githubsync.ProgressTracker
 	fakeRunner     bool
@@ -767,6 +796,7 @@ func newGitHubSyncHandlerHarnessWithOpts(t *testing.T, opts gitHubSyncHarnessOpt
 			return daemon.NewDefaultGitHubSyncRunner(cfg)
 		},
 	}
+	cfg.StatusMirrors = daemon.NewStatusMirrors(opts.statusMirrors, cfg)
 	if !opts.omitFetcher {
 		cfg.GitHubSyncFetcher = h.fetcher
 	}

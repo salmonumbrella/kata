@@ -1,7 +1,7 @@
 ---
 title: Configuration
 description: Reference Kata environment variables, workspace files, daemon settings, authentication, and integrations.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # Configuration
@@ -1792,6 +1792,13 @@ and status direction with `kata sync gitlab enable`. See
 to `https://api.ticktick.com`. Select project scope and status direction with
 `kata sync ticktick enable`. See [TickTick sync](../operations/ticktick-sync.md)
 for access tokens, field ownership, completion writeback, and recovery limits.
+
+## Automatic status mirrors
+
+Each optional `[[status_mirror]]` entry names a Kata `project`, an exact
+`source` key and a list of `destinations` by source key. Restart the daemon
+after editing. See [Mirror new Todoist tasks in Notion](../operations/notion-sync.md#mirror-new-todoist-tasks-in-notion)
+for setup, supported providers and recovery.
 
 ## Docbank attachments
 

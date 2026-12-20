@@ -174,6 +174,7 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 
 // RunnerConfig supplies daemon-owned dependencies to the shared issue runner.
 type RunnerConfig struct {
+	Mirrors        *issuesync.StatusMirrors
 	Store          db.Storage
 	Fetcher        Fetcher
 	Progress       *issuesync.ProgressTracker
@@ -191,6 +192,7 @@ func NewRunner(c RunnerConfig) *issuesync.Runner {
 	return issuesync.NewRunner(issuesync.RunnerConfig{
 		Store:          c.Store,
 		Adapter:        NewAdapter(c.Store, c.Fetcher),
+		Mirrors:        c.Mirrors,
 		Progress:       c.Progress,
 		Clock:          c.Clock,
 		Logger:         c.Logger,

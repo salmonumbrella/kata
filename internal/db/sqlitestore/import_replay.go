@@ -602,7 +602,7 @@ func importRecord(ctx context.Context, tx *sql.Tx, r db.ImportRecord, opts db.Im
 }
 
 func importMeta(ctx context.Context, tx *sql.Tx, m *db.MetaKV, opts db.ImportOptions) error {
-	if strings.HasPrefix(m.Key, db.IssuePublicationMetaPrefix) {
+	if strings.HasPrefix(m.Key, db.IssuePublicationMetaPrefix) || strings.HasPrefix(m.Key, db.IssueMirrorMetaPrefix) {
 		return nil
 	}
 	// Always ignore the source's export_version/schema_version; ImportReplay

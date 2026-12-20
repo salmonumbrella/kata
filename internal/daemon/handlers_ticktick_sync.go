@@ -125,5 +125,5 @@ func tickTickSyncFetcher(cfg ServerConfig) tickticksync.Fetcher {
 	return tickticksync.NewClient(tickticksync.ClientConfig{TokenEnv: cfg.TickTickSyncConfig.TokenEnv})
 }
 func tickTickSyncRunner(cfg ServerConfig) *issuesync.Runner {
-	return tickticksync.NewRunner(tickticksync.RunnerConfig{Store: cfg.DB, Fetcher: tickTickSyncFetcher(cfg), Progress: cfg.TickTickSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
+	return tickticksync.NewRunner(tickticksync.RunnerConfig{Mirrors: cfg.StatusMirrors, Store: cfg.DB, Fetcher: tickTickSyncFetcher(cfg), Progress: cfg.TickTickSyncProgress, EventSink: githubSyncEventSink(cfg), Logger: cfg.Logger})
 }

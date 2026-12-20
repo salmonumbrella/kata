@@ -502,6 +502,9 @@ func countProjectPurgeTx(ctx context.Context, tx *sql.Tx, projectID int64) (proj
 }
 
 func deleteProjectScopedTx(ctx context.Context, tx *sql.Tx, project db.Project) error {
+	if err := db.PurgeIssueMirrors(ctx, tx, project.UID, ""); err != nil {
+		return err
+	}
 	if err := deleteProjectRelayMetadataTx(ctx, tx, project.UID); err != nil {
 		return err
 	}
