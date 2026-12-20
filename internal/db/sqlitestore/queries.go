@@ -2895,6 +2895,9 @@ func (d *Store) insertEventTx(ctx context.Context, tx *sql.Tx, in eventInsert) (
 		return db.Event{}, fmt.Errorf("read event: %w", err)
 	}
 	if in.Type != db.ProjectScopeResetEventType {
+		if err := db.RecordFederationLinkAppend(ctx, tx, e); err != nil {
+			return db.Event{}, err
+		}
 		if in.ContentHash == "" {
 			if err := d.recordNativeRootAttributionTx(ctx, tx, e); err != nil {
 				return db.Event{}, err

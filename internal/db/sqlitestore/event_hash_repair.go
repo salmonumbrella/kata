@@ -61,6 +61,9 @@ SELECT e.uid, e.origin_instance_uid, p.uid, e.project_name,
 		if _, err := tx.ExecContext(ctx, `UPDATE events SET content_hash = ? WHERE id = ?`, hash, id); err != nil {
 			return fmt.Errorf("store retained event %d hash: %w", id, err)
 		}
+		if err := db.RefreshFederationLinkEvent(ctx, tx, input.UID, input.Type); err != nil {
+			return err
+		}
 	}
 	return nil
 }

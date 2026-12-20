@@ -47,6 +47,7 @@ type federationMaterialization struct {
 	binding         db.FederationBinding
 	linkProjects    []int64
 	parentScope     []string
+	linkShadow      *db.FederationLinkShadow
 	links           db.FoldProjection
 	issueRows       map[string]federatedIssueRow
 	issueIDs        map[string]int64
@@ -383,8 +384,8 @@ func (m *federationMaterialization) foldLinks(ctx context.Context, tx *sql.Tx, f
 	if err != nil {
 		return err
 	}
-	m.links = db.FoldEvents(events)
-	return nil
+	m.links, m.linkShadow, err = db.PrepareFederationLinkShadow(ctx, tx, events)
+	return err
 }
 
 func (m *federationMaterialization) recordMoveIssueUIDs(events []db.FoldEvent) {
@@ -576,6 +577,9 @@ func (m *federationMaterialization) applyWithBumped(ctx context.Context, tx *sql
 		return err
 	}
 	if m.linkProjects != nil {
+		if err := m.linkShadow.Publish(ctx, tx, m.linkProjects, nil, m.linkIDs); err != nil {
+			return err
+		}
 		if err := reconcileFederatedLinkRows(ctx, tx, m.links, m.linkIDs, m.linkRows, bumped); err != nil {
 			return err
 		}

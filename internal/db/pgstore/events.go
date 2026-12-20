@@ -471,6 +471,9 @@ func (s *Store) insertEventTx(ctx context.Context, tx *sql.Tx, input eventInsert
 		return db.Event{}, err
 	}
 	if input.Type != db.ProjectScopeResetEventType {
+		if err := db.RecordFederationLinkAppend(ctx, tx, event); err != nil {
+			return db.Event{}, err
+		}
 		if input.ContentHash == "" {
 			if err := s.recordNativeRootAttributionTx(ctx, tx, event); err != nil {
 				return db.Event{}, err

@@ -45,6 +45,9 @@ $8,COALESCE($9,(SELECT uid FROM issues WHERE id=$8)),$10,$11,$12,$13,$14,$15,$16
 		event.IssueID, event.IssueUID, event.RelatedIssueID, event.RelatedIssueUID,
 		event.Type, event.Actor, string(event.Payload), event.HLCPhysicalMS,
 		event.HLCCounter, event.ContentHash, event.CreatedAt)
+	if err == nil {
+		err = db.RecordFederationLinkEvent(ctx, tx, event.UID, event.Type)
+	}
 	return pgReplayError(db.ImportKindEvent, err)
 }
 

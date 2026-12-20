@@ -680,6 +680,7 @@ type federatedMaterialization struct {
 	binding         db.FederationBinding
 	groupProjectIDs []int64
 	parentScope     []string
+	linkShadow      *db.FederationLinkShadow
 	issueScope      []string
 	events          map[int64][]db.FoldEvent
 	existingIssues  map[string]federatedIssueRow

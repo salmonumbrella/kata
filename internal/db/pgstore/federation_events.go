@@ -255,6 +255,9 @@ func (s *Store) ReconcileLocalFederationEcho(
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE events SET payload=$1,content_hash=$2 WHERE id=$3`,
 			string(payload), remote.ContentHash, existing.ID)
+		if err == nil {
+			err = db.RefreshFederationLinkEvent(ctx, tx, remote.EventUID, remote.Type)
+		}
 		return mapSQLError(err, nil)
 	})
 	return found, err

@@ -2818,6 +2818,27 @@ not require coordinated upgrades for projects that only synchronize ordinary
 issues. A newer CLI feature may also need a newer daemon API; see the
 [API version history](../reference/http-api.md#version-history).
 
+### Upgrading stored issue links
+
+Schema 63 adds two empty tables for link operations and their current state.
+Follow the upgrade steps above. SQLite adds the tables in place when upgrading
+from schema 62. For PostgreSQL, run the normal schema migration. You do not
+need to re-enroll peers or start a separate backfill.
+
+Kata fills in missing operations from retained events when it reconciles
+links. The first sync that processes a large link history can take longer
+and hold the database writer while the transaction saves those rows.
+An interrupted transaction rolls back. The next reconciliation can retry
+from the same events.
+
+If the stored operations are missing or disagree with event history, Kata
+uses the event history to reconcile the links. It also checks the full group
+when a parent update could depend on events outside the selected issues.
+A link with a missing endpoint stays pending until both issues are available
+in the group and Kata reconciles links again. If a link still appears missing,
+check that both projects are syncing with the same hub and inspect
+`kata federation status` for persistent errors on each peer.
+
 ### When a spoke is newer than its hub
 
 Push requests declare the schema version that their event payloads require. A

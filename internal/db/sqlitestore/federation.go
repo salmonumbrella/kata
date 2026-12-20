@@ -976,6 +976,9 @@ func (d *Store) reconcileLocalFederationEcho(ctx context.Context, projectID int6
 		string(payload), ev.ContentHash, id); err != nil {
 		return false, fmt.Errorf("canonicalize local federation echo %s: %w", ev.EventUID, err)
 	}
+	if err := db.RefreshFederationLinkEvent(ctx, tx, ev.EventUID, ev.Type); err != nil {
+		return false, err
+	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("commit local federation echo canonicalization: %w", err)
 	}
@@ -3044,11 +3047,15 @@ func reconcileFederatedLinkGroupScoped(
 	currentIssueScope []string,
 	bumped map[int64]struct{},
 ) error {
-	projection, err := federationGroupFoldProjection(ctx, tx, desiredProjectIDs)
+	events, err := federationGroupLinkEvents(ctx, tx, desiredProjectIDs)
 	if err != nil {
 		return err
 	}
-	return reconcileFederatedLinkProjectionScoped(ctx, tx, projection, desiredProjectIDs, ownedProjectIDs, currentProjectID, currentIssueIDs, currentIssueScope, bumped)
+	projection, shadow, err := db.PrepareFederationLinkShadow(ctx, tx, events)
+	if err != nil {
+		return err
+	}
+	return reconcileFederatedLinkProjectionScoped(ctx, tx, projection, shadow, desiredProjectIDs, ownedProjectIDs, currentProjectID, currentIssueIDs, currentIssueScope, bumped)
 }
 
 func reconcileFederatedLinkProjection(
@@ -3056,17 +3063,20 @@ func reconcileFederatedLinkProjection(
 	desiredProjectIDs, ownedProjectIDs []int64, currentProjectID int64, currentIssueIDs map[string]int64,
 	bumped map[int64]struct{},
 ) error {
-	return reconcileFederatedLinkProjectionScoped(ctx, tx, projection, desiredProjectIDs, ownedProjectIDs, currentProjectID, currentIssueIDs, nil, bumped)
+	return reconcileFederatedLinkProjectionScoped(ctx, tx, projection, nil, desiredProjectIDs, ownedProjectIDs, currentProjectID, currentIssueIDs, nil, bumped)
 }
 
 func reconcileFederatedLinkProjectionScoped(
-	ctx context.Context, tx *sql.Tx, projection db.FoldProjection,
+	ctx context.Context, tx *sql.Tx, projection db.FoldProjection, shadow *db.FederationLinkShadow,
 	desiredProjectIDs, ownedProjectIDs []int64, currentProjectID int64, currentIssueIDs map[string]int64,
 	currentIssueScope []string,
 	bumped map[int64]struct{},
 ) error {
 	issueIDs, err := federationGroupIssueIDs(ctx, tx, desiredProjectIDs, currentProjectID, currentIssueIDs, currentIssueScope, nil)
 	if err != nil {
+		return err
+	}
+	if err := shadow.Publish(ctx, tx, desiredProjectIDs, nil, issueIDs); err != nil {
 		return err
 	}
 	existing, err := federatedLinkRows(ctx, tx, ownedProjectIDs, nil)
@@ -3205,6 +3215,9 @@ func reconcileFederationBindingTransitionLinks(
 		if err != nil {
 			return err
 		}
+		if err := db.InvalidateFederationLinkGroup(ctx, tx, remainingProjectIDs, previous.ProjectID, true); err != nil {
+			return err
+		}
 		if err := reconcileFederatedLinkGroup(
 			ctx, tx, remainingProjectIDs, remainingProjectIDs, 0, nil, nil,
 		); err != nil {
@@ -3227,6 +3240,9 @@ func reconcileFederationBindingTransitionLinks(
 	}
 	currentProjectIDs, err := federationBindingGroupProjectIDs(ctx, tx, current)
 	if err != nil {
+		return err
+	}
+	if err := db.InvalidateFederationLinkGroup(ctx, tx, currentProjectIDs, current.ProjectID, false); err != nil {
 		return err
 	}
 	if err := removeIncompatibleFederatedBoundaryLinks(ctx, tx, current.ProjectID, currentProjectIDs); err != nil {
@@ -3418,18 +3434,23 @@ func federationGroupFoldProjection(
 	tx *sql.Tx,
 	projectIDs []int64,
 ) (db.FoldProjection, error) {
+	events, err := federationGroupLinkEvents(ctx, tx, projectIDs)
+	if err != nil {
+		return db.FoldProjection{}, err
+	}
+	return db.FoldEvents(events), nil
+}
+
+func federationGroupLinkEvents(ctx context.Context, tx *sql.Tx, projectIDs []int64) ([]db.FoldEvent, error) {
 	// Only Links is read from this projection, so the fold is restricted to the
 	// events that can affect it. Reading all group projects in one indexed pass
 	// avoids repeating a full-table scan for every project in the group.
 	events, err := federationFoldEventsForProjects(ctx, tx, projectIDs, db.FederationLinkAffectingEventTypes())
 	if err != nil {
-		return db.FoldProjection{}, err
+		return nil, err
 	}
 	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, projectIDs, events)
-	if err != nil {
-		return db.FoldProjection{}, err
-	}
-	return db.FoldEvents(events), nil
+	return events, err
 }
 
 func federationGroupIssueIDs(

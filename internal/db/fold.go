@@ -27,6 +27,15 @@ func FoldEvents(events []FoldEvent) FoldProjection {
 	sort.SliceStable(ordered, func(i, j int) bool {
 		return compareClock(clockOf(ordered[i]), clockOf(ordered[j])) < 0
 	})
+	seedMoveSnapshots(ordered, p.applyIssueCreated)
+	for _, e := range ordered {
+		p.apply(e)
+	}
+	p.parentsByChild = nil
+	return p
+}
+
+func seedMoveSnapshots(ordered []FoldEvent, seed func(FoldEvent)) {
 	// A destination cursor can start after creation. Seed its first available
 	// move snapshot before replaying deltas, including deltas preceding the move.
 	// The snapshot is a baseline rather than a later content edit.
@@ -50,16 +59,11 @@ func FoldEvents(events []FoldEvent) FoldProjection {
 				snapshot.Type, snapshot.Payload = "issue.snapshot", raw
 				snapshot.ProjectUID, _ = stringValue(payload["to_project_uid"])
 				snapshot.HLCPhysicalMS, snapshot.HLCCounter = 0, 0
-				p.applyIssueCreated(snapshot)
+				seed(snapshot)
 				baselines[uid] = true
 			}
 		}
 	}
-	for _, e := range ordered {
-		p.apply(e)
-	}
-	p.parentsByChild = nil
-	return p
 }
 
 func (p *FoldProjection) apply(e FoldEvent) {
@@ -193,11 +197,20 @@ func (p *FoldProjection) applyIssueCreated(e FoldEvent) {
 	for _, label := range in.Labels {
 		p.Labels[FoldLabelKey{IssueUID: uid, Label: label}] = FoldElementState{Present: true, Clock: clockOf(e)}
 	}
-	for _, link := range in.Links {
+	linkWriter(p.setLink).document(e, in.Links)
+	for _, comment := range in.Comments {
+		p.setComment(comment.CommentUID, uid, comment.Author, comment.Teammate, snapshotDisplay(comment.AttributedTeammate, comment.Teammate), comment.Body, comment.CreatedAt, comment.ReplyToUID, comment.ReplyKind, comment.EditedAt, clockOf(e))
+	}
+}
+
+type linkWriter func(from, to, typ string, present bool, clock FoldClock, author, createdAt string)
+
+func (write linkWriter) document(e FoldEvent, links []IssueDocumentLink) {
+	for _, link := range links {
 		if link.ToIssueUID == "" {
 			continue
 		}
-		from, to := uid, link.ToIssueUID
+		from, to := e.IssueUID, link.ToIssueUID
 		if link.Incoming && link.Type != "related" {
 			from, to = to, from
 		}
@@ -205,10 +218,7 @@ func (p *FoldProjection) applyIssueCreated(e FoldEvent) {
 		if author == "" {
 			author = e.Actor
 		}
-		p.setLink(from, to, link.Type, true, clockOf(e), author, link.CreatedAt)
-	}
-	for _, comment := range in.Comments {
-		p.setComment(comment.CommentUID, uid, comment.Author, comment.Teammate, snapshotDisplay(comment.AttributedTeammate, comment.Teammate), comment.Body, comment.CreatedAt, comment.ReplyToUID, comment.ReplyKind, comment.EditedAt, clockOf(e))
+		write(from, to, link.Type, true, clockOf(e), author, link.CreatedAt)
 	}
 }
 
@@ -596,14 +606,20 @@ func (p *FoldProjection) applyLabel(e FoldEvent, payload map[string]jsontext.Val
 }
 
 func (p *FoldProjection) applyLinkEvent(e FoldEvent, payload map[string]jsontext.Value, present bool) {
+	if linkWriter(p.setLink).single(e, payload, present) {
+		p.touchIssue(e.IssueUID, issueUpdatedAt(e, payload))
+	}
+}
+
+func (write linkWriter) single(e FoldEvent, payload map[string]jsontext.Value, present bool) bool {
 	typ, ok := stringValue(payload["type"])
 	if !ok {
-		return
+		return false
 	}
 	from, fromOK := stringValue(payload["from_uid"])
 	to, toOK := stringValue(payload["to_uid"])
 	if !fromOK || !toOK {
-		return
+		return false
 	}
 	if !present {
 		linkFrom, linkFromOK := stringValue(payload["link_from_uid"])
@@ -612,8 +628,8 @@ func (p *FoldProjection) applyLinkEvent(e FoldEvent, payload map[string]jsontext
 			from, to = linkFrom, linkTo
 		}
 	}
-	p.setLink(from, to, typ, present, clockOf(e), e.Actor, "")
-	p.touchIssue(e.IssueUID, issueUpdatedAt(e, payload))
+	write(from, to, typ, present, clockOf(e), e.Actor, "")
+	return true
 }
 
 func (p *FoldProjection) applyLinksChanged(e FoldEvent, payload map[string]jsontext.Value) {
@@ -621,26 +637,31 @@ func (p *FoldProjection) applyLinksChanged(e FoldEvent, payload map[string]jsont
 	if base == "" {
 		return
 	}
-	defer p.touchIssue(base, issueUpdatedAt(e, payload))
-	p.applyUIDList(base, payload["parent_set_uid"], "parent", true, false, clockOf(e), e.Actor)
-	p.applyUIDList(base, payload["parent_removed_uid"], "parent", false, false, clockOf(e), e.Actor)
+	linkWriter(p.setLink).changed(e, payload)
+	p.touchIssue(base, issueUpdatedAt(e, payload))
+}
+
+func (write linkWriter) changed(e FoldEvent, payload map[string]jsontext.Value) {
+	base := e.IssueUID
+	write.applyUIDList(base, payload["parent_set_uid"], "parent", true, false, clockOf(e), e.Actor)
+	write.applyUIDList(base, payload["parent_removed_uid"], "parent", false, false, clockOf(e), e.Actor)
 	for _, uid := range stringSlice(payload["blocks_added_uids"]) {
-		p.setLink(base, uid, "blocks", true, clockOf(e), e.Actor, "")
+		write(base, uid, "blocks", true, clockOf(e), e.Actor, "")
 	}
 	for _, uid := range stringSlice(payload["blocks_removed_uids"]) {
-		p.setLink(base, uid, "blocks", false, clockOf(e), e.Actor, "")
+		write(base, uid, "blocks", false, clockOf(e), e.Actor, "")
 	}
 	for _, uid := range stringSlice(payload["blocked_by_added_uids"]) {
-		p.setLink(uid, base, "blocks", true, clockOf(e), e.Actor, "")
+		write(uid, base, "blocks", true, clockOf(e), e.Actor, "")
 	}
 	for _, uid := range stringSlice(payload["blocked_by_removed_uids"]) {
-		p.setLink(uid, base, "blocks", false, clockOf(e), e.Actor, "")
+		write(uid, base, "blocks", false, clockOf(e), e.Actor, "")
 	}
 	for _, uid := range stringSlice(payload["related_added_uids"]) {
-		p.setLink(base, uid, "related", true, clockOf(e), e.Actor, "")
+		write(base, uid, "related", true, clockOf(e), e.Actor, "")
 	}
 	for _, uid := range stringSlice(payload["related_removed_uids"]) {
-		p.setLink(base, uid, "related", false, clockOf(e), e.Actor, "")
+		write(base, uid, "related", false, clockOf(e), e.Actor, "")
 	}
 }
 
@@ -722,7 +743,7 @@ func (p *FoldProjection) applyAuthorRewritten(e FoldEvent, payload map[string]js
 	}
 }
 
-func (p *FoldProjection) applyUIDList(base string, raw jsontext.Value, typ string, present, incoming bool, clock FoldClock, author string) {
+func (write linkWriter) applyUIDList(base string, raw jsontext.Value, typ string, present, incoming bool, clock FoldClock, author string) {
 	uid, ok := stringValue(raw)
 	if !ok || uid == "" {
 		return
@@ -731,7 +752,7 @@ func (p *FoldProjection) applyUIDList(base string, raw jsontext.Value, typ strin
 	if incoming {
 		from, to = to, from
 	}
-	p.setLink(from, to, typ, present, clock, author, "")
+	write(from, to, typ, present, clock, author, "")
 }
 
 func (p *FoldProjection) setLink(from, to, typ string, present bool, clock FoldClock, author, createdAt string) {

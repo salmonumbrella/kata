@@ -85,6 +85,9 @@ func (b relayResetBackend) InsertRelayResetEvent(ctx context.Context, projectID 
 	if err != nil {
 		return err
 	}
+	if err := db.RecordFederationLinkEvent(ctx, b.tx, event.EventUID, event.Type); err != nil {
+		return err
+	}
 	return recordEventHLCTx(ctx, b.tx, db.EventHLCTimestamp{PhysicalMS: event.HLCPhysicalMS, Counter: event.HLCCounter})
 }
 

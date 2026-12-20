@@ -58,6 +58,9 @@ SELECT e.uid, e.origin_instance_uid, p.uid, e.project_name,
 		if _, err := tx.ExecContext(ctx, `UPDATE events SET content_hash = $1 WHERE id = $2`, hash, id); err != nil {
 			return mapSQLError(err, nil)
 		}
+		if err := db.RefreshFederationLinkEvent(ctx, tx, input.UID, input.Type); err != nil {
+			return err
+		}
 	}
 	return nil
 }

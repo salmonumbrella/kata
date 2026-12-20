@@ -1089,7 +1089,7 @@ func insertFederationEventTx(
 		return false, fmt.Errorf("insert federation event rows affected: %w", err)
 	}
 	if affected > 0 {
-		return true, nil
+		return true, db.RecordFederationLinkEvent(ctx, tx, ev.EventUID, ev.Type)
 	}
 	existingHash, err := federationEventHashByUID(ctx, tx, ev.ProjectUID, ev.EventUID)
 	if err != nil {

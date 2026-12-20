@@ -58,6 +58,9 @@ func reconcileFederationBindingTransitionLinks(
 		if err != nil {
 			return err
 		}
+		if err := db.InvalidateFederationLinkGroup(ctx, tx, remainingProjectIDs, previous.ProjectID, true); err != nil {
+			return err
+		}
 		m := newFederatedLinkGroupMaterialization(remainingProjectIDs, 0)
 		if err := reconcileFederatedLinkGroup(ctx, tx, m, nil); err != nil {
 			return err
@@ -76,6 +79,9 @@ func reconcileFederationBindingTransitionLinks(
 	}
 	currentProjectIDs, err := federationBindingGroupProjectIDs(ctx, tx, current)
 	if err != nil {
+		return err
+	}
+	if err := db.InvalidateFederationLinkGroup(ctx, tx, currentProjectIDs, current.ProjectID, false); err != nil {
 		return err
 	}
 	if err := removeIncompatibleFederatedBoundaryLinks(ctx, tx, current.ProjectID, currentProjectIDs); err != nil {
@@ -176,6 +182,9 @@ func reconcileFederatedLinkGroup(
 	if err != nil {
 		return err
 	}
+	if err := m.linkShadow.Publish(ctx, tx, m.groupProjectIDs, nil, issueIDs); err != nil {
+		return err
+	}
 	existing, err := federatedLinkRows(ctx, tx, m.groupProjectIDs)
 	if err != nil {
 		return err
@@ -254,7 +263,9 @@ func federationGroupFoldProjection(
 			if err != nil {
 				return db.FoldProjection{}, err
 			}
-			return db.FoldEvents(events), nil
+			var projection db.FoldProjection
+			projection, m.linkShadow, err = db.PrepareFederationLinkShadow(ctx, tx, events)
+			return projection, err
 		}
 	}
 	var events []db.FoldEvent
@@ -291,7 +302,9 @@ func federationGroupFoldProjection(
 	if err != nil {
 		return db.FoldProjection{}, err
 	}
-	return db.FoldEvents(events), nil
+	var projection db.FoldProjection
+	projection, m.linkShadow, err = db.PrepareFederationLinkShadow(ctx, tx, events)
+	return projection, err
 }
 
 func newFederatedLinkGroupMaterialization(

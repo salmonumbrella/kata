@@ -180,7 +180,10 @@ func (d *Store) prepareFederationRebuild(ctx context.Context, projectID int64) (
 				return preparedFederationRebuild{}, err
 			}
 		}
-		m.links = db.FoldEvents(events)
+		m.links, m.linkShadow, err = db.PrepareFederationLinkShadow(ctx, tx, events)
+		if err != nil {
+			return preparedFederationRebuild{}, err
+		}
 		if _, err := federationGroupIssueIDs(ctx, tx, m.linkProjects, 0, nil, nil, m.rowHasher); err != nil {
 			return preparedFederationRebuild{}, err
 		}
@@ -272,6 +275,9 @@ func (d *Store) applyFederationRebuildRematch(ctx context.Context, prepared prep
 			}
 			rows, err := federatedLinkRows(ctx, tx, m.linkProjects, nil)
 			if err != nil {
+				return err
+			}
+			if err := m.linkShadow.Publish(ctx, tx, m.linkProjects, nil, ids); err != nil {
 				return err
 			}
 			if err := reconcileFederatedLinkRows(ctx, tx, m.links, ids, rows, bumped); err != nil {

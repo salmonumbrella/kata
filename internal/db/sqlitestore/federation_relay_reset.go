@@ -83,7 +83,10 @@ func (b relayResetBackend) InsertRetiredRootKey(ctx context.Context, key db.Root
 
 func (b relayResetBackend) InsertRelayResetEvent(ctx context.Context, projectID int64, event db.RemoteEvent) error {
 	_, err := b.tx.ExecContext(ctx, `INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, event.EventUID, event.OriginInstanceUID, projectID, event.ProjectName, event.IssueUID, event.RelatedIssueUID, event.Type, event.Actor, string(event.Payload), event.HLCPhysicalMS, event.HLCCounter, event.ContentHash, event.CreatedAt.UTC().Format(db.EventTimestampFormat))
-	return err
+	if err != nil {
+		return err
+	}
+	return db.RecordFederationLinkEvent(ctx, b.tx, event.EventUID, event.Type)
 }
 
 func (b relayResetBackend) MaterializeFederatedProject(ctx context.Context, projectID int64) error {

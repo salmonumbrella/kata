@@ -1364,6 +1364,9 @@ func importEvent(ctx context.Context, tx *sql.Tx, e *db.EventExport, opts db.Imp
 		stringPtrValue(e.RelatedIssueUID), e.RelatedIssueID,
 		e.Type, e.Actor, string(e.Payload),
 		e.HLCPhysicalMS, e.HLCCounter, e.ContentHash, e.CreatedAt)
+	if err == nil {
+		err = db.RecordFederationLinkEvent(ctx, tx, e.UID, e.Type)
+	}
 	return wrapImportErr(db.ImportKindEvent, err)
 }
 

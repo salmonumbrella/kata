@@ -1,0 +1,1 @@
+Store replayable federation link operations and effective edges with pending endpoints.
