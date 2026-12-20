@@ -28,6 +28,7 @@ type runtimeGrant struct {
 	ack             api.RuntimeAcknowledgement
 	last            cron.RuntimeConfirmation
 	projectRevision int64
+	invalidations   uint64 // Revocation preserves the sequence, even before the first report.
 }
 
 type cronEligibility struct {
@@ -207,6 +208,7 @@ func runtimeGrantRevoked(err error) bool {
 func (r *cronEligibility) invalidate(key cronRuntimeKey, ack api.RuntimeAcknowledgement) {
 	g := r.grants[key]
 	if g.ack.Generation == ack.Generation && g.ack.Sequence == ack.Sequence {
+		g.invalidations++
 		g.ack.Active = false
 		g.last = cron.RuntimeConfirmation{}
 		r.grants[key] = g
@@ -225,19 +227,25 @@ func (r *cronEligibility) invalidatePausedProject(p db.Project) {
 
 // Only a missing project or a reused ID frees capacity. Archive and
 // confirmation expiry must retain the generation and sequence fences.
-func (r *cronEligibility) prunePurged(ctx context.Context, store db.Storage) error {
+func (r *cronEligibility) prunePurged(ctx context.Context, store db.Storage, snapshot map[cronRuntimeKey]string) error {
 	projects := map[int64]string{}
-	for k, g := range r.grants {
-		id, checked := projects[k.projectID]
-		if !checked {
+	for k := range snapshot {
+		if _, checked := projects[k.projectID]; !checked {
 			p, err := store.ProjectByID(ctx, k.projectID)
 			if err != nil && !errors.Is(err, db.ErrNotFound) {
 				return err
 			}
-			id = p.UID
-			projects[k.projectID] = id
+			projects[k.projectID] = p.UID
 		}
-		if id != g.ack.ProjectUID {
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for k, generation := range snapshot {
+		ack := r.grants[k].ack
+		if ack.Generation == generation && projects[k.projectID] != ack.ProjectUID {
 			delete(r.grants, k)
 		}
 	}
@@ -245,25 +253,35 @@ func (r *cronEligibility) prunePurged(ctx context.Context, store db.Storage) err
 }
 
 func (r *cronEligibility) change(ctx context.Context, cfg ServerConfig, p db.Project, id string, grant *api.RuntimeGrant) (*api.RuntimeGrantResponse, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	key := cronRuntimeKey{p.ID, id}
+	r.mu.Lock()
+	previous, exists := r.grants[key]
+	var snapshot map[cronRuntimeKey]string
+	if grant != nil && !exists && len(r.grants) >= r.limit {
+		snapshot = make(map[cronRuntimeKey]string, len(r.grants))
+		for k, g := range r.grants {
+			snapshot[k] = g.ack.Generation
+		}
+	}
+	r.mu.Unlock()
 	if grant == nil {
 		if err := cronForwardAdmission(ctx, cfg.DB, p.ID, p.UID); err != nil {
 			return nil, runtimeDenied()
 		}
-		if r.grants[key].ack.ProjectUID != p.UID {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if previous.ack.ProjectUID != p.UID || r.grants[key].ack.Generation != previous.ack.Generation {
 			return nil, api.NewError(404, "not_found", "runtime grant not found on this root", "Check the root daemon and runtime UID.", nil)
 		}
 		delete(r.grants, key)
 		return nil, nil
 	}
-	if _, exists := r.grants[key]; !exists && len(r.grants) >= r.limit {
-		if err := r.prunePurged(ctx, cfg.DB); err != nil {
+	if snapshot != nil {
+		if err := r.prunePurged(ctx, cfg.DB, snapshot); err != nil {
 			return nil, internalAPIError(err)
-		}
-		if len(r.grants) >= r.limit {
-			return nil, api.NewError(429, "cron_runtime_limit", "runtime grant capacity reached", "Revoke an unused grant.", nil)
 		}
 	}
 	var es runtimeEnrollments
@@ -280,40 +298,78 @@ func (r *cronEligibility) change(ctx context.Context, cfg ServerConfig, p db.Pro
 	if err := es.checkRuntimeGrant(ctx, cfg, p, g, false); err != nil {
 		return nil, runtimeDenied()
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.grants[key].ack.Generation != previous.ack.Generation {
+		return nil, eligibilityConflict("runtime grant changed")
+	}
+	if !exists && len(r.grants) >= r.limit {
+		return nil, api.NewError(429, "cron_runtime_limit", "runtime grant capacity reached", "Revoke an unused grant.", nil)
+	}
 	r.grants[key] = g
 	return &api.RuntimeGrantResponse{Body: info}, nil
 }
 
+func (g runtimeGrant) checkConfirmation(c cron.RuntimeConfirmation) error {
+	if c.Epoch != g.ack.Epoch || c.Generation != g.ack.Generation || c.Adapter != g.ack.Adapter || c.Sequence < g.ack.Sequence {
+		return eligibilityConflict("stale or mismatched confirmation")
+	}
+	if c.Sequence == g.ack.Sequence && (g.last.Sequence == 0 || c.Active != g.last.Active || c.IntervalSeconds != g.last.IntervalSeconds || !slices.Equal(c.Selections, g.last.Selections)) {
+		return eligibilityConflict("sequence already used")
+	}
+	return nil
+}
+
 func (r *cronEligibility) report(ctx context.Context, cfg ServerConfig, p db.Project, id string, a runtimeAuthority, c *cron.RuntimeConfirmation) (api.RuntimeAcknowledgement, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	key := cronRuntimeKey{p.ID, id}
+	r.mu.Lock()
 	g, ok := r.grants[key]
 	if !ok || g.reporter != a {
+		r.mu.Unlock()
 		return api.RuntimeAcknowledgement{}, runtimeDenied()
 	}
+	if c != nil && db.CronProjectPauseFromMetadata(p.Metadata) != nil {
+		r.invalidatePausedProject(p)
+		g = r.grants[key]
+	}
+	r.mu.Unlock()
 	if c != nil {
-		if db.CronProjectPauseFromMetadata(p.Metadata) != nil {
-			r.invalidatePausedProject(p)
-			g = r.grants[key]
-		}
-		if c.Epoch != r.epoch || c.Generation != g.ack.Generation || c.Adapter != g.ack.Adapter || c.Sequence < g.ack.Sequence {
-			return api.RuntimeAcknowledgement{}, eligibilityConflict("stale or mismatched confirmation")
-		}
-		if c.Sequence == g.ack.Sequence {
-			if g.last.Sequence == 0 || c.Active != g.last.Active || c.IntervalSeconds != g.last.IntervalSeconds || !slices.Equal(c.Selections, g.last.Selections) {
-				return api.RuntimeAcknowledgement{}, eligibilityConflict("sequence already used")
-			}
-		} else if err := checkRuntimeSelections(ctx, cfg, p, *c); err != nil {
+		if err := g.checkConfirmation(*c); err != nil {
 			return api.RuntimeAcknowledgement{}, err
+		}
+		if c.Sequence > g.ack.Sequence {
+			if err := checkRuntimeSelections(ctx, cfg, p, *c); err != nil {
+				return api.RuntimeAcknowledgement{}, err
+			}
 		}
 	}
 	var es runtimeEnrollments
-	if err := es.checkRuntimeGrant(ctx, cfg, p, g, c != nil); err != nil {
+	err := es.checkRuntimeGrant(ctx, cfg, p, g, c != nil)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
 		if runtimeGrantRevoked(err) {
 			r.invalidate(key, g.ack)
 		}
 		return api.RuntimeAcknowledgement{}, runtimeDenied()
+	}
+	// Authorization and definition reads may overlap a replacement,
+	// withdrawal, invalidation or an identical retry.
+	latest := r.grants[key]
+	if latest.ack.Generation != g.ack.Generation || latest.invalidations != g.invalidations {
+		return api.RuntimeAcknowledgement{}, eligibilityConflict("runtime grant changed")
+	}
+	if latest.ack.Sequence != g.ack.Sequence {
+		if c == nil || c.Sequence != latest.ack.Sequence {
+			return api.RuntimeAcknowledgement{}, eligibilityConflict("confirmation changed")
+		}
+		if err := latest.checkConfirmation(*c); err != nil {
+			return api.RuntimeAcknowledgement{}, err
+		}
+		return latest.ack, nil
 	}
 	if c == nil || c.Sequence == g.ack.Sequence {
 		return g.ack, nil
@@ -328,6 +384,9 @@ func (r *cronEligibility) report(ctx context.Context, cfg ServerConfig, p db.Pro
 	g.ack.ExpiresAt = now
 	if c.Active {
 		g.ack.ExpiresAt = runtimeExpiry(now, c.IntervalSeconds)
+	}
+	if err := ctx.Err(); err != nil {
+		return api.RuntimeAcknowledgement{}, err
 	}
 	r.grants[key] = g
 	return g.ack, nil
