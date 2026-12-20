@@ -79,6 +79,15 @@ func privateMapping(t *testing.T, s *sqlitestore.Store, m db.IssueStatusMapping)
 	return db.ImportMappingExport{}
 }
 
+func claimStatusTestOrigin(t *testing.T, s *sqlitestore.Store, binding db.IssueSyncBinding) *db.IssueSyncImportGuard {
+	t.Helper()
+	at := time.Now().UTC()
+	_, claimed, err := s.ClaimIssueSyncBinding(t.Context(), binding.ID, binding.Provider, at, at.Add(-time.Hour))
+	require.NoError(t, err)
+	require.True(t, claimed)
+	return &db.IssueSyncImportGuard{BindingID: binding.ID, Provider: binding.Provider, StartedAt: at}
+}
+
 func TestStatusRunnerDeliveryPrecedesBrokenContentAndAcknowledgesExactEvent(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -98,7 +107,7 @@ func TestStatusRunnerDeliveryPrecedesBrokenContentAndAcknowledgesExactEvent(t *t
 			_, err = s.UpsertImportMapping(t.Context(), db.ImportMappingParams{ProjectID: b.ProjectID, Source: origin.SourceKey, ExternalID: "origin-1", ObjectType: "issue", IssueID: &issue.ID})
 			require.NoError(t, err)
 			closedAt := issue.UpdatedAt.Add(time.Second)
-			_, events, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: origin.SourceKey, Actor: "github-sync", Items: []db.ImportItem{{ExternalID: "origin-1", Title: issue.Title, Author: "worker", Status: "closed", CreatedAt: issue.CreatedAt, UpdatedAt: closedAt, ClosedAt: &closedAt}}})
+			_, events, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: origin.SourceKey, Actor: "github-sync", IssueSyncGuard: claimStatusTestOrigin(t, s, origin), Items: []db.ImportItem{{ExternalID: "origin-1", Title: issue.Title, Author: "worker", Status: "closed", CreatedAt: issue.CreatedAt, UpdatedAt: closedAt, ClosedAt: &closedAt}}})
 			require.NoError(t, err)
 			require.Len(t, events, 1)
 			return events[0]
@@ -112,7 +121,7 @@ func TestStatusRunnerDeliveryPrecedesBrokenContentAndAcknowledgesExactEvent(t *t
 			require.NoError(t, err)
 			mapping, err := s.UpsertImportMapping(t.Context(), db.ImportMappingParams{ProjectID: b.ProjectID, Source: origin.SourceKey, ExternalID: "origin-1", ObjectType: "issue", IssueID: &issue.ID})
 			require.NoError(t, err)
-			_, events, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: origin.SourceKey, Actor: "github-sync", Items: []db.ImportItem{{ExternalID: "origin-1", Title: issue.Title, Author: "worker", Status: "open", CreatedAt: issue.CreatedAt, UpdatedAt: issue.UpdatedAt.Add(time.Second)}}})
+			_, events, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: origin.SourceKey, Actor: "github-sync", IssueSyncGuard: claimStatusTestOrigin(t, s, origin), Items: []db.ImportItem{{ExternalID: "origin-1", Title: issue.Title, Author: "worker", Status: "open", CreatedAt: issue.CreatedAt, UpdatedAt: issue.UpdatedAt.Add(time.Second)}}})
 			require.NoError(t, err)
 			require.Len(t, events, 1)
 			require.Nil(t, privateMapping(t, s, db.IssueStatusMapping{Mapping: mapping}).PendingEventUID)
@@ -174,7 +183,7 @@ func TestStatusRunnerInboundFanOutDeliversSiblingsIndependently(t *testing.T) {
 	originMapping, err := s.UpsertImportMapping(t.Context(), db.ImportMappingParams{ProjectID: first.ProjectID, Source: origin.SourceKey, ExternalID: "origin-issue", ObjectType: "issue", IssueID: &issue.ID})
 	require.NoError(t, err)
 	closedAt := issue.UpdatedAt.Add(time.Minute)
-	_, events, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: first.ProjectID, Source: origin.SourceKey, Actor: "github-sync", Items: []db.ImportItem{{ExternalID: originMapping.ExternalID, Title: issue.Title, Author: "worker", Status: "closed", CreatedAt: issue.CreatedAt, UpdatedAt: closedAt, ClosedAt: &closedAt}}})
+	_, events, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: first.ProjectID, Source: origin.SourceKey, Actor: "github-sync", IssueSyncGuard: claimStatusTestOrigin(t, s, origin), Items: []db.ImportItem{{ExternalID: originMapping.ExternalID, Title: issue.Title, Author: "worker", Status: "closed", CreatedAt: issue.CreatedAt, UpdatedAt: closedAt, ClosedAt: &closedAt}}})
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	require.Equal(t, "issue.updated", events[0].Type)

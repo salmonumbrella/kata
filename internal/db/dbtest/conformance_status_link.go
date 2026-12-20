@@ -123,7 +123,11 @@ func checkStatusLinks(t *testing.T, s db.Storage, backend Backend) error {
 			mapping db.ImportMapping
 		}
 		bind := func(provider, mode string) target {
-			b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: provider, SourceKey: provider + ":linked-fanout", RemoteID: "example", DisplayName: "Example", AddSource: true, Config: []byte(`{"status_sync":"` + mode + `"}`), IntervalSeconds: 60})
+			remoteID := "example"
+			if provider == "linear" {
+				remoteID = "00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002"
+			}
+			b, err := s.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: provider, SourceKey: provider + ":" + remoteID, RemoteID: remoteID, DisplayName: "Example", AddSource: true, Config: []byte(`{"status_sync":"` + mode + `"}`), IntervalSeconds: 60})
 			require.NoError(t, err)
 			remote := db.IssuePublicationRemote{ExternalID: provider + "-item", Status: "open", RawStatus: new("open"), Version: f.Issue.CreatedAt}
 			if provider == "linear" {

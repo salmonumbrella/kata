@@ -340,6 +340,13 @@ func (s *Store) importStatusOnlyIssue(ctx context.Context, tx *sql.Tx, params db
 	if err != nil {
 		return nil, nil, err
 	}
+	// Direct status-only imports have no runner guard, but still deliver a
+	// genuine upstream transition to sibling sources and pending publications.
+	if params.IssueSyncGuard == nil {
+		if err := enqueueIssueStatusIntentTx(ctx, tx, evt, params.Source); err != nil {
+			return nil, nil, err
+		}
+	}
 	state.issue, state.presentationUpdated, state.revisionBumped = updated, true, updated.Revision != existing.Revision
 	return state, &evt, nil
 }
@@ -394,57 +401,35 @@ func (s *Store) importIssue(
 		return &importIssueState{issue: existing, item: item, statusOnly: true}, nil, nil
 	}
 	sourceStatus := item.Status
-	// A live, claimed content observation can classify the source independently
-	// of the issue's local workflow. Synthetic link-only rows have no authority.
-	_, statusItem := params.ReconcileLabelsForUnchanged[item.ExternalID]
-	_, explicitStatus := params.ImportStatusObservations[item.ExternalID]
-	statusEligible := params.IssueSyncGuard != nil && !params.ManageStatusSeparately && !explicitStatus &&
-		(params.ReconcileLabelsForUnchanged == nil || statusItem) && mapping.SourceUpdatedAt != nil &&
-		(item.UpdatedAt.After(*mapping.SourceUpdatedAt) || (params.ReconcileStatusForUnchanged && db.SameImportTimestamp(item.UpdatedAt, *mapping.SourceUpdatedAt)))
-	var previousEffective *string
-	if statusEligible {
-		previousEffective, statusEligible, err = db.RecordImportEffectiveStatus(ctx, tx, mapping.ID, item.Status)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-	newStatusObservation := false
 	observation, hasStatusObservation := params.ImportStatusObservations[item.ExternalID]
+	newStatusObservation, accepted := false, false
 	if hasStatusObservation {
-		var accepted bool
 		newStatusObservation, accepted, err = acknowledgeImportStatusObservationTx(ctx, tx, mapping.ID, observation, params.IssueSyncGuard != nil)
 		if err != nil {
 			return nil, nil, err
 		}
-		if accepted && params.IssueSyncGuard != nil && (params.ReconcileLabelsForUnchanged == nil || statusItem) {
-			previousEffective, statusEligible, err = db.RecordImportEffectiveStatus(ctx, tx, mapping.ID, item.Status)
-			if err != nil {
-				return nil, nil, err
-			}
-			if !statusEligible || (previousEffective != nil && *previousEffective == item.Status) {
-				newStatusObservation = false
-			}
+	}
+	statusEligible := db.ImportStatusEligible(params, mapping, item, hasStatusObservation, accepted)
+	var previousEffective *string
+	if statusEligible {
+		previousEffective, statusEligible, err = db.RecordImportEffectiveStatus(ctx, tx, mapping.ID, sourceStatus)
+		if err != nil {
+			return nil, nil, err
+		}
+		if hasStatusObservation && !statusEligible {
+			newStatusObservation = false
 		}
 	}
 	if params.ManageStatusSeparately {
 		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
-	} else if hasStatusObservation && db.ImportKeepsNativeWorkflow(existing, item, newStatusObservation) {
-		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
 	}
 	if mapping.StatusOnly {
+		if hasStatusObservation && db.ImportKeepsNativeWorkflow(existing, item, newStatusObservation) {
+			item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
+		}
 		return s.importStatusOnlyIssue(ctx, tx, params, item, existing, mapping, hasStatusObservation, project)
 	}
-	sourceTransition := statusEligible && previousEffective != nil && *previousEffective != sourceStatus
-	var sourceTarget string
-	if sourceTransition {
-		sourceTarget = sourceStatus
-	}
-	if sourceTransition && sourceStatus == existing.Status {
-		item.ClosedReason, item.ClosedAt = existing.ClosedReason, existing.ClosedAt
-	}
-	if statusEligible && previousEffective != nil && *previousEffective == sourceStatus && sourceStatus != existing.Status {
-		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
-	}
+	item, sourceTransition, sourceTarget := db.ResolveImportStatus(existing, item, sourceStatus, previousEffective, statusEligible, hasStatusObservation, newStatusObservation)
 	sourceCurrent := mapping.SourceUpdatedAt != nil &&
 		(db.SameImportTimestamp(*mapping.SourceUpdatedAt, item.UpdatedAt) || item.UpdatedAt.After(*mapping.SourceUpdatedAt))
 	// Keep older observations from gaining current-version label authority on
@@ -655,11 +640,7 @@ updated_at=$7,closed_at=$8,priority=$9`+bump+` WHERE id=$10`,
 	if err != nil {
 		return db.Issue{}, db.Event{}, fmt.Errorf("update imported issue: %w", mapSQLError(err, nil))
 	}
-	payload, err := db.ImportedIssueUpdatedPayload(params.Source, item.ExternalID, existing, item)
-	if err != nil {
-		return db.Issue{}, db.Event{}, err
-	}
-	payload, err = db.WithImportStatusTarget(payload, sourceTarget)
+	payload, err := db.ImportedIssueUpdatedPayload(params.Source, item.ExternalID, existing, item, sourceTarget)
 	if err != nil {
 		return db.Issue{}, db.Event{}, err
 	}
@@ -702,11 +683,7 @@ func (s *Store) updateImportedPresentationTitle(
 		`UPDATE issues SET title=$1,content_revision=content_revision+1 WHERE id=$2`, item.Title, existing.ID); err != nil {
 		return db.Issue{}, db.Event{}, fmt.Errorf("update imported title: %w", mapSQLError(err, nil))
 	}
-	payload, err := db.ImportedPresentationTitlePayload(params.Source, item.ExternalID, existing, item)
-	if err != nil {
-		return db.Issue{}, db.Event{}, err
-	}
-	payload, err = db.WithImportStatusTarget(payload, sourceTarget)
+	payload, err := db.ImportedPresentationTitlePayload(params.Source, item.ExternalID, existing, item, sourceTarget)
 	if err != nil {
 		return db.Issue{}, db.Event{}, err
 	}
@@ -740,11 +717,7 @@ func (s *Store) healImportedCreatedAt(
 		`UPDATE issues SET created_at=$1 WHERE id=$2`, formatStoredTime(item.CreatedAt), existing.ID); err != nil {
 		return db.Issue{}, db.Event{}, fmt.Errorf("heal imported created_at: %w", mapSQLError(err, nil))
 	}
-	payload, err := db.ImportedCreatedAtHealedPayload(params.Source, item.ExternalID, existing, item)
-	if err != nil {
-		return db.Issue{}, db.Event{}, err
-	}
-	payload, err = db.WithImportStatusTarget(payload, sourceTarget)
+	payload, err := db.ImportedCreatedAtHealedPayload(params.Source, item.ExternalID, existing, item, sourceTarget)
 	if err != nil {
 		return db.Issue{}, db.Event{}, err
 	}

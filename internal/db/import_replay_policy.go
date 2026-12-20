@@ -73,22 +73,8 @@ func ValidateImportRecords(records []ImportRecord) error {
 			return fmt.Errorf("import record %d: %w", i, err)
 		}
 	}
-	// Mapping sources are project-scoped and do not contain a provider.
-	owners := make(map[struct {
-		project int64
-		source  string
-	}]string)
-	for _, record := range records {
-		if binding, ok := record.(*IssueSyncBindingExport); ok {
-			key := struct {
-				project int64
-				source  string
-			}{binding.ProjectID, binding.SourceKey}
-			if owner, exists := owners[key]; exists && owner != binding.Provider {
-				return fmt.Errorf("issue sync source %q in project %d belongs to multiple providers", binding.SourceKey, binding.ProjectID)
-			}
-			owners[key] = binding.Provider
-		}
+	if err := validateReplaySyncSources(records); err != nil {
+		return err
 	}
 	if err := validateSpokeNameReplay(records); err != nil {
 		return err
@@ -117,8 +103,6 @@ func ValidateImportRecords(records []ImportRecord) error {
 	return validateProvenanceReplay(records)
 }
 
-// Sync mappings share an issue only when at most one owns its content.
-// Check the complete replay, including mappings without pending status work.
 func validateReplaySyncMappingOwnership(records []ImportRecord) error {
 	type sourceKey struct {
 		project int64
@@ -168,6 +152,33 @@ func validateReplaySyncMappingOwnership(records []ImportRecord) error {
 				return errors.New("issue has multiple sync content owners")
 			}
 			owners[issue] = true
+		}
+	}
+	return nil
+}
+
+func validateReplaySyncSources(records []ImportRecord) error {
+	// Mapping sources are project-scoped and do not contain a provider.
+	scopes := make(linearScopes)
+	owners := make(map[struct {
+		project int64
+		source  string
+	}]string)
+	for _, record := range records {
+		if binding, ok := record.(*IssueSyncBindingExport); ok {
+			key := struct {
+				project int64
+				source  string
+			}{binding.ProjectID, binding.SourceKey}
+			if owner, exists := owners[key]; exists && owner != binding.Provider {
+				return fmt.Errorf("issue sync source %q in project %d belongs to multiple providers", binding.SourceKey, binding.ProjectID)
+			}
+			owners[key] = binding.Provider
+			if binding.Provider == "linear" {
+				if err := scopes.add(binding.ProjectID, binding.RemoteID); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
