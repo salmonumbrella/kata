@@ -84,7 +84,7 @@ func TestTeammateInferenceScope(t *testing.T) {
 	}{
 		{"daemon start", ""}, {"mcp serve", ""}, {"tui", ""},
 		{"agent-hook contract", ""}, {"agent-contract-hook", ""},
-		{"attention-hook", ""}, {"mcp", ""}, {"comment edit", "codex"},
+		{"attention-hook", ""}, {"comment edit", "codex"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			cmd, rest, err := newRootCmd().Find(strings.Fields(tc.command))
@@ -123,20 +123,6 @@ func TestTeammateInferredContribution(t *testing.T) {
 	t.Setenv("CODEX_THREAD_ID", transcriptSessionTwo)
 	runCLIAs(t, env, dir, "alice", "comment", ref, "--body", "Reviewed the change")
 
-	events, err := env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Limit: 100})
-	require.NoError(t, err)
-	got := map[string]string{}
-	for _, event := range events {
-		if event.Type != "issue.commented" {
-			continue
-		}
-		var payload struct {
-			AttributedTeammate string `json:"attributed_teammate"`
-		}
-		require.NoError(t, json.Unmarshal([]byte(event.Payload), &payload))
-		got[event.Type] = payload.AttributedTeammate
-	}
-	require.Equal(t, map[string]string{"issue.commented": "codex"}, got)
 	issue := fetchIssueViaHTTPWithComments(t, env, pid, ref)
 	require.Len(t, issue.Comments, 1)
 	require.Empty(t, issue.Comments[0].Teammate)
@@ -150,18 +136,18 @@ func TestTeammateInferredContribution(t *testing.T) {
 	var metadata map[string]any
 	require.NoError(t, json.Unmarshal([]byte(created.Issue.Metadata), &metadata))
 	require.NotContains(t, metadata, "teammate")
-	events, err = env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Limit: 100})
+	events, err := env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Limit: 100})
 	require.NoError(t, err)
 	seen := map[string]bool{}
 	for _, event := range events {
-		if event.Actor == "alice" && (event.Type == "issue.created" || event.Type == "issue.metadata_updated") {
+		if event.Type == "issue.commented" || (event.Actor == "alice" && (event.Type == "issue.created" || event.Type == "issue.metadata_updated")) {
 			var payload map[string]any
 			require.NoError(t, json.Unmarshal([]byte(event.Payload), &payload))
 			require.Equal(t, "codex", payload["attributed_teammate"], event.Type)
 			seen[event.Type] = true
 		}
 	}
-	require.Equal(t, map[string]bool{"issue.created": true, "issue.metadata_updated": true}, seen)
+	require.Equal(t, map[string]bool{"issue.commented": true, "issue.created": true, "issue.metadata_updated": true}, seen)
 
 	// A request from the inferred session still routes the answer to alice.
 	target := issue.Comments[0].UID
@@ -169,10 +155,9 @@ func TestTeammateInferredContribution(t *testing.T) {
 	runCLIAs(t, env, dir, "bob", "comment", ref, "--reply", target, "--body", "Checked the change")
 	current, err := env.DB.IssueByShortID(t.Context(), pid, ref, db.IncludeDeletedNo)
 	require.NoError(t, err)
-	var slots map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
+	slots := notificationMetadata(t, []byte(current.Metadata))
 	var reply notificationValue
-	require.NoError(t, json.Unmarshal(slots[notificationMetadataKey("alice")], &reply))
+	require.NoError(t, json.Unmarshal([]byte(slots[notificationMetadataKey("alice")]), &reply))
 	require.Equal(t, "bob", reply.From)
 	require.Empty(t, reply.Teammate)
 	require.NotContains(t, slots, notificationMetadataKey("alice/codex"))
@@ -234,7 +219,7 @@ func TestTeammateOldDaemonMutation(t *testing.T) {
 		_, _ = w.Write([]byte(`{"issue":{"id":1,"project_id":1,"short_id":"abc1"},"changed":true}`))
 	}))
 	defer server.Close()
-	for i, tc := range []struct {
+	for _, tc := range []struct {
 		name string
 		args []string
 		want []string
@@ -243,11 +228,12 @@ func TestTeammateOldDaemonMutation(t *testing.T) {
 		{"explicit", []string{"--teammate", "worker-1"}, []string{"worker-1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			before := len(headers)
 			args := append([]string{"--project", "example-project", "edit", "abc1", "--title", "Updated"}, tc.args...)
 			_, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL), args...)
 			require.NoError(t, err)
-			require.Len(t, headers, i+1)
-			require.Equal(t, tc.want, headers[i])
+			require.Len(t, headers, before+1)
+			require.Equal(t, tc.want, headers[before])
 		})
 	}
 }

@@ -47,7 +47,7 @@ func inferenceAllowed(cmd *cobra.Command) bool {
 		cmd = cmd.Parent()
 	}
 	switch cmd.Name() {
-	case "daemon", "mcp", "tui":
+	case "daemon", "tui":
 		return false
 	}
 	return true
