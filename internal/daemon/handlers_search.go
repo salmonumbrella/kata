@@ -60,6 +60,9 @@ func registerSearchHandlers(humaAPI huma.API, cfg ServerConfig) {
 			limit = 20
 		}
 		mode := in.Mode
+		if in.SameComment && mode != "lexical" {
+			return nil, api.NewError(400, "validation", "same_comment requires mode=lexical", "", nil)
+		}
 		binding, bindingErr := cfg.DB.FederationBindingByProject(ctx, in.ProjectID)
 		if bindingErr != nil && !errors.Is(bindingErr, db.ErrNotFound) {
 			return nil, internalAPIError(bindingErr)
@@ -91,7 +94,7 @@ func registerSearchHandlers(humaAPI huma.API, cfg ServerConfig) {
 		remoteURLs := map[string]string{}
 		var hubMode, hubDegradedReason string
 		if stable {
-			params := db.SearchFTSParams{ProjectID: in.ProjectID, Query: in.Query, Status: in.Status, IncludeDeleted: in.IncludeDeleted, Labels: in.Labels, ExcludeLabels: in.ExcludeLabels, IssueScope: issueScopeFromContext(ctx), StableOrder: true}
+			params := db.SearchFTSParams{ProjectID: in.ProjectID, Query: in.Query, Status: in.Status, IncludeDeleted: in.IncludeDeleted, SameComment: in.SameComment, Labels: in.Labels, ExcludeLabels: in.ExcludeLabels, IssueScope: issueScopeFromContext(ctx), StableOrder: true}
 			normalized := params
 			normalized.Labels = normalizePageStrings(in.Labels, true)
 			normalized.ExcludeLabels = normalizePageStrings(in.ExcludeLabels, true)
@@ -109,7 +112,7 @@ func registerSearchHandlers(humaAPI huma.API, cfg ServerConfig) {
 		} else {
 			params := hybridParams{
 				ProjectID: in.ProjectID, Query: in.Query, Limit: limit, ProbeLimit: probeLimit,
-				IncludeDeleted: in.IncludeDeleted, Requested: mode,
+				IncludeDeleted: in.IncludeDeleted, SameComment: in.SameComment, Requested: mode,
 				Labels: in.Labels, ExcludeLabels: in.ExcludeLabels, Status: in.Status,
 				IssueScope:              issueScopeFromContext(ctx),
 				EmbeddingProjectAllowed: cfg.EmbeddingProjectAllowed,

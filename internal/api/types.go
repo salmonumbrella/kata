@@ -1542,6 +1542,7 @@ type SearchRequest struct {
 	Limit          int      `query:"limit,omitempty"`
 	IncludeDeleted bool     `query:"include_deleted,omitempty"`
 	Mode           string   `query:"mode,omitempty" enum:"auto,lexical,hybrid,semantic"`
+	SameComment    bool     `query:"same_comment,omitempty" doc:"Require every query term to occur in one comment; only valid with mode=lexical."`
 	Labels         []string `query:"label,explode"`
 	ExcludeLabels  []string `query:"exclude_label,explode"`
 }

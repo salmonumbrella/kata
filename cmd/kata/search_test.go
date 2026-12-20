@@ -201,6 +201,34 @@ func TestSearch_JSONEmptyMultiWordHint(t *testing.T) {
 	assert.NotContains(t, stderr, "Hint:")
 }
 
+func TestSearch_SameCommentEmptyHintNamesComment(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	issue, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{
+		ProjectID: pid, Author: "tester", Title: "release notes",
+	})
+	require.NoError(t, err)
+	for _, body := range []string{"canary passed", "rollback staging"} {
+		_, _, err = env.DB.CreateComment(t.Context(), db.CreateCommentParams{
+			IssueID: issue.ID, Author: "tester", Body: body,
+		})
+		require.NoError(t, err)
+	}
+
+	_, stderr, err := runCLIWithErr(t, env, dir, "search", "--lexical", "--same-comment", "canary rollback")
+	require.NoError(t, err)
+	assert.Contains(t, stderr, "Hint: no comment contains every word; search again with fewer words\n")
+	assert.NotContains(t, stderr, "no issue contains every word")
+
+	out, stderr, err := runCLIWithErr(t, env, dir, "--json", "search", "--lexical", "--same-comment", "canary rollback")
+	require.NoError(t, err, stderr)
+	var got map[string]any
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	assert.Equal(t, []any{map[string]any{
+		"code":    "every_word_required",
+		"message": "no comment contains every word; search again with fewer words",
+	}}, got["hints"])
+}
+
 func TestSearch_EmptyContinuationHasNoHint(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	var ids []int64
@@ -348,6 +376,15 @@ func TestSearch_ModeFlagsMutuallyExclusive(t *testing.T) {
 		args := append([]string{"search", "x"}, p...)
 		_, err := runCmdOutput(t, nil, args...)
 		_ = requireCLIError(t, err, ExitValidation)
+	}
+}
+
+func TestSearch_SameCommentRequiresLexical(t *testing.T) {
+	for _, mode := range [][]string{{"--same-comment"}, {"--same-comment", "--hybrid"}, {"--same-comment", "--semantic"}} {
+		args := append([]string{"search", "x"}, mode...)
+		_, err := runCmdOutput(t, nil, args...)
+		cliErr := requireCLIError(t, err, ExitValidation)
+		assert.Contains(t, cliErr.Error(), "--same-comment requires --lexical")
 	}
 }
 

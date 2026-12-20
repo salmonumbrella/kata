@@ -21,6 +21,7 @@ type hybridParams struct {
 	Limit           int // requested result count
 	ProbeLimit      int // retrieval count, including any one-row pagination lookahead
 	IncludeDeleted  bool
+	SameComment     bool
 	Requested       string // raw mode param
 	Labels          []string
 	ExcludeLabels   []string
@@ -109,7 +110,7 @@ func hybridSearch(ctx context.Context, store db.Storage, idx *vector.Index, emb 
 		go func() {
 			c, e := store.SearchFTS(ctx, db.SearchFTSParams{
 				ProjectID: p.ProjectID, Query: p.Query, Limit: fetch, IncludeDeleted: p.IncludeDeleted,
-				Labels: p.Labels, ExcludeLabels: p.ExcludeLabels, Status: p.Status,
+				SameComment: p.SameComment, Labels: p.Labels, ExcludeLabels: p.ExcludeLabels, Status: p.Status,
 				AllowedIssueIDs: p.AllowedIssueIDs,
 				IssueScope:      p.IssueScope,
 			})

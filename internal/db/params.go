@@ -324,6 +324,7 @@ type SearchFTSParams struct {
 	TitleBody       string // original body for look-alike scoring
 	Limit           int
 	IncludeDeleted  bool
+	SameComment     bool     `json:",omitzero"` // every query term must occur in one comment
 	Labels          []string // issues must have ALL these labels (AND logic)
 	ExcludeLabels   []string // issues must NOT have any of these labels
 	AllowedIssueIDs []int64

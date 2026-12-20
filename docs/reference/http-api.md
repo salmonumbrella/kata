@@ -472,6 +472,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.148.0` | Lexical search accepts `same_comment=true` to require all query terms in one comment. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |
@@ -1040,6 +1041,12 @@ same `next_cursor`, `complete`, and `truncated` fields, without the
 200-candidate ceiling of ranked search. The query, filters, daemon, and
 authorization scope must stay the same across pages, and search does not
 provide `total`.
+
+Pass `same_comment=true` with `mode=lexical` to require every query term to
+occur in one comment. Title and body matches do not satisfy this constraint,
+and terms split across comments do not match. Multiple qualifying comments
+still return one issue, with `matched_in` containing `comments`. The parameter
+requires API `0.148.0`.
 
 Other searches keep ranked ordering and bounded candidate retrieval with no
 continuation cursor. `complete` is false for truncated or degraded results and

@@ -11991,6 +11991,7 @@ func (c *Client) SearchIssues(ctx context.Context, options *SearchIssuesRequestO
 		"limit":           {Style: "form", Explode: &[]bool{false}[0]},
 		"mode":            {Style: "form", Explode: &[]bool{false}[0]},
 		"q":               {Style: "form", Explode: &[]bool{false}[0]},
+		"same_comment":    {Style: "form", Explode: &[]bool{false}[0]},
 		"sort":            {Style: "form", Explode: &[]bool{false}[0]},
 		"status":          {Style: "form", Explode: &[]bool{false}[0]},
 	}

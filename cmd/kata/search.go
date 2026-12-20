@@ -31,6 +31,7 @@ func newSearchCmd() *cobra.Command {
 	var limit int
 	var includeDeleted bool
 	var lexical, hybrid, semantic bool
+	var sameComment bool
 	var labels, noLabels []string
 	cmd := &cobra.Command{
 		Use:   "search <query>...",
@@ -104,6 +105,9 @@ per match.`,
 			if cursor != "" && !lexical {
 				return &cliError{Message: "--cursor requires --lexical", Kind: kindValidation, ExitCode: ExitValidation}
 			}
+			if sameComment && !lexical {
+				return &cliError{Message: "--same-comment requires --lexical", Kind: kindValidation, ExitCode: ExitValidation}
+			}
 			// Mirror list / ready / events validation (hammer-test
 			// finding #5): --limit 0/-1 used to be silently treated
 			// as "no limit" because the request only set the param
@@ -127,7 +131,11 @@ per match.`,
 				return err
 			}
 			client := daemon.client
-			if lexical {
+			if sameComment {
+				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionSameComment, "same-comment search"); err != nil {
+					return err
+				}
+			} else if lexical {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionDiscoveryPagination, "lexical search pagination"); err != nil {
 					return err
 				}
@@ -161,6 +169,9 @@ per match.`,
 			if mode != "" {
 				params.Mode = new(generated.SearchIssuesQueryMode(mode))
 			}
+			if sameComment {
+				params.SameComment = &sameComment
+			}
 			response, callErr := apiClient.SearchIssuesWithResponse(ctx, &generated.SearchIssuesRequestOptions{
 				PathParams: &generated.SearchIssuesPath{ProjectID: pid}, Query: params,
 			})
@@ -182,7 +193,11 @@ per match.`,
 				// semantically.
 				if hints == nil {
 					for _, hint := range searchhint.EmptyLexical(r.Query, r.Mode, len(r.Results), cursor == "") {
-						hints = append(hints, cliHint{Code: hint.Code, Message: hint.Message})
+						message := hint.Message
+						if sameComment && hint.Code == "every_word_required" {
+							message = "no comment contains every word; search again with fewer words"
+						}
+						hints = append(hints, cliHint{Code: hint.Code, Message: message})
 					}
 				}
 				if bs, err = reportHint(cmd, bs, hints...); err != nil {
@@ -212,6 +227,7 @@ per match.`,
 	cmd.Flags().BoolVar(&lexical, "lexical", false, "lexical (FTS) search in creation order; supports continuation")
 	cmd.Flags().BoolVar(&hybrid, "hybrid", false, "hybrid lexical+semantic search")
 	cmd.Flags().BoolVar(&semantic, "semantic", false, "semantic (vector) search only")
+	cmd.Flags().BoolVar(&sameComment, "same-comment", false, "require every query word in one comment (requires --lexical)")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
 	return cmd
@@ -239,7 +255,7 @@ func defaultStatusHint(ctx context.Context, cmd *cobra.Command, apiClient *katac
 	if err != nil || probe.JSON200 == nil || len(probe.JSON200.Results) == 0 {
 		return nil, nil
 	}
-	commands, err := retryCommand(cmd, "search", []string{"--status", "all"}, []string{"limit", "include-deleted", "lexical", "hybrid", "semantic", "label", "no-label"})
+	commands, err := retryCommand(cmd, "search", []string{"--status", "all"}, []string{"limit", "include-deleted", "lexical", "hybrid", "semantic", "same-comment", "label", "no-label"})
 	if err != nil {
 		return nil, err
 	}
@@ -348,7 +364,7 @@ func printSearchResults(cmd *cobra.Command, bs []byte, subjectProject string) er
 	if !flags.Quiet && b.Complete != nil && !*b.Complete {
 		hint := "search results are incomplete"
 		if b.NextCursor != "" {
-			commands, err := retryCommand(cmd, "search", []string{"--lexical", "--cursor", b.NextCursor}, []string{"status", "limit", "include-deleted", "label", "no-label"})
+			commands, err := retryCommand(cmd, "search", []string{"--lexical", "--cursor", b.NextCursor}, []string{"status", "limit", "include-deleted", "same-comment", "label", "no-label"})
 			if err != nil {
 				return err
 			}
