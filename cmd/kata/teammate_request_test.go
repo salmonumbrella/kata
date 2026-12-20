@@ -22,9 +22,9 @@ import (
 
 func TestTeammateSessionSelection(t *testing.T) {
 	for _, tc := range []struct {
-		name, claude, thread, session string
-		env, flag                     *string
-		request, explicit             string
+		name, claude, thread, session, pi string
+		env, flag                         *string
+		request, explicit                 string
 	}{
 		{name: "plain terminal"},
 		{name: "claude", claude: transcriptSessionOne, request: "claude"},
@@ -32,6 +32,12 @@ func TestTeammateSessionSelection(t *testing.T) {
 		{name: "session", session: transcriptSessionOne, request: "codex"},
 		{name: "two codex IDs", thread: transcriptSessionOne, session: transcriptSessionTwo, request: "codex"},
 		{name: "mixed", claude: transcriptSessionOne, thread: transcriptSessionTwo},
+		{name: "pi and claude", pi: "pi-session", claude: transcriptSessionOne},
+		{name: "pi and codex", pi: "pi-session", thread: transcriptSessionOne},
+		{name: "pi and codex alias", pi: "pi-session", session: transcriptSessionOne},
+		{name: "empty pi", pi: "", thread: transcriptSessionOne, request: "codex"},
+		{name: "pi explicit environment", pi: "pi-session", thread: transcriptSessionOne, env: new("worker"), request: "worker", explicit: "worker"},
+		{name: "pi explicit flag", pi: "pi-session", claude: transcriptSessionOne, flag: new("reviewer"), request: "reviewer", explicit: "reviewer"},
 		{name: "invalid", claude: "not-a-uuid"},
 		{name: "invalid alias", thread: transcriptSessionOne, session: "bad"},
 		{name: "environment", thread: transcriptSessionOne, env: new("worker"), request: "worker", explicit: "worker"},
@@ -43,6 +49,7 @@ func TestTeammateSessionSelection(t *testing.T) {
 			t.Setenv("CLAUDE_CODE_SESSION_ID", tc.claude)
 			t.Setenv("CODEX_THREAD_ID", tc.thread)
 			t.Setenv("CODEX_SESSION_ID", tc.session)
+			t.Setenv("PI_SESSION_ID", tc.pi)
 			if tc.env != nil {
 				t.Setenv("KATA_TEAMMATE", *tc.env)
 			}

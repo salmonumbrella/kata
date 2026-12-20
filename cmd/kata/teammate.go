@@ -21,6 +21,9 @@ type teammateResolution struct {
 // Multiple session IDs can identify the same harness. Only transcript
 // attachment needs to select a particular session.
 func inferredHarness() string {
+	if os.Getenv("PI_SESSION_ID") != "" {
+		return ""
+	}
 	var harness string
 	for _, variable := range nativeSessionVariables {
 		id := os.Getenv(variable.name)

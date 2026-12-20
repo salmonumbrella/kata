@@ -94,6 +94,9 @@ are absent does the CLI check `CLAUDE_CODE_SESSION_ID` for Claude Code or
 `CODEX_THREAD_ID` and `CODEX_SESSION_ID` for Codex. All nonempty values must
 be UUIDs from one harness. Two different Codex IDs still identify Codex.
 With no markers, mixed harnesses or an invalid ID, the actor appears alone.
+When `PI_SESSION_ID` is nonempty, including in pi or oh-my-pi sessions that
+inherit Claude Code or Codex markers, Kata also skips inference. Explicit
+teammate selection still applies.
 The CLI never reads session files for attribution. Daemon commands, Kata
 hook children, `agent-hook`, `agent-contract-hook`, `attention-hook`, MCP and
 the TUI skip inference.

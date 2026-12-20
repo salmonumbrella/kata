@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 	version.Commit = "1234567"
 	for _, key := range []string{
 		"CI", "DO_NOT_TRACK", "TELEMETRY_ENABLED", "KATA_TELEMETRY_ENABLED", "KATA_CLOSE_TRANSCRIPT_ENABLED",
-		"KATA_TEAMMATE", hooks.HookVersionEnv, "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
+		"KATA_TEAMMATE", hooks.HookVersionEnv, "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "PI_SESSION_ID",
 		"OMPCODE", "KATA_AGENT_LINE_WIDTH", "KATA_AGENT_INDEX_THRESHOLD",
 	} {
 		if err := os.Unsetenv(key); err != nil {
