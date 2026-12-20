@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/pagination"
 	"go.kenn.io/kata/internal/testenv"
 )
 
@@ -232,6 +233,30 @@ func TestHTTPLexicalPaginationBeyondCandidateCap(t *testing.T) {
 		resp, body := envGetRaw(t, env, fmt.Sprintf("/api/v1/projects/%d/search?%s", pid, q))
 		require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
 	}
+}
+
+func TestHTTPLexicalCursorLegacyFingerprintRegularVsSameComment(t *testing.T) {
+	env, pid, issues := paginationFixture(t, 2)
+
+	// This is the filter shape used before SameComment existed. Its zero value
+	// is omitted, so an old cursor remains valid for ordinary lexical search.
+	legacy := db.SearchFTSParams{ProjectID: pid, Query: "needle", StableOrder: true}
+	hash := pagination.Fingerprint(struct {
+		Instance string
+		Filters  db.SearchFTSParams
+	}{env.DB.InstanceUID(), legacy})
+	cursor := pagination.Encode(pagination.Position{
+		CreatedAt: issues[0].CreatedAt,
+		ID:        issues[0].ID,
+	}, hash)
+	base := fmt.Sprintf("/api/v1/projects/%d/search?q=needle&mode=lexical&sort=oldest&limit=1&cursor=%s", pid, url.QueryEscape(cursor))
+
+	page := getDiscoveryPage(t, env, base)
+	require.Len(t, page.Results, 1)
+	require.Equal(t, issues[1].ID, page.Results[0].Issue.ID)
+
+	resp, body := envGetRaw(t, env, base+"&same_comment=true")
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
 }
 
 // Counts and cursors must retain the full token scope, not just the project.
