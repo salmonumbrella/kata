@@ -11,7 +11,7 @@ import (
 
 // SearchFTS returns issues that contain all normalized query terms.
 func (s *Store) SearchFTS(ctx context.Context, p db.SearchFTSParams) ([]db.SearchCandidate, error) {
-	return s.searchFTS(ctx, searchFTSRequest{params: p, sameComment: p.SameComment})
+	return s.searchFTS(ctx, searchFTSRequest{params: p})
 }
 
 // SearchFTSAny finds at least one normalized query term in title and body
@@ -21,9 +21,8 @@ func (s *Store) SearchFTSAny(ctx context.Context, p db.SearchFTSParams) ([]db.Se
 }
 
 type searchFTSRequest struct {
-	params      db.SearchFTSParams
-	any         bool
-	sameComment bool
+	params db.SearchFTSParams
+	any    bool
 }
 
 func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.SearchCandidate, error) {
@@ -76,7 +75,7 @@ func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.S
 		minimum = "1"
 	}
 	commentHits := ""
-	if !request.any && !request.sameComment {
+	if !request.any && !request.params.SameComment {
 		commentHits = fmt.Sprintf(`
  UNION ALL
  SELECT i.id, terms.word, ts_rank_cd(to_tsvector('kata_simple_unaccent', c.body), terms.q), true
@@ -93,7 +92,7 @@ func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.S
 	// Quote normalized lexemes directly so punctuation and URLs survive without
 	// a second parse through the text-search dictionary.
 	var query string
-	if request.sameComment {
+	if request.params.SameComment && !request.any {
 		query = fmt.Sprintf(`WITH words AS (
  SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('kata_simple_unaccent', value))) AS word
  FROM jsonb_array_elements_text($1::jsonb)
