@@ -194,7 +194,11 @@ per match.`,
 				// semantically.
 				if hints == nil {
 					for _, hint := range searchhint.EmptyLexical(r.Query, r.Mode, len(r.Results), cursor == "") {
-						hints = append(hints, cliHint{Code: hint.Code, Message: hint.Message})
+						message := hint.Message
+						if sameComment && hint.Code == "every_word_required" {
+							message = "no comment contains every word; search again with fewer words"
+						}
+						hints = append(hints, cliHint{Code: hint.Code, Message: message})
 					}
 				}
 				if bs, err = reportHint(cmd, bs, hints...); err != nil {

@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"bytes"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -241,6 +242,9 @@ func TestHTTPLexicalCursorLegacyFingerprintRegularVsSameComment(t *testing.T) {
 	// This is the filter shape used before SameComment existed. Its zero value
 	// is omitted, so an old cursor remains valid for ordinary lexical search.
 	legacy := db.SearchFTSParams{ProjectID: pid, Query: "needle", StableOrder: true}
+	legacyJSON, err := jsonv2.Marshal(legacy)
+	require.NoError(t, err)
+	require.NotContains(t, string(legacyJSON), `"SameComment"`)
 	hash := pagination.Fingerprint(struct {
 		Instance string
 		Filters  db.SearchFTSParams
