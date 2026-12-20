@@ -374,3 +374,53 @@ func TestPublishSelectedSource(t *testing.T) {
 	_, err = s.ImportMappingBySource(t.Context(), first.ProjectID, first.SourceKey, "issue", result.ExternalID)
 	require.ErrorIs(t, err, db.ErrNotFound)
 }
+
+func TestMirrorPublicationPayloadAndRecovery(t *testing.T) {
+	s := testStore(t)
+	b := testBinding(t, s, "example-project", "notion")
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	_, _, err := s.ImportBatch(t.Context(), db.ImportBatchParams{ProjectID: b.ProjectID, Source: "origin", Actor: "sync", Items: []db.ImportItem{{ExternalID: "original", Title: "Current", Body: "private", Author: "worker", Status: "open", CreatedAt: now, UpdatedAt: now}}})
+	require.NoError(t, err)
+	original, err := s.ImportMappingBySource(t.Context(), b.ProjectID, "origin", "issue", "original")
+	require.NoError(t, err)
+	imported, err := s.IssueByID(t.Context(), *original.IssueID)
+	require.NoError(t, err)
+	queueKey := db.IssueMirrorMetaKey(imported.ProjectUID, imported.UID, b.SourceKey)
+	_, err = s.ExecContext(t.Context(), `INSERT INTO meta(key,value) VALUES(?,?)`, queueKey, `{}`)
+	require.NoError(t, err)
+	f := &publishFake{preflight: func(_ context.Context, issue db.Issue) {
+		require.Equal(t, "Initial", issue.Title)
+		require.Empty(t, issue.Body)
+	}, create: func(ctx context.Context, admit func(context.Context) error) (db.IssuePublicationRemote, error) {
+		require.NoError(t, admit(ctx))
+		return db.IssuePublicationRemote{}, errors.New("lost response")
+	}}
+	p := NewPublisher(PublisherConfig{Store: s, Adapter: f, Clock: func() time.Time { return now }})
+	req := PublishRequest{ProjectID: b.ProjectID, IssueID: *original.IssueID, Provider: "notion", Actor: "worker", MirrorOriginKey: "origin", MirrorTitle: "Initial", MirrorQueueKey: queueKey}
+	bad := req
+	bad.MirrorQueueKey = "unrelated-meta"
+	_, err = p.Publish(t.Context(), bad)
+	require.Error(t, err)
+	require.Zero(t, f.creates)
+	_, err = p.Publish(t.Context(), req)
+	require.ErrorContains(t, err, "publication_create_unconfirmed")
+	pending, err := s.PendingIssuePublication(t.Context(), b.ProjectID)
+	require.NoError(t, err)
+	require.Equal(t, "origin", pending.MirrorOriginKey)
+	queued, err := s.ListIssueMirrors(t.Context(), b.ProjectID, 10)
+	require.NoError(t, err)
+	require.Len(t, queued, 1)
+	now = now.Add(time.Hour)
+	// Operator recovery has no mirror settings and must still attach status-only.
+	req.MirrorOriginKey, req.MirrorTitle, req.MirrorQueueKey, req.Adopt = "", "", "", "page:remote"
+	result, err := p.Publish(t.Context(), req)
+	require.NoError(t, err)
+	require.Equal(t, "recovered", result.Result)
+	mapping, err := s.ImportMappingBySource(t.Context(), b.ProjectID, b.SourceKey, "issue", "page:remote")
+	require.NoError(t, err)
+	require.True(t, mapping.StatusOnly)
+	queued, err = s.ListIssueMirrors(t.Context(), b.ProjectID, 10)
+	require.NoError(t, err)
+	require.Empty(t, queued)
+	require.Equal(t, 1, f.creates)
+}

@@ -17,12 +17,14 @@ const (
 // IssuePublication is the daemon-local record of one unfinished create. It is
 // recovery state, never portable issue metadata, and holds no issue content.
 type IssuePublication struct {
-	AttemptUID string `json:"attempt_uid"`
-	ProjectUID string `json:"project_uid"`
-	IssueUID   string `json:"issue_uid"`
-	BindingID  int64  `json:"binding_id"`
-	Provider   string `json:"provider"`
-	SourceKey  string `json:"source_key"`
+	MirrorOriginKey string `json:"mirror_origin_key,omitempty"`
+	MirrorQueueKey  string `json:"mirror_queue_key,omitempty"`
+	AttemptUID      string `json:"attempt_uid"`
+	ProjectUID      string `json:"project_uid"`
+	IssueUID        string `json:"issue_uid"`
+	BindingID       int64  `json:"binding_id"`
+	Provider        string `json:"provider"`
+	SourceKey       string `json:"source_key"`
 	// ContentRevision is the native title and body revision that was sent.
 	ContentRevision int64 `json:"content_revision"`
 	// PendingEventUID is the latest two-way status change made while pending.
@@ -54,25 +56,27 @@ type IssuePublicationRemote struct {
 // permits a disabled binding and a closed issue; a pending attempt for the same
 // issue always claims as recovery.
 type IssuePublicationClaimParams struct {
-	ProjectID, IssueID int64
-	Provider           string
-	SourceKey          string
-	Now, StaleBefore   time.Time
-	Recovery           bool
+	ProjectID, IssueID              int64
+	Provider                        string
+	SourceKey                       string
+	Now, StaleBefore                time.Time
+	Recovery                        bool
+	MirrorOriginKey, MirrorQueueKey string
 }
 
 // IssuePublicationGuard fences later steps to the claimed issue snapshot,
 // binding version, and sync claim.
 type IssuePublicationGuard struct {
-	ProjectID        int64
-	ProjectUID       string
-	IssueID          int64
-	IssueUID         string
-	BindingID        int64
-	BindingUpdatedAt time.Time
-	StartedAt        time.Time
-	ContentRevision  int64
-	Recovery         bool
+	ProjectID                       int64
+	ProjectUID                      string
+	IssueID                         int64
+	IssueUID                        string
+	BindingID                       int64
+	BindingUpdatedAt                time.Time
+	StartedAt                       time.Time
+	ContentRevision                 int64
+	Recovery                        bool
+	MirrorOriginKey, MirrorQueueKey string
 }
 
 // IssuePublicationClaim holds the claimed issue and binding. Mapping is set,

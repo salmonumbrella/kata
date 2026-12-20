@@ -114,7 +114,10 @@ func (a IssuePublicationSQL) PendingIssuePublication(ctx context.Context, query 
 
 // owner returns the issue's mapping in source, and rejects an issue owned by
 // an external root or another source.
-func (a IssuePublicationSQL) owner(ctx context.Context, tx *sql.Tx, projectID, issueID int64, source string) (*ImportMapping, error) {
+func (a IssuePublicationSQL) owner(ctx context.Context, tx *sql.Tx, projectID, issueID int64, source, origin string) (*ImportMapping, error) {
+	if origin != "" {
+		return a.mirrorOwner(ctx, tx, projectID, issueID, source, origin)
+	}
 	if err := rejectPublicationRoot(ctx, tx, issueID); err != nil {
 		return nil, err
 	}
@@ -137,6 +140,36 @@ func (a IssuePublicationSQL) owner(ctx context.Context, tx *sql.Tx, projectID, i
 		return nil, fmt.Errorf("%w: issue already has another source owner", ErrImportValidation)
 	}
 	return &m, nil
+}
+
+// mirrorOwner permits exactly one original owner and detects an existing destination.
+func (a IssuePublicationSQL) mirrorOwner(ctx context.Context, tx *sql.Tx, projectID, issueID int64, source, origin string) (*ImportMapping, error) {
+	if origin == "" || origin == source {
+		return nil, ErrImportValidation
+	}
+	if err := rejectPublicationRoot(ctx, tx, issueID); err != nil {
+		return nil, err
+	}
+	var original, others int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(CASE WHEN source=$3 AND status_only=FALSE THEN 1 END), COUNT(CASE WHEN source<>$3 AND status_only=FALSE THEN 1 END) FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND object_type='issue'`, projectID, issueID, origin).Scan(&original, &others); err != nil {
+		return nil, err
+	}
+	if original != 1 || others != 0 {
+		return nil, fmt.Errorf("%w: mirror origin is not the issue owner", ErrImportValidation)
+	}
+	var id sql.NullInt64
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(id), COUNT(*) FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND object_type='issue' AND source=$3 AND status_only=TRUE`, projectID, issueID, source).Scan(&id, &count); err != nil {
+		return nil, err
+	}
+	if count > 1 {
+		return nil, ErrImportValidation
+	}
+	if count == 0 {
+		return nil, nil
+	}
+	m, err := a.MappingByID(ctx, tx, id.Int64)
+	return &m, err
 }
 
 // remoteAliasesConflict allows an existing same-issue alias only when a
@@ -231,7 +264,14 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 		if err != nil {
 			return err
 		}
-		owned, err := a.owner(ctx, tx, in.ProjectID, in.IssueID, b.SourceKey)
+		origin, queue := in.MirrorOriginKey, in.MirrorQueueKey
+		if pending != nil && pending.IssueUID == issue.UID && pending.BindingID == b.ID {
+			origin, queue = pending.MirrorOriginKey, pending.MirrorQueueKey
+		}
+		if origin != "" && queue != IssueMirrorMetaKey(issue.ProjectUID, issue.UID, b.SourceKey) {
+			return fmt.Errorf("%w: invalid mirror queue key", ErrImportValidation)
+		}
+		owned, err := a.owner(ctx, tx, in.ProjectID, in.IssueID, b.SourceKey, origin)
 		if err != nil {
 			return err
 		}
@@ -263,7 +303,7 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 		out = IssuePublicationClaim{Binding: b, Issue: issue, Pending: pending, Guard: IssuePublicationGuard{
 			ProjectID: in.ProjectID, ProjectUID: issue.ProjectUID, IssueID: in.IssueID, IssueUID: issue.UID,
 			BindingID: b.ID, BindingUpdatedAt: b.UpdatedAt, StartedAt: in.Now,
-			ContentRevision: issue.ContentRevision, Recovery: recovery,
+			ContentRevision: issue.ContentRevision, Recovery: recovery, MirrorOriginKey: origin, MirrorQueueKey: queue,
 		}}
 		return nil
 	})
@@ -298,7 +338,7 @@ func (a IssuePublicationSQL) BeginIssuePublication(ctx context.Context, g IssueP
 		if issue.ContentRevision != g.ContentRevision || issue.Status != "open" {
 			return fmt.Errorf("%w: publication issue changed", ErrImportValidation)
 		}
-		owned, err := a.owner(ctx, tx, g.ProjectID, g.IssueID, b.SourceKey)
+		owned, err := a.owner(ctx, tx, g.ProjectID, g.IssueID, b.SourceKey, g.MirrorOriginKey)
 		if err != nil {
 			return err
 		}
@@ -308,7 +348,7 @@ func (a IssuePublicationSQL) BeginIssuePublication(ctx context.Context, g IssueP
 		out = IssuePublication{
 			AttemptUID: attemptUID, ProjectUID: g.ProjectUID, IssueUID: g.IssueUID, BindingID: b.ID,
 			Provider: b.Provider, SourceKey: b.SourceKey, ContentRevision: g.ContentRevision,
-			Phase: IssuePublicationDispatching,
+			Phase: IssuePublicationDispatching, MirrorOriginKey: g.MirrorOriginKey, MirrorQueueKey: g.MirrorQueueKey,
 		}
 		raw, err := json.Marshal(out)
 		if err != nil {
@@ -372,7 +412,11 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 		if err := a.RejectSpoke(ctx, tx, g.ProjectID); err != nil {
 			return err
 		}
-		owned, err := a.owner(ctx, tx, g.ProjectID, g.IssueID, b.SourceKey)
+		origin := ""
+		if p != nil {
+			origin = p.MirrorOriginKey
+		}
+		owned, err := a.owner(ctx, tx, g.ProjectID, g.IssueID, b.SourceKey, origin)
 		if err != nil {
 			return err
 		}
@@ -392,8 +436,8 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 			return err
 		}
 		if !found {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,project_id,issue_id,source_updated_at) VALUES($1,$2,'issue',$3,$4,$5) ON CONFLICT(source,external_id,object_type,project_id) DO NOTHING`,
-				b.SourceKey, remote.ExternalID, g.ProjectID, g.IssueID, publishedSourceVersion(p, issue, remote)); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,project_id,issue_id,source_updated_at,status_only) VALUES($1,$2,'issue',$3,$4,$5,$6) ON CONFLICT(source,external_id,object_type,project_id) DO NOTHING`,
+				b.SourceKey, remote.ExternalID, g.ProjectID, g.IssueID, publishedSourceVersion(p, issue, remote), p != nil && p.MirrorOriginKey != ""); err != nil {
 				return err
 			}
 			if mapping, err = a.MappingBySource(ctx, tx, g.ProjectID, b.SourceKey, remote.ExternalID); err != nil {
@@ -430,7 +474,7 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 		if _, err = tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1,observed_status_at=$2,remote_locator=NULLIF($3,''),pending_event_uid=$4,observed_effective_status=$6 WHERE id=$5`, rawStatus, observedAt, remote.Locator, pendingEvent, mapping.ID, effectiveStatus); err != nil {
 			return err
 		}
-		if remote.ObservationOnly && !found {
+		if remote.ObservationOnly && !found && (p == nil || p.MirrorOriginKey == "") {
 			published := issue.ContentRevision
 			if p != nil {
 				published = p.ContentRevision
@@ -444,6 +488,14 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 			}
 		}
 		if p != nil {
+			if p.MirrorOriginKey != "" {
+				if p.MirrorQueueKey != IssueMirrorMetaKey(g.ProjectUID, g.IssueUID, b.SourceKey) {
+					return ErrImportValidation
+				}
+				if _, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE key=$1`, p.MirrorQueueKey); err != nil {
+					return err
+				}
+			}
 			if err := a.clear(ctx, tx, g.ProjectUID); err != nil {
 				return err
 			}

@@ -43,6 +43,7 @@ type Publisher struct{ config PublisherConfig }
 type PublishRequest struct {
 	ProjectID, IssueID                                     int64
 	Provider, SourceKey, Actor, Adopt, AttemptUID, Message string
+	MirrorOriginKey, MirrorTitle, MirrorQueueKey           string
 	ResolveNotCreated                                      bool
 }
 
@@ -161,7 +162,7 @@ func (p *Publisher) Publish(ctx context.Context, request PublishRequest) (Publis
 	var err error
 	r.claim, err = r.store.ClaimIssuePublication(ctx, db.IssuePublicationClaimParams{
 		ProjectID: request.ProjectID, IssueID: request.IssueID, Provider: request.Provider, SourceKey: request.SourceKey,
-		Now: now, StaleBefore: now.Add(-DefaultStaleLockTTL), Recovery: request.Adopt != "" || request.ResolveNotCreated,
+		Now: now, StaleBefore: now.Add(-DefaultStaleLockTTL), Recovery: request.Adopt != "" || request.ResolveNotCreated, MirrorOriginKey: request.MirrorOriginKey, MirrorQueueKey: request.MirrorQueueKey,
 	})
 	if err != nil {
 		return zero, err
@@ -256,7 +257,12 @@ func (r *publishRun) create(ctx context.Context) (db.IssuePublicationRemote, *db
 	}
 	var attempt *db.IssuePublication
 	var admitErr error
-	remote, err := session.Create(ctx, r.claim.Issue, func(admitCtx context.Context) error {
+	issue := r.claim.Issue
+	if r.request.MirrorOriginKey != "" {
+		issue.Title = r.request.MirrorTitle
+		issue.Body = ""
+	}
+	remote, err := session.Create(ctx, issue, func(admitCtx context.Context) error {
 		var begun db.IssuePublication
 		if begun, admitErr = r.store.BeginIssuePublication(admitCtx, r.claim.Guard, attemptUID); admitErr == nil {
 			attempt = &begun
