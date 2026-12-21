@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import {
+  getCronRunUsage,
   listAllCronJobs,
   listAllCronRuns,
   listCronWorkflows,
@@ -10,6 +12,7 @@ import type { CronRouteState } from '../lib/cron/route'
 import CronPage from './CronPage.svelte'
 
 vi.mock('../lib/api/generated/default/default', () => ({
+  getCronRunUsage: vi.fn(),
   listAllCronJobs: vi.fn(),
   listAllCronRuns: vi.fn(),
   listCronWorkflows: vi.fn(),
@@ -163,6 +166,137 @@ it('opens a run in a drawer with its full summary and a link to its issue', asyn
   expect(within(drawer).getByText('example-runner')).toBeTruthy()
   await fireEvent.click(within(drawer).getByRole('button', { name: 'Open issue ab12' }))
   expect(onOpenIssue).toHaveBeenCalledWith(beta.uid, 'issue-1')
+})
+
+const runUid = '01HZNQ7VFPK1XGD8R5MABCD4ER'
+const session = { agent: 'claude', session_id: '00000000-0000-4000-8000-000000000001' }
+const usage = {
+  run_uid: runUid,
+  state: 'complete',
+  cost_microdollars: 1_230_000,
+  estimated: false,
+  fetched_at: '2026-12-18T08:05:00Z',
+  sessions_incomplete: false,
+  sessions: [{ ...session, state: 'priced', cost_microdollars: 1_230_000 }],
+}
+
+async function openUsageDrawer({ sessions = [session], anonymous = false } = {}) {
+  const summary = { version: 1, message: 'Finished', sessions }
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run(runUid, beta.id, 'succeeded', { summary })], projects: [beta] }),
+  )
+  renderPage({ route: runsRoute, anonymous })
+  const row = await screen.findByRole('button', { name: /Nightly check/ })
+  expect(getCronRunUsage).not.toHaveBeenCalled()
+  await fireEvent.click(row)
+  return screen.findByRole('dialog')
+}
+
+it('reads live AgentsView cost only when the run drawer opens', async () => {
+  vi.mocked(getCronRunUsage).mockResolvedValue(ok(usage))
+  const drawer = await openUsageDrawer()
+  await waitFor(() => expect(drawer.textContent).toMatch(/\$1\.23/))
+  expect(drawer.textContent).toMatch(/AgentsView/i)
+  expect(getCronRunUsage).toHaveBeenCalledTimes(1)
+  expect(vi.mocked(getCronRunUsage).mock.calls[0]![0]).toEqual({ projectId: beta.id, runUid })
+})
+
+it('skips the usage request on an anonymous daemon', async () => {
+  const drawer = await openUsageDrawer({ anonymous: true })
+  expect(drawer.textContent).toContain('Finished')
+  expect(drawer.textContent).not.toContain('AgentsView')
+  expect(getCronRunUsage).not.toHaveBeenCalled()
+})
+
+it('aborts on close and keeps the new price when the previous lookup finishes late', async () => {
+  const previous = Promise.withResolvers<Awaited<ReturnType<typeof getCronRunUsage>>>()
+  vi.mocked(getCronRunUsage)
+    .mockReturnValueOnce(previous.promise)
+    .mockResolvedValueOnce(ok({ ...usage, cost_microdollars: 0 }))
+  const drawer = await openUsageDrawer()
+  expect(drawer.textContent).not.toContain('AgentsView')
+  const signal = vi.mocked(getCronRunUsage).mock.calls[0]![1]!.signal!
+  await fireEvent.click(within(drawer).getByRole('button', { name: 'Close' }))
+  expect(signal.aborted).toBe(true)
+  await fireEvent.click(screen.getByRole('button', { name: /Nightly check/ }))
+  const reopened = await screen.findByRole('dialog')
+  await within(reopened).findByText('$0.00')
+  previous.resolve(ok(usage))
+  await previous.promise
+  await tick()
+  expect(reopened.textContent).toContain('$0.00')
+  expect(getCronRunUsage).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  { status: 503, code: 'usage_source_disabled' },
+  { status: 403, code: 'usage_forbidden' },
+] as const)('hides cost for $code and keeps the summary', async ({ status, code }) => {
+  vi.mocked(getCronRunUsage).mockResolvedValue({
+    status,
+    headers: new Headers(),
+    data: { status, error: { code, message: 'Usage disabled' } },
+  })
+  const drawer = await openUsageDrawer()
+  await tick()
+  expect(drawer.textContent).toContain('Finished')
+  expect(drawer.textContent).not.toContain('AgentsView')
+})
+
+it.each([
+  { status: 503, code: 'unavailable' },
+  { status: 403, code: 'forbidden' },
+  { status: 502, code: 'daemon_auth_required' },
+  { status: 502, code: 'usage_total_overflow' },
+] as const)('reports $code without exposing an upstream address', async ({ status, code }) => {
+  vi.mocked(getCronRunUsage).mockResolvedValue({
+    status,
+    headers: new Headers(),
+    data: { status, error: { code, message: 'https://example.com' } },
+  })
+  const drawer = await openUsageDrawer()
+  expect(await within(drawer).findByText(`Unavailable (HTTP ${status})`)).toBeTruthy()
+  expect(drawer.textContent).not.toContain('https://')
+})
+
+it('distinguishes runs without sessions from unknown prices', async () => {
+  vi.mocked(getCronRunUsage).mockResolvedValue(
+    ok({ ...usage, state: 'no_sessions', cost_microdollars: undefined, sessions: [] }),
+  )
+  const drawer = await openUsageDrawer({ sessions: [] })
+  expect(await within(drawer).findByText('No sessions recorded')).toBeTruthy()
+})
+
+it('explains unknown prices without exposing session URLs', async () => {
+  vi.mocked(getCronRunUsage).mockResolvedValue(
+    ok({
+      ...usage,
+      state: 'unknown',
+      cost_microdollars: undefined,
+      sessions: [{ ...session, state: 'not_found', url: 'https://example.com/session' }],
+    }),
+  )
+  const drawer = await openUsageDrawer()
+  expect(await within(drawer).findByText(/not in AgentsView yet/i)).toBeTruthy()
+  expect(drawer.textContent).not.toContain('https://')
+  expect(drawer.textContent).not.toContain('$')
+})
+
+it('marks estimated partial prices and explains incomplete records', async () => {
+  vi.mocked(getCronRunUsage).mockResolvedValue(
+    ok({ ...usage, state: 'partial', estimated: true, sessions_incomplete: true }),
+  )
+  const drawer = await openUsageDrawer()
+  expect(await within(drawer).findByText(/~\$1\.23\+/)).toBeTruthy()
+  expect(drawer.textContent).toMatch(/incomplete/i)
+})
+
+it('keeps run details readable on a failed lookup without leaking the error URL', async () => {
+  vi.mocked(getCronRunUsage).mockRejectedValue(new Error('https://example.com'))
+  const drawer = await openUsageDrawer()
+  expect(await within(drawer).findByText(/unavailable/i)).toBeTruthy()
+  expect(drawer.textContent).toContain('Finished')
+  expect(drawer.textContent).not.toContain('https://')
 })
 
 it('notes the projects whose workflows could not be read', async () => {

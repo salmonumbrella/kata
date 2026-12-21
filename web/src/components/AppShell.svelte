@@ -1432,6 +1432,7 @@
           <CronPage
             route={route.cron ?? defaultCronRoute()}
             projects={cronProjects}
+            anonymous={snapshot.capabilities.auth_kind === 'insecure_readonly'}
             onRoute={navigateCron}
             onOpenIssue={openCronIssue}
           />

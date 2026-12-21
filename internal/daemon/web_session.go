@@ -21,6 +21,7 @@ import (
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemonruntime"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/uid"
 )
 
 const (
@@ -500,25 +501,17 @@ func webLocalSPARequestAllowed(r *http.Request) bool {
 		return webDaemonProxyRequestAllowed(r, innerPath)
 	}
 
-	const projectPrefix = "/api/v1/projects/"
-	if !strings.HasPrefix(r.URL.Path, projectPrefix) {
+	parts := webProjectPathParts(r.URL.Path)
+	if parts == nil {
 		return false
 	}
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, projectPrefix), "/")
-	if len(parts) < 2 {
-		return false
-	}
-	if _, err := strconv.ParseInt(parts[0], 10, 64); err != nil {
-		return false
-	}
-
 	switch parts[1] {
 	case "federation":
 		return len(parts) == 3 && parts[2] == "status" && r.Method == http.MethodGet
 	case "metadata", "imports":
 		return len(parts) == 2 && r.Method == http.MethodPost
 	case "cron":
-		return len(parts) == 3 && parts[2] == "workflows" && r.Method == http.MethodGet
+		return r.Method == http.MethodGet && ((len(parts) == 3 && parts[2] == "workflows") || webCronRunUsagePath(parts))
 	case "recurrences":
 		return (len(parts) == 2 && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
 			(len(parts) == 3 && (r.Method == http.MethodPatch || r.Method == http.MethodDelete))
@@ -527,6 +520,22 @@ func webLocalSPARequestAllowed(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+func webProjectPathParts(path string) []string {
+	rest, ok := strings.CutPrefix(path, "/api/v1/projects/")
+	if !ok {
+		return nil
+	}
+	parts := strings.Split(rest, "/")
+	if _, err := strconv.ParseInt(parts[0], 10, 64); err != nil || len(parts) < 2 {
+		return nil
+	}
+	return parts
+}
+
+func webCronRunUsagePath(parts []string) bool {
+	return len(parts) == 5 && parts[1] == "cron" && parts[2] == "runs" && uid.Valid(parts[3]) && parts[4] == "usage"
 }
 
 func webLocalIssueRequestAllowed(r *http.Request, parts []string) bool {

@@ -1,6 +1,6 @@
 import type { StatusDotStatus } from '@kenn-io/kit-ui'
 
-import type { CronRun, TriggerResponse } from '../api/generated/models'
+import type { CronRun, RunSessionState, RunUsage, TriggerResponse } from '../api/generated/models'
 
 /**
  * What a run's status reads as: its label and dot. A running run the daemon
@@ -96,4 +96,39 @@ export function scheduleText(trigger: TriggerResponse): string {
       text = trigger.kind
   }
   return trigger.timezone && trigger.timezone !== 'UTC' ? `${text} (${trigger.timezone})` : text
+}
+
+const missingPrice: Record<Exclude<RunSessionState, 'priced'>, string> = {
+  unpriced: 'No model price',
+  no_usage: 'No usage data',
+  not_found: 'Not in AgentsView yet',
+  ambiguous: 'Multiple sessions match',
+  unauthorized: 'AgentsView access denied',
+  unavailable: 'AgentsView unavailable',
+  agent_mismatch: 'Agent does not match',
+  unsupported_version: 'Unsupported AgentsView version',
+  budget_exhausted: 'Lookup budget exhausted',
+}
+
+/** The daemon deduplicates sessions and computes the total. Keep every microdollar. */
+export function runCost(usage: RunUsage): string {
+  if (usage.state === 'no_sessions') return 'No sessions recorded'
+  const cost = usage.cost_microdollars
+  let amount = 'Unknown'
+  if (usage.state === 'complete' || usage.state === 'partial') {
+    if (cost === undefined || !Number.isSafeInteger(cost) || cost < 0) {
+      amount = 'Unavailable (cannot display this amount exactly)'
+    } else {
+      const digits = String(cost).padStart(7, '0')
+      const fraction = digits.slice(-6).replace(/0+$/, '').padEnd(2, '0')
+      amount = `${usage.estimated ? '~' : ''}$${digits.slice(0, -6)}.${fraction}${usage.state === 'partial' ? '+' : ''}`
+    }
+  }
+  const reasons = new Set<string>()
+  if (usage.sessions_incomplete) reasons.add('Session list incomplete')
+  for (const session of usage.sessions) {
+    if (session.state !== 'priced') reasons.add(missingPrice[session.state] ?? 'Price unavailable')
+    if (session.unpriced_models?.length) reasons.add('Some models have no price')
+  }
+  return [amount, ...reasons].join(' · ')
 }

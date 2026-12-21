@@ -242,6 +242,10 @@ func (g *webDaemonGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	policy := g.sourcePolicy(r.Context())
+	if policy.insecureReadonly && webCronRunUsagePath(webProjectPathParts(r.URL.Path)) {
+		writeWebDaemonError(w, http.StatusForbidden, "usage_forbidden")
+		return
+	}
 	readOnlyProjectRequest, rejected := classifyWebDaemonProjectRequest(w, r)
 	if rejected {
 		return
