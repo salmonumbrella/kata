@@ -33,7 +33,7 @@ func TestNativeVerifyFinding(t *testing.T) {
 		t.Fatalf("comment %s missing", uid)
 		return ""
 	}
-	var claim, objection, objectionUID, replacement string
+	var claim, objection, replacement string
 	var rebutted bool
 	var examples []nativeExample
 	for _, ex := range nativeExamples(t, "issues") {
@@ -67,7 +67,7 @@ func TestNativeVerifyFinding(t *testing.T) {
 				claim = h
 			case "refute":
 				if args["reply_to"] == claim {
-					objection, objectionUID = h, uid
+					objection = h
 				} else {
 					require.NotEmpty(t, objection)
 					require.Equal(t, objection, args["reply_to"], "rebuttal must target the refutation")
@@ -95,15 +95,6 @@ func TestNativeVerifyFinding(t *testing.T) {
 				require.Empty(t, v["open_refutations"])
 				require.Len(t, v["confirmed"], 1)
 				require.Equal(t, claim, v["confirmed"].([]any)[0].(map[string]any)["comment"])
-				thread := callWorkflowTool(t, author, "kata_show", map[string]any{"ref": ref, "thread": claim})
-				comments := thread["issue"].(map[string]any)["comments"].([]any)
-				var found bool
-				for _, raw := range comments {
-					if raw.(map[string]any)["uid"] == objectionUID {
-						found = true
-					}
-				}
-				require.True(t, found, "original refutation must remain in the thread")
 			}
 		}
 	}
@@ -114,20 +105,14 @@ func TestNativeVerifyFinding(t *testing.T) {
 		"kata_comment:confirm",
 		"kata_comment:refute",
 		"kata_show:",
-		"kata_show:",
-		"kata_set_metadata:",
 		"kata_comment:refute",
-		"kata_set_metadata:",
 		"kata_comment:supersede",
 	}, walked)
 	require.True(t, rebutted, "guide must include an author rebuttal to the refutation")
 	issue := show()["issue"].(map[string]any)
 	require.Equal(t, "open", issue["status"])
 	require.NotEmpty(t, objection)
-	if replacement == "" {
-		out := callWorkflowTool(t, author, "kata_comment", map[string]any{"ref": ref, "body": "A separate fixture export writes exactly one CSV header line.", "idempotency_key": "self-claim"})
-		replacement = handle(out["comment"].(map[string]any)["uid"].(string))
-	}
+	require.NotEmpty(t, replacement)
 	callWorkflowTool(t, author, "kata_comment", map[string]any{"ref": ref, "reply_to": replacement, "kind": "confirm", "body": "I repeated the export and observed exactly one header line in the output.", "idempotency_key": "self-confirm"})
 	selfConfirmed, _ := show()["verification"].(map[string]any)["confirmed"].([]any)
 	for _, raw := range selfConfirmed {

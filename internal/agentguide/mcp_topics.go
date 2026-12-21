@@ -131,51 +131,35 @@ stating what was run and what was seen.
 ` + call("kata_comment", `{"ref":"spoke-project#hdr1","body":"Exporting the empty-harvest fixture writes exactly one CSV header line.","idempotency_key":"hdr1-claim-1"}`) +
 			call("kata_show", `{"ref":"spoke-project#hdr1"}`) + `
 Copy the claim's issue.comments[].handle (here c:xbzxrq), or its full uid, into
-reply_to; use the freshest handle kata_show displays. kind matches the CLI
---reply, --confirm, --refute and --supersede flags. Each call below is an
-alternative path. A reply asks or answers and never changes the verdict:
+reply_to. kind matches the CLI --reply, --confirm, --refute and --supersede
+flags. A reply asks or answers and never changes the verdict:
 ` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"reply","body":"Which fixture revision did you export?","idempotency_key":"hdr1-question-1"}`) + `
 Confirm and refute bodies need at least 40 characters, after whitespace is
-collapsed, describing what you actually observed. A confirmation counts only
-from a different author or teammate, and only if posted after the claim's
-latest edit; editing a claim with kata_edit_comment voids earlier
-confirmations, and re-confirming needs force. Independent verification is a
-fresh run of your own, not a reread of the claim. Confirm and refute count
-from a different actor, or a different teammate under the same actor; from the
-claim author's own actor and teammate they are recorded but
-verification.confirmed stays empty. Never switch identity or teammate to
-confirm your own claim.
+collapsed, describing what you observed. Independent verification is a fresh run
+of your own, not a reread. A confirmation counts only from a different author or
+teammate than the claim's; the author's own confirmation is recorded but not
+counted. Never switch identity or teammate to confirm your own claim. The two
+calls below come from a reviewer's session:
 ` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"confirm","body":"Reran the empty-harvest export and saw one header line and no data rows.","idempotency_key":"hdr1-confirm-1"}`) +
 			call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"refute","body":"With a trailing newline in the fixture the export writes the header line twice.","idempotency_key":"hdr1-refute-1"}`) + `
-Read one thread with thread, then the default view for verification:
-` + call("kata_show", `{"ref":"spoke-project#hdr1","thread":"c:xbzxrq"}`) +
-			call("kata_show", `{"ref":"spoke-project#hdr1"}`) + `
-verification.confirmed lists each claim with a counting confirmation and no
-open refutation. open_refutations names each refutation, its target, author
-and a summary. verification is absent until there is confirm or refute
-activity, verify.required is set, or a closed issue retains confirmed or
-refuted close evidence. A confirmed claim with an open refutation is contested
-and supports nothing. open_refutations omits objections aimed at a
-rebuttal, so read the thread before treating a dispute as settled; if it
-reports comments_truncated, raise comment_limit or page older comments with
-kata_brief's comment_offset first.
+Read the verdict with kata_show:
+` + call("kata_show", `{"ref":"spoke-project#hdr1"}`) + `
+verification.confirmed lists each live claim with a counting confirmation and no
+open refutation. open_refutations names each open refutation, its target, its
+author and a summary; use those handles. verification appears after the first
+confirm or refute. A claim with an open refutation drops out of confirmed.
 
-After a refutation, leave the issue open and tell the user. On an issue you
-own, record the dispute with the refutation's handle:
-` + call("kata_set_metadata", `{"ref":"spoke-project#hdr1","patch":{"work.attention":"needs-human","work.attention_msg":"Claim c:xbzxrq is refuted by c:r7fq2m; reproduce before closing."}}`) + `
-A shortened or redacted objection still stays open. Settle it only by
-reproducing and refuting the refutation with your own evidence; it stays
-settled only while that rebuttal is not itself refuted and still has 40
-characters of evidence, so re-read open_refutations before relying on it.
-Then clear attention:
-` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:r7fq2m","kind":"refute","body":"Reran the export with a trailing newline in the fixture and saw one header line.","idempotency_key":"hdr1-rebut-1"}`) +
-			call("kata_set_metadata", `{"ref":"spoke-project#hdr1","patch":{"work.attention":null,"work.attention_msg":null}}`) + `
-Supersede only replaces an outdated claim. It also drops the claim's
-refutations from open_refutations, so tell the user first and name the
-refutation and why it no longer applies; the new claim needs fresh confirmation.
+After a refutation, leave the issue open and tell the user what was refuted and
+by whom. Settle it by reproducing and refuting the refutation with your own
+evidence. A rebuttal resolves the refutation only while it is not itself refuted
+and keeps 40 characters of evidence, so re-read kata_show after posting and treat
+the dispute as settled when the claim is back in verification.confirmed:
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:r7fq2m","kind":"refute","body":"Reran the export with a trailing newline in the fixture and saw one header line.","idempotency_key":"hdr1-rebut-1"}`) + `
+Supersede only replaces an outdated claim. It also closes the claim's
+refutations (they leave open_refutations), so tell the user first and name the
+refutation and why it no longer applies. Confirm the new comment's own handle;
+the old confirmations do not carry over.
 ` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"supersede","body":"Exports write one header line with or without a trailing newline; c:r7fq2m used the old fixture.","idempotency_key":"hdr1-supersede-1"}`) + `
-A second same-kind reply by the same author and teammate to the same target is
-refused unless force is set; read the existing reply first.
 `, true
 	case "claiming":
 		return "# Pick up and own work\n\n" + scope + `
