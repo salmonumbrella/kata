@@ -833,3 +833,37 @@ func TestCreateDefaultPriorityValidationBeforeNetwork(t *testing.T) {
 		})
 	}
 }
+
+func TestCreate_GitHubTargetSuggestions(t *testing.T) {
+	for _, mode := range []string{"human", "agent", "json", "quiet"} {
+		t.Run(mode, func(t *testing.T) {
+			env := testenv.New(t)
+			dir, _ := initLocalBoundWorkspace(t, env, "example-project")
+			const body = "Prepare a separate change and link the upstream issue."
+			first := runCLI(t, env, dir, "--quiet", "create", "Update docs for repository example/widget", "--body", body)
+			resetFlags(t)
+			args := []string{"--format", mode}
+			if mode == "quiet" {
+				args = []string{"--quiet"}
+			}
+			out := runCLI(t, env, dir, append(args, "create", "Update docs for repository example/gadget", "--body", body)...)
+			ref := "example-project#" + first
+			switch mode {
+			case "json":
+				var result struct {
+					Suggestions []struct {
+						QualifiedID string `json:"qualified_id"`
+					} `json:"suggestions"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(out), &result))
+				require.Len(t, result.Suggestions, 1)
+				assert.Equal(t, ref, result.Suggestions[0].QualifiedID)
+			case "quiet":
+				assert.Regexp(t, `^\S+$`, out)
+				assert.NotEqual(t, first, out)
+			default:
+				assert.Contains(t, out, "\nSimilar: "+ref)
+			}
+		})
+	}
+}

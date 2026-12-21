@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-20
 ---
 
 # Agent output format
@@ -135,6 +135,11 @@ Status: deleted
 Deleted: true
 Undo: kata restore abc4 --agent
 ```
+
+A successful create can include a `Similar:` line with comma-separated
+qualified refs, for example `Similar: example-project#abc4, example-project#def5`.
+These issues have [different GitHub targets](cli.md#issue-lifecycle).
+Replaying an idempotent create omits this line.
 
 Kata emits an `Undo:` line only when the follow-up command is factual and
 mechanically correct. Generic `Next:` guidance is intentionally left out of the
@@ -310,7 +315,7 @@ following their existing ordering and omission rules.
 lease state on one line while keeping them separate:
 
 ```text
-OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=01HZNQ7VFPK1XGD8R5MABCD4AB owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
+OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=<instance-id> owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
 ```
 
 The fixed field order is `issue`, `project`, `issue_status`, `revision`,

@@ -33,7 +33,7 @@ func TestRunLookalikeCheckBoundsSearchQuery(t *testing.T) {
 	in.Body.Title = "full issue title"
 	in.Body.Body = strings.Repeat("界", 499) + "留 discard-this-suffix"
 
-	err := runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
+	_, err := runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
 
 	require.NoError(t, err)
 	assert.Contains(t, store.query, in.Body.Title)
@@ -47,7 +47,7 @@ func TestRunLookalikeCheckBoundsSearchQuery(t *testing.T) {
 	in.Body.Title = strings.Repeat("界", 499) + "留 discarded-title-suffix"
 	in.Body.Body = "plain body"
 
-	err = runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
+	_, err = runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
 
 	require.NoError(t, err)
 	assert.Contains(t, store.query, "plain body")
@@ -125,7 +125,7 @@ func TestRunLookalikeCheckExactTitleGate(t *testing.T) {
 				}
 				return rows, nil
 			}
-			err := runLookalikeCheck(ctx, ServerConfig{DB: store}, in, "example-project")
+			_, err := runLookalikeCheck(ctx, ServerConfig{DB: store}, in, "example-project")
 			if tc.lookup {
 				assert.Equal(t, 1, calls)
 			} else {
@@ -175,7 +175,7 @@ func TestRunLookalikeCheckConflictMessageCountsClosedCandidates(t *testing.T) {
 			closedLookalike(title, body, "01J5EXAMPLE000000000000EXA"),
 		}}
 
-		err := runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
+		_, err := runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
 
 		require.Error(t, err)
 		var apiErr *api.APIError
@@ -192,7 +192,7 @@ func TestRunLookalikeCheckConflictMessageCountsClosedCandidates(t *testing.T) {
 			closedLookalike(title, body, "01J5EXAMPLE000000000000EXB"),
 		}}
 
-		err := runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
+		_, err := runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
 
 		require.Error(t, err)
 		var apiErr *api.APIError
@@ -201,4 +201,27 @@ func TestRunLookalikeCheckConflictMessageCountsClosedCandidates(t *testing.T) {
 		assert.Equal(t, "2 existing issues match this title", apiErr.Message)
 		assert.NotContains(t, apiErr.Message, "open")
 	})
+}
+
+func TestRunLookalikeCheckSuggestionsDoNotHideExactMatch(t *testing.T) {
+	in := &api.CreateIssueRequest{ProjectID: 7}
+	in.Body.Title = "Build fork PR for example/widget#100 and link upstream"
+	in.Body.Body = "Prepare a separate change and link the upstream issue."
+	store := &lookalikeCandidateStore{}
+	for i := range 20 {
+		store.candidates = append(store.candidates, db.SearchCandidate{Issue: db.Issue{
+			UID: fmt.Sprintf("fts-%d", i), Body: in.Body.Body,
+			Title: fmt.Sprintf("Build fork PR for example/widget#%d and link upstream", i+101),
+		}})
+	}
+	store.listIssues = func(db.ListIssuesParams) ([]db.Issue, error) {
+		return []db.Issue{{UID: "exact", Title: in.Body.Title, Body: in.Body.Body}}, nil
+	}
+	suggestions, err := runLookalikeCheck(t.Context(), ServerConfig{DB: store}, in, "example-project")
+	require.Empty(t, suggestions)
+	var apiErr *api.APIError
+	require.ErrorAs(t, err, &apiErr)
+	matches := apiErr.Data["candidates"].([]map[string]any)
+	require.Len(t, matches, 1)
+	assert.Equal(t, "exact", matches[0]["uid"])
 }

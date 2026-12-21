@@ -223,8 +223,10 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if err := requireFederatedLinkClaims(ctx, cfg, actor, linkTargets...); err != nil {
 			return nil, err
 		}
+		var suggestions []api.IssueRef
 		if !in.Body.ForceNew {
-			if err := runLookalikeCheck(ctx, cfg, in, project.Name); err != nil {
+			suggestions, err = runLookalikeCheck(ctx, cfg, in, project.Name)
+			if err != nil {
 				return nil, err
 			}
 		}
@@ -279,6 +281,7 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 			return nil, err
 		}
 		out := &api.MutationResponse{}
+		out.Body.Suggestions = suggestions
 		out.Body.Issue = issue
 		out.Body.Event = projected
 		out.Body.Changed = true
@@ -1732,20 +1735,25 @@ func tryIdempotencyMatch(ctx context.Context, cfg ServerConfig, in *api.CreateIs
 
 // runLookalikeCheck scores exact full-title matches and SearchFTSAny results
 // over the scorer's 500-code-point title and body prefixes. OR retrieval keeps
-// near-duplicates that differ by a token. A score at or above 0.7 returns a
-// 409 duplicate_candidates error; nil means proceed. Spec §3.7.
-func runLookalikeCheck(ctx context.Context, cfg ServerConfig, in *api.CreateIssueRequest, projectName string) error {
+// near-duplicates that differ by a token. Matches with distinct GitHub
+// targets are suggestions. Any other match blocks creation.
+func runLookalikeCheck(ctx context.Context, cfg ServerConfig, in *api.CreateIssueRequest, projectName string) ([]api.IssueRef, error) {
 	q := similarity.LookalikeQuery(in.Body.Title, in.Body.Body)
 	candidates, err := cfg.DB.SearchFTSAny(ctx, db.SearchFTSParams{
 		ProjectID: in.ProjectID, Query: q, TitleQuery: similarity.TitlePrefix(in.Body.Title), TitleBody: in.Body.Body, Limit: 20, IssueScope: issueScopeFromContext(ctx),
 	})
 	if err != nil {
-		return internalAPIError(err)
+		return nil, internalAPIError(err)
 	}
+	var suggestions []api.IssueRef
 	matched := []map[string]any{}
 	addMatch := func(issue db.Issue) {
 		score := similarity.Score(in.Body.Title, in.Body.Body, issue.Title, issue.Body)
 		if score >= similarity.Threshold {
+			if similarity.DistinctGitHubTargets(in.Body.Title, issue.Title) {
+				suggestions = append(suggestions, issueRefFromDB(issue, projectName))
+				return
+			}
 			matched = append(matched, map[string]any{
 				"uid":          issue.UID,
 				"short_id":     issue.ShortID,
@@ -1768,7 +1776,7 @@ func runLookalikeCheck(ctx context.Context, cfg ServerConfig, in *api.CreateIssu
 			ShortestBodyFirst: true, IssueScope: issueScopeFromContext(ctx),
 		})
 		if err != nil {
-			return internalAPIError(err)
+			return nil, internalAPIError(err)
 		}
 		for _, issue := range exact {
 			if !seen[issue.UID] {
@@ -1780,9 +1788,9 @@ func runLookalikeCheck(ctx context.Context, cfg ServerConfig, in *api.CreateIssu
 		}
 	}
 	if len(matched) == 0 {
-		return nil
+		return suggestions, nil
 	}
-	return api.NewError(409, "duplicate_candidates",
+	return nil, api.NewError(409, "duplicate_candidates",
 		formatDuplicateMessage(matched),
 		"comment on an existing issue, or pass --force-new to create anyway",
 		map[string]any{"candidates": matched})
