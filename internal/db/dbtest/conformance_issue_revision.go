@@ -1241,6 +1241,7 @@ func checkCloseExpectedContentRevision(t *testing.T, store db.Storage) error {
 		before, err = store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: project.ID, Limit: 100})
 		require.NoError(t, err)
 		require.ErrorAs(t, closeIssue(issue, &zero, &issue.Revision), &conflict)
+		require.NotNil(t, conflict)
 		require.Equal(t, current.ContentRevision, conflict.CurrentContentRevision)
 		after, err = store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: project.ID, Limit: 100})
 		require.NoError(t, err)
