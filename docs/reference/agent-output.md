@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-20
 ---
 
 # Agent output format
@@ -139,6 +139,14 @@ Undo: kata restore abc4 --agent
 Kata emits an `Undo:` line only when the follow-up command is factual and
 mechanically correct. Generic `Next:` guidance is intentionally left out of the
 format.
+
+`kata comment --agent` prints `Comment: appended uid=<uid>`. Use that UID
+with `--reply` or `kata comment edit` even if someone else has since commented.
+
+Retrying the same request with the same `--idempotency-key` within seven days
+adds `changed=false` to the header and prints
+`Comment: existing comment reused uid=<uid>` with the original UID. After
+seven days, the same request can append a new comment with a different UID.
 
 ### Reads
 
@@ -310,7 +318,7 @@ following their existing ordering and omission rules.
 lease state on one line while keeping them separate:
 
 ```text
-OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=01HZNQ7VFPK1XGD8R5MABCD4AB owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
+OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=<instance-id> owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
 ```
 
 The fixed field order is `issue`, `project`, `issue_status`, `revision`,

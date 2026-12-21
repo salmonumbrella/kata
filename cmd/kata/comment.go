@@ -24,6 +24,7 @@ func newCommentCmd() *cobra.Command {
 		Short: "append a comment to an issue",
 		Long: `Append a comment. Body comes from -m/--body, --body-file, or --body-stdin.
 KATA_TEAMMATE (or --teammate) records which teammate wrote it.
+With --agent, use the returned comment UID for --reply or kata comment edit.
 
 Comment only with findings a later reader needs; keep live status in
 work.attention_msg. Correct your own comment with kata comment edit. An open,
@@ -130,31 +131,33 @@ work.attention_msg, and add the needs-review label.`,
 		if err != nil {
 			return err
 		}
-		switch currentOutputMode() {
-		case outputJSON:
+		mode := currentOutputMode()
+		if mode == outputJSON {
 			var buf bytes.Buffer
 			if err := emitJSON(&buf, jsontext.Value(bs)); err != nil {
 				return err
 			}
 			_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 			return err
-		case outputAgent:
+		}
+		if mode == outputHuman && flags.Quiet {
+			return nil
+		}
+		if created == nil || created.JSON200 == nil {
+			return fmt.Errorf("comment response missing success body")
+		}
+		if mode == outputAgent {
 			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, m agentIssueMutation) error {
-				return writeAgentField(w, "Comment", commentMutationDescription(m.Changed))
+				return writeAgentFieldLine(w, "Comment: "+commentMutationDescription(m.Changed),
+					agentRowField("uid", created.JSON200.Comment.UID))
 			})
 		}
-		if !flags.Quiet {
-			if created == nil || created.JSON200 == nil {
-				return fmt.Errorf("comment response missing success body")
-			}
-			description := "existing comment reused"
-			if created.JSON200.Changed {
-				description = "comment appended"
-			}
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), description)
-			return err
+		description := "existing comment reused"
+		if created.JSON200.Changed {
+			description = "comment appended"
 		}
-		return nil
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), description)
+		return err
 	}
 	cmd.AddCommand(newCommentEditCmd())
 	return cmd
