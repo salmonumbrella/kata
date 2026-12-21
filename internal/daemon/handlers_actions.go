@@ -342,6 +342,13 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		out.Body.Issue = updated
 		out.Body.Event = evt
 		out.Body.Changed = changed
+		if changed && evt != nil && evt.CreatedOccurrence != nil {
+			created := evt.CreatedOccurrence
+			out.Body.CreatedOccurrence = &api.CreatedOccurrence{
+				QualifiedID:   evt.ProjectName + "#" + created.NewIssueShortID,
+				OccurrenceKey: created.OccurrenceKey,
+			}
+		}
 		return out, nil
 	}))
 

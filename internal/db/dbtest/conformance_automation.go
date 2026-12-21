@@ -400,6 +400,10 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 		return fmt.Errorf("retime attached recurrence: %w", err)
 	}
 	assert.Nil(t, localSchedule.Recurrence.NextOccurrenceKey)
+	_, exhaustedEvents, _, err := store.CloseIssueWithEvents(ctx, linkedIssue.ID, "done", "scheduler", "completed", nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, exhaustedEvents)
+	assert.Nil(t, exhaustedEvents[0].CreatedOccurrence)
 	owner := "alice"
 	priority := int64(2)
 	_, _, err = store.CreateRecurrence(ctx, db.CreateRecurrenceIn{
@@ -525,6 +529,7 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return fmt.Errorf("get materialized issue: %w", err)
 	}
+	assert.Equal(t, issue.ShortID, materialized.NewIssueShortID)
 	assert.Equal(t, newTitle, issue.Title)
 	assert.Nil(t, issue.Owner)
 	assert.Nil(t, issue.Priority)
@@ -547,6 +552,8 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 		return fmt.Errorf("repeat recurrence materialization: %w", err)
 	}
 	assert.True(t, skipped.Skipped)
+	assert.Zero(t, skipped.NewIssueID)
+	assert.Empty(t, skipped.NewIssueShortID)
 	assert.Equal(t, materialized.NewIssueUID, skipped.NewIssueUID)
 	assert.Equal(t, materialized.OccurrenceKey, skipped.OccurrenceKey)
 	closedIssue, closeEvents, changed, err := store.CloseIssueWithEvents(
@@ -576,6 +583,12 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	}
 	require.NotNil(t, nextIssue, "closing a done occurrence must materialize the next occurrence")
 	assert.Equal(t, "open", nextIssue.Status)
+	created := closeEvents[0].CreatedOccurrence
+	require.NotNil(t, created)
+	assert.Equal(t, project.Name, closeEvents[0].ProjectName)
+	assert.Equal(t, nextIssue.ID, created.NewIssueID)
+	assert.Equal(t, nextIssue.ShortID, created.NewIssueShortID)
+	assert.Equal(t, *nextIssue.OccurrenceKey, created.OccurrenceKey)
 	if _, err := store.PurgeIssue(ctx, nextIssue.ID, "scheduler", nil); err != nil {
 		return fmt.Errorf("purge latest recurrence occurrence: %w", err)
 	}

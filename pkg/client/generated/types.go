@@ -1519,6 +1519,18 @@ func (c CreateTokenResponseBody) Validate() error {
 	return errors
 }
 
+type CreatedOccurrence struct {
+	// OccurrenceKey Occurrence date in the recurrence timezone (YYYY-MM-DD).
+	OccurrenceKey string `json:"occurrence_key" validate:"required"`
+
+	// QualifiedID Project-qualified ref of the new issue.
+	QualifiedID string `json:"qualified_id" validate:"required"`
+}
+
+func (c CreatedOccurrence) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
 type CronAccess struct {
 	Define  bool `json:"define"`
 	Observe bool `json:"observe"`
@@ -6592,16 +6604,24 @@ func (m MoveIssueResponseBody) Validate() error {
 }
 
 type MutationResponseBody struct {
-	Changed       bool      `json:"changed"`
-	Event         Event     `json:"event"`
-	Issue         Issue     `json:"issue"`
-	OriginalEvent *Event    `json:"original_event,omitempty"`
-	ParentReady   *IssueRef `json:"parent_ready,omitempty"`
-	Reused        *bool     `json:"reused,omitempty"`
+	Changed           bool               `json:"changed"`
+	CreatedOccurrence *CreatedOccurrence `json:"created_occurrence,omitempty"`
+	Event             Event              `json:"event"`
+	Issue             Issue              `json:"issue"`
+	OriginalEvent     *Event             `json:"original_event,omitempty"`
+	ParentReady       *IssueRef          `json:"parent_ready,omitempty"`
+	Reused            *bool              `json:"reused,omitempty"`
 }
 
 func (m MutationResponseBody) Validate() error {
 	var errors runtime.ValidationErrors
+	if m.CreatedOccurrence != nil {
+		if v, ok := any(m.CreatedOccurrence).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("CreatedOccurrence", err)
+			}
+		}
+	}
 	if v, ok := any(m.Event).(runtime.Validator); ok {
 		if err := v.Validate(); err != nil {
 			errors = errors.Append("Event", err)

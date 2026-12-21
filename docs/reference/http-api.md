@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # HTTP API schema
@@ -341,6 +341,12 @@ older daemons reject the unknown field before the close can run.
 Choose a unique key for each close request. A receipt that carries
 `actor_subject` replays only for the same host principal subject.
 
+Starting in API `0.147.0`, a `done` close that creates another occurrence
+returns `created_occurrence` with the new issue's `qualified_id` and
+`occurrence_key` (YYYY-MM-DD in the recurrence timezone). Dry runs,
+unchanged closes, retries that replay a receipt, and closes that find an
+existing occurrence omit this field.
+
 Starting in API `0.69.0`, a successful close can include
 `parent_ready`, an issue reference for an open parent with no open children.
 The field is omitted for retries, dry runs, unchanged closes, inaccessible
@@ -474,6 +480,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.147.0` | Close can return the qualified ref and date of a new occurrence in `created_occurrence`. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |

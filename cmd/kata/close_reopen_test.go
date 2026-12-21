@@ -101,6 +101,7 @@ func TestCloseCmd_RetryFlagsReplayOriginalReceipt(t *testing.T) {
 	}
 	first := runCLI(t, env, dir, args...)
 	assert.Contains(t, first, `"changed":true`)
+	assert.NotContains(t, first, `"created_occurrence"`)
 
 	second := runCLI(t, env, dir, args...)
 	assert.Contains(t, second, `"changed":false`)
@@ -687,19 +688,32 @@ type failingHintWriter struct{}
 func (failingHintWriter) Write([]byte) (int, error) { return 0, errors.New("stderr unavailable") }
 
 func TestClose_CommentAndHintFailures(t *testing.T) {
-	for _, failure := range []string{"none", "stderr", "comment"} {
+	for _, failure := range []string{"none", "stderr", "comment", "recurring-comment", "agent-recurring-comment", "agent-lost-recurring-comment"} {
 		t.Run(failure, func(t *testing.T) {
 			env, dir, pid := setupCLIWorkspace(t)
 			parent := createIssue(t, env, pid, "Parent")
 			child := createIssue(t, env, pid, "Child")
-			runCLI(t, env, dir, "edit", child, "--parent", parent)
+			if strings.HasSuffix(failure, "recurring-comment") {
+				runCLI(t, env, dir, "schedule", child, "2027-01-04", "--repeat", "FREQ=DAILY;COUNT=2", "--timezone", "UTC")
+			} else {
+				runCLI(t, env, dir, "edit", child, "--parent", parent)
+			}
 			baseURL := env.URL
-			if failure == "comment" {
+			if strings.HasSuffix(failure, "comment") {
 				target, err := url.Parse(env.URL)
 				require.NoError(t, err)
 				proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments") {
+						if failure == "agent-lost-recurring-comment" {
+							// Commit the unkeyed comment, then drop the response.
+							proxy.ServeHTTP(httptest.NewRecorder(), r)
+							panic(http.ErrAbortHandler)
+						}
+						if failure == "agent-recurring-comment" {
+							http.Error(w, "conflict", http.StatusConflict)
+							return
+						}
 						http.Error(w, "unavailable", http.StatusServiceUnavailable)
 						return
 					}
@@ -710,14 +724,21 @@ func TestClose_CommentAndHintFailures(t *testing.T) {
 			}
 			resetFlags(t)
 			cmd := newRootCmd()
-			cmd.SetOut(io.Discard)
-			var stderr bytes.Buffer
+			var stdout, stderr bytes.Buffer
+			cmd.SetOut(&stdout)
 			if failure == "stderr" {
 				cmd.SetErr(failingHintWriter{})
 			} else {
 				cmd.SetErr(&stderr)
 			}
-			cmd.SetArgs([]string{"--workspace", dir, "close", child, "--done", "--message", "Completed the requested work and verified the result.", "--commit", "abc1234", "--comment", "follow-up note", "--idempotency-key", "close-child"})
+			args := []string{"--workspace", dir, "close", child, "--done", "--message", "Completed the requested work and verified the result.", "--commit", "abc1234", "--comment", "follow-up note"}
+			if failure != "agent-lost-recurring-comment" {
+				args = append(args, "--idempotency-key", "close-child")
+			}
+			if strings.HasPrefix(failure, "agent-") {
+				args = append(args, "--agent")
+			}
+			cmd.SetArgs(args)
 			cmd.SetContext(contextWithBaseURL(t.Context(), baseURL))
 			err := cmd.Execute()
 			switch failure {
@@ -729,6 +750,29 @@ func TestClose_CommentAndHintFailures(t *testing.T) {
 				issue := fetchIssueViaHTTPWithComments(t, env, pid, child)
 				require.Len(t, issue.Comments, 1)
 				assert.Equal(t, "follow-up note", issue.Comments[0].Body)
+			case "agent-lost-recurring-comment":
+				require.Error(t, err)
+				emitRootError(&stderr, cmd, args, err, true)
+				assert.Equal(t, ExitDaemonUnavail, exitCodeForErr(err, true))
+				assert.Empty(t, stdout.String())
+				assert.Contains(t, stderr.String(), "ERR close daemon_unavailable: close succeeded")
+				assert.Contains(t, stderr.String(), "mutation result may be unknown")
+				assert.Contains(t, stderr.String(), "Check the issue before retrying --comment")
+				assert.NotContains(t, stderr.String(), "retry with: kata comment")
+				assert.Regexp(t, `Hint: Created occurrence: "kata#[^ ]+ on 2027-01-05"`, stderr.String())
+				issue := fetchIssueViaHTTPWithComments(t, env, pid, child)
+				require.Len(t, issue.Comments, 1)
+				assert.Equal(t, "follow-up note", issue.Comments[0].Body)
+			case "agent-recurring-comment":
+				require.Error(t, err)
+				emitRootError(&stderr, cmd, args, err, true)
+				assert.Equal(t, ExitConflict, exitCodeForErr(err, true))
+				assert.Empty(t, stdout.String())
+				assert.Regexp(t, `^ERR close conflict: .*--comment.*\nHint: Created occurrence: "kata#[^ ]+ on 2027-01-05"`, stderr.String())
+			case "recurring-comment":
+				require.ErrorContains(t, err, "comment")
+				assert.Contains(t, stdout.String(), "Created occurrence:")
+				assert.Contains(t, stdout.String(), "2027-01-05")
 			case "comment":
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "comment")

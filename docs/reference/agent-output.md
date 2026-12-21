@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-20
 ---
 
 # Agent output format
@@ -127,6 +127,13 @@ Status: closed
 Reason: done
 Evidence: commit:3a401a8
 ```
+
+When `kata close --done` creates a recurring issue, the response includes
+a line such as `Created occurrence: "example#def5 on 2027-01-05"` after
+the `Reminder:` line. Use that ref to hand off the new issue. If a follow-up
+`--comment` fails after the close succeeds, the ref and date appear in the
+`Hint:` line after `ERR close` on stderr. Stdout stays empty. A replay with
+the same idempotency key omits the occurrence.
 
 ```text
 OK delete abc4
@@ -310,7 +317,7 @@ following their existing ordering and omission rules.
 lease state on one line while keeping them separate:
 
 ```text
-OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=01HZNQ7VFPK1XGD8R5MABCD4AB owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
+OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=<instance-id> owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
 ```
 
 The fixed field order is `issue`, `project`, `issue_status`, `revision`,
