@@ -13,6 +13,10 @@ import (
 // InstallRelayReset installs a forwarded root checkpoint under the relay
 // transaction; db.RelayResetProtocol decides what it replaces and keeps.
 func (d *Store) InstallRelayReset(ctx context.Context, bindingUID string, manifest db.RootResetManifest, snapshot db.RootResetSnapshot, translation db.RelayResetTranslation) error {
+	ctx = db.PrepareRelayReset(ctx, d.RootAuthorityKey, manifest, snapshot)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return d.relayTx(ctx, func(tx *sql.Tx) error {
 		return d.relayReset(tx).InstallReset(ctx, bindingUID, manifest, snapshot, translation)
 	})

@@ -191,6 +191,10 @@ func (d *Store) AcknowledgeFederationPush(ctx context.Context, projectID, nextCu
 			return db.FoldFederationAcknowledgedEvents(ctx, tx, projectID, d.InstanceUID())
 		})
 	}
+	ctx, err := d.prepareSnapshotDeletion(ctx, projectID, supersededEventUIDs)
+	if err != nil {
+		return err
+	}
 	ctx = withOwnershipFence(ctx)
 	return d.RetryTransient(ctx, func() error {
 		return d.withFederationMaterialization(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -235,6 +239,21 @@ func (d *Store) AcknowledgeFederationPush(ctx context.Context, projectID, nextCu
 			})
 		})
 	})
+}
+
+func (d *Store) prepareSnapshotDeletion(ctx context.Context, projectID int64, uids []string) (context.Context, error) {
+	tx, err := d.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ctx, ctx.Err()
+	}
+	defer func() { _ = tx.Rollback() }()
+	snapshots, err := eventsByUIDs(ctx, tx, projectID, uids)
+	if err != nil {
+		// Repeated acknowledgements can refer to already removed events.
+		// Leave error handling and retries to the authoritative transaction.
+		return ctx, ctx.Err()
+	}
+	return db.PrepareSnapshotDeletion(ctx, tx, projectID, d.InstanceUID(), snapshots, federationFoldEventsForIssues)
 }
 
 // AcknowledgeFederationPushEvents records accepted local-origin events out of
@@ -555,6 +574,10 @@ func (d *Store) ResetFederatedProjectIfNoPendingPush(
 	originInstanceUID string,
 	pushCursorEventID int64,
 ) error {
+	ctx, err := db.PrepareRetainedResetFold(ctx, d, projectID, scanFederationFoldEvents)
+	if err != nil {
+		return err
+	}
 	return d.RetryTransient(ctx, func() error {
 		return d.resetFederatedProjectIfNoPendingPush(ctx, projectID, replayHorizonEventID, pullCursorEventID, originInstanceUID, pushCursorEventID)
 	})

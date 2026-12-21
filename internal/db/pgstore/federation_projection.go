@@ -477,6 +477,17 @@ func (s *Store) MaterializeFederatedEvents(ctx context.Context, projectID int64,
 		return nil
 	}
 	original := ctx
+	var history []db.FoldEvent
+	// The shared transaction already has the authorization fence and a
+	// serializable snapshot. Capture only when a full rebuild is required.
+	prepareFull := func(ctx context.Context, tx *sql.Tx) error {
+		var err error
+		history, err = federationFoldEvents(ctx, tx, projectID)
+		if err != nil {
+			return err
+		}
+		return errNeedsExclusiveOwnershipLock
+	}
 	run := func(exclusive bool) error {
 		runCtx := withProjectAccessFence(original, exclusive)
 		var resets *db.FederationMoveResetCapture
@@ -489,7 +500,7 @@ func (s *Store) MaterializeFederatedEvents(ctx context.Context, projectID int64,
 			events, err := eventsByUIDsAnyProject(applyCtx, tx, eventUIDs)
 			if errors.Is(err, db.ErrNotFound) {
 				if !exclusive {
-					return errNeedsExclusiveOwnershipLock
+					return prepareFull(applyCtx, tx)
 				}
 				if err := s.materializeFederatedProjectTx(applyCtx, tx, projectID, true, nil, nil); err != nil {
 					return err
@@ -524,7 +535,7 @@ func (s *Store) MaterializeFederatedEvents(ctx context.Context, projectID int64,
 				switch {
 				case full || (len(issueScope) == 0 && !cronAffected):
 					if !exclusive {
-						return errNeedsExclusiveOwnershipLock
+						return prepareFull(applyCtx, tx)
 					}
 					if err := s.materializeFederatedProjectTx(applyCtx, tx, projectID, true, nil, nil); err != nil {
 						return err
@@ -558,6 +569,12 @@ func (s *Store) MaterializeFederatedEvents(ctx context.Context, projectID int64,
 	}
 	err := run(false)
 	if errors.Is(err, errNeedsExclusiveOwnershipLock) {
+		if len(history) > 0 {
+			original, err = db.PrepareLifecycleFold(original, history)
+			if err != nil {
+				return err
+			}
+		}
 		return run(true)
 	}
 	return err
@@ -743,6 +760,7 @@ type federatedMaterializeOptions struct {
 	// issueScope limits reconciliation to the listed issue UIDs; empty runs a
 	// full project rebuild.
 	issueScope        []string
+	snapshotDeletion  bool
 	reconcileLinks    bool
 	reconcileCron     bool
 	acceptedEventUIDs []string
@@ -794,7 +812,10 @@ func (s *Store) materializeFederatedProjectScopedTx(
 	}
 	var events []db.FoldEvent
 	var checkpoint *db.IssueFoldBatch
-	if len(opts.issueScope) > 0 && !opts.reconcileCron {
+	// A deleted snapshot invalidated its issue checkpoint. Use the full
+	// affected history to validate the prepared projection. The next
+	// incremental batch can seed new coverage from retained events.
+	if len(opts.issueScope) > 0 && !opts.reconcileCron && !opts.snapshotDeletion {
 		checkpoint, err = db.PrepareIssueFoldBatch(ctx, tx, projectID, opts.issueScope, nil, scanFederationFoldEvents)
 		if err != nil {
 			return err
@@ -831,7 +852,7 @@ func (s *Store) materializeFederatedProjectScopedTx(
 	if checkpoint != nil {
 		projection = checkpoint.Projection
 	} else {
-		projection = db.FoldEvents(events)
+		projection = db.LifecycleFold(ctx, events)
 	}
 	moved := db.IndexFederatedMoveEvents(events)
 	decisions, destinations, err := db.PlanFederatedMovedIssues(ctx, tx, moved, projection, projectID)

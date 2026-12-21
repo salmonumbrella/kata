@@ -3108,6 +3108,22 @@ A direct, push-enabled spoke refuses reset while it has unaccepted local-origin
 events or an active quarantine. Negotiated relays use the full
 [reset blocker checks](#reset-recovery).
 
+### Reset and rebuild time
+
+Allow time for a reset to finish before scheduling other large writes. A
+spoke can read and replay retained local events before it opens the write
+transaction. The writer rereads the surviving events and compares them in
+order. If another edit, a move, or an additional retained event changes that
+history, the writer replays the current history inside the transaction.
+It also falls back to this replay when the preliminary read fails.
+
+Preparation can shorten the time other writers wait while increasing total
+work because it reads the history twice. The reset still waits for validation,
+projection updates, and the cursor change to commit together. Signed relay
+checkpoints still require verification against the current key pin. A large
+purge can also take time to write a fresh baseline for the remaining issues.
+Schedule large resets and purges during quieter periods when possible.
+
 ## Consistency limitations
 
 Federation has expected stale or deferred states:
