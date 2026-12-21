@@ -6,8 +6,12 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"net/http"
+	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
+	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/notification"
 )
@@ -16,20 +20,109 @@ import (
 // event diff. Project them at the common response boundary so new read routes
 // cannot accidentally bypass the same authorization policy.
 func scopedNotificationTransformer(store db.Storage) func(huma.Context, string, any) (any, error) {
-	return func(hctx huma.Context, _ string, value any) (any, error) {
+	return func(hctx huma.Context, status string, value any) (any, error) {
 		ctx := hctx.Context()
-		if !notificationReadRestricted(ctx) || federationReplicationOperation(hctx.Operation()) {
+		if federationReplicationOperation(hctx.Operation()) {
 			return value, nil
 		}
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return nil, err
+		recipient := notificationCheckRecipient(hctx, status, value)
+		if notificationReadRestricted(ctx) {
+			raw, err := json.Marshal(value)
+			if err != nil {
+				return nil, err
+			}
+			projected, err := projectNotificationJSON(ctx, store, raw)
+			if err != nil {
+				return nil, err
+			}
+			if recipient == "" {
+				return projected, nil
+			}
+			// Start with an empty page so a removed slot cannot survive a
+			// merge into the original response.
+			switch value.(type) {
+			case api.ListIssuesResponseBody:
+				var page api.ListIssuesResponseBody
+				err = json.Unmarshal(projected, &page)
+				value = page
+			case api.ListAllIssuesResponseBody:
+				var page api.ListAllIssuesResponseBody
+				err = json.Unmarshal(projected, &page)
+				value = page
+			default:
+				return projected, nil
+			}
+			if err != nil {
+				return nil, err
+			}
 		}
-		projected, err := projectNotificationJSON(ctx, store, raw)
-		if err != nil {
-			return nil, err
+		if recipient != "" {
+			checkNotificationReferences(ctx, store, value, recipient)
 		}
-		return projected, nil
+		return value, nil
+	}
+}
+
+func notificationCheckRecipient(hctx huma.Context, status string, value any) string {
+	switch value.(type) {
+	case api.ListIssuesResponseBody, api.ListAllIssuesResponseBody:
+	default:
+		return ""
+	}
+	// Subtree projection already removes out-of-project references. Compact
+	// rows have already been measured against the byte limit.
+	if status != "200" || issueScopeFromContext(hctx.Context()) != nil {
+		return ""
+	}
+	raw := hctx.Query("check_re_for")
+	if raw == "" {
+		return ""
+	}
+	if compact, _ := strconv.ParseBool(hctx.Query("compact")); compact {
+		return ""
+	}
+	recipient, _ := notification.NormalizeRecipient(raw)
+	return recipient
+}
+
+func checkNotificationReferences(ctx context.Context, store db.Storage, value any, recipient string) {
+	type reference struct {
+		projectID int64
+		uid       string
+	}
+	results := make(map[reference]*bool)
+	check := func(row *api.IssueOut) {
+		request, _, ok := heldNotification(row.Issue, recipient)
+		if !ok || request.Kind != "" || request.Re == "" {
+			return
+		}
+		ref, err := commentref.Parse(request.Re)
+		if err != nil || ref.UID == "" {
+			return
+		}
+		key := reference{row.ProjectID, ref.UID}
+		available, known := results[key]
+		if !known {
+			_, err := resolveCommentReference(ctx, store, row.Issue, ref.UID)
+			if err == nil {
+				available = new(true)
+			} else if e, ok := errors.AsType[*api.APIError](err); ok && e.Status == http.StatusNotFound && e.Code == "comment_not_found" {
+				available = new(false)
+			}
+			// Cache unknown results too, but leave the wire field absent.
+			results[key] = available
+		}
+		row.NotificationReAvailable = available
+	}
+	switch page := value.(type) {
+	case api.ListIssuesResponseBody:
+		for i := range page.Issues {
+			check(&page.Issues[i])
+		}
+	case api.ListAllIssuesResponseBody:
+		for i := range page.Issues {
+			check(&page.Issues[i].IssueOut)
+		}
 	}
 }
 

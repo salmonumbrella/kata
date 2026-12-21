@@ -4977,6 +4977,9 @@ components:
         metadata:
           additionalProperties: true
           type: object
+        notification_re_available:
+          description: Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked.
+          type: boolean
         occurrence_key:
           type: string
         oversized:
@@ -5689,6 +5692,9 @@ components:
         metadata:
           additionalProperties: true
           type: object
+        notification_re_available:
+          description: Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked.
+          type: boolean
         occurrence_key:
           type: string
         oversized:
@@ -7330,6 +7336,9 @@ components:
         metadata:
           additionalProperties: true
           type: object
+        notification_re_available:
+          description: Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked.
+          type: boolean
         occurrence_key:
           type: string
         oversized:
@@ -10103,7 +10112,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -11245,6 +11254,13 @@ paths:
           schema:
             description: Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read
             type: boolean
+        - description: Check whether the explicit notification for this recipient references a comment in the issue's project. Omitted for compact lists and issue-scoped credentials.
+          explode: false
+          in: query
+          name: check_re_for
+          schema:
+            description: Check whether the explicit notification for this recipient references a comment in the issue's project. Omitted for compact lists and issue-scoped credentials.
+            type: string
         - explode: false
           in: query
           name: project_id
@@ -14429,6 +14445,13 @@ paths:
           schema:
             description: Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read
             type: boolean
+        - description: Check whether the explicit notification for this recipient references a comment in the issue's project. Omitted for compact lists and issue-scoped credentials.
+          explode: false
+          in: query
+          name: check_re_for
+          schema:
+            description: Check whether the explicit notification for this recipient references a comment in the issue's project. Omitted for compact lists and issue-scoped credentials.
+            type: string
         - in: path
           name: project_id
           required: true

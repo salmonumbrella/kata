@@ -27,6 +27,8 @@ export interface ReadyGlobalIssueOut {
   id: number
   labels?: string[]
   metadata: ReadyGlobalIssueOutMetadata
+  /** Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked. */
+  notification_re_available?: boolean
   occurrence_key?: string
   /** Set on a compact row too large to send whole; the row then carries only the issue's identity and status. */
   oversized?: boolean

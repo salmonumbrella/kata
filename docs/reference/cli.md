@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-21
 ---
 
 # CLI reference
@@ -1739,12 +1739,16 @@ and a refusal answers 409 `notification_held`, with the same details in
 API 0.78.0 or newer; an older daemon gets an upgrade message.
 
 Use `--re <comment>` to ask the recipient to answer one visible comment. A
-typed reply clears the matching request and notifies the original requester on
-the issue where the request was recorded. `--broadcast` replaces `--to` and
-reaches the issue's participants and the participants of its open direct child
-issues; broadcast resolves at most 50 recipients and is rate-limited per sender
-and issue. To include commenters' teammate addresses, pass `--teammates`, which
-works only with `--broadcast`. For the limits and reply workflow, see
+typed reply clears matching requests only in the reply's project. On the
+issue where each request was made, Kata notifies the requester only if their
+inbox slot is empty or holds an earlier reply notice. Pending requests and
+malformed values stay in place.
+
+`--broadcast` replaces `--to` and reaches the issue's participants and the
+participants of its open direct child issues. Broadcast resolves at most 50
+recipients and is rate-limited per sender and issue. To include commenters'
+teammate addresses, pass `--teammates`, which works only with `--broadcast`.
+For the limits and reply workflow, see
 [Reply to a finding](../workflows/agents.md#reply-to-a-finding).
 
 By default, `kata inbox` reads requests on open issues in the selected project,
@@ -1782,6 +1786,30 @@ are also truncated; use the full inbox to get refs for follow-up commands. An
 empty inbox produces no context. Do not combine `--context` with other output
 selectors. Kata skips malformed request metadata with a warning on stderr unless
 `--quiet` is set, while ordinary command failures return nonzero.
+
+With daemon API 0.147.0 or newer, `kata inbox` checks each visible
+`notify --re` request, including broadcasts, in the request's project even
+with `--all`. If the daemon reports `notification_re_available: false` in the
+issue list, the inbox shows “unavailable in this project” after the comment
+UID. Agent output adds `re_unavailable=true` and JSON adds
+`"re_unavailable": true`. If both issues share a project again, the warning
+disappears on the next successful check.
+
+A missing warning does not guarantee the comment is available. Older daemons
+ignore the check, and lookup errors or ambiguous results leave availability
+unknown. The daemon skips the check for issue-scoped credentials because it
+already hides requests pointing outside the authorized subtree. Compact API
+reads also skip it to preserve the row size limit.
+
+`--context` and `--watch` skip this check. Before replying, run `kata inbox`
+again with the same recipient and scope, omitting `--context` or `--watch`.
+
+If the comment is unavailable, ask the sender to reissue the request in the
+project that contains the comment. Reissuing it there leaves the original
+pending. The sender should verify that the new request arrived, then recheck
+the original issue for the same recipient, comment UID and stored `from`.
+Only if they still match should the sender follow the `--clear --if-from`
+guidance above. A replacement from the same sender can also match `--if-from`.
 
 ### Watch an exact inbox
 

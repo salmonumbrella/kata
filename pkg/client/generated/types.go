@@ -5191,7 +5191,10 @@ type IssueOut struct {
 	ID             int64          `json:"id"`
 	Labels         []string       `json:"labels,omitempty"`
 	Metadata       map[string]any `json:"metadata"`
-	OccurrenceKey  *string        `json:"occurrence_key,omitempty"`
+
+	// NotificationReAvailable Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked.
+	NotificationReAvailable *bool   `json:"notification_re_available,omitempty"`
+	OccurrenceKey           *string `json:"occurrence_key,omitempty"`
 
 	// Oversized Set on a compact row too large to send whole; the row then carries only the issue's identity and status.
 	Oversized    *bool      `json:"oversized,omitempty"`
@@ -5930,7 +5933,10 @@ type ListGlobalIssueOut struct {
 	ID             int64          `json:"id"`
 	Labels         []string       `json:"labels,omitempty"`
 	Metadata       map[string]any `json:"metadata"`
-	OccurrenceKey  *string        `json:"occurrence_key,omitempty"`
+
+	// NotificationReAvailable Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked.
+	NotificationReAvailable *bool   `json:"notification_re_available,omitempty"`
+	OccurrenceKey           *string `json:"occurrence_key,omitempty"`
 
 	// Oversized Set on a compact row too large to send whole; the row then carries only the issue's identity and status.
 	Oversized    *bool      `json:"oversized,omitempty"`
@@ -7600,7 +7606,10 @@ type ReadyGlobalIssueOut struct {
 	ID             int64          `json:"id"`
 	Labels         []string       `json:"labels,omitempty"`
 	Metadata       map[string]any `json:"metadata"`
-	OccurrenceKey  *string        `json:"occurrence_key,omitempty"`
+
+	// NotificationReAvailable Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked.
+	NotificationReAvailable *bool   `json:"notification_re_available,omitempty"`
+	OccurrenceKey           *string `json:"occurrence_key,omitempty"`
 
 	// Oversized Set on a compact row too large to send whole; the row then carries only the issue's identity and status.
 	Oversized    *bool      `json:"oversized,omitempty"`

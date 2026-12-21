@@ -3,6 +3,7 @@ package daemon
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -16,14 +17,21 @@ import (
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/db/dbtest"
 	"go.kenn.io/kata/internal/db/sqlitestore"
+	"go.kenn.io/kata/internal/notification"
 )
 
 type commentGraphWorkStore struct {
 	db.Storage
-	graphs []db.CommentGraphData
+	queries []db.CommentGraphQuery
+	graphs  []db.CommentGraphData
+	readErr error
 }
 
 func (s *commentGraphWorkStore) ReadCommentGraph(ctx context.Context, query db.CommentGraphQuery) (db.CommentGraphData, error) {
+	s.queries = append(s.queries, query)
+	if s.readErr != nil {
+		return db.CommentGraphData{}, s.readErr
+	}
 	data, err := s.Storage.ReadCommentGraph(ctx, query)
 	s.graphs = append(s.graphs, data)
 	return data, err
@@ -115,6 +123,123 @@ func TestCommentReferenceWritesReadOnlyMatchingIdentity(t *testing.T) {
 			require.Empty(t, counted.graphs[0].Targets)
 			require.Empty(t, counted.graphs[0].CommentUIDsByProject)
 		})
+	}
+}
+
+func TestInboxNotificationReferenceWork(t *testing.T) {
+	ctx := t.Context()
+	store := openAuthTestDB(t)
+	local, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	other, err := store.CreateProject(ctx, "other-project")
+	require.NoError(t, err)
+	source := createScopedAuthIssue(t, store, local.ID, "Finding", nil)
+	target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: source.ID, Author: "finder", Body: "Finding"})
+	require.NoError(t, err)
+
+	key := notification.MetadataKey("reviewer")
+	for _, projectID := range []int64{local.ID, local.ID, other.ID} {
+		_, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
+			ProjectID: projectID, Title: "Review", Author: "finder",
+			Metadata: map[string]jsontext.Value{
+				key: jsontext.Value(fmt.Sprintf(`{"from":"finder","message":"Review this","re":%q}`, target.UID)),
+			},
+		})
+		require.NoError(t, err)
+	}
+
+	counted := &commentGraphWorkStore{Storage: store}
+	server := NewServer(ServerConfig{DB: counted, StartedAt: time.Now()})
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	for _, query := range []string{"", "&check_re_for=reviewer"} {
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/issues?meta="+key+query, nil)
+		resp := httptest.NewRecorder()
+		server.baseHandler.ServeHTTP(resp, req)
+		require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+		var out struct {
+			Issues []struct {
+				ProjectID int64 `json:"project_id"`
+				Available *bool `json:"notification_re_available"`
+			} `json:"issues"`
+		}
+		require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &out))
+		require.Len(t, out.Issues, 3)
+		for _, row := range out.Issues {
+			if query == "" {
+				require.Nil(t, row.Available)
+				continue
+			}
+			require.NotNil(t, row.Available, "missing availability for project %d", row.ProjectID)
+			require.Equal(t, row.ProjectID == local.ID, *row.Available)
+		}
+		if query == "" {
+			require.Empty(t, counted.queries)
+		}
+	}
+
+	var projects []int64
+	for _, read := range counted.queries {
+		require.NotNil(t, read.Reference, "listing must not load a thread")
+		require.Equal(t, target.UID, read.Reference.UID)
+		projects = append(projects, read.ProjectID)
+	}
+	require.ElementsMatch(t, []int64{local.ID, other.ID}, projects, "one lookup per project for the shared UID")
+}
+
+func TestInboxNotificationReferenceExclusions(t *testing.T) {
+	ctx := t.Context()
+	store := openAuthTestDB(t)
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	root := createScopedAuthIssue(t, store, project.ID, "Finding", nil)
+	target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: root.ID, Author: "finder", Body: "Finding"})
+	require.NoError(t, err)
+	key := notification.MetadataKey("reviewer")
+	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{
+		ProjectID: project.ID, Title: "Review", Author: "finder",
+		Links: []db.InitialLink{{Type: "parent", ToNumber: root.ID}},
+		Metadata: map[string]jsontext.Value{
+			key:                               jsontext.Value(fmt.Sprintf(`{"from":"finder","message":"Review this","re":%q}`, target.UID)),
+			notification.MetadataKey("reply"): jsontext.Value(fmt.Sprintf(`{"from":"finder","message":"Answered","kind":"reply","re":%q}`, target.UID)),
+		},
+	})
+	require.NoError(t, err)
+	scoped := withScopedAuthorizationTestPrincipal(t, store, project, root)
+	counted := &commentGraphWorkStore{Storage: store}
+	server := NewServer(ServerConfig{DB: counted, StartedAt: time.Now()})
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
+	for _, path := range []string{fmt.Sprintf("/api/v1/projects/%d/issues", project.ID), "/api/v1/issues"} {
+		read := func(ctx context.Context, query string, wantReads int) jsontext.Value {
+			t.Helper()
+			counted.queries = nil
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, path+"?meta="+key+"&check_re_for="+query, nil)
+			resp := httptest.NewRecorder()
+			server.baseHandler.ServeHTTP(resp, req)
+			require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
+			require.Len(t, counted.queries, wantReads)
+			var page struct {
+				Issues []struct {
+					Metadata  map[string]notification.Value `json:"metadata"`
+					Available jsontext.Value                `json:"notification_re_available"`
+				} `json:"issues"`
+			}
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &page))
+			require.Len(t, page.Issues, 1)
+			row := page.Issues[0]
+			require.Equal(t, target.UID, row.Metadata[key].Re)
+			if query == "reply" {
+				require.Equal(t, target.UID, row.Metadata[notification.MetadataKey("reply")].Re)
+			}
+			return row.Available
+		}
+		require.Equal(t, "true", string(read(ctx, "reviewer", 1)))
+		require.Nil(t, read(ctx, "reviewer&compact=true", 0))
+		require.Nil(t, read(ctx, "reply", 0))
+		require.Nil(t, read(ctx, "absent", 0))
+		require.Nil(t, read(scoped, "reviewer", 0))
+		counted.readErr = db.ErrNotFound
+		require.Nil(t, read(ctx, "reviewer", 1))
+		counted.readErr = nil
 	}
 }
 

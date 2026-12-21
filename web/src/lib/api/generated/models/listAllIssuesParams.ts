@@ -21,6 +21,10 @@ export type ListAllIssuesParams = {
    * Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read
    */
   compact?: boolean
+  /**
+   * Check whether the explicit notification for this recipient references a comment in the issue's project. Omitted for compact lists and issue-scoped credentials.
+   */
+  check_re_for?: string
   project_id?: number
   status?: ListAllIssuesStatus
   /**
