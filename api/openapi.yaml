@@ -108,6 +108,15 @@ components:
         - event
         - changed
       type: object
+    AgentsViewConfigHealth:
+      additionalProperties: true
+      properties:
+        configured:
+          description: Whether the daemon has enabled its AgentsView integration; does not probe AgentsView.
+          type: boolean
+      required:
+        - configured
+      type: object
     AliasInput:
       additionalProperties: false
       properties:
@@ -4363,6 +4372,8 @@ components:
     HealthResponseBody:
       additionalProperties: true
       properties:
+        agentsview_config:
+          $ref: "#/components/schemas/AgentsViewConfigHealth"
         api_schema_version:
           type: string
         db_path:
@@ -10103,7 +10114,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:

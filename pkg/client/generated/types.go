@@ -155,6 +155,11 @@ func (a AddLabelResponseBody) Validate() error {
 	return errors
 }
 
+type AgentsViewConfigHealth struct {
+	// Configured Whether the daemon has enabled its AgentsView integration; does not probe AgentsView.
+	Configured bool `json:"configured"`
+}
+
 type AliasInput struct {
 	// Identity alias identity (normalized git remote or local://<abs>)
 	Identity string `json:"identity" validate:"required"`
@@ -4628,6 +4633,7 @@ func (h HLC) Validate() error {
 }
 
 type HealthResponseBody struct {
+	AgentsviewConfig *AgentsViewConfigHealth `json:"agentsview_config,omitempty"`
 	APISchemaVersion *string                 `json:"api_schema_version,omitempty"`
 	DBPath           *string                 `json:"db_path,omitempty"`
 	DefaultTimezone  *string                 `json:"default_timezone,omitempty"`
@@ -4646,6 +4652,13 @@ type HealthResponseBody struct {
 
 func (h HealthResponseBody) Validate() error {
 	var errors runtime.ValidationErrors
+	if h.AgentsviewConfig != nil {
+		if v, ok := any(h.AgentsviewConfig).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("AgentsviewConfig", err)
+			}
+		}
+	}
 	if h.Docbank != nil {
 		if v, ok := any(h.Docbank).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {

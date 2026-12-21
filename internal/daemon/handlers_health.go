@@ -84,6 +84,7 @@ func registerHealthHandlers(humaAPI huma.API, cfg ServerConfig) {
 		}
 		if diagnostics {
 			out.Body.DocbankConfig, out.Body.Docbank = docbankHealth(cfg.Docbank)
+			out.Body.AgentsViewConfig = &api.AgentsViewConfigHealth{Configured: cfg.AgentsView != nil && cfg.AgentsView.Enabled()}
 		}
 		if diagnostics && cfg.FederationConfigHealth != nil {
 			health := cfg.FederationConfigHealth()
