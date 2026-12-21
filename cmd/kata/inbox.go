@@ -28,15 +28,16 @@ const (
 )
 
 type inboxRequest struct {
-	Ref       string `json:"ref"`
-	Project   string `json:"project,omitzero"`
-	Title     string `json:"title"`
-	From      string `json:"from"`
-	Teammate  string `json:"teammate,omitempty"`
-	Message   string `json:"message"`
-	Re        string `json:"re,omitempty"`
-	Kind      string `json:"kind,omitempty"`
-	Broadcast bool   `json:"broadcast,omitzero"`
+	Ref           string `json:"ref"`
+	Project       string `json:"project,omitzero"`
+	Title         string `json:"title"`
+	From          string `json:"from"`
+	Teammate      string `json:"teammate,omitempty"`
+	Message       string `json:"message"`
+	Re            string `json:"re,omitempty"`
+	ReUnavailable bool   `json:"re_unavailable,omitzero"`
+	Kind          string `json:"kind,omitempty"`
+	Broadcast     bool   `json:"broadcast,omitzero"`
 }
 
 type inboxOutput struct {
@@ -59,15 +60,27 @@ func newInboxCmd() *cobra.Command {
 "coordinator/*". Bound project by default; --all reads every active project
 and prints qualified refs. --context emits bounded context for a harness.
 --context conflicts with --agent, --json, or --format; omit output selectors.
-Reading does not clear a request; clear it with kata notify --clear.
+Reading does not clear a request.
 
 JSON output can be stale; check current attention before acting.
 Watch cannot be combined with --context.
 
-A row with re=<comment> asks you to answer that comment; answering it with
-comment --reply, --confirm, --refute, or --supersede clears it. A row with
-kind= reports a reply to one of your comments or an answer to your request;
-broadcast=true marks a notify --broadcast.`,
+A row with re=<comment> asks you to answer that comment. Use comment
+--reply, --confirm, --refute, or --supersede. Your answer clears matching
+requests only in the same project. A row with kind= reports a reply to one
+of your comments or an answer to your request. broadcast=true marks a
+notify --broadcast.
+
+With daemon API 0.147.0 or newer, re_unavailable=true means the daemon
+could not find the comment in the request's project, even with --all.
+Older daemons leave availability unknown. The daemon skips the check for
+issue-scoped credentials because they already hide requests that point
+outside the authorized subtree.
+
+--context and --watch skip the comment availability check. Before answering,
+rerun kata inbox with the same recipient and scope without either flag.
+If re_unavailable=true, ask the sender to reissue the request in the project
+that contains the comment. Reissuing elsewhere leaves the original pending.`,
 		Example: `  kata inbox --for coordinator/teammate-1 --agent
   kata inbox --for coordinator --all --agent
   kata inbox --for coordinator/teammate-1 --context`,
@@ -99,7 +112,7 @@ broadcast=true marks a notify --broadcast.`,
 			if watch {
 				return runInboxWatch(cmd.Context(), cmd, forUser, allProjects, interval)
 			}
-			requests, err := loadInbox(cmd, forUser, allProjects)
+			requests, err := loadInbox(cmd, forUser, allProjects, contextOutput)
 			if err != nil {
 				return err
 			}
@@ -118,7 +131,7 @@ broadcast=true marks a notify --broadcast.`,
 	return cmd
 }
 
-func loadInbox(cmd *cobra.Command, recipient string, allProjects bool) ([]inboxRequest, error) {
+func loadInbox(cmd *cobra.Command, recipient string, allProjects, contextOutput bool) ([]inboxRequest, error) {
 	ctx := cmd.Context()
 	ctx, baseURL, err := ensureDaemonContext(ctx)
 	if err != nil {
@@ -133,6 +146,10 @@ func loadInbox(cmd *cobra.Command, recipient string, allProjects bool) ([]inboxR
 	if err != nil {
 		return nil, err
 	}
+	var checkReFor *string
+	if !contextOutput {
+		checkReFor = &recipient
+	}
 	var body []byte
 	if allProjects {
 		if err := requireDaemonAPIVersion(ctx, client, baseURL,
@@ -140,7 +157,10 @@ func loadInbox(cmd *cobra.Command, recipient string, allProjects bool) ([]inboxR
 			return nil, err
 		}
 		response, callErr := apiClient.ListAllIssuesWithResponse(ctx, &generated.ListAllIssuesRequestOptions{
-			Query: &generated.ListAllIssuesQuery{Status: new(generated.ListAllIssuesQueryStatus("open")), Limit: new(int64(0)), Meta: []string{key}},
+			Query: &generated.ListAllIssuesQuery{
+				Status: new(generated.ListAllIssuesQueryStatus("open")), Limit: new(int64(0)),
+				Meta: []string{key}, CheckReFor: checkReFor,
+			},
 		})
 		if response == nil {
 			return nil, externalCLITransportError(response, callErr)
@@ -160,7 +180,10 @@ func loadInbox(cmd *cobra.Command, recipient string, allProjects bool) ([]inboxR
 		}
 		response, callErr := apiClient.ListIssuesWithResponse(ctx, &generated.ListIssuesRequestOptions{
 			PathParams: &generated.ListIssuesPath{ProjectID: pid},
-			Query:      &generated.ListIssuesQuery{Status: new(generated.ListIssuesQueryStatus("open")), Limit: new(int64(0)), Meta: []string{key}},
+			Query: &generated.ListIssuesQuery{
+				Status: new(generated.ListIssuesQueryStatus("open")), Limit: new(int64(0)),
+				Meta: []string{key}, CheckReFor: checkReFor,
+			},
 		})
 		if response == nil {
 			return nil, externalCLITransportError(response, callErr)
@@ -172,12 +195,13 @@ func loadInbox(cmd *cobra.Command, recipient string, allProjects bool) ([]inboxR
 	}
 	var list struct {
 		Issues []struct {
-			ProjectID   int64                     `json:"project_id"`
-			ShortID     string                    `json:"short_id"`
-			QualifiedID string                    `json:"qualified_id"`
-			ProjectName string                    `json:"project_name"`
-			Title       string                    `json:"title"`
-			Metadata    map[string]jsontext.Value `json:"metadata"`
+			ProjectID               int64                     `json:"project_id"`
+			ShortID                 string                    `json:"short_id"`
+			QualifiedID             string                    `json:"qualified_id"`
+			ProjectName             string                    `json:"project_name"`
+			Title                   string                    `json:"title"`
+			Metadata                map[string]jsontext.Value `json:"metadata"`
+			NotificationReAvailable *bool                     `json:"notification_re_available"`
 		} `json:"issues"`
 	}
 	if err := json.Unmarshal(body, &list); err != nil {
@@ -245,7 +269,9 @@ func loadInbox(cmd *cobra.Command, recipient string, allProjects bool) ([]inboxR
 			value.Message = note
 		}
 		requests = append(requests, inboxRequest{
-			Ref: ref, Project: project, Title: issue.Title, From: value.From, Teammate: value.Teammate, Message: value.Message, Re: value.Re, Kind: value.Kind, Broadcast: value.Broadcast,
+			Ref: ref, Project: project, Title: issue.Title, From: value.From, Teammate: value.Teammate,
+			Message: value.Message, Re: value.Re, Kind: value.Kind, Broadcast: value.Broadcast,
+			ReUnavailable: issue.NotificationReAvailable != nil && !*issue.NotificationReAvailable,
 		})
 	}
 	sort.Slice(requests, func(i, j int) bool { return requests[i].Ref < requests[j].Ref })
@@ -286,6 +312,9 @@ func writeInboxAgentRow(w io.Writer, request inboxRequest, allProjects, oversize
 	fields = append(fields, agentRowField("message", request.Message))
 	if request.Re != "" {
 		fields = append(fields, agentRowField("re", request.Re))
+	}
+	if request.ReUnavailable {
+		fields = append(fields, agentRowField("re_unavailable", "true"))
 	}
 	if request.Kind != "" {
 		fields = append(fields, agentRowField("kind", request.Kind))
@@ -431,10 +460,14 @@ func inboxAttentionText(request inboxRequest) string {
 	if request.Teammate != "" {
 		from += "/" + request.Teammate
 	}
+	re := request.Re
+	if request.ReUnavailable {
+		re += " (unavailable in this project)"
+	}
 	if request.Broadcast {
 		note := "broadcast from " + from
-		if request.Re != "" {
-			note += " re " + request.Re
+		if re != "" {
+			note += " re " + re
 		}
 		return note + ": " + request.Message
 	}
@@ -450,7 +483,7 @@ func inboxAttentionText(request inboxRequest) string {
 			}
 			return note + ": " + request.Message
 		}
-		return "re " + request.Re + ": " + request.Message
+		return "re " + re + ": " + request.Message
 	}
 	return request.Message
 }

@@ -581,6 +581,7 @@ type ListIssuesRequest struct {
 	Cursor       string `query:"cursor,omitempty" doc:"Opaque next_cursor from a matching stable-order page"`
 	IncludeTotal bool   `query:"include_total,omitempty" doc:"Count all matching issues, ignoring cursor and limit"`
 	Compact      bool   `query:"compact,omitempty" doc:"Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read"`
+	CheckReFor   string `query:"check_re_for,omitempty" doc:"Check whether the explicit notification for this recipient references a comment in the issue's project. Omitted for compact lists and issue-scoped credentials."`
 
 	ProjectID     int64    `path:"project_id" required:"true"`
 	Status        string   `query:"status,omitempty" enum:"open,closed,"`
@@ -609,6 +610,7 @@ type ListAllIssuesRequest struct {
 	Cursor       string `query:"cursor,omitempty" doc:"Opaque next_cursor from a matching stable-order page"`
 	IncludeTotal bool   `query:"include_total,omitempty" doc:"Count all matching issues, ignoring cursor and limit"`
 	Compact      bool   `query:"compact,omitempty" doc:"Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read"`
+	CheckReFor   string `query:"check_re_for,omitempty" doc:"Check whether the explicit notification for this recipient references a comment in the issue's project. Omitted for compact lists and issue-scoped credentials."`
 
 	ProjectID     int64    `query:"project_id,omitempty"`
 	Status        string   `query:"status,omitempty" enum:"open,closed,"`
@@ -654,6 +656,9 @@ type ListAllIssuesRequest struct {
 // payload doesn't carry an empty array per row on label-sparse
 // projects.
 type IssueOut struct {
+	// NotificationReAvailable is set only on opted-in list reads.
+	NotificationReAvailable *bool `json:"notification_re_available,omitempty" doc:"Whether the comment referenced by the notification resolves in the issue's project. Absent when unknown or unchecked."`
+
 	WebURL string `json:"web_url,omitempty" doc:"Browser URL for this issue in the owning daemon."`
 	db.Issue
 	QualifiedID string          `json:"qualified_id"`
@@ -690,11 +695,13 @@ type PageMetadata struct {
 // is now an IssueOut (db.Issue + Labels) so the TUI list view can
 // render label chips without an extra fetch per row.
 type ListIssuesResponse struct {
-	Body struct {
-		PageMetadata
+	Body ListIssuesResponseBody
+}
 
-		Issues []IssueOut `json:"issues"`
-	}
+// ListIssuesResponseBody is the project list page passed to response transformers.
+type ListIssuesResponseBody struct {
+	PageMetadata
+	Issues []IssueOut `json:"issues"`
 }
 
 // ListGlobalIssueOut is one cross-project list row. ProjectName is explicit
@@ -706,11 +713,13 @@ type ListGlobalIssueOut struct {
 
 // ListAllIssuesResponse is the cross-project list response.
 type ListAllIssuesResponse struct {
-	Body struct {
-		PageMetadata
+	Body ListAllIssuesResponseBody
+}
 
-		Issues []ListGlobalIssueOut `json:"issues"`
-	}
+// ListAllIssuesResponseBody is the cross-project list page passed to response transformers.
+type ListAllIssuesResponseBody struct {
+	PageMetadata
+	Issues []ListGlobalIssueOut `json:"issues"`
 }
 
 // IssueRef is the compact issue identity used for parent context. UID is

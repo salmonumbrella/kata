@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-21
 ---
 
 # HTTP API schema
@@ -474,6 +474,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.147.0` | Both issue lists accept `check_re_for` to check a notification’s comment in the issue’s project. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |
@@ -1013,6 +1014,23 @@ to read. If a compact row exceeds 64 KiB, it carries only the issue's identity
 and status along with `oversized: true`, so a page of up to 100 compact rows
 stays under 8 MiB and still reaches the next cursor. `compact=true` requires
 API 0.43.0; older daemons ignore it and return full rows.
+
+Pass `check_re_for=<recipient>` on either list to check the comment named by
+an explicit notification (`notify --re`), including a broadcast. For a visible
+request with a full comment UID, the row reports `notification_re_available`
+alongside `metadata`. It is `true` if the comment resolves in the issue’s
+current project and `false` if the daemon cannot find it there, even when you
+can read the comment in another project. The check leaves the request intact.
+
+Treat a missing field as unknown. If `check_re_for` names an invalid recipient,
+the daemon returns the list without `notification_re_available`. It also omits
+the field for hidden or absent requests, reply notices, ambiguous references
+and lookup errors.
+
+Issue-scoped credentials already hide requests that point outside the authorized
+subtree, so the daemon skips the check for those credentials. Compact lists
+skip it to preserve the row size limit. Daemons older than API 0.147.0 ignore
+the query and return no result for the check.
 
 To filter for issues with unset priority, pass `priority=none`. That filter is
 mutually exclusive with `max_priority`; numeric `priority` accepts 0 through 4,

@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
 )
@@ -79,13 +80,27 @@ func TestNotificationReferencesFollowProjectAccess(t *testing.T) {
 					}
 					hidden := destination.ID == f.private.ID || destination.ID == archivedProject.ID
 					t.Run(destination.Name, func(t *testing.T) {
-						for _, path := range []string{base, base + "/metadata",
-							fmt.Sprintf("/api/v1/projects/%d/issues", f.public.ID),
+						list := projectPath(f.public.ID) + "/issues"
+						checkedList := list + "?check_re_for=reader"
+						for _, path := range []string{base, base + "/metadata", list, checkedList,
 							fmt.Sprintf("/api/v1/projects/%d/events?after_id=%d", f.public.ID, notified.Event.ID-1),
 							"/api/v1/ui/snapshot?view=all-open&project_uid=" + f.public.UID + "&selected_issue_uid=" + f.visible.UID + "&include_history=true"} {
 							t.Run(path, func(t *testing.T) {
 								status, _, body := f.request(t, http.MethodGet, path, actor, nil, nil)
 								require.Equal(t, http.StatusOK, status, string(body))
+								if path == checkedList && !hidden {
+									var page api.ListIssuesResponseBody
+									require.NoError(t, json.Unmarshal(body, &page))
+									availability := make(map[string]bool)
+									for _, row := range page.Issues {
+										if row.NotificationReAvailable != nil {
+											availability[row.UID] = *row.NotificationReAvailable
+										}
+									}
+									assert.Equal(t, map[string]bool{f.visible.UID: destination.ID == f.public.ID}, availability)
+								} else {
+									assert.NotContains(t, string(body), "notification_re_available")
+								}
 								if hidden {
 									assert.NotContains(t, string(body), target.UID)
 									assert.NotContains(t, string(body), message)
