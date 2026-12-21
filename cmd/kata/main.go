@@ -171,6 +171,7 @@ func newRootCmd() *cobra.Command {
 		newQuickstartCmd(),
 		newWhoamiCmd(),
 		newHealthCmd(),
+		newConfigCmd(),
 		newDoctorCmd(),
 		newOpenAPICmd(),
 		newProjectsCmd(),

@@ -67,6 +67,7 @@ var kataCommandGroups = map[string]string{
 	"cron":                "admin",
 	"agent":               "setup",
 	"init":                "setup",
+	"config":              "setup",
 	"doctor":              "setup",
 	"health":              "setup",
 	"daemon":              "setup",
@@ -169,3 +170,18 @@ Additional help topics:{{range .Commands}}{{if .IsAdditionalHelpTopicCommand}}
 
 Use "{{.CommandPath}} [command] --help" for more information about a command.{{end}}
 `
+
+func newConfigCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "config",
+		Short: "Settings in ~/.kata/config.toml ($KATA_HOME/config.toml), workspace binding in .kata.toml",
+		Long: `Kata reads settings from ~/.kata/config.toml by default.
+Set KATA_HOME to use $KATA_HOME/config.toml instead.
+
+The workspace file .kata.toml binds the workspace to a project.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
+}
