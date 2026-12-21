@@ -82,7 +82,7 @@ type AllCronRunsRequest struct {
 
 // Resolve preserves repeated parameters on adapters that bind only one value.
 func (in *AllCronRunsRequest) Resolve(ctx huma.Context) []error {
-	q, err := cronQueryValues(ctx)
+	q, err := queryValues(ctx)
 	if err != nil {
 		return []error{err}
 	}
@@ -122,7 +122,7 @@ type AllCronJobsRequest struct {
 
 // Resolve preserves all repeated project selectors and status filters.
 func (in *AllCronJobsRequest) Resolve(ctx huma.Context) []error {
-	q, err := cronQueryValues(ctx)
+	q, err := queryValues(ctx)
 	if err != nil {
 		return []error{err}
 	}
@@ -153,15 +153,4 @@ type AllCronJobsResponse struct {
 		LastRuns map[string]CronRun `json:"last_runs" doc:"Each listed job's latest run by creation time, then UID, keyed by job UID; a job that never ran has no entry"`
 		Projects []CronFleetProject `json:"projects"`
 	}
-}
-
-// URL.Query discards malformed pairs; ParseQuery must succeed before omission
-// can mean an unrestricted selection or an absent predicate.
-func cronQueryValues(ctx huma.Context) (url.Values, error) {
-	requestURL := ctx.URL()
-	q, err := url.ParseQuery(requestURL.RawQuery)
-	if err != nil {
-		return nil, NewError(400, "validation", "invalid query encoding", "", nil)
-	}
-	return q, nil
 }

@@ -134,7 +134,7 @@ type ListCronJobsRequest struct {
 
 // Resolve preserves repeated status parameters and rejects empty or malformed values.
 func (in *ListCronJobsRequest) Resolve(ctx huma.Context) []error {
-	q, err := cronQueryValues(ctx)
+	q, err := queryValues(ctx)
 	if err != nil {
 		return []error{err}
 	}
@@ -301,6 +301,7 @@ type ListCronWorkflowsResponse struct {
 		HeldWorkflowUIDs []string `json:"held_workflow_uids,omitempty"`
 	}
 }
+
 // CronDispatchDecision is a sanitized observation of a dispatch attempt.
 type CronDispatchDecision struct {
 	At                 time.Time           `json:"at"`

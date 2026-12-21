@@ -108,7 +108,7 @@ type CronRunsRequest struct {
 
 // Resolve preserves repeated filter values.
 func (in *CronRunsRequest) Resolve(ctx huma.Context) []error {
-	q, err := cronQueryValues(ctx)
+	q, err := queryValues(ctx)
 	if err != nil {
 		return []error{err}
 	}

@@ -299,7 +299,7 @@ func TestListIssues_MetaBool(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 	}
 	for _, path := range []string{projectPath(pid) + "/issues?sort=created&", "/api/v1/issues?"} {
-		for _, invalid := range []string{"", "&meta_bool=a=true", "=false", "flag", "flag=", "flag=True", "flag=0", "flag=true=false"} {
+		for _, invalid := range []string{"", "&meta_bool=a=true", "flag=%ZZ", "=false", "flag", "flag=", "flag=True", "flag=0", "flag=true=false"} {
 			resp := envDoJSON(t, env, http.MethodGet, path+"meta_bool="+invalid, nil, nil)
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode, path+"meta_bool="+invalid)
 		}
