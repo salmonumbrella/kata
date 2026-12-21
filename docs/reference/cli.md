@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -818,6 +818,19 @@ wins. If creation times out, the request is canceled or the connection drops
 before the response arrives, or the response is cut off before it completes, the
 CLI reports `create_outcome_unknown`. Check whether the issue exists before you
 retry, and pass `--force-new` only after you confirm that no issue was created.
+
+Kata can create similar tasks for different GitHub targets. For example,
+`Build fork PR for example/widget#1822 and link upstream` and the same title
+with `#1823` can both succeed. So can `Update docs for repository example/widget`
+and `Update docs for repository example/gadget`. The second create lists the
+first under `Similar:` in human and agent output or in `suggestions` with
+`--json`. Quiet mode still prints only the new issue ref.
+
+Both titles must clearly identify a single issue or both must identify a
+single repository. Kata treats `https://github.com/example/widget/issues/1822`
+and `example/widget#1822` as the same target. The usual check still applies to
+that pair, incidental references, multiple targets and ambiguous titles.
+If another match blocks creation, the conflict lists only blocking matches.
 
 Create conflicts identify the existing issues. With `--json`, `error.data` holds
 the prior issue's `uid`, `short_id`, and `qualified_id` for an idempotency

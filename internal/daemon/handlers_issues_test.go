@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
@@ -2166,6 +2167,60 @@ func TestCreate_LookalikeSoftBlock(t *testing.T) {
 	require.Equal(t, 409, second.status, string(second.body))
 	assert.Contains(t, string(second.body), `"code":"duplicate_candidates"`)
 	assert.Contains(t, string(second.body), `"candidates"`)
+}
+
+func TestCreate_LookalikeSoftBlock_DistinctGitHubIssues(t *testing.T) {
+	h, pid := bootstrapProject(t)
+	ts := h.ts.(*httptest.Server)
+	path := issuesURL(pid)
+	body := map[string]any{
+		"actor": "agent-1",
+		"title": "Build fork PR for kenn-io/kata#1822 and link upstream",
+		"body":  "Prepare a separate change and link the upstream issue.",
+	}
+	first := postWithHeader(t, ts, path, map[string]string{"Idempotency-Key": "K1"}, body)
+	requireOK(t, first)
+	firstID := issueShortIDFromCreate(t, first.body)
+
+	body["title"] = "Build fork PR for kenn-io/kata#1823 and link upstream"
+	second := postWithHeader(t, ts, path, map[string]string{"Idempotency-Key": "K2"}, body)
+	requireOK(t, second)
+	require.NotEqual(t, firstID, issueShortIDFromCreate(t, second.body))
+	var created struct {
+		Suggestions []api.IssueRef `json:"suggestions"`
+	}
+	require.NoError(t, json.Unmarshal(second.body, &created))
+	require.Len(t, created.Suggestions, 1)
+	assert.Equal(t, firstID, created.Suggestions[0].ShortID)
+
+	replay := postWithHeader(t, ts, path, map[string]string{"Idempotency-Key": "K2"}, body)
+	requireOK(t, replay)
+	assert.Equal(t, issueShortIDFromCreate(t, second.body), issueShortIDFromCreate(t, replay.body))
+	assert.NotContains(t, string(replay.body), `"suggestions"`)
+
+	body["title"] = "Build fork PR for kenn-io/kata#1822 and link upstream"
+	third := postWithHeader(t, ts, path, map[string]string{"Idempotency-Key": "K3"}, body)
+	require.Equal(t, http.StatusConflict, third.status, string(third.body))
+	var conflict struct {
+		Error struct {
+			Code string `json:"code"`
+			Data struct {
+				Candidates []api.IssueRef `json:"candidates"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(third.body, &conflict))
+	assert.Equal(t, "duplicate_candidates", conflict.Error.Code)
+	require.Len(t, conflict.Error.Data.Candidates, 1)
+	assert.Equal(t, firstID, conflict.Error.Data.Candidates[0].ShortID)
+
+	body["force_new"] = true
+	mismatch := postWithHeader(t, ts, path, map[string]string{"Idempotency-Key": "K2"}, body)
+	require.Equal(t, http.StatusConflict, mismatch.status)
+	assert.Contains(t, string(mismatch.body), `"code":"idempotency_mismatch"`)
+	forced := postWithHeader(t, ts, path, map[string]string{"Idempotency-Key": "K4"}, body)
+	requireOK(t, forced)
+	assert.NotContains(t, string(forced.body), `"suggestions"`)
 }
 
 func TestCreate_LookalikeMissingBody(t *testing.T) {

@@ -6598,6 +6598,9 @@ type MutationResponseBody struct {
 	OriginalEvent *Event    `json:"original_event,omitempty"`
 	ParentReady   *IssueRef `json:"parent_ready,omitempty"`
 	Reused        *bool     `json:"reused,omitempty"`
+
+	// Suggestions Similar issues with distinct GitHub targets, returned only on a fresh create.
+	Suggestions []IssueRef `json:"suggestions,omitempty"`
 }
 
 func (m MutationResponseBody) Validate() error {
@@ -6623,6 +6626,13 @@ func (m MutationResponseBody) Validate() error {
 		if v, ok := any(m.ParentReady).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("ParentReady", err)
+			}
+		}
+	}
+	for i, item := range m.Suggestions {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Suggestions[%d]", i), err)
 			}
 		}
 	}

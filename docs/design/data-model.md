@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-17
+last_edited: 2026-12-20
 ---
 
 # Data model and durability
@@ -139,7 +139,10 @@ mistaken reuse is caught.
 **Look-alike soft-block.** Independently, `create` runs a full-text and
 similarity search and refuses when an existing issue is too close, returning the
 candidates so the caller can comment instead. This check is bypassable with
-`force_new`. If fewer than 20 candidates qualify, an exact-title fallback
+`force_new`. When the complete titles clearly name different GitHub issues
+or different repositories, the daemon returns those matches as `suggestions`
+on a fresh create. They do not count toward the conflict limit.
+If fewer than 20 matches block creation, an exact-title fallback
 checks up to 20 issues, shortest bodies first, when full-text search fills
 its page or the title lacks searchable terms. Non-ASCII title text also
 keeps the fallback because store tokenizers may differ. See

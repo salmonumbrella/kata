@@ -564,12 +564,13 @@ type CreateInitialLinkBody struct {
 type MutationResponse struct {
 	ProjectNameHeader
 	Body struct {
-		Issue         db.Issue  `json:"issue"`
-		Event         *db.Event `json:"event"`
-		OriginalEvent *db.Event `json:"original_event,omitempty"`
-		Changed       bool      `json:"changed"`
-		Reused        bool      `json:"reused,omitzero"`
-		ParentReady   *IssueRef `json:"parent_ready,omitempty" doc:"Open parent with no open children after this close; set only by close."`
+		Issue         db.Issue   `json:"issue"`
+		Event         *db.Event  `json:"event"`
+		OriginalEvent *db.Event  `json:"original_event,omitempty"`
+		Changed       bool       `json:"changed"`
+		Reused        bool       `json:"reused,omitzero"`
+		Suggestions   []IssueRef `json:"suggestions,omitempty" doc:"Similar issues with distinct GitHub targets, returned only on a fresh create."`
+		ParentReady   *IssueRef  `json:"parent_ready,omitempty" doc:"Open parent with no open children after this close; set only by close."`
 	}
 }
 

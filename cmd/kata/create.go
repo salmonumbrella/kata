@@ -659,8 +659,9 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 			Title   string `json:"title"`
 			Status  string `json:"status"`
 		} `json:"issue"`
-		Changed bool             `json:"changed"`
-		Changes *mutationChanges `json:"changes,omitempty"`
+		Changed     bool             `json:"changed"`
+		Changes     *mutationChanges `json:"changes,omitempty"`
+		Suggestions []linkPeerForCLI `json:"suggestions"`
 	}
 	if err := json.Unmarshal(bs, &b); err != nil {
 		return err
@@ -679,6 +680,16 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 		return err
 	}
 	b.Issue.ShortID = displayRef
+	printSuggestions := func(w io.Writer) error {
+		if verb != "create" || len(b.Suggestions) == 0 {
+			return nil
+		}
+		refs := make([]string, 0, len(b.Suggestions))
+		for _, issue := range b.Suggestions {
+			refs = append(refs, textsafe.Line(issue.QualifiedID))
+		}
+		return writeAgentField(w, "Similar", strings.Join(refs, ", "))
+	}
 	if mode == outputAgent {
 		var m agentIssueMutation
 		if err := json.Unmarshal(bs, &m); err != nil {
@@ -711,7 +722,7 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 					}
 				}
 			}
-			return nil
+			return printSuggestions(w)
 		})
 	}
 	if flags.Quiet {
@@ -747,7 +758,7 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Reminder: %s\n", closeReminderText)
 		return err
 	}
-	return nil
+	return printSuggestions(cmd.OutOrStdout())
 }
 
 // mutationChanges mirrors the wire `changes` block produced by `kata edit`
