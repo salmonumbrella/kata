@@ -125,7 +125,7 @@ func discoverLocalProfileWithVerifier(
 type profileIdentityTimeout struct{ profile string }
 
 func (e *profileIdentityTimeout) Error() string {
-	return e.Summary() + ". " + e.RecoveryAdvice()
+	return e.Summary()
 }
 
 func (e *profileIdentityTimeout) Unwrap() error { return ErrLocalDaemonUnreachable }

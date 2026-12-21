@@ -43,15 +43,7 @@ func TestLocalProfileSearchIdentityTimeout(t *testing.T) {
 				assert.Contains(t, stderr, "ERR search daemon_unavailable:")
 				message, hint, _ = strings.Cut(stderr, "\nHint: ")
 			} else {
-				var got struct {
-					Error struct {
-						Kind     string `json:"kind"`
-						Message  string `json:"message"`
-						Hint     string `json:"hint"`
-						ExitCode int    `json:"exit_code"`
-					} `json:"error"`
-				}
-				require.NoError(t, json.Unmarshal([]byte(stderr), &got))
+				got := parseErrorEnvelope(t, []byte(stderr))
 				assert.Equal(t, "daemon_unavailable", got.Error.Kind)
 				assert.Equal(t, ExitDaemonUnavail, got.Error.ExitCode)
 				message, hint = got.Error.Message, got.Error.Hint
@@ -64,6 +56,15 @@ func TestLocalProfileSearchIdentityTimeout(t *testing.T) {
 			assert.Contains(t, hint, command)
 		})
 	}
+
+	out, _, err := executeRootCapture(t, t.Context(), "--daemon", "example-local", "daemon", "diagnose", "--json")
+	require.NoError(t, err)
+	var diagnosis daemonDiagnosis
+	require.NoError(t, json.Unmarshal([]byte(out), &diagnosis))
+	require.Equal(t, "local_unreachable", diagnosis.State)
+	assert.Contains(t, diagnosis.Message, "profile identity check timed out")
+	assert.NotContains(t, diagnosis.Message, "daemon diagnose")
+	assert.Contains(t, diagnosis.NextAction, "inspect the selected process and its credentials")
 }
 
 func TestLocalProfileSearchKeepsSelectedCredential(t *testing.T) {
