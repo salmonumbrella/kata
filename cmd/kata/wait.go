@@ -220,7 +220,8 @@ The --json output is a single object:
 reason is "closed", "attention", or "reply". Only attention completions include
 attention and attention_msg when available. For "reply", cleared reports whether
 the poll found an empty slot. A present entry includes from, teammate, kind and
-re when known. For kind "reply", re is the full UID of the reply comment.
+re when known. When kind is "reply", "confirm", "refute", or "supersede",
+re is the full UID of the answering comment.
 
 pending lists refs still unmet on timeout. abandoned
 (present only when non-empty) lists refs dropped from an --any join after a

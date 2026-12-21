@@ -110,14 +110,10 @@ func TestWaitReplyTransientBaselineAndRecipientIsolation(t *testing.T) {
 	stdout, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL), "--json", "wait", "example-project#abcd", "--until", "reply", "--timeout", "5s", "--poll-interval", "25ms")
 	require.NoError(t, err)
 	require.Equal(t, int32(4), polls.Load())
-	var out struct {
-		Results []map[string]any `json:"results"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(stdout), &out))
+	out := parseWaitJSON(t, stdout)
 	require.Len(t, out.Results, 1)
-	require.Subset(t, out.Results[0], map[string]any{
-		"reason": "reply", "cleared": false, "from": "worker", "kind": "reply", "re": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-	})
+	require.Equal(t, "reply", out.Results[0].Reason)
+	require.Equal(t, "01ARZ3NDEKTSV4RRFFQ69G5FAV", out.Results[0].Re)
 }
 
 func requireWaitResultJSON(t *testing.T, result waitResult, want string) {

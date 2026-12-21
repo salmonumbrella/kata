@@ -1863,9 +1863,9 @@ successful poll, using any existing request as the baseline. `KATA_INBOX_USER`
 selects the inbox address; otherwise, Kata uses your actor and teammate.
 
 With `--json`, each result with `"reason":"reply"` describes the slot at the
-poll that woke that wait. Check `kind` for `reply` before using `re` as the
-full UID of the reply comment. A manual request can also include `re`, which
-then identifies the original finding.
+poll that woke that wait. When `kind` is `reply`, `confirm`, `refute`, or
+`supersede`, `re` is the full UID of the answering comment. A manual request
+can also include `re`, which then identifies the original finding.
 
 | What changed | Additional fields in the result |
 | --- | --- |
