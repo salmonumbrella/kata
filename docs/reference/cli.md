@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-21
 ---
 
 # CLI reference
@@ -1861,6 +1861,23 @@ issue already meets the condition.
 `--until reply` waits for your notification slot to change after the first
 successful poll, using any existing request as the baseline. `KATA_INBOX_USER`
 selects the inbox address; otherwise, Kata uses your actor and teammate.
+
+With `--json`, each result with `"reason":"reply"` describes the slot at the
+poll that woke that wait. Check `kind` for `reply` before using `re` as the
+full UID of the reply comment. A manual request can also include `re`, which
+then identifies the original finding.
+
+| What changed | Additional fields in the result |
+| --- | --- |
+| A teammate answered | `"cleared":false,"from":"worker","teammate":"review","kind":"reply","re":"01ARZ3NDEKTSV4RRFFQ69G5FAV"` |
+| Someone requested a review | `"cleared":false,"from":"worker","re":"01ARZ3NDEKTSV4RRFFQ69G5FAW"` |
+| A deadline arrived | `"cleared":false,"from":"system","kind":"deadline_on"` |
+| Someone cleared the slot | `"cleared":true` |
+
+A missing or null entry counts as cleared. A malformed entry still reports
+`"cleared":false`. Kata includes the sender and other details when it can
+decode them. If the issue closes, `reason` is `closed` and Kata omits the
+reply fields.
 
 Both duration flags require an explicit unit in Go duration syntax, such as
 `30s`, `5m`, or `1h30m`. Kata rejects a bare number as ambiguous and suggests

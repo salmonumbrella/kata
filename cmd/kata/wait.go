@@ -90,6 +90,11 @@ type waitResult struct {
 	Reason       string `json:"reason"`
 	Attention    string `json:"attention,omitempty"`
 	AttentionMsg string `json:"attention_msg,omitempty"`
+	Cleared      *bool  `json:"cleared,omitzero"`
+	From         string `json:"from,omitempty"`
+	Teammate     string `json:"teammate,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	Re           string `json:"re,omitempty"`
 	WaitedMs     int64  `json:"waited_ms"`
 }
 
@@ -212,8 +217,12 @@ The --json output is a single object:
     ]
   }
 
-reason is "closed", "attention", or "reply"; attention/attention_msg are present only for
-attention completions; pending lists refs still unmet on timeout. abandoned
+reason is "closed", "attention", or "reply". Only attention completions include
+attention and attention_msg when available. For "reply", cleared reports whether
+the poll found an empty slot. A present entry includes from, teammate, kind and
+re when known. For kind "reply", re is the full UID of the reply comment.
+
+pending lists refs still unmet on timeout. abandoned
 (present only when non-empty) lists refs dropped from an --any join after a
 permanent daemon error such as a deleted issue; in --all a permanent error
 aborts the whole wait with the daemon's exit code instead.`,
@@ -615,11 +624,33 @@ func evalTarget(run waitRun, t *waitTarget, st issueState, msg string) bool {
 		Reason:   reason,
 		WaitedMs: time.Since(run.start).Milliseconds(),
 	}
-	if reason == "attention" {
+	switch reason {
+	case "attention":
 		t.result.Attention = textsafe.Line(st.attention)
 		t.result.AttentionMsg = textsafe.Line(msg)
+	case "reply":
+		t.result.setReply(t.replyKey, st.reply)
 	}
 	return true
+}
+
+func (r *waitResult) setReply(key string, slot jsontext.Value) {
+	cleared := len(slot) == 0 || slot.Kind() == 'n'
+	r.Cleared = &cleared
+	if cleared {
+		return
+	}
+	value, _, err := notification.DecodeValue(slot)
+	if err != nil {
+		return
+	}
+	r.From, r.Teammate = value.From, value.Teammate
+	r.Kind, r.Re = value.Kind, value.Re
+	if r.Kind == "" {
+		if automatic, ok := notification.ParseAutomatic(key, slot); ok {
+			r.Kind = string(automatic.Kind)
+		}
+	}
 }
 
 // waitFetchState GETs one issue and reduces it to the evaluator's inputs plus

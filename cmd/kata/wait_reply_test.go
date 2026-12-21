@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -96,7 +97,7 @@ func TestWaitReplyTransientBaselineAndRecipientIsolation(t *testing.T) {
 			}
 			slot := `{"from":"worker","message":"old","re":"finding"}`
 			if n >= 4 {
-				slot = `{"from":"worker","message":"new","re":"reply"}`
+				slot = `{"from":"worker","message":"new","kind":"reply","re":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}`
 			}
 			_, _ = fmt.Fprintf(w, `{"issue":{"short_id":"abcd","status":"open","metadata":{"notify.cmVhZGVy":%s,"notify.b3RoZXI":{"message":"poll %d"}}}}`, slot, n)
 		default:
@@ -108,10 +109,54 @@ func TestWaitReplyTransientBaselineAndRecipientIsolation(t *testing.T) {
 	t.Setenv("KATA_INBOX_USER", "reader")
 	stdout, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL), "--json", "wait", "example-project#abcd", "--until", "reply", "--timeout", "5s", "--poll-interval", "25ms")
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, polls.Load(), int32(4))
-	out := parseWaitJSON(t, stdout)
+	require.Equal(t, int32(4), polls.Load())
+	var out struct {
+		Results []map[string]any `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(stdout), &out))
 	require.Len(t, out.Results, 1)
-	require.Equal(t, "reply", out.Results[0].Reason)
+	require.Subset(t, out.Results[0], map[string]any{
+		"reason": "reply", "cleared": false, "from": "worker", "kind": "reply", "re": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+	})
+}
+
+func requireWaitResultJSON(t *testing.T, result waitResult, want string) {
+	t.Helper()
+	raw, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.JSONEq(t, fmt.Sprintf(`{"ref":"","waited_ms":%d,%s}`, result.WaitedMs, want), string(raw))
+}
+
+func TestWaitReplyResultJSON(t *testing.T) {
+	deadline, err := notification.MarshalSystem(notification.Deadline, "2026-09-16")
+	require.NoError(t, err)
+	answer, err := notification.LinkValue(notification.Identity{Actor: "worker", Teammate: "review"}, "01ARZ3NDEKTSV4RRFFQ69G5FAV", "reply")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name string
+		slot jsontext.Value
+		want string
+	}{
+		{"removed", nil, `"cleared":true`},
+		{"null", jsontext.Value(`null`), `"cleared":true`},
+		{"manual", jsontext.Value(`{"from":"worker","message":"check","re":"finding"}`), `"cleared":false,"from":"worker","re":"finding"`},
+		{"deadline", deadline, `"cleared":false,"from":"system","kind":"deadline_on"`},
+		{"teammate", answer, `"cleared":false,"from":"worker","teammate":"review","kind":"reply","re":"01ARZ3NDEKTSV4RRFFQ69G5FAV"`},
+		{"malformed", jsontext.Value(`42`), `"cleared":false`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := waitRun{mode: waitReply, start: time.Now()}
+			target := &waitTarget{state: targetPending, replyKey: notification.MetadataKey("reader")}
+			require.False(t, evalTarget(run, target, issueState{status: "open", reply: jsontext.Value(`{"message":"old"}`)}, ""))
+			require.True(t, evalTarget(run, target, issueState{status: "open", reply: tc.slot}, ""))
+			requireWaitResultJSON(t, target.result, `"reason":"reply",`+tc.want)
+		})
+	}
+
+	target := &waitTarget{state: targetPending}
+	run := waitRun{mode: waitAttention, start: time.Now()}
+	require.True(t, evalTarget(run, target, issueState{status: "open", attention: "stuck", reply: answer}, ""))
+	requireWaitResultJSON(t, target.result, `"reason":"attention","attention":"stuck"`)
 }
 
 func TestWaitReplyExplicitActorOverridesAuthenticatedActor(t *testing.T) {
@@ -162,10 +207,12 @@ func TestWaitReplyJoinAndClosedCompletion(t *testing.T) {
 			for _, target := range targets {
 				require.False(t, evalTarget(run, target, issueState{status: "open"}, ""))
 			}
-			require.True(t, evalTarget(run, targets[0], issueState{status: "open", reply: jsontext.Value(`{"message":"reply"}`)}, ""))
+			require.True(t, evalTarget(run, targets[0], issueState{status: "open", reply: jsontext.Value(`{"message":"reply","from":"worker"}`)}, ""))
 			require.Equal(t, join == joinAny, waitComplete(targets, join))
-			require.True(t, evalTarget(run, targets[1], issueState{status: "closed"}, ""))
-			require.Equal(t, "closed", targets[1].result.Reason)
+			require.False(t, evalTarget(run, targets[0], issueState{status: "open"}, ""))
+			require.True(t, evalTarget(run, targets[1], issueState{status: "closed", reply: jsontext.Value(`{"from":"other"}`)}, ""))
+			requireWaitResultJSON(t, targets[1].result, `"reason":"closed"`)
+			requireWaitResultJSON(t, targets[0].result, `"reason":"reply","cleared":false,"from":"worker"`)
 			require.True(t, waitComplete(targets, join))
 		})
 	}
