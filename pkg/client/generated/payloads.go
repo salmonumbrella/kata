@@ -104,6 +104,8 @@ type AckRelayDeliveriesBody = RelayAckRequestBody
 
 type DisconnectRelayEnrollmentBody = DisconnectRelayRequestBody
 
+type VerifyProjectFederationBody = VerifyProjectFederationRequestBody
+
 type ImportIssuesBody = ImportRequestBody
 
 type DisableIssueSyncBody = DisableIssueSyncRequestBody

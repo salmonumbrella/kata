@@ -8,6 +8,20 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+// VerifyProjectFederationRequest compares stored projections with retained events.
+type VerifyProjectFederationRequest struct {
+	ProjectID int64 `path:"project_id"`
+	Body      struct {
+		Group  bool `json:"group,omitempty" doc:"Include the project's federation group."`
+		Repair bool `json:"repair,omitempty" doc:"Rebuild divergent projections from the event log."`
+	}
+}
+
+// VerifyProjectFederationResponse reports differences observed before any repair.
+type VerifyProjectFederationResponse struct {
+	Body db.FederationVerification
+}
+
 // FederationSearchRequest searches a shared project on its hub.
 type FederationSearchRequest struct {
 	ProjectID     int64    `path:"project_id"`

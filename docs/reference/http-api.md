@@ -648,6 +648,19 @@ live connectivity):
 | `credential_source` | The source that failed, `file` or `env:<NAME>`; absent when `ok`. |
 | `credential_reason` | Why that source cannot supply a key; absent when `ok`. |
 
+`POST /api/v1/projects/{project_id}/federation/verify` accepts an empty JSON
+object for a read-only comparison against retained events. Set `group` to
+`true` to include the federation group. Only `repair: true` permits changes.
+Both operations require an unrestricted daemon owner. Neither operation
+includes cron definitions or runs. The response lists
+`projects` checked, table names in `drift` before any repair, and
+`repaired` indicating whether the daemon applied a repair. A partial selection
+that omits required move participants or cannot safely repair shared links
+returns HTTP 409 with `federation_group_required`. After a repair changes
+visible rows, the daemon publishes a project reset. Clients resuming from an
+older cursor also receive the reset. Repeating a repair on a clean project
+leaves the cursor unchanged.
+
 `GET /api/v1/federation/status` adds `root_signing_key` (`available` or
 `unavailable`) to every hub project the daemon roots, and adds
 `relay_checkpoint_bytes` and `relay_checkpoint_capacity_bytes` to each rooted

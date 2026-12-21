@@ -4168,6 +4168,24 @@ components:
         - failures
         - next_attempt_at
       type: object
+    FederationVerification:
+      additionalProperties: true
+      properties:
+        drift:
+          items:
+            type: string
+          type: array
+        projects:
+          items:
+            type: string
+          type: array
+        repaired:
+          type: boolean
+      required:
+        - projects
+        - drift
+        - repaired
+      type: object
     FederationViolationSummary:
       additionalProperties: true
       properties:
@@ -10101,9 +10119,19 @@ components:
         - confirmed
         - open_refutations
       type: object
+    VerifyProjectFederationRequestBody:
+      additionalProperties: false
+      properties:
+        group:
+          description: Include the project's federation group.
+          type: boolean
+        repair:
+          description: Rebuild divergent projections from the event log.
+          type: boolean
+      type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -14204,6 +14232,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FederationStatusBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/federation/verify:
+    post:
+      operationId: verifyProjectFederation
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyProjectFederationRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FederationVerification"
           description: OK
         default:
           content:

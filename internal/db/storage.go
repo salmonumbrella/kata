@@ -482,6 +482,7 @@ type Storage interface {
 	EnableProjectFederation(ctx context.Context, projectID int64, actor string) (FederationBinding, error)
 	RefreshProjectFederationBaseline(ctx context.Context, projectID int64, actor string) (FederationBinding, bool, error)
 	MaterializeFederatedProject(ctx context.Context, projectID int64) error
+	VerifyFederation(ctx context.Context, projectID int64, group, repair bool, authorize func(context.Context, int64) error) (FederationVerification, error)
 	ResetFederatedProject(ctx context.Context, projectID, replayHorizonEventID, pullCursorEventID int64) error
 
 	// federation: enrollments

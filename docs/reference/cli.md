@@ -3393,6 +3393,7 @@ kata federation rebind <spoke-project> --hub <catalog-name>
 kata federation rebind --all --hub <catalog-name>
 kata federation root-key repin --project <project> [--preflight] [--previous-key-file <path>] [--strand-relays]
 kata federation status [--project <project>]
+kata federation verify [--project <project>] [--group] [--repair]
 kata federation enrollments list
 kata federation enrollments name <spoke-instance-uid> <name>
 kata federation enrollments name <spoke-instance-uid> --clear
@@ -3405,6 +3406,22 @@ kata federation quarantine show <id>
 kata federation quarantine retry <id> --confirm "RETRY FEDERATION BATCH <id>" --reason <text>
 kata federation quarantine skip <id> --confirm "SKIP FEDERATION BATCH <id>" --reason <text>
 ```
+
+Run `kata federation verify` as an unrestricted daemon owner to compare the
+workspace project's stored rows with a replay of retained events. Use
+`--project` to select a project and `--group` to include its federation group.
+If the workspace alias does not identify one active project, pass `--project`
+explicitly. Verification never falls back to a possibly stale name in
+`.kata.toml`.
+
+A single-project check covers only links within that project. Verification and
+repair exclude cron definitions and runs. The default
+check leaves stored rows unchanged. Review the table names in
+`drift` before repeating the command with `--repair` to rebuild divergent rows.
+A shared binding requires `--group` to repair drift. Review the group check
+before requesting that repair. A completed check succeeds even when it finds
+differences. In `--json` output,
+inspect `drift` and `repaired` to distinguish a report from a completed repair.
 
 `kata federation status --project <project>` shows detailed sync status for one
 project on the selected daemon. Project readers need a CLI with scoped status

@@ -699,9 +699,7 @@ func (m *federationMaterialization) prepareRows(ctx context.Context, tx *sql.Tx,
 			continue
 		}
 		issueID, exists := m.issueIDs[comment.IssueUID]
-		if exists && row.issueID == issueID && row.author == nonEmptyAuthor(comment.Author) && row.body == comment.Body &&
-			row.teammate == comment.Teammate && row.createdAt == nonEmptyTime(comment.CreatedAt) &&
-			row.sameEditTime(comment.EditedAt) {
+		if exists && row.matchesFold(issueID, comment) {
 			delete(m.projection.Comments, uid)
 			delete(comments, uid)
 		}

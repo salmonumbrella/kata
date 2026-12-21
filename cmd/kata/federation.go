@@ -53,6 +53,7 @@ func newFederationCmd() *cobra.Command {
 		federationRevokeCmd(),
 		federationRootKeyCmd(),
 		federationStatusCmd(),
+		federationVerifyCmd(),
 		federationQuarantineCmd(),
 		newFederationLeaseCmd(),
 	)

@@ -120,7 +120,45 @@ func rejectRelayCredentialOnLegacyEvents(principal federationPrincipal) error {
 		"negotiated relay credentials must use the relay transport endpoints", "", nil)
 }
 
+// A group fold can reach projects beyond the URL project. Require authority
+// over the entire catalog before discovery and for each target inside the fold.
+// Do not open a second connection from the storage transaction.
+func authorizeFederationVerification(ctx context.Context, _ int64) error {
+	if !projectDiagnosticOwnerAuthority(ctx) || restrictedProjectLookup(ctx) {
+		return projectAccessDenied()
+	}
+	return nil
+}
+
 func registerFederationHandlers(humaAPI huma.API, cfg ServerConfig) {
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "verifyProjectFederation",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/projects/{project_id}/federation/verify",
+	}, func(ctx context.Context, in *api.VerifyProjectFederationRequest) (*api.VerifyProjectFederationResponse, error) {
+		if err := authorizeFederationVerification(ctx, in.ProjectID); err != nil {
+			return nil, err
+		}
+		ctx, capture := db.WithFederationMoveResetCapture(ctx)
+		report, err := cfg.DB.VerifyFederation(ctx, in.ProjectID, in.Body.Group, in.Body.Repair, authorizeFederationVerification)
+		if errors.Is(err, db.ErrFederationRepairRequiresGroup) {
+			hint := "run kata federation verify --group before requesting repair"
+			if in.Body.Group {
+				hint = "check that all move participants belong to the selected federation group"
+			}
+			return nil, api.NewError(http.StatusConflict, "federation_group_required", db.ErrFederationRepairRequiresGroup.Error(), hint, nil)
+		}
+		if err != nil {
+			return nil, federationError(err)
+		}
+		if report.Repaired {
+			for _, reset := range capture.Resets {
+				cfg.Publish().Reset(reset.ProjectID, reset.EventID)
+			}
+		}
+		return &api.VerifyProjectFederationResponse{Body: report}, nil
+	})
+
 	huma.Register(humaAPI, huma.Operation{OperationID: "searchFederationProject", Method: http.MethodGet, Path: "/api/v1/projects/{project_id}/federation/search"}, func(ctx context.Context, in *api.FederationSearchRequest) (*api.FederationSearchResponse, error) {
 		ctx, principal, err := authorizeFederationRequest(ctx, cfg, in.Authorization, in.ProjectID, "pull", federationTransportOperation("searchFederationProject"))
 		if err != nil {

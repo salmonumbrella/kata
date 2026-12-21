@@ -4471,6 +4471,16 @@ func (f FederationSyncRetry) Validate() error {
 	return errors
 }
 
+type FederationVerification struct {
+	Drift    []string `json:"drift" validate:"required"`
+	Projects []string `json:"projects" validate:"required"`
+	Repaired bool     `json:"repaired"`
+}
+
+func (f FederationVerification) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(f))
+}
+
 type FederationViolationSummary struct {
 	Actor                      *string   `json:"actor,omitempty"`
 	At                         time.Time `json:"at" validate:"required"`
@@ -10661,4 +10671,12 @@ func (v Verification) Validate() error {
 		return nil
 	}
 	return errors
+}
+
+type VerifyProjectFederationRequestBody struct {
+	// Group Include the project's federation group.
+	Group *bool `json:"group,omitempty"`
+
+	// Repair Rebuild divergent projections from the event log.
+	Repair *bool `json:"repair,omitempty"`
 }
