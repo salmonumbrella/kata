@@ -385,7 +385,7 @@ func TestStoppedRecurrenceGuidance(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, stderr, err := runCLIAgainst(t, env.URL, dir, tc.args...)
-			requireCLIError(t, err, tc.exit)
+			_ = requireCLIError(t, err, tc.exit)
 			message := strings.ToLower(stderr)
 			assert.NotContains(t, message, "unpin")
 			assert.Contains(t, message, "stay linked to the series even after it stops")
