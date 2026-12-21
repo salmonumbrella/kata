@@ -1350,7 +1350,8 @@ versions and cite them in one close. Both forms require daemon API 0.39.0.
 `--docbank` is done-only and rejects `--dry-run`, `--if-match`,
 `--expected-content-revision`, and `--idempotency-key`; link the files first
 for those workflows. Partial link failures leave the issue open and list the
-IDs already linked. For historical versions, offline closes, and stable retries, see
+IDs already linked. For historical versions, offline closes, and stable
+retries, see
 [document close evidence](../guide/attachments.md#cite-a-document-when-closing-work).
 
 `--dry-run` validates the close without changing the issue, reports the close

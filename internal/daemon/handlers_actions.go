@@ -660,7 +660,7 @@ func scopedMutationEvents(
 }
 
 func closeContentRevisionConflict(revision int64) error {
-	return api.NewError(412, "revision_conflict", fmt.Sprintf("issue content revision is %d; reread the issue and check the evidence against its current title and body", revision), "reread the issue and check the evidence against its current title and body", nil)
+	return api.NewError(412, "revision_conflict", fmt.Sprintf("issue content revision is %d; reread the issue and check the evidence against its current title and body", revision), "", nil)
 }
 
 func closeIdempotencyFingerprint(
