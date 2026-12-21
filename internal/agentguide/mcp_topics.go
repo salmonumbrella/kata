@@ -121,10 +121,46 @@ blocked_by are readiness prerequisites, not grouping. Remove parent strictly
 with its current ref; relationship removals otherwise are idempotent.
 ` + call("kata_edit", `{"ref":"spoke-project#abc4","add_related":["spoke-project#d4ex"]}`) +
 			call("kata_comment", `{"ref":"spoke-project#abc4","body":"The retry path preserves the original export identity.","idempotency_key":"export-retry-finding-1"}`) + `
-Use reply_to and kind (reply, confirm, refute, supersede) for threaded responses.
-Confirm asserts verification; confirm/refute require at least 40 evidence
-characters. Field/relationship edits and metadata patches are separate calls.
+Field/relationship edits and metadata patches are separate calls.
 Use returned web_url values for links rather than constructing URLs.
+
+## Verify a finding
+
+kata_claim assigns work; it tests nothing. A testable finding is a comment
+stating what was run and what was seen.
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","body":"Exporting the empty-harvest fixture writes exactly one CSV header line.","idempotency_key":"hdr1-claim-1"}`) +
+			call("kata_show", `{"ref":"spoke-project#hdr1"}`) + `
+Copy the claim's issue.comments[].handle (here c:xbzxrq), or its full uid, into
+reply_to; use the freshest handle kata_show displays. kind matches the CLI
+--reply, --confirm, --refute and --supersede flags. Each call below is an
+alternative path. A reply asks or answers and never changes the verdict:
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"reply","body":"Which fixture revision did you export?","idempotency_key":"hdr1-question-1"}`) + `
+Confirm and refute bodies need at least 40 characters, after whitespace is
+collapsed, describing what you actually observed. A confirmation counts only
+from a different author or teammate, and only if posted after the claim's
+latest edit. Never switch identity or teammate to confirm your own claim.
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"confirm","body":"Reran the empty-harvest export and saw one header line and no data rows.","idempotency_key":"hdr1-confirm-1"}`) +
+			call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"refute","body":"With a trailing newline in the fixture the export writes the header line twice.","idempotency_key":"hdr1-refute-1"}`) + `
+Read one thread with thread, then the default view for verification:
+` + call("kata_show", `{"ref":"spoke-project#hdr1","thread":"c:xbzxrq"}`) +
+			call("kata_show", `{"ref":"spoke-project#hdr1"}`) + `
+verification.confirmed lists each claim with a counting confirmation and no
+open refutation. open_refutations names each refutation, its target, author
+and a summary. verification is absent until there is confirm or refute
+activity, verify.required is set, or a closed issue retains confirmed or
+refuted close evidence. A confirmed claim with an open refutation is contested
+and supports nothing.
+
+After a refutation, leave the issue open and tell the user. On an issue you
+own, record the dispute with the refutation's handle:
+` + call("kata_set_metadata", `{"ref":"spoke-project#hdr1","patch":{"work.attention":"needs-human","work.attention_msg":"Claim c:xbzxrq is refuted by c:r7fq2m; reproduce before closing."}}`) + `
+A shortened or redacted objection still stays open. To settle it, reproduce,
+then either supersede the claim, which needs fresh independent confirmation,
+or refute the refutation with your own evidence; the dispute stays settled
+only while that rebuttal is not itself refuted.
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"supersede","body":"Exporting the empty-harvest fixture writes one header line, even with a trailing newline.","idempotency_key":"hdr1-supersede-1"}`) + `
+A second same-kind reply by the same author and teammate to the same target is
+refused unless force is set; read the existing reply first.
 `, true
 	case "claiming":
 		return "# Pick up and own work\n\n" + scope + `
