@@ -143,10 +143,26 @@ refresh after close to the designated tool with forge access.
 `, true
 	case "closing":
 		return "# Close with evidence\n\n" + scope + `
-If kata_close is absent, load kata_load_issue_lifecycle and refresh. done requires a substantive message
+If kata_close is absent, load kata_load_issue_lifecycle and refresh.
+If kata_brief is absent, load kata_load_issue_discovery and refresh.
+done requires a substantive message
 of at least 40 characters and typed evidence. Use actual commit SHA, PR URL,
 executed test command, reviewed paths or an external completion account.
-For work without a PR:
+Before a done close that rests on a finding, read the whole issue:
+` + call("kata_brief", `{"ref":"spoke-project#hdr1"}`) + `
+Read every comment and its backlinks; while next_comment_offset is returned,
+repeat with comment_offset set to it. A comment other than a confirm or refute
+reply that contradicts the finding or fails to reproduce it is open contrary
+evidence, even beside a confirmation. Do not close: give the user its full text
+and author, and leave the issue open until the user says it is resolved.
+Close a finding by citing its claim, the comment that states it, never a
+confirm or refute reply. The daemon rechecks the citation when it writes and
+refuses while the claim has an open refutation or no confirmation from another
+teammate or author. The refusal names the open refutation or the missing
+confirmation: read it in the comments, tell the user and leave the issue open.
+Unless verify.required is set, an uncited done close is not checked.
+` + call("kata_close", `{"ref":"spoke-project#hdr1","reason":"done","message":"Verified that the empty-harvest export keeps its single header line.","evidence":[{"type":"confirmed","comment":"c:xbzxrq"}]}`) + `
+For work that rests on no finding and has no PR:
 ` + call("kata_close", `{"ref":"spoke-project#abc4","reason":"done","message":"Implemented the export retry and reviewed the completed changes.","evidence":[{"type":"reviewed-paths","paths":["export.go"]}]}`) + `
 Never close unfinished work. Update
 work.attention and work.attention_msg and set the needs-review label:
