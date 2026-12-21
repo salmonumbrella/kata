@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-20
 ---
 
 # Agent output format
@@ -310,7 +310,7 @@ following their existing ordering and omission rules.
 lease state on one line while keeping them separate:
 
 ```text
-OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=01HZNQ7VFPK1XGD8R5MABCD4AB owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
+OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=<instance-id> owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
 ```
 
 The fixed field order is `issue`, `project`, `issue_status`, `revision`,
@@ -437,8 +437,13 @@ Comment-Index:
 Hint: kata show --comment last --agent -- example-project#abc4 prints the issue's newest comment; put a handle from this index in place of last to read another
 ```
 
-`bytes` is the comment's stored size and `excerpt` its first 80 bytes. Replies
-add `reply_kind` and `reply_to`. A harness that keeps only the start and end of
+`bytes` is the comment's stored size. Replies add `reply_kind` and, when the
+target handle is available, `reply_to`. The optional `excerpt` covers up to
+80 bytes of the first line. Edited comments append `edited_at`. Replies end
+with `target_edited=true` only if someone edited the target after the reply
+was posted.
+
+A harness that keeps only the start and end of
 a long output keeps the index at the start, unless the description alone fills
 that part, and the newest comments at the end (in `kata brief --agent` the
 brief context follows them, so the index is what lists them). Read a comment it dropped with
