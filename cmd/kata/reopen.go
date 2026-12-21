@@ -6,9 +6,11 @@ import (
 
 func newReopenCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "reopen <issue-ref>",
-		Short:   "reopen a closed issue",
-		Long:    `Reopen a closed issue when work remains or a regression appears. Add --comment to explain why.`,
+		Use:   "reopen <issue-ref>",
+		Short: "reopen a closed issue",
+		Long: `Reopen a closed issue when work remains or a regression appears. Add --comment to explain why.
+For owned issues, --agent prints Owner followed by Assignment-Expires-On
+(timestamp or none).`,
 		Example: `  kata reopen abc4 --comment "Regressed in 0.15; repro attached." --agent`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

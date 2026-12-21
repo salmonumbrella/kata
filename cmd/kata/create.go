@@ -704,6 +704,16 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 					}
 				}
 			}
+			if verb == "reopen" && m.Issue.Owner != nil {
+				if err := writeAgentField(w, "Owner", agentValue(*m.Issue.Owner)); err != nil {
+					return err
+				}
+				expires := "none"
+				if m.Issue.AssignmentExpiresOn != nil {
+					expires = *m.Issue.AssignmentExpiresOn
+				}
+				return writeAgentField(w, "Assignment-Expires-On", agentValue(expires))
+			}
 			if verb == "edit" && m.Changed {
 				if changes := agentEditChangeNames(cmd, b.Changes); len(changes) > 0 {
 					if err := writeAgentField(w, "Changes", strings.Join(changes, ", ")); err != nil {
