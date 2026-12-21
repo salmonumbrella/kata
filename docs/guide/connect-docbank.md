@@ -74,22 +74,25 @@ here `abc4`, comes from `kata create "docbank round trip"`:
 SCRATCH="$(mktemp -d)"
 printf 'docbank round trip\n' > "$SCRATCH/sample.txt"
 kata docbank attachments add abc4 "$SCRATCH/sample.txt" --reuse-existing --json
-kata docbank attachments get abc4 "$ATTACHMENT_ID" -o "$SCRATCH/received.txt"
-cmp "$SCRATCH/sample.txt" "$SCRATCH/received.txt"
-kata docbank attachments ls abc4 --json
-kata docbank attachments rm abc4 "$ATTACHMENT_ID"
 ```
 
 Set `ATTACHMENT_ID` to `results[0].attachment_id` from the `add --json`
-output. The output path must not exist. Read the `ls --json` output before the
-`rm` (see the next section); the `rm` ends the round trip.
+output, then fetch, compare, and list:
+
+```sh
+kata docbank attachments get abc4 "$ATTACHMENT_ID" -o "$SCRATCH/received.txt"
+cmp "$SCRATCH/sample.txt" "$SCRATCH/received.txt"
+kata docbank attachments ls abc4 --json
+```
+
+The output path must not exist.
 `--reuse-existing` needs daemon API 0.47.0; on an older daemon drop it, and a
 retry after a lost response can then add a second reference.
 
 For a file already in the vault, run
-`kata docbank attachments link abc4 /example-folder/sample.txt` instead of
-`add`, where the linked file is a harmless fixture placed in the vault for this
-check. A local
+`kata docbank attachments link abc4 /example-folder/sample.txt --json` instead
+of `add` and set `ATTACHMENT_ID` from its top-level `attachment_id`, where the
+linked file is a harmless fixture placed in the vault for this check. A local
 `cmp` proves nothing then, so compare the `sha256` from `ls --json` with the
 platform SHA-256 tool run on `$SCRATCH/received.txt`.
 
@@ -113,6 +116,7 @@ After the close, `kata show abc4` prints the frozen name and size, marked
 
 ## What removal leaves
 
+Once you no longer need the reference,
 `kata docbank attachments rm abc4 "$ATTACHMENT_ID"` clears only that issue's
 reference:
 
