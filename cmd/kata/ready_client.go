@@ -16,6 +16,7 @@ type readyIssueForCLI struct {
 	ProjectID   int64          `json:"project_id"`
 	ProjectName string         `json:"project_name"`
 	ShortID     string         `json:"short_id"`
+	Revision    int64          `json:"revision"`
 	Title       string         `json:"title"`
 	Owner       *string        `json:"owner,omitempty"`
 	Priority    *int64         `json:"priority,omitzero"`

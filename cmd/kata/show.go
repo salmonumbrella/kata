@@ -64,6 +64,7 @@ Redirects and pipelines, including "| less -R", keep plain output.`,
 }
 
 type showRunOptions struct {
+	ReadyIssue    *readyIssueForCLI
 	Render        bool
 	PlanningDates bool
 	Selectors     commentref.Options
@@ -167,15 +168,17 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		}
 		opts.Selectors.Inbound = actor
 	}
-	_, bs, err := fetchMetaIssue(ctx, client, baseURL, pid, ref.RefForAPI, opts.Selectors)
+	issue, bs, err := fetchMetaIssue(ctx, client, baseURL, pid, ref.RefForAPI, opts.Selectors)
 	if ce, ok := errors.AsType[*cliError](err); ok && opts.Comment != "" && (ce.Code == "comment_not_found" || ce.Code == "ambiguous_comment") {
 		ce.Message = fmt.Sprintf("--comment %q: %s", opts.Comment, ce.Message)
 	}
 	if err != nil {
 		return err
 	}
-	if agentOperation == "next" {
-		bs, err = nextFullIssue(bs, time.Now())
+	// Ready evaluates expiry on the daemon. A newer detail revision may
+	// already have a replacement claim, so keep its ownership intact.
+	if ready := opts.ReadyIssue; ready != nil && ready.Owner == nil && ready.Revision == issue.Revision {
+		bs, err = withoutStoredAssignment(bs)
 		if err != nil {
 			return err
 		}

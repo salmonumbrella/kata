@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"encoding/json/jsontext"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -210,6 +212,67 @@ func TestNext_FullUsesEffectiveOwnerBeforeCleanup(t *testing.T) {
 	active := runCLI(t, env, dir, "--agent", "next", "--full")
 	assert.Contains(t, active, "Owner: replacement\n")
 	assert.Contains(t, active, "Assignment-Expires-On:")
+}
+
+func TestNext_FullUsesDaemonOwnershipAcrossClockSkew(t *testing.T) {
+	const past = "2000-01-01T00:00:00Z"
+	const future = "2100-01-01T00:00:00Z"
+	for _, tc := range []struct {
+		name           string
+		readyOwner     string
+		detailRevision int
+		detailOwner    string
+		expiry         string
+		wantOwner      string
+	}{
+		{name: "expired on daemon", detailRevision: 2, detailOwner: "worker", expiry: future},
+		{name: "active on daemon", readyOwner: "worker", detailRevision: 2, detailOwner: "worker", expiry: past, wantOwner: "worker"},
+		{name: "replacement after selection", detailRevision: 3, detailOwner: "replacement", expiry: past, wantOwner: "replacement"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ready := map[string]any{"short_id": "abc1", "title": "candidate", "revision": 2}
+			if tc.readyOwner != "" {
+				ready["owner"] = tc.readyOwner
+				ready["assignment_expires_on"] = tc.expiry
+			}
+			detail := map[string]any{
+				"short_id": "abc1", "title": "candidate", "revision": tc.detailRevision,
+				"owner": tc.detailOwner, "assignment_expires_on": tc.expiry,
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/health":
+					_, _ = w.Write([]byte(`{"ok":true,"api_schema_version":"0.41.0"}`))
+				case "/api/v1/projects/resolve":
+					_, _ = w.Write([]byte(`{"project":{"id":1,"name":"example-project","uid":"01TESTPROJECTAAAAAAAAAAAAAA"}}`))
+				case "/api/v1/projects/1/ready":
+					_ = json.NewEncoder(w).Encode(map[string]any{"issues": []any{ready}})
+				case "/api/v1/projects/1/issues/abc1":
+					_ = json.NewEncoder(w).Encode(map[string]any{"issue": detail})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			out, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL),
+				"--project", "example-project", "--json", "next", "--full")
+			require.NoError(t, err)
+			var got struct {
+				Issue map[string]any `json:"issue"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(out), &got))
+			require.Equal(t, "abc1", got.Issue["short_id"])
+			if tc.wantOwner == "" {
+				assert.Nil(t, got.Issue["owner"])
+				assert.Nil(t, got.Issue["assignment_expires_on"])
+			} else {
+				assert.Equal(t, tc.wantOwner, got.Issue["owner"])
+				assert.Equal(t, tc.expiry, got.Issue["assignment_expires_on"])
+			}
+		})
+	}
 }
 
 func TestNext_AllFullResolvesQualifiedProject(t *testing.T) {

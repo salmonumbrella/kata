@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -61,7 +60,7 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 				issueRef = selected.ProjectName + "#" + selected.ShortID
 			}
 			if full {
-				return runShow(cmd, issueRef, "next", showRunOptions{})
+				return runShow(cmd, issueRef, "next", showRunOptions{ReadyIssue: &selected})
 			}
 			switch mode {
 			case outputJSON:
@@ -91,9 +90,8 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 	return cmd
 }
 
-// A claim may have changed since ready selected this issue. Check the detail
-// response itself and preserve all other fields for full JSON output.
-func nextFullIssue(body []byte, now time.Time) ([]byte, error) {
+// Preserve all other show fields, including those unknown to this CLI.
+func withoutStoredAssignment(body []byte) ([]byte, error) {
 	var detail, issue map[string]jsontext.Value
 	if err := json.Unmarshal(body, &detail); err != nil {
 		return nil, err
@@ -101,15 +99,7 @@ func nextFullIssue(body []byte, now time.Time) ([]byte, error) {
 	if err := json.Unmarshal(detail["issue"], &issue); err != nil {
 		return nil, err
 	}
-	raw, ok := issue["assignment_expires_on"]
-	if !ok {
-		return body, nil
-	}
-	var expiry *time.Time
-	if err := json.Unmarshal(raw, &expiry); err != nil {
-		return nil, err
-	}
-	if expiry == nil || expiry.After(now) {
+	if issue["owner"] == nil && issue["assignment_expires_on"] == nil {
 		return body, nil
 	}
 	delete(issue, "owner")
