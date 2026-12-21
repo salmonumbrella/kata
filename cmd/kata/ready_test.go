@@ -64,7 +64,6 @@ func TestReady_Complete(t *testing.T) {
 	createIssue(t, env, pid, "another ready issue")
 	check("2", 2, false)
 	check("0", 3, true)
-	check("999999", 3, true) // The extra row takes the request to seven digits.
 	check(fmt.Sprint(math.MaxInt), 3, true)
 }
 

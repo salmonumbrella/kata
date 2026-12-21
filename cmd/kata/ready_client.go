@@ -128,9 +128,9 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	var editors []kataclient.RequestEditorFn
 	if o.Limit > 0 {
 		params.Limit = new(int64(o.Limit))
-		// The generated client formats large query numbers as floats (1e+06).
-		// The daemon parses limit as a decimal integer.
-		if o.Limit >= 1_000_000 {
+		// Both ready queries pass through float64 before integerSafeParam
+		// formats them as decimal. Above 2^53 that conversion can lose precision.
+		if int64(o.Limit) > 1<<53 {
 			editors = append(editors, func(_ context.Context, req *http.Request) error {
 				query := req.URL.Query()
 				query.Set("limit", strconv.Itoa(o.Limit))
