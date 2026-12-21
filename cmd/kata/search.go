@@ -124,6 +124,15 @@ per match.`,
 			ctx, baseURL := daemon.ctx, daemon.baseURL
 			pid, projectName, err := resolveProjectIDAndName(ctx, baseURL, start)
 			if err != nil {
+				if ce, ok := errors.AsType[*cliError](err); ok && ce.Code == "project_not_initialized" {
+					var data struct {
+						Alias string `json:"alias"`
+					}
+					if json.Unmarshal(ce.Data, &data) == nil && data.Alias != "" {
+						ce.Hint = `For a one-off search, run "kata search --project <existing-project> <terms> --agent". ` +
+							`Any inferred project name is only a suggestion. To attach this checkout permanently, ` + ce.Hint
+					}
+				}
 				return err
 			}
 			client := daemon.client

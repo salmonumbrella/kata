@@ -22,6 +22,48 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+func TestSearch_UnregisteredAliasOneOffRecovery(t *testing.T) {
+	// The checkout suggests spoke-project. It may or may not exist.
+	for _, name := range []string{"spoke-project", "other-project"} {
+		t.Run(name, func(t *testing.T) {
+			env, dir := offerEnv(t)
+			project, err := env.DB.CreateProject(t.Context(), name)
+			require.NoError(t, err)
+			ref := createIssue(t, env, project.ID, "inventory export")
+
+			out, _, err := runCLIWithErr(t, env, dir, "search", "inventory", "--agent")
+			ce := requireCLIError(t, err, ExitNotFound)
+			assert.Equal(t, "project_not_initialized", ce.Code)
+			assert.Empty(t, out)
+			assert.JSONEq(t, fmt.Sprintf(`{"alias":%q,"project":"spoke-project"}`, checkoutAlias(t, dir)), string(ce.Data))
+
+			const retry = "kata search --project <existing-project> <terms> --agent"
+			before, after, ok := strings.Cut(ce.Hint, retry)
+			require.True(t, ok, ce.Hint)
+			assert.NotContains(t, before, "kata init")
+			assert.Contains(t, after, "kata init")
+			if strings.Contains(ce.Hint, "spoke-project") {
+				assert.Regexp(t, `(?i)suggest|infer|if .*exists`, ce.Hint)
+			}
+
+			command := strings.NewReplacer("<existing-project>", name, "<terms>", "inventory").Replace(retry)
+			out = runCLI(t, env, dir, retryShellArgs(t, command)...)
+			assert.Contains(t, out, "OK search count=1")
+			assert.Contains(t, out, "issue="+ref)
+
+			projects, err := env.DB.ListProjectsIncludingArchived(t.Context())
+			require.NoError(t, err)
+			require.Len(t, projects, 1)
+			assert.Equal(t, project.ID, projects[0].ID)
+			aliases, err := env.DB.ProjectAliases(t.Context(), project.ID)
+			require.NoError(t, err)
+			assert.Empty(t, aliases)
+			assert.NoFileExists(t, filepath.Join(dir, ".kata.toml"))
+			assert.NoFileExists(t, filepath.Join(dir, ".kata.local.toml"))
+		})
+	}
+}
+
 func TestSearch_ContinuationCommandKeepsQueryAndFilters(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	for _, title := range []string{"inventory export first", "inventory export second", "inventory export third"} {
