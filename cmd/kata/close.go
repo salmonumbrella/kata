@@ -76,12 +76,8 @@ The close message has a minimum length that depends on the reason:
   kata close abc4 --duplicate-of d4ex -m "Same Safari race as d4ex." --agent`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("idempotency-key") && strings.TrimSpace(idempotencyKey) == "" {
-				return &cliError{
-					Message:  "--idempotency-key must not be blank",
-					Kind:     kindValidation,
-					ExitCode: ExitValidation,
-				}
+			if err := validateIdempotencyKeyFlag(cmd, idempotencyKey); err != nil {
+				return err
 			}
 			if err := validateMetaIfMatchFlag(cmd, ifMatch); err != nil {
 				return err
@@ -383,11 +379,18 @@ func runActionWithHeaders(
 			options.Header.XKataSurface = new("cli")
 		}
 		response, callErr := apiClient.CloseIssueWithResponse(ctx, options)
+		closeError := func(err error) error {
+			if extra["dry_run"] == true {
+				return err
+			}
+			issue.CurrentProjectID = pid
+			return writeRecoveryError(cmd, err, issue, "close", headers["Idempotency-Key"] != "", comment != "")
+		}
 		if response == nil {
-			return externalCLITransportError(response, callErr)
+			return closeError(externalCLITransportError(response, callErr))
 		}
 		if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
-			return err
+			return closeError(err)
 		}
 		bs = response.Body
 		if response.JSON200 != nil && response.JSON200.ParentReady != nil {
@@ -444,6 +447,10 @@ func runActionWithHeaders(
 	commentErr := postFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
+	if commentErr != nil && action == "close" {
+		issue.CurrentProjectID = commentProjectID
+		commentErr = writeRecoveryError(cmd, commentErr, issue, "comment", commentKey != "", true)
+	}
 	if commentErr != nil && parentRef == "" {
 		return commentErr
 	}
@@ -518,4 +525,15 @@ func normalizeCloseBodyFlag(_ *pflag.FlagSet, name string) pflag.NormalizedName 
 		return "message"
 	}
 	return pflag.NormalizedName(name)
+}
+
+func validateIdempotencyKeyFlag(cmd *cobra.Command, idempotencyKey string) error {
+	if cmd.Flags().Changed("idempotency-key") && strings.TrimSpace(idempotencyKey) == "" {
+		return &cliError{
+			Message:  "--idempotency-key must not be blank",
+			Kind:     kindValidation,
+			ExitCode: ExitValidation,
+		}
+	}
+	return nil
 }

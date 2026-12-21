@@ -58,6 +58,9 @@ work.attention_msg, and add the needs-review label.`,
 
 	// RunE is set after flag registration so we can reference cmd.Flags().Changed.
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateIdempotencyKeyFlag(cmd, idempotencyKey); err != nil {
+			return err
+		}
 		if err := unsupportedRelationships.err(cmd, args[0]); err != nil {
 			return err
 		}
@@ -128,7 +131,16 @@ work.attention_msg, and add the needs-review label.`,
 			return response.HTTPResponse, response.Body, callErr
 		})
 		if err != nil {
-			return err
+			// A workspace alias can outlive the name in .kata.toml. Until
+			// the daemon confirms the name, let show resolve the same alias.
+			issue.ProjectName = project.name
+			if project.headers["X-Kata-Project-Alias"] != "" {
+				issue.ProjectName = ""
+				if created != nil && created.HTTPResponse != nil {
+					issue.ProjectName = created.HTTPResponse.Header.Get("X-Kata-Project-Name")
+				}
+			}
+			return writeRecoveryError(cmd, err, issue, "comment", options.Header != nil, false)
 		}
 		switch currentOutputMode() {
 		case outputJSON:

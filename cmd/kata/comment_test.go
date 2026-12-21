@@ -145,6 +145,17 @@ func TestComment_EditAcceptsMessageAlias(t *testing.T) {
 	assert.Contains(t, out, "must pass exactly one of")
 }
 
+func TestComment_RejectsBlankIdempotencyKey(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	issue := createIssue(t, env, pid, "Review task")
+	for _, key := range []string{"", "  \t "} {
+		_, stderr, err := runCLIWithErr(t, env, dir, "comment", issue, "-m", "Original note", "--idempotency-key", key)
+		require.Error(t, err)
+		assert.Contains(t, stderr, "--idempotency-key must not be blank")
+	}
+	assert.Empty(t, fetchIssueViaHTTPWithComments(t, env, pid, issue).Comments)
+}
+
 func TestComment_IdempotencyKeyRetainsOneComment(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	issue := createIssue(t, env, pid, "Review task")

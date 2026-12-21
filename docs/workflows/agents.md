@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # Agent workflows
@@ -1099,7 +1099,7 @@ Comment with findings a later reader needs. Pass the text on stdin with a
 quoted heredoc so the shell leaves backticks and `$` alone:
 
 ```sh
-kata comment abc4 --body-stdin --agent <<'EOF'
+kata comment abc4 --idempotency-key abc4-findings-1 --body-stdin --agent <<'EOF'
 Safari 18 fires the callback twice, so `retry()` runs on both.
 EOF
 ```
@@ -1135,16 +1135,21 @@ requested work is complete and freshly verified:
 
 ```sh
 SHA=$(git rev-parse HEAD)
-kata close abc4 --done \
+kata close abc4 --done --idempotency-key abc4-close-1 \
   --message "Updated the CLI reference and verified docs-check passes." \
   --commit "$SHA" \
   --test "make docs-check" \
   --agent
 ```
 
-If you may need to retry a close, add a unique idempotency key. To reject
-changes made since your last read, also pass the revision from `kata status` or
-`kata show`:
+Keep separate stable keys for the findings and the close. If either reply is
+lost, run `kata show abc4 --json` on the same daemon. Look for the findings in
+`comments` and check the close reason, event and evidence independently. A
+closed issue alone tells you nothing about the findings. Report each
+unconfirmed write as unresolved. See [recovering a lost reply](../reference/cli.md#recover-a-lost-comment-or-close-reply).
+
+To reject changes made since your last read, also pass the revision from
+`kata status` or `kata show`:
 
 ```sh
 kata close abc4 --done \

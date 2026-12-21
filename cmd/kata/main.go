@@ -10,12 +10,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 	"go.kenn.io/kata/internal/gctune"
+	"go.kenn.io/kata/internal/shortid"
 )
 
 // globalFlags carries the universal flags applied on every command. Sel is the
@@ -387,6 +389,76 @@ func cliErrorForErr(err error, runEReached bool) *cliError {
 			ExitCode: exit,
 		}
 	}
+	return cli
+}
+
+// writeRecoveryError describes only the write whose reply was lost. For
+// close --comment, the two requests can have different outcomes.
+func writeRecoveryError(cmd *cobra.Command, err error, issue resolvedIssueRef, operation string, keyed, paired bool) error {
+	transport, ok := errors.AsType[*daemonTransportError](err)
+	if !ok || !transport.mutationOutcomeUnknown() {
+		return err
+	}
+	ref := qualifiedIssueRef(issue.RefForAPI, issue.ProjectName)
+	set := []string{"--json"}
+	useProjectFlag := true
+	if parsed, err := shortid.Parse(issue.RefForAPI); err == nil && parsed.ULID != "" {
+		ref = parsed.ULID
+		// Close resolves numeric project names by name, but show treats
+		// a numeric --project with a ULID as an ID.
+		if issue.CurrentProjectID > 0 {
+			set = append(set, "--project", fmt.Sprint(issue.CurrentProjectID))
+			useProjectFlag = false
+		} else if issue.ProjectName != "" && !cmd.Flags().Changed("project") {
+			set = append(set, "--project", issue.ProjectName)
+		}
+	}
+	cli := cliErrorForErr(transport, true)
+	cli.Message = operation + " on " + ref + ": " + cli.Message
+	// Recovery needs the full JSON fields even when the write used --agent.
+	scope := &cobra.Command{}
+	for _, name := range []string{"daemon", "project", "workspace"} {
+		if name == "project" && !useProjectFlag {
+			continue
+		}
+		if f := cmd.Flags().Lookup(name); f != nil {
+			scope.Flags().AddFlag(f)
+		}
+	}
+	cli.Hint = "On the same daemon and workspace inspect this issue with kata show in JSON mode. "
+	if commands, buildErr := retryCommandArgs(scope, "show", set, nil, []string{ref}); buildErr == nil {
+		show := commands.POSIX
+		if runtime.GOOS == "windows" {
+			show = commands.PowerShell
+		}
+		cli.Hint = "On the same daemon and workspace run " + show + ". "
+	}
+	if operation == "comment" {
+		if paired {
+			cli.Message = "close succeeded, follow-up " + cli.Message
+			cli.Hint += "Check close_evidence even if the close was a no-op. "
+		}
+		cli.Hint += "Compare author, teammate, text, reply target and kind in comments. If a thread has comments_truncated, repeat --thread with --since set to the last non-root handle until complete. "
+		if !keyed {
+			cli.Hint += "A new key cannot deduplicate the original comment. "
+		}
+	} else {
+		cli.Hint += "Compare issue.status, issue.closed_reason, close_event_uid and close_evidence with the intended close. "
+		if paired {
+			cli.Message += ". Follow-up comment not sent on this attempt"
+			if !keyed {
+				cli.Hint += "After confirming the close, post only the missing comment separately. "
+			}
+		}
+	}
+	if keyed {
+		retry := "the request"
+		if paired {
+			retry = "the original kata close with --comment"
+		}
+		cli.Hint += "Retry " + retry + " only within seven days on the same daemon and issue with the original key, actor, payload and preconditions. "
+	}
+	cli.Hint += "Leave any unconfirmed write unresolved."
 	return cli
 }
 

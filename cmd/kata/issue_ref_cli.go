@@ -98,6 +98,11 @@ func lookupIssueRef(
 	if numeric {
 		return project.ID, resolvedIssueRef{RefForAPI: parsed.RefForAPI, ProjectName: project.Name}, nil
 	}
+	// A bare show must follow the same workspace alias as comment, even
+	// when another project has since taken the name in .kata.toml.
+	if cmd.Name() == "show" && strings.TrimSpace(flags.Project) == "" && !strings.Contains(ref, "#") {
+		parsed.ProjectName = ""
+	}
 	pid, projectName, err := resolveProjectIDAndNameForRef(
 		a, start, parsed.ProjectName, includeArchivedProject,
 	)

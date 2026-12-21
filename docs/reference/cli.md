@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1264,9 +1264,8 @@ kata comment edit <ref> <comment-uid-or-handle> \
 `-m` and `--message` are aliases of `--body` on both comment commands, so the
 text flag from `kata close` works here too.
 
-When retrying a lost response during comment creation, reuse the same
-`--idempotency-key`. It uses the existing comment API replay contract, including
-request fingerprint checks, and does not change comment editing.
+For a lost reply, [check whether the comment landed](#recover-a-lost-comment-or-close-reply)
+before posting again. Comment editing has separate revision checks.
 
 Typed replies require daemon API `0.28.0` or newer. Pass one of `--reply`,
 `--confirm`, `--refute`, or `--supersede`. `--reply` is a general response, and
@@ -1483,6 +1482,29 @@ explicitly asks for that exact operation and ref.
 whoever reads the deleted issue's history before restoring it sees the reason.
 It needs a daemon that reports API 0.73.0 or newer; an older daemon gets an
 upgrade message and the issue is not deleted.
+
+### Recover a lost comment or close reply
+
+When the CLI reports an unknown outcome, run `kata show <ref> --json` in the
+same workspace against the same daemon. Check each write independently.
+
+- For a comment, compare the author, teammate, text, reply target and kind in
+  `comments`. An unfiltered read includes all visible comments. If you use
+  `--thread` and `comments_truncated` is true, repeat the thread read with
+  `--since` set to the last non-root comment handle on each page.
+- For a close, compare `issue.status`, `issue.closed_reason`, `close_event_uid`
+  and `close_evidence` with the intended result.
+
+With a key, retry within seven days using the original key, issue, daemon,
+actor, payload and preconditions. A new key cannot deduplicate an unkeyed
+write. Leave unconfirmed writes unresolved.
+
+With `close --comment`, a lost close reply means this attempt never sent the
+comment. If the follow-up reply was lost, the close succeeded but may have
+been a no-op. Check the evidence and the comment separately. For a keyed
+pair, repeat the exact original `close --comment` command within the same
+window. Without a key, confirm the close first and post only a missing
+comment with `kata comment`.
 
 ## Labels, ownership, and claiming
 
