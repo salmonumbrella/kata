@@ -616,6 +616,16 @@
       "source": "/guide/attachments.md",
       "destination": "/docs/guide/attachments.md",
       "permanent": true
+    },
+    {
+      "source": "/guide/connect-docbank/",
+      "destination": "/docs/guide/connect-docbank/",
+      "permanent": true
+    },
+    {
+      "source": "/guide/connect-docbank.md",
+      "destination": "/docs/guide/connect-docbank.md",
+      "permanent": true
     }
   ]
 }

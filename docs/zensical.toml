@@ -26,6 +26,7 @@ nav = [
     {"Web UI & board" = "guide/web-ui.md"},
     {"Workspaces and projects" = "guide/workspaces-projects.md"},
     {"Issue attachments" = "guide/attachments.md"},
+    {"Connect Docbank" = "guide/connect-docbank.md"},
     {"Semantic search" = "guide/semantic-search.md"},
     {"Share projects between hubs" = "guide/project-relays.md"},
     {"Cron failure alerts" = "guide/cron-failure-alerts.md"},

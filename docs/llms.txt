@@ -43,6 +43,8 @@ prompt context:
   bind repositories, worktrees, and non-git folders with `.kata.toml`
 - [Issue attachments](https://katatracker.com/docs/guide/attachments.md):
   Docbank file attachments, TUI and web controls, previews, and close evidence
+- [Connect Docbank](https://katatracker.com/docs/guide/connect-docbank.md):
+  pick the daemon, set up, probe, and prove one file round trip
 - [Semantic search](https://katatracker.com/docs/guide/semantic-search.md):
   opt-in hybrid vector search with local or hosted embeddings
 - [Share projects between hubs](https://katatracker.com/docs/guide/project-relays.md):
