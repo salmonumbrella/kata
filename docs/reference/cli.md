@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1555,8 +1555,8 @@ unconditionally.
 
 ```sh
 kata schedule <ref> <date-or-time|-> [--if-match <rev>]
-kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-match <rev>]
-kata schedule <ref> --repeat - [--if-match <rev>]
+kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-match <rev>] [--if-recurrence-match <rev>]
+kata schedule <ref> --repeat - [--if-match <rev>] [--if-recurrence-match <rev>]
 kata deadline <ref> <date-or-time|-> [--if-match <rev>]
 kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>]
 kata meta unset <ref> <key> [--if-match <rev>]
@@ -1618,9 +1618,23 @@ omit unsupported values for these keys, but the template keeps them.
 If the issue already belongs to a
 recurrence, the same command changes its rule, start, and zone, printing the new
 rule, start, and zone and noting that the issue's own date and zone did not
-change, so its `timezone` can differ from the recurrence's. If the recurrence
-changed after the CLI read it, Kata writes nothing and the error reports the
-recurrence's current rule.
+change, so its `timezone` can differ from the recurrence's.
+
+To change or stop the recurrence only if it still matches what you reviewed,
+pass `recurrence.revision` from `kata show <ref> --json` as
+`--if-recurrence-match 7` or `--if-recurrence-match rev-7`. Kata compares
+that revision with the active recurrence and refuses to start a new one
+if none is active. Changing a rule can leave the issue revision unchanged.
+
+You can also pass `--if-match` with `issue.revision`. When changing or
+stopping a recurrence, Kata checks the issue revision only on the initial
+read. It checks the issue first, so if both revisions are stale, it reports
+only the issue conflict. If only the recurrence revision is stale, Kata
+reports the current rule and revision. Either conflict prevents the write.
+
+For both changes (`PATCH`) and stops (`DELETE`), the daemon checks the
+recurrence revision again at write time. If the recurrence has changed
+since the CLI read it, the write fails even without `--if-recurrence-match`.
 
 Kata sends the rule as written; the daemon is the only validator, and the CLI
 prints its error. Kata picks the timezone from `--timezone` first. If you omit
