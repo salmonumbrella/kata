@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -27,6 +29,42 @@ func TestReady_OutputsShortIDNotNumber(t *testing.T) {
 	_, hasNumber := first["number"]
 	assert.True(t, hasShort, "short_id missing from ready row: %v", first)
 	assert.False(t, hasNumber, "number still present in ready row: %v", first)
+}
+
+func TestReady_Complete(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	blocker := createIssue(t, env, pid, "blocker")
+	createIssue(t, env, pid, "standalone")
+	blocked := createIssue(t, env, pid, "blocked")
+	createLinkViaHTTP(t, env, pid, blocker, "blocks", blocked)
+
+	check := func(limit string, count int, complete bool) {
+		t.Helper()
+		for _, scope := range [][]string{{"--workspace", dir}, {"--all"}} {
+			args := append([]string{"ready", "--limit", limit}, scope...)
+			agent, err := runCmdOutput(t, env, append(args, "--agent")...)
+			require.NoError(t, err)
+			lines := strings.Split(strings.TrimSpace(agent), "\n")
+			assert.Equal(t, fmt.Sprintf("OK ready count=%d complete=%t", count, complete), lines[0], args)
+			assert.Len(t, lines[1:], count, args)
+
+			out, err := runCmdOutput(t, env, append(args, "--json")...)
+			require.NoError(t, err)
+			var got struct {
+				Complete *bool             `json:"complete"`
+				Issues   []json.RawMessage `json:"issues"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(out), &got))
+			assert.Equal(t, &complete, got.Complete, args)
+			assert.Len(t, got.Issues, count, args)
+		}
+	}
+
+	check("2", 2, true) // The blocked issue does not count toward the limit.
+	createIssue(t, env, pid, "another ready issue")
+	check("2", 2, false)
+	check("0", 3, true)
+	check(fmt.Sprint(math.MaxInt), 3, true)
 }
 
 func TestReady_FiltersBlocked(t *testing.T) {
@@ -94,13 +132,13 @@ func TestReady_AgentOutputRowsOmitAbsentOwner(t *testing.T) {
 
 	out := runCLI(t, env, dir, "--agent", "ready")
 
-	assert.Contains(t, out, "OK ready count=1\n")
+	assert.Contains(t, out, "OK ready count=1 complete=true\n")
 	assert.Contains(t, out, `title="ready unowned"`)
 	assert.NotContains(t, out, "owner=")
 }
 
 // TestReady_AgentAllEmitsKVRows pins the agent-mode contract for the global
-// path: `--agent ready --all` emits the structured `OK ready count=N` header
+// path: `--agent ready --all` emits the structured `OK ready count=N complete=...` header
 // plus one kv row per issue whose issue field is the qualified
 // "<project>#<short_id>" ref — never the human glyph rows.
 func TestReady_AgentAllEmitsKVRows(t *testing.T) {
@@ -110,7 +148,7 @@ func TestReady_AgentAllEmitsKVRows(t *testing.T) {
 	out, err := runCmdOutput(t, env, "--agent", "ready", "--all")
 	require.NoError(t, err)
 
-	assert.Contains(t, out, "OK ready count=1\n")
+	assert.Contains(t, out, "OK ready count=1 complete=true\n")
 	assert.Contains(t, out, "- issue=kata#"+sid)
 	assert.Contains(t, out, `title="agent all row"`)
 	assert.NotContains(t, out, "○ ", "agent mode must not emit human glyph rows")
@@ -318,7 +356,7 @@ func TestReady_HumanFooterAbsentOnZeroRows(t *testing.T) {
 }
 
 // TestReady_HumanFooterShowsShowingWhenTruncated pins that when the
-// returned page is exactly --limit rows, the scoped ready footer swaps
+// queue exceeds --limit, the scoped ready footer swaps
 // "Ready:" for "Showing:" so the summary doesn't misread as a full count
 // of ready issues.
 func TestReady_HumanFooterShowsShowingWhenTruncated(t *testing.T) {
@@ -342,7 +380,7 @@ func TestReady_HumanFooterShowsReadyWhenNotTruncated(t *testing.T) {
 		createIssue(t, env, pid, title)
 	}
 
-	out := runCLI(t, env, dir, "ready", "--limit", "10")
+	out := runCLI(t, env, dir, "ready", "--limit", "2")
 
 	assert.Contains(t, out, "Ready: 2 issues with no active blockers")
 	assert.NotContains(t, out, "Showing:")

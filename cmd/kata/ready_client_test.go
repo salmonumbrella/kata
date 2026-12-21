@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSelectNextReadyIssue(t *testing.T) {
@@ -64,4 +66,14 @@ func TestSelectNextReadyIssue(t *testing.T) {
 			assert.Equal(t, tt.want, got.ShortID)
 		})
 	}
+}
+
+func TestReady_JSONPreservesUnknownFields(t *testing.T) {
+	result, err := decodeReadyResult([]byte(`{"extra":42,"issues":[{"short_id":"abc4","new_field":true},{"short_id":"def7"}]}`))
+	require.NoError(t, err)
+	result.Issues = result.Issues[:1]
+
+	var out bytes.Buffer
+	require.NoError(t, result.writeJSON(&out, false))
+	assert.JSONEq(t, `{"kata_api_version":1,"extra":42,"issues":[{"short_id":"abc4","new_field":true}],"complete":false}`, out.String())
 }

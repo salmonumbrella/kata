@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1896,6 +1896,11 @@ the daemon puts P0 first and unset priorities last before applying `--limit`,
 for both a selected project and `--all`. Equal priorities keep the default
 order (last updated first, then descending issue ID). This option requires
 daemon API 0.41.0 or newer; older daemons report that the sort is unsupported.
+
+For both scopes, `kata ready --json` includes a top-level `complete` boolean
+and `--agent` includes it in the header. It is false only when more matching
+ready issues exist than `--limit` allows. Exactly two matches with `--limit 2`
+give `complete=true`. The default `--limit 0` returns all matches.
 
 `kata next` picks one issue from the same ready candidates deterministically:
 any explicitly prioritized candidate beats every unprioritized candidate, and
