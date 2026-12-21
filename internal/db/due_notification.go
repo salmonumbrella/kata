@@ -104,6 +104,7 @@ func NotifyOnUnblock(current jsontext.Value) bool {
 // open blocker. While the issue is unblocked and the slot is empty, an unblock
 // request is written unless a non-system actor cleared one after its last
 // blocker departed. A request the system withdrew does not count.
+// History must be in merge order, oldest first.
 // Only scheduled dates use scheduledDefaultTimezone's recurrence fallback.
 func PlanDueNotification(
 	current jsontext.Value,
@@ -218,8 +219,10 @@ func PlanDueNotification(
 	return patch, nil
 }
 
+// The latest matching change decides whether to send the request again.
+// The system can withdraw an unread request or replace it with another one.
 func dueNotificationDelivered(history []Event, key string, desired jsontext.Value) bool {
-	for _, event := range history {
+	for _, event := range slices.Backward(history) {
 		var payload map[string]jsontext.Value
 		if json.Unmarshal([]byte(event.Payload), &payload) != nil {
 			continue
@@ -239,8 +242,14 @@ func dueNotificationDelivered(history []Event, key string, desired jsontext.Valu
 				continue
 			}
 			change, ok := diff[key]
-			if ok && (equalNotificationValue(change.From, desired) || equalNotificationValue(change.To, desired)) {
+			if !ok {
+				continue
+			}
+			if equalNotificationValue(change.To, desired) {
 				return true
+			}
+			if equalNotificationValue(change.From, desired) {
+				return event.Actor != SystemActor
 			}
 		}
 	}
