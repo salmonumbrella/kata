@@ -174,8 +174,12 @@ WHERE id = $1 AND last_materialized_uid = $4`,
 		}
 		if result.PurgeResetAfterEventID != nil {
 			result.ResetProjectIDs, err = db.ProjectStreamResetProjectIDs(ctx, tx, result.ProjectID, *result.PurgeResetAfterEventID)
+			if err != nil {
+				return err
+			}
+			return db.RecordPurgeBaseline(ctx, tx, result)
 		}
-		return err
+		return nil
 	})
 	return result, err
 }

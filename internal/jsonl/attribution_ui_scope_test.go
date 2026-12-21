@@ -13,7 +13,7 @@ import (
 	"go.kenn.io/kata/internal/db/sqlitestore"
 )
 
-// R5/R6: local browser cursors belong to owner backup, never a portable project.
+// Local browser cursors and queued baseline work belong to owner backups only.
 func TestAttributionUIResetExportScope(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
@@ -35,13 +35,31 @@ func TestAttributionUIResetExportScope(t *testing.T) {
 			private, err := store.CreateProject(t.Context(), "private-project")
 			require.NoError(t, err)
 			var keys []string
+			var otherPurgeUID string
 			for _, project := range []db.Project{selected, private} {
+				ctx := t.Context()
+				issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "remove", Author: "worker"})
+				require.NoError(t, err)
+				_, err = store.EnableProjectFederation(ctx, project.ID, "worker")
+				require.NoError(t, err)
+				purge, err := store.PurgeIssue(db.WithDeferredPurgeBaseline(ctx), issue.ID, "worker", nil)
+				require.NoError(t, err)
+				keys = append(keys, db.PurgeBaselineMetadataPrefix+project.UID)
+				if project.ID == private.ID {
+					otherPurgeUID = purge.UID
+					// A metadata read can already cover an outstanding marker.
+					// Both stale and pending work must stay out of portable exports.
+					_, err := store.ReadFederation(ctx, db.FederationReadParams{
+						ProjectID: project.ID, Metadata: true, Features: db.SupportedEventFeatures,
+					})
+					require.NoError(t, err)
+				}
 				for _, prefix := range []string{db.AttributionUIResetMetadataPrefix, db.ProjectStreamResetMetadataPrefix} {
 					key := prefix + project.UID
 					keys = append(keys, key)
-					q := `INSERT INTO meta(key,value) VALUES(?,?)`
+					q := `INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`
 					if backend == "postgres" {
-						q = `INSERT INTO meta(key,value) VALUES($1,$2)`
+						q = `INSERT INTO meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value`
 					}
 					_, err = store.ExecContext(t.Context(), q, key, "777")
 					require.NoError(t, err)
@@ -67,6 +85,8 @@ func TestAttributionUIResetExportScope(t *testing.T) {
 					for _, key := range keys {
 						require.NotContains(t, output.String(), key, "project exports exclude even their own local reset state")
 					}
+					require.NotEmpty(t, otherPurgeUID)
+					require.NotContains(t, output.String(), otherPurgeUID)
 					output.Reset()
 					if cutover {
 						err = exportForCutover(t.Context(), store, &output, ExportOptions{})
@@ -75,7 +95,7 @@ func TestAttributionUIResetExportScope(t *testing.T) {
 					}
 					require.NoError(t, err)
 					for _, key := range keys {
-						require.Contains(t, output.String(), key, "owner backups retain durable local cursors")
+						require.Contains(t, output.String(), key, "owner backups retain durable local state")
 					}
 				})
 			}
