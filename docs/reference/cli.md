@@ -1920,11 +1920,11 @@ prints one `OK next ...` record or `OK next found=false`, and JSON returns
 `{"kata_api_version":1,"issue":<selected-issue>}` or
 `{"kata_api_version":1,"issue":null}`. Global compact results use a qualified
 `example-project#abc4` reference. To display the selected issue with the same
-detail and sections as `kata show`, pass `--full`. If the selected issue changes
-while Kata loads its details, Kata selects again once with the same filters.
-If the issue changes again, the command reports a conflict. Retry the command
-to get the latest result. An empty `next --full` result uses the same successful
-empty output as compact mode.
+detail and sections as `kata show`, pass `--full`. If the returned details have
+a different revision from the selected issue, Kata selects again once with
+the same filters. A second revision mismatch produces a conflict. Retry the
+command to get the latest result. An empty `next --full` result uses the same
+successful empty output as compact mode.
 
 ## External sync
 
