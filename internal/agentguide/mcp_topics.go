@@ -121,10 +121,48 @@ blocked_by are readiness prerequisites, not grouping. Remove parent strictly
 with its current ref; relationship removals otherwise are idempotent.
 ` + call("kata_edit", `{"ref":"spoke-project#abc4","add_related":["spoke-project#d4ex"]}`) +
 			call("kata_comment", `{"ref":"spoke-project#abc4","body":"The retry path preserves the original export identity.","idempotency_key":"export-retry-finding-1"}`) + `
-Use reply_to and kind (reply, confirm, refute, supersede) for threaded responses.
-Confirm asserts verification; confirm/refute require at least 40 evidence
-characters. Field/relationship edits and metadata patches are separate calls.
+Field/relationship edits and metadata patches are separate calls.
 Use returned web_url values for links rather than constructing URLs.
+
+## Verify a finding
+
+kata_claim assigns work; it tests nothing. A testable finding is a comment
+stating what was run and what was seen.
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","body":"Exporting the empty-harvest fixture writes exactly one CSV header line.","idempotency_key":"hdr1-claim-1"}`) +
+			call("kata_show", `{"ref":"spoke-project#hdr1"}`) + `
+Copy the claim's issue.comments[].handle (here c:xbzxrq), or its full uid, into
+reply_to. kind matches the CLI --reply, --confirm, --refute and --supersede
+flags. A reply asks or answers and never changes the verdict:
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"reply","body":"Which fixture revision did you export?","idempotency_key":"hdr1-question-1"}`) + `
+Confirm and refute bodies need at least 40 characters, after whitespace is
+collapsed, describing what you observed. Independent verification is a fresh run
+of your own, not a reread. A confirmation counts only from a different author or
+teammate than the claim's; the author's own confirmation is recorded but not
+counted. Never switch identity or teammate to confirm your own claim. The two
+calls below come from a reviewer's session:
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"confirm","body":"Reran the empty-harvest export and saw one header line and no data rows.","idempotency_key":"hdr1-confirm-1"}`) +
+			call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"refute","body":"With a trailing newline in the fixture the export writes the header line twice.","idempotency_key":"hdr1-refute-1"}`) + `
+Read the verdict with kata_show:
+` + call("kata_show", `{"ref":"spoke-project#hdr1"}`) + `
+verification.confirmed lists each live claim with a counting confirmation and no
+open refutation. open_refutations names each open refutation, its target, its
+author and a summary; use those handles. verification appears after the first
+confirm or refute. A claim with an open refutation drops out of confirmed.
+
+After a refutation, leave the issue open and tell the user what was refuted and
+by whom. Reproduce it yourself: if your run matches the refutation, report that
+to the user and leave the dispute unresolved. Only when your run contradicts it,
+refute the refutation with your own evidence. A rebuttal resolves the refutation
+only while it is not itself refuted and keeps 40 characters of evidence, so
+re-read kata_show after posting and treat the dispute as settled when
+open_refutations no longer lists the refutation (the claim returns to
+verification.confirmed only if it has a counting confirmation):
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:r7fq2m","kind":"refute","body":"Reran the export with a trailing newline in the fixture and saw one header line.","idempotency_key":"hdr1-rebut-1"}`) + `
+Supersede only replaces an outdated claim. It also closes the claim's
+refutations (they leave open_refutations), so tell the user first and name the
+refutation and why it no longer applies. Confirm the new comment's own handle;
+the old confirmations do not carry over.
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"supersede","body":"Exports write one header line with or without a trailing newline; c:r7fq2m used the old fixture.","idempotency_key":"hdr1-supersede-1"}`) + `
 `, true
 	case "claiming":
 		return "# Pick up and own work\n\n" + scope + `
