@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1579,6 +1579,12 @@ succeeds with exit 0: the human form prints nothing, `--agent` prints
 in `Z`. A local value uses the issue timezone, then the daemon timezone, then
 UTC; numeric offsets are not accepted. `--if-match` follows the same revision
 behavior as the metadata commands.
+
+If the lease check fails with `hub_claim_failed` and HTTP 5xx, Kata leaves
+the edit unapplied. Run the `kata show` command in the hint and check hub
+availability before retrying. In JSON output, `error.kind` and `error.code`
+are both `hub_claim_failed`. For example, an HTTP 502 response gives
+`error.data` of `{"http_status":502,"applied":false}`.
 
 Use `scheduled_on` to keep an issue out of `ready` and `next` until a date or
 time, or set `someday=true` to park it with no date. A deadline value is only a

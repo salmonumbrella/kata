@@ -168,6 +168,9 @@ func runScheduleRepeat(cmd *cobra.Command, args []string, opts scheduleRepeatOpt
 			return err
 		}
 		if err := startRecurrence(ctx, api, pid, ref.RefForAPI, tpl, terms, ifMatch); err != nil {
+			if ce, ok := err.(*cliError); ok {
+				return issueEditError(cmd, args[0], ce)
+			}
 			return err
 		}
 	}
