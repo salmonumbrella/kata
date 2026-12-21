@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -161,6 +162,38 @@ func TestReopen_AgentOutput(t *testing.T) {
 
 	assert.Regexp(t, `(?m)^OK reopen \S+`, out)
 	assert.Contains(t, out, "Status: open")
+	assert.NotContains(t, out, "Owner:")
+	assert.NotContains(t, out, "Assignment-Expires-On:")
+}
+
+func TestReopen_AgentOutputTimedClaim(t *testing.T) {
+	env, dir, pid, ref := setupWorkspaceWithIssue(t, "timed claim")
+	runCLI(t, env, dir, "close", ref, "--wontfix",
+		"--message", "The sample report describes a retired workflow that no longer needs support.")
+	runCLIAs(t, env, dir, "worker", "--agent", "claim", ref, "--if-unowned", "--ttl", "1m")
+	claimed := mustGetTimedIssueViaHTTP(t, env.URL, pid, ref)
+	require.NotNil(t, claimed.AssignmentExpiresOn)
+	expires := claimed.AssignmentExpiresOn.UTC().Format(time.RFC3339Nano)
+	wantClaim := "\nOwner: worker\nAssignment-Expires-On: " + expires + "\n"
+
+	reopened := runCLI(t, env, dir, "--agent", "reopen", ref)
+	assert.Contains(t, reopened, "Status: open")
+	assert.Contains(t, reopened+"\n", wantClaim)
+
+	// Reopening an already open issue leaves the claim deadline intact.
+	noop := runCLI(t, env, dir, "--agent", "reopen", ref)
+	assert.Contains(t, noop+"\n", wantClaim)
+
+	runCLIAs(t, env, dir, "worker", "--agent", "close", ref, "--done",
+		"--message", "Completed the sample review with the fixture and recorded the observed output.",
+		"--test", "test -d .")
+	out := runCLI(t, env, dir, "--agent", "reopen", ref)
+	assert.Contains(t, out, "Status: open")
+	assert.Contains(t, out+"\n", "\nOwner: worker\nAssignment-Expires-On: none\n")
+
+	status := runCLI(t, env, dir, "--agent", "status", ref)
+	assert.Contains(t, status, "owner=worker")
+	assert.NotContains(t, status, "assignment_expires_on=")
 }
 
 func TestCloseCmd_CanonicalDoneRequiresEvidence(t *testing.T) {
