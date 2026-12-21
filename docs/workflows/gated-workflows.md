@@ -1,7 +1,7 @@
 ---
 title: Gated workflows
 description: "Coordinate agent steps and human approval with issue dependencies."
-last_edited: 2026-11-23
+last_edited: 2026-12-20
 ---
 
 # Gated workflows
@@ -42,7 +42,7 @@ that label, including the reviewer-owned approval. Here is sample output from a
 disposable project (your refs differ):
 
 ```text
-OK ready count=1
+OK ready count=1 complete=true
 - issue=bvpb title="Draft brief" labels=stage
 ```
 
@@ -76,7 +76,7 @@ When claiming a stage, follow [Claim work](agents.md#claim-work).
    ```
 
    ```text
-   OK ready count=1
+   OK ready count=1 complete=true
    - issue=5ybd owner=reviewer title="Approve brief" labels=stage
    ```
 
@@ -110,7 +110,7 @@ When claiming a stage, follow [Claim work](agents.md#claim-work).
    ```
 
    ```text
-   OK ready count=1
+   OK ready count=1 complete=true
    - issue=vg9q title="Publish summary" labels=stage
    ```
 
@@ -125,7 +125,7 @@ When claiming a stage, follow [Claim work](agents.md#claim-work).
    ```
 
    ```text
-   OK ready count=0
+   OK ready count=0 complete=true
    ```
 
 A `--done` close requires a message of at least 40 characters and typed evidence:

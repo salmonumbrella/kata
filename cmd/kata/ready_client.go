@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"io"
+	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -37,6 +41,30 @@ type readyOptions struct {
 type readyResultForCLI struct {
 	Raw    jsontext.Value
 	Issues []readyIssueForCLI
+}
+
+func (r readyResultForCLI) writeJSON(w io.Writer, complete bool) error {
+	// Keep fields from newer daemons in both the envelope and individual rows.
+	var fields map[string]jsontext.Value
+	if err := json.Unmarshal(r.Raw, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("expected a ready response object")
+	}
+	if !complete {
+		rows := make([]jsontext.Value, len(r.Issues))
+		for i, issue := range r.Issues {
+			rows[i] = issue.Raw
+		}
+		data, err := json.Marshal(rows)
+		if err != nil {
+			return err
+		}
+		fields["issues"] = data
+	}
+	fields["complete"] = jsontext.Value(strconv.FormatBool(complete))
+	return emitJSON(w, fields)
 }
 
 func (o readyOptions) validate() error {
@@ -97,8 +125,19 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	if o.PriorityFirst {
 		params.Sort = new(generated.Priority)
 	}
+	var editors []kataclient.RequestEditorFn
 	if o.Limit > 0 {
 		params.Limit = new(int64(o.Limit))
+		// The generated client formats large query numbers as floats (1e+06).
+		// The daemon parses limit as a decimal integer.
+		if o.Limit >= 1_000_000 {
+			editors = append(editors, func(_ context.Context, req *http.Request) error {
+				query := req.URL.Query()
+				query.Set("limit", strconv.Itoa(o.Limit))
+				req.URL.RawQuery = query.Encode()
+				return nil
+			})
+		}
 	}
 	if o.Unowned {
 		params.Unowned = &o.Unowned
@@ -112,7 +151,7 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 				Sort: (*generated.ReadyIssuesGlobalQuerySort)(params.Sort), Limit: params.Limit,
 				Unowned: params.Unowned, Owner: params.Owner, Label: params.Label, ExcludeLabel: params.ExcludeLabel,
 			},
-		})
+		}, editors...)
 		if response == nil {
 			return readyResultForCLI{}, externalCLITransportError(response, callErr)
 		}
@@ -131,7 +170,7 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	}
 	response, callErr := apiClient.ReadyIssuesWithResponse(ctx, &generated.ReadyIssuesRequestOptions{
 		PathParams: &generated.ReadyIssuesPath{ProjectID: projectID}, Query: params,
-	})
+	}, editors...)
 	if response == nil {
 		return readyResultForCLI{}, externalCLITransportError(response, callErr)
 	}

@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-20
 ---
 
 # Agent output format
@@ -159,6 +159,10 @@ as opaque and pass the same filters on the next request. See the
 [CLI reference](cli.md) for the CLI flags and
 [HTTP listing](http-api.md#listing-issues) for the scan contract.
 
+`ready` and `ready --all` always report completeness. For example,
+`OK ready count=2 complete=false` means two rows follow and more ready issues
+match. Increase `--limit` or use `--limit 0` to see all matches.
+
 When a read matches nothing, Kata emits the header with `count=0` and no rows:
 
 ```text
@@ -310,7 +314,7 @@ following their existing ordering and omission rules.
 lease state on one line while keeping them separate:
 
 ```text
-OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=01HZNQ7VFPK1XGD8R5MABCD4AB owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
+OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=<instance-id> owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
 ```
 
 The fixed field order is `issue`, `project`, `issue_status`, `revision`,

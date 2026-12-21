@@ -1,8 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
+	"math"
 
 	"github.com/spf13/cobra"
 )
@@ -41,24 +41,28 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 				Limit: limit, All: all, Unowned: unowned, Owner: owner,
 				Labels: labels, NoLabels: noLabels, PriorityFirst: sort == "priority",
 			}
+			// Probe one extra matching row for ready only. At MaxInt no
+			// larger result slice can be represented.
+			if limit > 0 && limit < math.MaxInt {
+				options.Limit++
+			}
 			result, err := options.fetch(cmd)
 			if err != nil {
 				return err
 			}
+			complete := limit == 0 || len(result.Issues) <= limit
+			if !complete {
+				result.Issues = result.Issues[:limit]
+			}
 			mode := currentOutputMode()
 			if mode == outputJSON {
-				var buf bytes.Buffer
-				if err := emitJSON(&buf, result.Raw); err != nil {
-					return err
-				}
-				_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
-				return err
+				return result.writeJSON(cmd.OutOrStdout(), complete)
 			}
 
 			if all {
 				if mode == outputAgent {
 					out := cmd.OutOrStdout()
-					if _, err := fmt.Fprintf(out, "OK ready count=%d\n", len(result.Issues)); err != nil {
+					if _, err := fmt.Fprintf(out, "OK ready count=%d complete=%t\n", len(result.Issues), complete); err != nil {
 						return err
 					}
 					for _, i := range result.Issues {
@@ -95,11 +99,8 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 				if err := renderer.renderRows(cmd.OutOrStdout(), rows); err != nil {
 					return err
 				}
-				// ready's default limit is 0 (no limit); a positive limit
-				// that returned exactly that many rows may be truncating.
-				truncated := limit > 0 && len(rows) == limit
 				if !flags.Quiet && len(rows) > 0 {
-					if err := renderer.renderReadyFooter(cmd.OutOrStdout(), len(rows), truncated); err != nil {
+					if err := renderer.renderReadyFooter(cmd.OutOrStdout(), len(rows), !complete); err != nil {
 						return err
 					}
 				}
@@ -108,7 +109,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 
 			if mode == outputAgent {
 				out := cmd.OutOrStdout()
-				if _, err := fmt.Fprintf(out, "OK ready count=%d\n", len(result.Issues)); err != nil {
+				if _, err := fmt.Fprintf(out, "OK ready count=%d complete=%t\n", len(result.Issues), complete); err != nil {
 					return err
 				}
 				for _, i := range result.Issues {
@@ -145,11 +146,8 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 			if err := renderer.renderRows(cmd.OutOrStdout(), rows); err != nil {
 				return err
 			}
-			// ready's default limit is 0 (no limit); a positive limit
-			// that returned exactly that many rows may be truncating.
-			truncated := limit > 0 && len(rows) == limit
 			if !flags.Quiet && len(rows) > 0 {
-				if err := renderer.renderReadyFooter(cmd.OutOrStdout(), len(rows), truncated); err != nil {
+				if err := renderer.renderReadyFooter(cmd.OutOrStdout(), len(rows), !complete); err != nil {
 					return err
 				}
 			}
