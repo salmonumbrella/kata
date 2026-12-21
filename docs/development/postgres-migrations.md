@@ -679,3 +679,24 @@ sufficient, and runtime credentials cannot migrate. SQLite upgrades in place by
 building the index. Start the matching schema 62 binary after migration. Older
 binaries cannot open schema 62; rollback requires the pre-upgrade backup and
 matching older binary.
+
+## Schema 65: issue fold checkpoints
+
+The 64→65 migration adds an empty `federation_issue_folds` table. Scoped
+federation writes populate it on demand. It stores a derived projection per
+issue, including comment bodies, label and metadata tombstones, status
+provenance and the latest event clock. The local event ID tracks which log
+entries the projection covers. A trigger invalidates checkpoints when an
+event changes, disappears or arrives inside a covered range. The schema 64
+index identifies projects with author rewrites. Those projects still
+use ordinary replay. On eligible pages, the stores read and save checkpoints
+in groups of up to 500 issues. Only issues with delayed events need a second
+history read.
+
+Stop daemons and imports, take a backup and run `kata storage postgres migrate`
+with schema-owner credentials. Installing the trigger takes a lock on
+`events`. The runtime role needs read and write access to the
+checkpoint table, including deletes from the trigger. Apply the usual runtime
+grants before starting the schema 65 binary. SQLite installs its table
+and triggers in place. Roll back by restoring the backup with the previous
+binary.

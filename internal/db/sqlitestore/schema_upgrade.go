@@ -53,6 +53,7 @@ var inPlaceUpgrades = []struct {
 		"trg_link_source_insert", "trg_link_source_update", "trg_link_source_delete", "trg_link_operation_delete", "trg_link_operation_update", "trg_link_candidate_delete", "trg_link_candidate_update",
 		"trg_link_endpoint_insert", "trg_link_endpoint_update", "trg_link_endpoint_delete", "trg_link_binding_insert", "trg_link_binding_update", "trg_link_binding_delete", "trg_link_archive", "trg_link_root_removed", "trg_link_receipt_removed",
 	}, nil, nil, nil},
+	{64, 65, []string{"federation_issue_folds"}, []string{"trg_events_invalidate_fold_insert", "trg_events_invalidate_fold_delete", "trg_events_invalidate_fold_update"}, nil, nil, nil},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.

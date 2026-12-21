@@ -11,19 +11,20 @@ import (
 )
 
 const (
-	canonicalColumnFingerprint     = "809ea2c6e7fe9f93139c6b8bd8121d675f1bbb038ee4208018584f5838e78fa5"
-	canonicalConstraintFingerprint = "a9a774718990057168068820457866c1b2daa068377fc87f66e1434a192d7660"
-	canonicalIndexFingerprint      = "24463110125cf5e2c40a60e3637fba86b2ac33daf673ce3e2669d2f5d66450f2"
+	canonicalColumnFingerprint     = "127b64e800ff6019f16fa57a337b00760f7cbe55b25016eeffbdc1f063cc9412"
+	canonicalConstraintFingerprint = "3e77a11df86e41e3ade34b1172b60e426d3924475486884677735450b1243a6a"
+	canonicalIndexFingerprint      = "9d4c005816a855cea1fc65011f5a7b52af04ba7c04bb58b5b3d6ffa047716c3e"
 	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
 	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
 	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"
-	canonicalTriggerFingerprint    = "541158533aae1757db2c3bcc63109127fe289b48d66af9bea8225ae59d04ea29"
-	canonicalFunctionFingerprint   = "d1f9a23cb1654895a3d66917a88791cf653bcfad4fea883e2d44d4349fcb0f3f"
+	canonicalTriggerFingerprint    = "9ea136e5321be97aa919aa3805fe83ee523af28ff285f7209ac2b21f709910f7"
+	canonicalFunctionFingerprint   = "eba68aa6ee064d3de1dd45e8d1830043f31a4a314f1628a5c3eb1f280c38e9f2"
 	canonicalTextSearchFingerprint = "1206eb613d5e4cf9c00c447998c337ece326819f8b3261668f7a8c685571db06"
 )
 
 //nolint:gosec // This manifest lists canonical schema columns, including credential column names, not secret values.
 var canonicalTableColumns = map[string]string{
+	"federation_issue_folds":         "issue_uid,covered_id,state",
 	"federation_link_candidates":     "event_uid,from_uid,type,to_uid",
 	"federation_link_gaps":           "event_uid,project_id",
 	"federation_link_coverage":       "project_id,scope,has_moves",
@@ -113,6 +114,7 @@ idx_import_mappings_comment idx_import_mappings_link`)
 var optionalVectorIndexes = []string{"idx_issue_vector_chunks_generation"}
 
 var canonicalTriggers = strings.Fields(`
+trg_events_invalidate_fold
 trg_link_source trg_link_operation_loss trg_link_candidate_loss trg_link_endpoint trg_link_binding trg_link_archive
 trg_link_root_removed trg_link_receipt_removed
 trg_links_uid_consistency_insert trg_links_uid_consistency_update
@@ -120,6 +122,7 @@ trg_projects_uid_immutable trg_issues_uid_immutable trg_issue_sync_binding_immut
 issues_search_after_issue_insert issues_search_after_issue_update`)
 
 var canonicalFunctions = strings.Fields(`
+invalidate_federation_issue_fold()
 track_link_source()
 invalidate_link_coverage()
 enforce_links_uid_consistency()

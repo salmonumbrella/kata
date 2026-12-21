@@ -1055,3 +1055,21 @@ END;
 CREATE TRIGGER trg_link_receipt_removed AFTER DELETE ON federation_event_provenance BEGIN
   DELETE FROM federation_link_coverage;
 END;
+
+CREATE TABLE federation_issue_folds (
+  issue_uid TEXT PRIMARY KEY NOT NULL,
+  covered_id INTEGER NOT NULL,
+  state TEXT NOT NULL
+);
+
+CREATE TRIGGER trg_events_invalidate_fold_insert AFTER INSERT ON events BEGIN
+  DELETE FROM federation_issue_folds WHERE issue_uid=NEW.issue_uid AND covered_id>=NEW.id;
+END;
+CREATE TRIGGER trg_events_invalidate_fold_delete AFTER DELETE ON events BEGIN
+  DELETE FROM federation_issue_folds WHERE issue_uid=OLD.issue_uid;
+END;
+CREATE TRIGGER trg_events_invalidate_fold_update AFTER UPDATE OF
+ id,uid,origin_instance_uid,project_id,issue_uid,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,created_at
+ ON events BEGIN
+  DELETE FROM federation_issue_folds WHERE issue_uid=OLD.issue_uid OR issue_uid=NEW.issue_uid;
+END;

@@ -793,7 +793,16 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		observeFold: s.federationFoldObserver,
 	}
 	var events []db.FoldEvent
-	if len(opts.issueScope) == 0 {
+	var checkpoint *db.IssueFoldBatch
+	if len(opts.issueScope) > 0 && !opts.reconcileCron {
+		checkpoint, err = db.PrepareIssueFoldBatch(ctx, tx, projectID, opts.issueScope, nil, scanFederationFoldEvents)
+		if err != nil {
+			return err
+		}
+	}
+	if checkpoint != nil {
+		events = checkpoint.Events
+	} else if len(opts.issueScope) == 0 {
 		events, err = m.foldEvents(ctx, tx, projectID)
 	} else {
 		events, err = federationFoldEventsForIssues(ctx, tx, projectID, opts.issueScope)
@@ -818,7 +827,12 @@ func (s *Store) materializeFederatedProjectScopedTx(
 	}
 	// A snapshot relocation brings the holding project's history for the
 	// issue into the fold, so the issue keeps its spoke-local discussion.
-	projection := db.FoldEvents(events)
+	var projection db.FoldProjection
+	if checkpoint != nil {
+		projection = checkpoint.Projection
+	} else {
+		projection = db.FoldEvents(events)
+	}
 	moved := db.IndexFederatedMoveEvents(events)
 	decisions, destinations, err := db.PlanFederatedMovedIssues(ctx, tx, moved, projection, projectID)
 	if err != nil {
@@ -831,6 +845,7 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		return err
 	}
 	if added {
+		checkpoint = nil
 		// The added history covers only issues already being relocated, so one
 		// more plan settles the fold.
 		events = folded
@@ -842,6 +857,7 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		}
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
+		checkpoint = nil
 		if pgHasSharedProjectAccessLock(ctx) {
 			return errNeedsExclusiveOwnershipLock
 		}
@@ -1024,7 +1040,7 @@ WHERE id=$2 AND metadata IS DISTINCT FROM $1`, string(metadata), projectID)
 			return mapSQLError(err, nil)
 		}
 	}
-	return nil
+	return checkpoint.Save(ctx, tx)
 }
 
 func decisionsNeedMoveApply(projectID int64, decisions []db.FederatedMoveDecision, destinations []int64) bool {

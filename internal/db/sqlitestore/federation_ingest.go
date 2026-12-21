@@ -542,6 +542,9 @@ func (d *Store) ingestFederationEventsOnce(
 				})
 			}
 		default:
+			// Hub claim audits can target peers and expired claims as well as
+			// the pushed issue. Preparation predates every generated row.
+			materialization.checkpoint.ExcludeGenerated(result.Events)
 			err = materialization.apply(ctx, tx, p.ProjectID, cronValidator)
 		}
 		if err != nil {

@@ -24,8 +24,15 @@ func TestFederationLinkUpgrade62(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// DropLinkIndexForTest strips the version 64 objects from older upgrade fixtures.
-const DropLinkIndexForTest = `
+const dropIssueFoldForTest = `
+ DROP TRIGGER trg_events_invalidate_fold_insert;
+ DROP TRIGGER trg_events_invalidate_fold_delete;
+ DROP TRIGGER trg_events_invalidate_fold_update;
+ DROP TABLE federation_issue_folds;
+`
+
+// DropLinkIndexForTest strips the version 64 and 65 objects from older upgrade fixtures.
+const DropLinkIndexForTest = dropIssueFoldForTest + `
  DROP TRIGGER trg_link_source_insert;
  DROP TRIGGER trg_link_relocation_insert;
  DROP TRIGGER trg_link_source_update;

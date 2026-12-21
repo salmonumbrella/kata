@@ -119,6 +119,9 @@ var federationLinkStateMigrationSQL string
 //go:embed migrations/000064_federation_link_candidates.up.sql
 var federationLinkCandidatesMigrationSQL string
 
+//go:embed migrations/000065_federation_issue_folds.up.sql
+var federationIssueFoldsSQL string
+
 // Migration is one immutable Postgres schema transition. Assets form an exact
 // version chain; callers applying them externally must stamp ToVersion only
 // after SQL succeeds in the same transaction.
@@ -194,6 +197,7 @@ var migrationAssets = []Migration{
 	{FromVersion: 61, ToVersion: 62, Name: "000062_close_idempotency_index.up.sql", SQL: closeIdempotencyIndexMigrationSQL},
 	{FromVersion: 62, ToVersion: 63, Name: "000063_federation_link_state.up.sql", SQL: federationLinkStateMigrationSQL},
 	{FromVersion: 63, ToVersion: 64, Name: "000064_federation_link_candidates.up.sql", SQL: federationLinkCandidatesMigrationSQL},
+	{FromVersion: 64, ToVersion: 65, Name: "000065_federation_issue_folds.up.sql", SQL: federationIssueFoldsSQL},
 }
 
 // Migrations returns forward migrations from previously released Postgres

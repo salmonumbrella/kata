@@ -31,6 +31,15 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 // by the link triggers, and again when the fixture stamps its schema.
 func dropLinkSchemaAfter(ctx context.Context, t *testing.T, admin *sql.DB, schema, version string) {
 	t.Helper()
+	if n, err := strconv.Atoi(version); err != nil || n < 65 {
+		for _, statement := range []string{
+			"DROP FUNCTION IF EXISTS %s.invalidate_federation_issue_fold() CASCADE",
+			"DROP TABLE IF EXISTS %s.federation_issue_folds",
+		} {
+			_, err := admin.ExecContext(ctx, fmt.Sprintf(statement, schema)) // #nosec G201 -- schema is a fixed test identifier.
+			require.NoError(t, err)
+		}
+	}
 	if n, err := strconv.Atoi(version); err != nil || n < 64 {
 		// All objects are isolated in the fixture schema. Remove the triggers
 		// with their functions before dropping the tables they maintain.

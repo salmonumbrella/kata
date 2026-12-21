@@ -20,6 +20,7 @@ import (
 // in a read-only snapshot and compare the event stamp under the writer lock.
 // Both paths fall back to preparation under the lock after retry attempts.
 type federationMaterialization struct {
+	checkpoint          *db.IssueFoldBatch
 	fullReplay          bool
 	scopedMoves         bool
 	needsOwnershipFence bool
@@ -149,7 +150,23 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		return prepareCronFederationMaterialization(ctx, tx, projectID, binding, fresh, alreadyStored)
 	}
 	var events []db.FoldEvent
-	if len(issueScope) > 0 && !alreadyStored {
+	var checkpoint *db.IssueFoldBatch
+	mixedCron := slices.ContainsFunc(fresh, func(event db.FoldEvent) bool {
+		return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
+	})
+	if len(issueScope) > 0 && !mixedCron {
+		var pending []db.FoldEvent
+		if !alreadyStored {
+			pending = fresh
+		}
+		checkpoint, err = db.PrepareIssueFoldBatch(ctx, tx, projectID, issueScope, pending, scanFederationFoldEvents)
+		if err != nil {
+			return federationMaterialization{}, err
+		}
+	}
+	if checkpoint != nil {
+		events = checkpoint.Events
+	} else if len(issueScope) > 0 && !alreadyStored {
 		// Hub ingest reads history before inserting fresh events. Model post-batch
 		// membership and moves here, then run FederationMoveBaselineEvents once
 		// after appending fresh so a newly arrived move or snapshot selects the
@@ -165,9 +182,7 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 	if err != nil {
 		return federationMaterialization{}, err
 	}
-	if len(issueScope) > 0 && slices.ContainsFunc(fresh, func(event db.FoldEvent) bool {
-		return db.EventRequiredFeatures(event.Type) == db.CronEventFeature
-	}) {
+	if len(issueScope) > 0 && mixedCron {
 		// Scoped history can include observations referencing a touched issue.
 		// Folding them twice is harmless but wasted work, so replace them with
 		// the complete project cron history.
@@ -180,7 +195,7 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		}
 		events = append(events, cronEvents...)
 	}
-	if !alreadyStored {
+	if !alreadyStored && checkpoint == nil {
 		events = append(events, fresh...)
 		if len(issueScope) > 0 {
 			events = db.FederationMoveBaselineEvents(events)
@@ -199,9 +214,14 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 	}
 	m := federationMaterialization{
 		binding:       binding,
-		projection:    db.FoldEvents(events),
+		checkpoint:    checkpoint,
 		issueScope:    issueScope,
 		linksAffected: linksAffected,
+	}
+	if checkpoint != nil {
+		m.projection = checkpoint.Projection
+	} else {
+		m.projection = db.FoldEvents(events)
 	}
 	for uid := range m.projection.Issues {
 		m.foldedIssueUIDs = append(m.foldedIssueUIDs, uid)
@@ -586,6 +606,9 @@ func (m *federationMaterialization) applyWithBumped(ctx context.Context, tx *sql
 		}
 	}
 	if err := deleteUnreferencedFederatedIssues(ctx, tx, m.staleIssues); err != nil {
+		return err
+	}
+	if err := m.checkpoint.Save(ctx, tx); err != nil {
 		return err
 	}
 	return updateFederatedProjectMetadataTx(ctx, tx, projectID, m.projection.ProjectMetadata[m.binding.HubProjectUID])

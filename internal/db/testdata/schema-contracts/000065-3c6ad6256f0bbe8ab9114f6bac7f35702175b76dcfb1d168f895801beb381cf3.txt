@@ -1,0 +1,1 @@
+Store federation issue fold checkpoints and invalidate covered history on mutation.
