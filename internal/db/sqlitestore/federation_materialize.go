@@ -46,7 +46,7 @@ type federationMaterialization struct {
 	status          []federatedStatusIntentUpdate
 	binding         db.FederationBinding
 	linkProjects    []int64
-	parentScope     []string
+	linkScope       db.FederationLinkScope
 	linkShadow      *db.FederationLinkShadow
 	links           db.FoldProjection
 	issueRows       map[string]federatedIssueRow
@@ -327,18 +327,19 @@ func (m *federationMaterialization) foldLinks(ctx context.Context, tx *sql.Tx, f
 	var events []db.FoldEvent
 	// A newly resolved or stale endpoint can affect unrelated pending edges.
 	if !alreadyStored && len(m.issueScope) > 0 && len(m.staleIssues) == 0 && len(m.issueIDs) == len(m.foldedIssueUIDs) {
-		if children := db.FederationParentScope(fresh); len(children) > 0 {
-			var complete bool
-			events, complete, err = federationParentHistory(ctx, tx, m.linkProjects, children)
+		if children := db.FederationLinkScopeFor(fresh); len(children) > 0 {
+			ops, complete, err := federationLinkHistory(ctx, tx, m.linkProjects, children)
 			if err != nil {
 				return err
 			}
 			if complete {
-				m.parentScope = children
+				m.linkScope = children
+				m.links, m.linkShadow = db.PrepareIndexedLinks(ops, fresh, children)
+				return nil
 			}
 		}
 	}
-	if len(m.parentScope) == 0 {
+	if len(m.linkScope) == 0 {
 		for _, id := range m.linkProjects {
 			history, err := federationFoldEventsOfTypes(ctx, tx, id, db.FederationLinkAffectingEventTypes())
 			if err != nil {
@@ -577,7 +578,7 @@ func (m *federationMaterialization) applyWithBumped(ctx context.Context, tx *sql
 		return err
 	}
 	if m.linkProjects != nil {
-		if err := m.linkShadow.Publish(ctx, tx, m.linkProjects, nil, m.linkIDs); err != nil {
+		if err := m.linkShadow.Publish(ctx, tx, m.linkProjects, m.linkScope, m.linkIDs); err != nil {
 			return err
 		}
 		if err := reconcileFederatedLinkRows(ctx, tx, m.links, m.linkIDs, m.linkRows, bumped); err != nil {
@@ -713,9 +714,29 @@ func canonicalFederatedLinkKey(key db.FoldLinkKey) db.FoldLinkKey {
 }
 
 func (m *federationMaterialization) prepareLinks(ctx context.Context, tx *sql.Tx, projectID int64, issueScope []string) error {
-	ids, err := federationGroupIssueIDs(ctx, tx, m.linkProjects, projectID, m.issueIDs, issueScope, m.rowHasher)
-	if err != nil {
-		return err
+	var ids map[string]int64
+	var existing map[db.FoldLinkKey]federatedLinkRow
+	if len(m.linkScope) > 0 {
+		resolved, rows, err := db.IndexedLinkRows(ctx, tx, m.linkProjects, m.linkScope, m.links.Links)
+		if err != nil {
+			return err
+		}
+		ids = resolved
+		existing = make(map[db.FoldLinkKey]federatedLinkRow, len(rows))
+		for _, r := range rows {
+			row := federatedLinkRow{id: r.ID, fromID: r.FromID, toID: r.ToID, fromUID: r.FromUID, toUID: r.ToUID, typ: r.Type, author: r.Author, createdAt: r.CreatedAt}
+			existing[row.key()] = row
+		}
+	} else {
+		var err error
+		ids, err = federationGroupIssueIDs(ctx, tx, m.linkProjects, projectID, m.issueIDs, issueScope, m.rowHasher)
+		if err != nil {
+			return err
+		}
+		existing, err = federatedLinkRows(ctx, tx, m.linkProjects, m.rowHasher)
+		if err != nil {
+			return err
+		}
 	}
 	// New endpoints have no row ID yet. Presence is sufficient for graph
 	// validation; application substitutes their IDs after sorted issue inserts.
@@ -725,17 +746,28 @@ func (m *federationMaterialization) prepareLinks(ctx context.Context, tx *sql.Tx
 		}
 	}
 	m.linkIDs = ids
-	existing, err := federatedLinkRows(ctx, tx, m.linkProjects, m.rowHasher)
-	if err != nil {
-		return err
-	}
 	m.linkRows = existing
 	byUID := make(map[db.FoldLinkKey]db.FoldLinkKey, len(existing))
 	for key := range existing {
 		byUID[canonicalFederatedLinkKey(key)] = key
 	}
 	graph := map[db.FoldLinkKey]federatedLinkRow{}
+	if len(m.linkScope) > 0 {
+		// Keep unchanged parents in the cycle/depth check, outside the write set.
+		for key, row := range existing {
+			if !m.linkScope.Contains(key) {
+				if key.Type == "parent" {
+					graph[key] = row
+				}
+				delete(existing, key)
+			}
+		}
+	}
 	for key, state := range m.links.Links {
+		if len(m.linkScope) > 0 && !m.linkScope.Contains(key) {
+			delete(m.links.Links, key)
+			continue
+		}
 		_, from := ids[key.FromUID]
 		_, to := ids[key.ToUID]
 		if !state.Present || !from || !to {

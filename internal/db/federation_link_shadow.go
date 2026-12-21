@@ -23,23 +23,50 @@ func RefreshFederationLinkEvent(ctx context.Context, tx *sql.Tx, uid, kind strin
 	if _, err := tx.ExecContext(ctx, `DELETE FROM federation_link_state WHERE event_uid=$1`, uid); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM federation_link_operations WHERE event_uid=$1`, uid); err != nil {
+	return RecordFederationLinkEvent(ctx, tx, uid, kind)
+}
+
+func clearLinkOperations(ctx context.Context, tx *sql.Tx, uid string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM federation_link_candidates WHERE event_uid=$1`, uid); err != nil {
 		return err
 	}
-	return RecordFederationLinkEvent(ctx, tx, uid, kind)
+	_, err := tx.ExecContext(ctx, `DELETE FROM federation_link_operations WHERE event_uid=$1`, uid)
+	return err
 }
 
 // RecordFederationLinkAppend uses the row returned by the normal event
 // writer, avoiding a second event lookup for local writes and remote pages.
-func RecordFederationLinkAppend(ctx context.Context, tx *sql.Tx, event Event) error {
+func RecordFederationLinkAppend(ctx context.Context, tx *sql.Tx, event Event, local bool) error {
 	if !FederationEventAffectsLinks(event.Type) {
 		return nil
 	}
-	return recordLinkOperations(ctx, tx, FoldEvent{
+	source := FoldEvent{
 		UID: event.UID, ProjectUID: event.ProjectUID, IssueUID: EventIssueUID(event.IssueUID),
 		Type: event.Type, Actor: event.Actor, Payload: []byte(event.Payload),
 		OriginInstanceUID: event.OriginInstanceUID, HLCPhysicalMS: event.HLCPhysicalMS, HLCCounter: event.HLCCounter,
-	})
+	}
+	keys := FederationLinkOperations(source)
+	if err := recordLinkOperations(ctx, tx, source, keys); err != nil {
+		return err
+	}
+	if !local {
+		return nil
+	}
+	// Local link mutations write the live graph directly. Retire the
+	// affected winners before invalidating coverage, even for an unlink
+	// that leaves no live row to discover on the next page.
+	for _, op := range keys {
+		key := linkScopeKey(op.Key)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_link_state
+ WHERE scope=(SELECT scope FROM federation_link_coverage WHERE project_id=$1)
+ AND from_uid=$2 AND type=$3 AND ($3='parent' OR to_uid=$4)`, event.ProjectID, key.FromUID, key.Type, key.ToUID); err != nil {
+			return err
+		}
+	}
+	if len(keys) > 0 {
+		return InvalidateLinkProjection(ctx, tx, event.ProjectID)
+	}
+	return nil
 }
 
 // RecordFederationLinkEvent stores the unfiltered writes. Relay eligibility
@@ -58,13 +85,17 @@ func RecordFederationLinkEvent(ctx context.Context, tx *sql.Tx, uid, kind string
 		return err
 	}
 	event.Payload = []byte(payload)
-	return recordLinkOperations(ctx, tx, event)
+	// Re-reading a retained source must replace its previous key set, even
+	// when redaction removed the final operation. Fresh appends skip this.
+	if err := clearLinkOperations(ctx, tx, uid); err != nil {
+		return err
+	}
+	return recordLinkOperations(ctx, tx, event, FederationLinkOperations(event))
 }
 
-func recordLinkOperations(ctx context.Context, tx *sql.Tx, event FoldEvent) error {
-	ops := FederationLinkOperations(event)
+func recordLinkOperations(ctx context.Context, tx *sql.Tx, event FoldEvent, ops []FederationLinkOperation) error {
 	if len(ops) == 0 {
-		return nil
+		return indexLinkCandidates(ctx, tx, event, nil)
 	}
 	encoded, err := json.Marshal(ops)
 	if err != nil {
@@ -73,7 +104,10 @@ func recordLinkOperations(ctx context.Context, tx *sql.Tx, event FoldEvent) erro
 	_, err = tx.ExecContext(ctx, `INSERT INTO federation_link_operations(event_uid,operations) VALUES($1,$2)
  ON CONFLICT(event_uid) DO UPDATE SET operations=excluded.operations
  WHERE federation_link_operations.operations<>excluded.operations`, event.UID, string(encoded))
-	return err
+	if err != nil {
+		return err
+	}
+	return indexLinkCandidates(ctx, tx, event, ops)
 }
 
 // FederationLinkShadow survives read-only preparation. Publish it only after
@@ -81,6 +115,17 @@ func recordLinkOperations(ctx context.Context, tx *sql.Tx, event FoldEvent) erro
 type FederationLinkShadow struct {
 	backfill map[string]string
 	links    map[FoldLinkKey]FoldElementState
+}
+
+// PrepareIndexedLinks replays only covered operations. SQLite also supplies
+// fresh events from its read-only preparation, before insertion.
+func PrepareIndexedLinks(ops []FederationLinkOperation, fresh []FoldEvent, scope FederationLinkScope) (FoldProjection, *FederationLinkShadow) {
+	for _, event := range fresh {
+		ops = append(ops, FederationLinkOperations(event)...)
+	}
+	links := ReplayFederationLinks(ops, nil)
+	maps.DeleteFunc(links, func(k FoldLinkKey, _ FoldElementState) bool { return !scope.Contains(k) })
+	return FoldProjection{Links: links}, &FederationLinkShadow{links: maps.Clone(links)}
 }
 
 // PrepareFederationLinkShadow receives the authoritative relay-filtered event
@@ -235,24 +280,50 @@ func InvalidateFederationLinkGroup(ctx context.Context, tx *sql.Tx, members []in
 	return err
 }
 
-// Publish replaces the full group. Parent selection narrows the history
-// lookup only when it covers all link writes. Persist missing flags even
+// Publish replaces exactly the replayed scope. Persist missing flags even
 // when neither endpoint has a row. Tombstones never acquire pending flags.
-func (s *FederationLinkShadow) Publish(ctx context.Context, tx *sql.Tx, projects []int64, children []string, ids map[string]int64) error {
+func (s *FederationLinkShadow) Publish(ctx context.Context, tx *sql.Tx, projects []int64, selected FederationLinkScope, ids map[string]int64) error {
 	if s == nil || len(projects) == 0 {
 		return nil
-	}
-	if len(children) > 0 {
-		return fmt.Errorf("cannot publish a partial link group without verified coverage")
 	}
 	for _, uid := range slices.Sorted(maps.Keys(s.backfill)) {
 		if err := RecordFederationLinkEvent(ctx, tx, uid, s.backfill[uid]); err != nil {
 			return err
 		}
 	}
+	if len(selected) == 0 {
+		if err := BackfillFederationLinkIndex(ctx, tx, projects); err != nil {
+			return err
+		}
+	}
+	children := selected.sources()
+	if len(children) > maxIndexedLinkScope {
+		return fmt.Errorf("link publication exceeds indexed scope")
+	}
+	for _, project := range projects {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_link_arrivals WHERE project_id=$1`, project); err != nil {
+			return err
+		}
+	}
 	scope := federationLinkScope(projects)
 	existing := map[FoldLinkKey]shadowLinkRow{}
-	rows, err := tx.QueryContext(ctx, `SELECT from_uid,to_uid,type,event_uid,state,pending_from,pending_to FROM federation_link_state WHERE scope=$1`, scope)
+	var query strings.Builder
+	query.WriteString(`SELECT from_uid,to_uid,type,event_uid,state,pending_from,pending_to FROM federation_link_state WHERE scope=$1`)
+	args := []any{scope}
+	if len(children) > 0 {
+		query.WriteString(" AND from_uid IN (")
+		for i, child := range children {
+			if i > 0 {
+				query.WriteByte(',')
+			}
+			args = append(args, child)
+			query.WriteByte('$')
+			query.WriteString(strconv.Itoa(len(args)))
+		}
+		query.WriteByte(')')
+	}
+	//nolint:gosec // Only numbered bind positions are concatenated.
+	rows, err := tx.QueryContext(ctx, query.String(), args...)
 	if err != nil {
 		return err
 	}
@@ -263,7 +334,9 @@ func (s *FederationLinkShadow) Publish(ctx context.Context, tx *sql.Tx, projects
 			_ = rows.Close()
 			return err
 		}
-		existing[key] = row
+		if len(children) == 0 || selected.Contains(key) {
+			existing[key] = row
+		}
 	}
 	if err := rows.Close(); err != nil {
 		return err
@@ -272,6 +345,9 @@ func (s *FederationLinkShadow) Publish(ctx context.Context, tx *sql.Tx, projects
 		return err
 	}
 	for key, state := range s.links {
+		if len(children) > 0 && !selected.Contains(key) {
+			continue
+		}
 		_, from := ids[key.FromUID]
 		_, to := ids[key.ToUID]
 		encoded, err := json.Marshal(state)

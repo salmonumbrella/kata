@@ -18,6 +18,7 @@ func TestAllSchemaTablesExist(t *testing.T) {
 	t.Parallel()
 	d := openTestDB(t)
 	wanted := []string{
+		"federation_link_candidates", "federation_link_gaps", "federation_link_coverage", "federation_link_arrivals",
 		"federation_link_operations", "federation_link_state",
 		"cron_jobs", "cron_workflows", "cron_runs", "mcp_event_subscriptions",
 		"federation_embedding_artifacts",

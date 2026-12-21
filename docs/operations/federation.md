@@ -2516,9 +2516,10 @@ retained events, so ingest time is not strictly bounded by batch size. Other
 storage backends keep their existing complete materialization.
 
 Metadata, comment, label, status, and claim-only batches skip the federation
-group's link rebuild because they cannot change link state. Link mutations,
-snapshots, and issue lifecycle events that can change endpoint resolution still
-run the full link reconciliation.
+group's link rebuild because they cannot change link state. SQLite and
+PostgreSQL can reconcile just the affected links on a direct push when the
+group's index is current. Snapshots and issue lifecycle changes that affect
+endpoint resolution still trigger a full reconciliation.
 
 Federation push and poll requests use a 60-second default budget, separate from
 the shorter interactive CLI default. When a large, healthy hub needs more time,
@@ -2820,20 +2821,22 @@ issues. A newer CLI feature may also need a newer daemon API; see the
 
 ### Upgrading stored issue links
 
-Schema 63 adds two empty tables for link operations and their current state.
-Follow the upgrade steps above. SQLite adds the tables in place when upgrading
-from schema 62. For PostgreSQL, run the normal schema migration. You do not
-need to re-enroll peers or start a separate backfill.
+Schema 63 stores link operations and their current state. Schema 64 adds
+indexes and tracks which projects have a complete link history. Follow the
+upgrade steps above. SQLite upgrades schemas 62 and 63 in place. For
+PostgreSQL, run the normal schema migration. You do not need to re-enroll
+peers or start a separate backfill.
 
-Kata fills in missing operations from retained events when it reconciles
-links. The first sync that processes a large link history can take longer
-and hold the database writer while the transaction saves those rows.
+Kata builds the index from retained events during the first full link
+reconciliation for each group. On a large group this can delay other writes
+while the transaction records the index and the resulting links.
 An interrupted transaction rolls back. The next reconciliation can retry
 from the same events.
 
-If the stored operations are missing or disagree with event history, Kata
-uses the event history to reconcile the links. It also checks the full group
-when a parent update could depend on events outside the selected issues.
+Kata automatically replays the group's retained events when it detects a gap,
+when group membership changes, or when relay rules affect link visibility.
+These syncs can take longer even after the first reconciliation.
+
 A link with a missing endpoint stays pending until both issues are available
 in the group and Kata reconciles links again. If a link still appears missing,
 check that both projects are syncing with the same hub and inspect

@@ -218,6 +218,9 @@ func (s *Store) insertRemoteEventTx(
 	if err != nil {
 		return false, err
 	}
+	if db.FederationEventAffectsLinks(remote.Type) {
+		return true, db.InvalidateLinkProjection(ctx, tx, projectID)
+	}
 	return true, nil
 }
 

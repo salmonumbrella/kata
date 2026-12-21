@@ -13,6 +13,26 @@ import (
 // RunFederationParentReplay checks replacement and removal across separate
 // pushes, including parent-side unlinks with and without a discoverable child.
 func RunFederationParentReplay(t *testing.T, open func(*testing.T) db.Storage) {
+	t.Run("row-only-link-write-invalidates-coverage", func(t *testing.T) {
+		store := open(t)
+		ctx := t.Context()
+		project, err := store.CreateProject(ctx, "row-only-parent")
+		require.NoError(t, err)
+		_, err = store.EnableProjectFederation(ctx, project.ID, "worker")
+		require.NoError(t, err)
+		from, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "first", Author: "worker"})
+		require.NoError(t, err)
+		to, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "second", Author: "worker"})
+		require.NoError(t, err)
+		_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: from.ID, ToIssueID: to.ID, Type: "parent", Author: "worker"})
+		require.NoError(t, err)
+		origin := mustUID(t)
+		event := newRemoteEvent(t, project, &to.UID, "issue.links_changed", "worker", origin, 9_000_000_000_000, []byte(fmt.Sprintf(`{"parent_set_uid":%q}`, from.UID)))
+		_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{ProjectID: project.ID, SpokeInstanceUID: origin, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: event}}})
+		require.NoError(t, err)
+		_, err = store.ParentOf(ctx, from.ID)
+		require.ErrorIs(t, err, db.ErrNotFound)
+	})
 	for _, tc := range []struct {
 		name       string
 		baseline   bool
@@ -44,7 +64,6 @@ func RunFederationParentReplay(t *testing.T, open func(*testing.T) db.Storage) {
 			}
 			old := create("Original parent")
 			child := create("Child", db.InitialLink{Type: "parent", ToNumber: old.ID})
-			// An unrelated link forces full replay, so only seed one for fallback.
 			var checkSibling func()
 			if tc.baseline {
 				other := create("Other child", db.InitialLink{Type: "parent", ToNumber: old.ID})
@@ -105,6 +124,27 @@ func RunFederationParentReplay(t *testing.T, open func(*testing.T) db.Storage) {
 			assertRemoved()
 		})
 	}
+	t.Run("indexed-path-crosses-unchanged-parents", func(t *testing.T) {
+		store := open(t)
+		ctx := t.Context()
+		project, err := store.CreateProject(ctx, "indexed-parent-chain")
+		require.NoError(t, err)
+		_, err = store.EnableProjectFederation(ctx, project.ID, "worker")
+		require.NoError(t, err)
+		create := func(title string, links ...db.InitialLink) db.Issue {
+			issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "worker", Links: links})
+			require.NoError(t, err)
+			return issue
+		}
+		first := create("first")
+		second := create("second", db.InitialLink{Type: "parent", ToNumber: first.ID})
+		third := create("third", db.InitialLink{Type: "parent", ToNumber: second.ID})
+		require.NoError(t, store.MaterializeFederatedProject(ctx, project.ID))
+		origin := mustUID(t)
+		event := newRemoteEvent(t, project, &first.UID, "issue.links_changed", "worker", origin, 9_000_000_008_000, []byte(fmt.Sprintf(`{"parent_set_uid":%q}`, third.UID)))
+		_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{ProjectID: project.ID, SpokeInstanceUID: origin, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: event}}})
+		require.ErrorIs(t, err, db.ErrParentCycle)
+	})
 	t.Run("local-endpoint-resolves-pending-cycle", func(t *testing.T) {
 		store := open(t)
 		ctx := t.Context()
@@ -150,7 +190,7 @@ func RunFederationParentReplay(t *testing.T, open func(*testing.T) db.Storage) {
 // The mixed operation also requires non-parent replay.
 func BenchmarkFederationParentReplay(b *testing.B, unit string, open func(*testing.B) (db.Storage, func() int64)) {
 	for _, history := range []int{100, 5000} {
-		for _, scenario := range []string{"creations", "churn", "mixed"} {
+		for _, scenario := range []string{"creations", "churn", "mixed", "cold"} {
 			b.Run(fmt.Sprintf("history=%d/%s", history, scenario), func(b *testing.B) {
 				store, reads := open(b)
 				ctx := b.Context()
@@ -196,7 +236,8 @@ func BenchmarkFederationParentReplay(b *testing.B, unit string, open func(*testi
 				require.NoError(b, err)
 				require.Len(b, inserted, history)
 				require.NotContains(b, inserted, false)
-				if scenario == "creations" {
+				// A raw page cannot certify projection freshness until materialized.
+				if scenario != "cold" {
 					require.NoError(b, store.MaterializeFederatedProject(ctx, project.ID))
 				}
 				typ := "issue.linked"

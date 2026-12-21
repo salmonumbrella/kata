@@ -58,6 +58,9 @@ func (d *Store) createLink(ctx context.Context, p db.CreateLinkParams) (db.Link,
 	if err != nil {
 		return db.Link{}, err
 	}
+	if err := db.InvalidateRowOnlyLink(ctx, tx, p.FromIssueID); err != nil {
+		return db.Link{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return db.Link{}, err
 	}
@@ -342,18 +345,23 @@ func (d *Store) LinksByIssue(ctx context.Context, issueID int64) ([]db.Link, err
 // DeleteLinkByID removes a links row. Returns ErrNotFound when no row exists.
 func (d *Store) DeleteLinkByID(ctx context.Context, linkID int64) error {
 	return d.RetryTransient(ctx, func() error {
-		res, err := d.ExecContext(ctx, `DELETE FROM links WHERE id = ?`, linkID)
+		tx, err := d.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		var id int64
+		err = tx.QueryRowContext(ctx, `DELETE FROM links WHERE id=$1 RETURNING from_issue_id`, linkID).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return db.ErrNotFound
+		}
 		if err != nil {
 			return fmt.Errorf("delete link: %w", err)
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("delete link rows affected: %w", err)
+		if err := db.InvalidateRowOnlyLink(ctx, tx, id); err != nil {
+			return err
 		}
-		if n == 0 {
-			return db.ErrNotFound
-		}
-		return nil
+		return tx.Commit()
 	})
 }
 

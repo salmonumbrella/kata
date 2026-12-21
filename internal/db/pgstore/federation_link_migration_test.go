@@ -10,6 +10,15 @@ import (
 )
 
 func TestFederationLinkUpgrade62(t *testing.T) {
+	testFederationLinkUpgrade(t, "62")
+}
+
+func TestFederationLinkUpgrade63(t *testing.T) {
+	testFederationLinkUpgrade(t, "63")
+}
+
+func testFederationLinkUpgrade(t *testing.T, version string) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
@@ -24,10 +33,15 @@ func TestFederationLinkUpgrade62(t *testing.T) {
 	admin, err := sql.Open("pgx", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
-	stampSchemaVersion(ctx, t, admin, cfg.Schema, "62")
+	stampSchemaVersion(ctx, t, admin, cfg.Schema, version)
 	store, err = pgstore.OpenWithConfig(ctx, dsn, cfg)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 	_, err = store.ExecContext(ctx, `SELECT event_uid FROM federation_link_operations UNION ALL SELECT event_uid FROM federation_link_state`)
 	require.NoError(t, err)
+	_, err = store.ExecContext(ctx, `SELECT event_uid FROM federation_link_candidates UNION ALL SELECT event_uid FROM federation_link_gaps`)
+	require.NoError(t, err)
+	var n int
+	require.NoError(t, store.QueryRowContext(ctx, `SELECT count(*) FROM federation_link_coverage`).Scan(&n))
+	require.Zero(t, n)
 }

@@ -178,20 +178,38 @@ func reconcileFederatedLinkGroup(
 	if err != nil {
 		return err
 	}
-	issueIDs, err := federationGroupIssueIDs(ctx, tx, m.groupProjectIDs, m.projectID, currentIssueIDs, m.issueScope)
-	if err != nil {
-		return err
+	var issueIDs map[string]int64
+	var existing map[db.FoldLinkKey]federatedLinkRow
+	if len(m.linkScope) > 0 {
+		resolved, rows, err := db.IndexedLinkRows(ctx, tx, m.groupProjectIDs, m.linkScope, projection.Links)
+		if err != nil {
+			return err
+		}
+		issueIDs = resolved
+		existing = make(map[db.FoldLinkKey]federatedLinkRow, len(rows))
+		for _, r := range rows {
+			row := federatedLinkRow{id: r.ID, fromID: r.FromID, toID: r.ToID, fromUID: r.FromUID, toUID: r.ToUID, typ: r.Type, author: r.Author, createdAt: r.CreatedAt}
+			existing[row.key()] = row
+		}
+	} else {
+		issueIDs, err = federationGroupIssueIDs(ctx, tx, m.groupProjectIDs, m.projectID, currentIssueIDs, m.issueScope)
+		if err != nil {
+			return err
+		}
+		existing, err = federatedLinkRows(ctx, tx, m.groupProjectIDs)
+		if err != nil {
+			return err
+		}
 	}
-	if err := m.linkShadow.Publish(ctx, tx, m.groupProjectIDs, nil, issueIDs); err != nil {
-		return err
-	}
-	existing, err := federatedLinkRows(ctx, tx, m.groupProjectIDs)
-	if err != nil {
+	if err := m.linkShadow.Publish(ctx, tx, m.groupProjectIDs, m.linkScope, issueIDs); err != nil {
 		return err
 	}
 	desired := map[db.FoldLinkKey]federatedLinkRow{}
 	for _, edge := range projection.PresentLinks() {
 		key, state := edge.Key, edge.State
+		if len(m.linkScope) > 0 && !m.linkScope.Contains(key) {
+			continue
+		}
 		fromID, fromOK := issueIDs[key.FromUID]
 		toID, toOK := issueIDs[key.ToUID]
 		if !fromOK || !toOK {
@@ -208,7 +226,19 @@ func reconcileFederatedLinkGroup(
 		}
 		desired[row.key()] = row
 	}
-	if err := validateFederatedParentGraph(desired); err != nil {
+	graph := desired
+	if len(m.linkScope) > 0 {
+		graph = maps.Clone(desired)
+		for key, row := range existing {
+			if !m.linkScope.Contains(key) {
+				if key.Type == "parent" {
+					graph[key] = row
+				}
+				delete(existing, key)
+			}
+		}
+	}
+	if err := validateFederatedParentGraph(graph); err != nil {
 		return err
 	}
 	var changedIssues []int64
@@ -253,20 +283,17 @@ func federationGroupFoldProjection(
 	tx *sql.Tx,
 	m *federatedMaterialization,
 ) (db.FoldProjection, error) {
-	if len(m.parentScope) > 0 {
-		events, complete, err := federationParentHistory(ctx, tx, m.groupProjectIDs, m.parentScope)
+	if len(m.linkScope) > 0 {
+		ops, complete, err := federationLinkHistory(ctx, tx, m.groupProjectIDs, m.linkScope)
 		if err != nil {
 			return db.FoldProjection{}, err
 		}
 		if complete {
-			events, err = filterRelayCrossProjectLinkEvents(ctx, tx, m.groupProjectIDs, events)
-			if err != nil {
-				return db.FoldProjection{}, err
-			}
 			var projection db.FoldProjection
-			projection, m.linkShadow, err = db.PrepareFederationLinkShadow(ctx, tx, events)
-			return projection, err
+			projection, m.linkShadow = db.PrepareIndexedLinks(ops, nil, m.linkScope)
+			return projection, nil
 		}
+		m.linkScope = nil
 	}
 	var events []db.FoldEvent
 	var uncached []int64

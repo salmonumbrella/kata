@@ -36,6 +36,25 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 // cron_runs step is skipped when the table is gone.
 func stampSchemaVersion(ctx context.Context, t *testing.T, admin *sql.DB, schema, version string) {
 	t.Helper()
+	if n, err := strconv.Atoi(version); err != nil || n < 64 {
+		// All objects are isolated in the fixture schema. Remove the triggers
+		// with their functions before dropping the tables they maintain.
+		for _, statement := range []string{
+			"DROP FUNCTION IF EXISTS %s.track_link_source() CASCADE",
+			"DROP FUNCTION IF EXISTS %s.invalidate_link_coverage() CASCADE",
+			"DROP TABLE IF EXISTS %s.federation_link_candidates",
+			"DROP TABLE IF EXISTS %s.federation_link_gaps",
+			"DROP TABLE IF EXISTS %s.federation_link_coverage",
+			"DROP TABLE IF EXISTS %s.federation_link_arrivals",
+			"DROP INDEX IF EXISTS %s.idx_link_relocations",
+			"DROP INDEX IF EXISTS %s.idx_events_project_author_rewrite",
+			"DROP INDEX IF EXISTS %s.idx_link_pending_from",
+			"DROP INDEX IF EXISTS %s.idx_link_pending_to",
+		} {
+			_, err := admin.ExecContext(ctx, fmt.Sprintf(statement, schema)) // #nosec G201 -- schema is a fixed test identifier.
+			require.NoError(t, err)
+		}
+	}
 	if n, err := strconv.Atoi(version); err != nil || n < 63 {
 		_, err = admin.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %s.federation_link_state,%s.federation_link_operations`, schema, schema)) // #nosec G201 -- schema is a fixed test identifier.
 		require.NoError(t, err)

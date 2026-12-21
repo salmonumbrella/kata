@@ -69,13 +69,13 @@ func TestCloseIdempotencyIndexMigrationUpgradeVersion61(t *testing.T) {
 	admin, err := sql.Open("pgx", dsn)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
+	longIssue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Closed with a long key", Author: "worker"})
+	require.NoError(t, err)
 	stampSchemaVersion(ctx, t, admin, schema, "61")
 	require.Empty(t, closeIdempotencyIndex(ctx, t, admin, schema))
 	// Schema 61 accepted keys of any length. One too long for a B-tree entry,
 	// and incompressible, must not stop the upgrade.
 	longKey := incompressibleKey(t, 8192)
-	longIssue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Closed with a long key", Author: "worker"})
-	require.NoError(t, err)
 	_, _, changed, err = store.CloseIssueGuarded(ctx, db.CloseIssueParams{
 		IssueID: longIssue.ID, ExpectedProjectID: project.ID, Reason: "done", Actor: "worker",
 		Message:        "closed under schema 61 with a long retry key",

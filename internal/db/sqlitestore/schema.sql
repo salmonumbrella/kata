@@ -943,3 +943,115 @@ CREATE TABLE federation_link_state (
   PRIMARY KEY(scope,from_uid,to_uid,type)
 );
 CREATE INDEX idx_federation_link_state_event ON federation_link_state(event_uid);
+
+CREATE TABLE federation_link_candidates (
+  event_uid TEXT NOT NULL REFERENCES events(uid) ON DELETE CASCADE,
+  from_uid TEXT NOT NULL,
+  type TEXT NOT NULL,
+  to_uid TEXT NOT NULL,
+  PRIMARY KEY(event_uid,from_uid,type,to_uid)
+);
+CREATE INDEX idx_link_pending_from ON federation_link_state(scope,from_uid) WHERE pending_from;
+CREATE INDEX idx_link_pending_to ON federation_link_state(scope,to_uid) WHERE pending_to;
+CREATE INDEX idx_link_candidate_source ON federation_link_candidates(from_uid,type,to_uid,event_uid);
+CREATE INDEX idx_link_candidate_peer ON federation_link_candidates(to_uid);
+CREATE TABLE federation_link_gaps (
+  event_uid TEXT PRIMARY KEY NOT NULL REFERENCES events(uid) ON DELETE CASCADE,
+  project_id BIGINT NOT NULL
+);
+CREATE INDEX idx_link_gap_project ON federation_link_gaps(project_id);
+CREATE TABLE federation_link_coverage (
+  project_id BIGINT PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL,
+  has_moves BOOLEAN NOT NULL
+);
+CREATE TABLE federation_link_arrivals (
+  project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  issue_uid TEXT NOT NULL,
+  PRIMARY KEY(project_id,issue_uid)
+);
+CREATE INDEX idx_link_relocations ON events(issue_uid) WHERE type IN ('issue.moved','sync.reset_required');
+CREATE INDEX idx_events_project_author_rewrite ON events(project_id) WHERE type='project.author_rewritten';
+CREATE TRIGGER trg_link_relocation_insert AFTER INSERT ON events
+WHEN NEW.issue_uid IS NOT NULL AND EXISTS (
+  SELECT 1 FROM events WHERE issue_uid=NEW.issue_uid AND type IN ('issue.moved','sync.reset_required')
+)
+BEGIN
+  DELETE FROM federation_link_coverage WHERE project_id IN (
+    SELECT project_id FROM issues WHERE uid=NEW.issue_uid
+    UNION ALL SELECT project_id FROM events WHERE issue_uid=NEW.issue_uid
+  );
+END;
+CREATE TRIGGER trg_link_source_insert AFTER INSERT ON events
+WHEN NEW.type IN ('issue.created','issue.snapshot','issue.moved','issue.linked','issue.unlinked','issue.links_changed')
+BEGIN
+  INSERT INTO federation_link_gaps(event_uid,project_id) VALUES(NEW.uid,NEW.project_id);
+END;
+CREATE TRIGGER trg_link_source_update AFTER UPDATE OF uid,project_id,issue_uid,related_issue_uid,type,payload,origin_instance_uid,actor,hlc_physical_ms,hlc_counter ON events
+BEGIN
+  DELETE FROM federation_link_coverage WHERE project_id IN (OLD.project_id,NEW.project_id);
+  DELETE FROM federation_link_coverage WHERE project_id IN (
+    SELECT project_id FROM issues WHERE uid=NEW.issue_uid
+    UNION ALL SELECT project_id FROM events WHERE issue_uid=NEW.issue_uid
+  ) AND NEW.type IN ('issue.moved','sync.reset_required');
+END;
+CREATE TRIGGER trg_link_source_delete AFTER DELETE ON events
+BEGIN
+  DELETE FROM federation_link_coverage WHERE project_id=OLD.project_id;
+END;
+CREATE TRIGGER trg_link_candidate_delete AFTER DELETE ON federation_link_candidates
+BEGIN
+  INSERT OR IGNORE INTO federation_link_gaps(event_uid,project_id)
+    SELECT uid,project_id FROM events WHERE uid=OLD.event_uid;
+END;
+CREATE TRIGGER trg_link_candidate_update AFTER UPDATE ON federation_link_candidates
+BEGIN
+  INSERT OR IGNORE INTO federation_link_gaps(event_uid,project_id)
+    SELECT uid,project_id FROM events WHERE uid=OLD.event_uid;
+END;
+CREATE TRIGGER trg_link_operation_delete AFTER DELETE ON federation_link_operations
+BEGIN
+  INSERT OR IGNORE INTO federation_link_gaps(event_uid,project_id)
+    SELECT uid,project_id FROM events WHERE uid=OLD.event_uid;
+END;
+CREATE TRIGGER trg_link_operation_update AFTER UPDATE ON federation_link_operations
+BEGIN
+  INSERT OR IGNORE INTO federation_link_gaps(event_uid,project_id)
+    SELECT uid,project_id FROM events WHERE uid=OLD.event_uid;
+END;
+CREATE TRIGGER trg_link_endpoint_insert AFTER INSERT ON issues
+BEGIN
+  DELETE FROM federation_link_coverage WHERE project_id=NEW.project_id AND EXISTS(
+    SELECT 1 FROM events WHERE issue_uid=NEW.uid AND type IN ('issue.moved','sync.reset_required'));
+  INSERT OR IGNORE INTO federation_link_arrivals(project_id,issue_uid)
+    SELECT NEW.project_id,NEW.uid
+    WHERE EXISTS(SELECT 1 FROM federation_link_candidates WHERE from_uid=NEW.uid)
+       OR EXISTS(SELECT 1 FROM federation_link_candidates WHERE to_uid=NEW.uid);
+END;
+CREATE TRIGGER trg_link_endpoint_update AFTER UPDATE OF project_id,deleted_at ON issues
+WHEN OLD.project_id IS NOT NEW.project_id OR OLD.deleted_at IS NOT NEW.deleted_at
+BEGIN
+  DELETE FROM federation_link_coverage WHERE project_id IN (OLD.project_id,NEW.project_id);
+END;
+CREATE TRIGGER trg_link_endpoint_delete AFTER DELETE ON issues
+BEGIN
+  DELETE FROM federation_link_coverage WHERE project_id=OLD.project_id;
+END;
+CREATE TRIGGER trg_link_binding_insert AFTER INSERT ON federation_bindings BEGIN
+  DELETE FROM federation_link_coverage;
+END;
+CREATE TRIGGER trg_link_binding_update AFTER UPDATE OF role,hub_url,hub_project_uid,enabled,relay_config ON federation_bindings BEGIN
+  DELETE FROM federation_link_coverage;
+END;
+CREATE TRIGGER trg_link_binding_delete AFTER DELETE ON federation_bindings BEGIN
+  DELETE FROM federation_link_coverage;
+END;
+CREATE TRIGGER trg_link_archive AFTER UPDATE OF deleted_at ON projects BEGIN
+  DELETE FROM federation_link_coverage;
+END;
+CREATE TRIGGER trg_link_root_removed AFTER DELETE ON federation_root_keys BEGIN
+  DELETE FROM federation_link_coverage;
+END;
+CREATE TRIGGER trg_link_receipt_removed AFTER DELETE ON federation_event_provenance BEGIN
+  DELETE FROM federation_link_coverage;
+END;

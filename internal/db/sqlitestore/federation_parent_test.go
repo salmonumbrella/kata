@@ -19,7 +19,7 @@ func TestFederationParentHistoryCoverage(t *testing.T) {
 	batch := []preparedFederationIngestEvent{{Event: event}}
 	m, err := prepareFederationMaterializationTx(ctx, tx, project.ID, batch)
 	require.NoError(t, err)
-	require.Equal(t, []string{issue.UID}, m.parentScope)
+	require.True(t, m.linkScope.Contains(db.FoldLinkKey{FromUID: issue.UID, Type: "parent"}))
 	require.True(t, m.links.Links[db.FoldLinkKey{FromUID: issue.UID, ToUID: peer.UID, Type: "parent"}].Present)
 
 	// A sibling document can name this child without either header.
@@ -27,7 +27,19 @@ func TestFederationParentHistoryCoverage(t *testing.T) {
         VALUES(?,?,?,?,?,'issue.snapshot','tester',?,1,0,?)`, event.EventUID, store.InstanceUID(), project.ID, project.Name, peer.UID,
 		`{"links":[{"incoming":true,"type":"parent","to_issue_uid":"`+issue.UID+`"}]}`, event.ContentHash)
 	require.NoError(t, err)
-	_, complete, err := federationParentHistory(ctx, tx, []int64{project.ID}, []string{issue.UID})
+	projects := []int64{project.ID}
+	_, complete, err := federationLinkHistory(ctx, tx, projects, m.linkScope)
+	require.NoError(t, err)
+	require.False(t, complete)
+	require.NoError(t, db.BackfillFederationLinkIndex(ctx, tx, projects))
+	history, complete, err := federationLinkHistory(ctx, tx, projects, m.linkScope)
+	require.NoError(t, err)
+	require.True(t, complete)
+	require.Len(t, history, 1)
+	require.Equal(t, event.EventUID, history[0].State.Clock.EventUID)
+	_, err = tx.ExecContext(ctx, `DELETE FROM federation_link_candidates WHERE event_uid=$1`, event.EventUID)
+	require.NoError(t, err)
+	_, complete, err = federationLinkHistory(ctx, tx, projects, m.linkScope)
 	require.NoError(t, err)
 	require.False(t, complete)
 }

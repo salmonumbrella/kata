@@ -47,6 +47,12 @@ var inPlaceUpgrades = []struct {
 	{60, 61, []string{"cron_access_policies", "cron_access_teams"}, []string{"idx_cron_access_teams_team"}, nil, nil, nil},
 	{61, 62, nil, []string{"idx_events_close_idempotency"}, nil, nil, nil},
 	{62, 63, []string{"federation_link_operations", "federation_link_state"}, []string{"idx_federation_link_state_event"}, nil, nil, nil},
+	{63, 64, []string{"federation_link_candidates", "federation_link_gaps", "federation_link_coverage", "federation_link_arrivals"}, []string{
+		"idx_link_relocations", "trg_link_relocation_insert",
+		"idx_link_pending_from", "idx_link_pending_to", "idx_link_candidate_source", "idx_link_candidate_peer", "idx_link_gap_project", "idx_events_project_author_rewrite",
+		"trg_link_source_insert", "trg_link_source_update", "trg_link_source_delete", "trg_link_operation_delete", "trg_link_operation_update", "trg_link_candidate_delete", "trg_link_candidate_update",
+		"trg_link_endpoint_insert", "trg_link_endpoint_update", "trg_link_endpoint_delete", "trg_link_binding_insert", "trg_link_binding_update", "trg_link_binding_delete", "trg_link_archive", "trg_link_root_removed", "trg_link_receipt_removed",
+	}, nil, nil, nil},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
@@ -310,7 +316,7 @@ func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err e
 	if _, err := canonical.ExecContext(ctx, schemaSQL); err != nil {
 		return nil, nil, fmt.Errorf("create canonical schema: %w", err)
 	}
-	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL`)
+	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','index','trigger') AND sql IS NOT NULL`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read canonical schema: %w", err)
 	}

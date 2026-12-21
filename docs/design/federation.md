@@ -422,20 +422,36 @@ projects through the same hub to project the edge locally. Different DNS names
 and IP aliases are deliberately different spoke groups even if they route to
 the same daemon.
 
-For an issue-scoped push that changes only parent links for up to eight
-children, both stores can select retained events by matching those children
-in either `issue_uid` or `related_issue_uid`. The stores first check that this
-selection includes every event that could change a link in the group.
-A link operation outside the selection, a potentially link-bearing document
-outside it (including escaped field names), a group author rewrite, or a
-move or reset involving a group issue triggers a full group fold. Larger
-batches, mixed link types, endpoint changes and incomplete batch history
-also use the full fold. The coverage check can still read unrelated payloads.
+SQLite and PostgreSQL index link operations by their endpoints and type.
+Both stores extract the endpoints from the event payload, including incoming
+links in snapshots and parent removals recorded on the parent. A full group
+reconciliation indexes retained events and records a fingerprint of the
+sorted project IDs for each member. The writer publishes this coverage and
+the link state in one transaction. Triggers record gaps for unindexed events
+and lost operations or candidates. Local mutations that write links directly
+invalidate coverage until the group is reconciled again. Rebuilding coverage
+also records whether moves or resets affect the project. New moves invalidate
+the projects that hold the issue or its history.
 
-Both paths apply relay visibility rules, replay in clock order and reconcile
-the entire group's links. Local creation can resolve pending links between
-pushes, so cycle and depth checks use the complete desired graph. Replacing
-a parent then unlinking the replacement leaves the child without a parent.
+An issue-scoped push can replay stored operations when every member has the
+current fingerprint, the index has no gaps and link eligibility is unchanged.
+The stores select each affected edge and all competing parents of each
+affected child. Issue insertion queues endpoint arrivals so the next push
+can look up just their pending edges. Publishing the resulting changes clears
+the queue in the same transaction. Replay follows event clock order and retains
+the order of writes within each event. Replacing a parent then unlinking the
+replacement leaves the child without a parent. Cycle and depth checks include
+unchanged descendants of the child and ancestors of the proposed parent.
+
+Both stores fall back to the full group fold for incomplete coverage, relay
+history, author rewrites, moves or resets involving a group issue, and
+incoming changes to endpoint ownership or visibility. Groups over 400 projects
+and batches exceeding 400 queued arrivals or selected keys also use the full
+fold to bound the number of SQL parameters. The full fold applies
+relay filters before comparing replay with the reference result. A mismatch
+logs a warning and keeps the reference links. The stored operations still
+represent the original event so filtering for one audience cannot erase
+links visible to another.
 
 ### Relay receipt recovery
 

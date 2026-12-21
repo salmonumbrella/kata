@@ -11,19 +11,23 @@ import (
 )
 
 const (
-	canonicalColumnFingerprint     = "b04900b61e2dde7f696aee86622537d9545aefb47149141de72c311e72c10433"
-	canonicalConstraintFingerprint = "d6799908c0c5215b4c239a75f7740f640da4f92bdd2f12cde1bbd16952c087e0"
-	canonicalIndexFingerprint      = "43af419d01f9b8e37ff592b037751d7f02f7bee42c5aebdb6572ba06f6e29f72"
+	canonicalColumnFingerprint     = "809ea2c6e7fe9f93139c6b8bd8121d675f1bbb038ee4208018584f5838e78fa5"
+	canonicalConstraintFingerprint = "a9a774718990057168068820457866c1b2daa068377fc87f66e1434a192d7660"
+	canonicalIndexFingerprint      = "24463110125cf5e2c40a60e3637fba86b2ac33daf673ce3e2669d2f5d66450f2"
 	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
 	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
 	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"
-	canonicalTriggerFingerprint    = "d027a602b31936d09dee01e5182c092c9245faf34edb2c0445ac36795a4a3b46"
-	canonicalFunctionFingerprint   = "be74ea17e4c0192144ab7f75740b168dc1eb7cc45de15a34aaf3a69c1ffdb7f8"
+	canonicalTriggerFingerprint    = "541158533aae1757db2c3bcc63109127fe289b48d66af9bea8225ae59d04ea29"
+	canonicalFunctionFingerprint   = "d1f9a23cb1654895a3d66917a88791cf653bcfad4fea883e2d44d4349fcb0f3f"
 	canonicalTextSearchFingerprint = "1206eb613d5e4cf9c00c447998c337ece326819f8b3261668f7a8c685571db06"
 )
 
 //nolint:gosec // This manifest lists canonical schema columns, including credential column names, not secret values.
 var canonicalTableColumns = map[string]string{
+	"federation_link_candidates":     "event_uid,from_uid,type,to_uid",
+	"federation_link_gaps":           "event_uid,project_id",
+	"federation_link_coverage":       "project_id,scope,has_moves",
+	"federation_link_arrivals":       "project_id,issue_uid",
 	"federation_link_operations":     "event_uid,operations",
 	"federation_link_state":          "scope,from_uid,to_uid,type,event_uid,state,pending_from,pending_to",
 	"mcp_event_subscriptions":        "id,principal_authority,principal_subject,principal_key,actor,event_name,arguments,callback_url,secret_enc,previous_secret_enc,previous_secret_until,verified_at,incarnation,generation,state,end_reason,expires_at,dirty,catalog_version,pending_kind,pending_message_id,pending_body,attempt_count,next_attempt_at,claim_token,claim_until,failed_since,failed_attempts,last_delivery_at,last_error,dead_letter_count,ended_at,created_at,updated_at",
@@ -78,6 +82,8 @@ var optionalVectorTableColumns = map[string]string{
 }
 
 var canonicalIndexes = strings.Fields(`
+idx_link_relocations
+idx_link_pending_from idx_link_pending_to idx_link_candidate_source idx_link_candidate_peer idx_link_gap_project idx_events_project_author_rewrite
 idx_federation_link_state_event
 idx_mcp_event_subscriptions_due idx_mcp_event_subscriptions_principal_callback idx_mcp_event_subscriptions_ended
 idx_cron_jobs_project_name idx_cron_workflows_project_name idx_cron_runs_project_time idx_cron_runs_job_time idx_cron_runs_project_skipped idx_cron_runs_summary_v2 idx_events_project_cron idx_events_cron_run_uid idx_events_cron_summary_v2
@@ -107,11 +113,15 @@ idx_import_mappings_comment idx_import_mappings_link`)
 var optionalVectorIndexes = []string{"idx_issue_vector_chunks_generation"}
 
 var canonicalTriggers = strings.Fields(`
+trg_link_source trg_link_operation_loss trg_link_candidate_loss trg_link_endpoint trg_link_binding trg_link_archive
+trg_link_root_removed trg_link_receipt_removed
 trg_links_uid_consistency_insert trg_links_uid_consistency_update
 trg_projects_uid_immutable trg_issues_uid_immutable trg_issue_sync_binding_immutable
 issues_search_after_issue_insert issues_search_after_issue_update`)
 
 var canonicalFunctions = strings.Fields(`
+track_link_source()
+invalidate_link_coverage()
 enforce_links_uid_consistency()
 enforce_uid_immutable()
 rewrite_project_uid_for_adoption(bigint,text)
