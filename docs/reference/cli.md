@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1559,6 +1559,7 @@ kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-mat
 kata schedule <ref> --repeat - [--if-match <rev>]
 kata deadline <ref> <date-or-time|-> [--if-match <rev>]
 kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>]
+kata meta set <ref> work.attention <state> [--reason <text>] [--if-match <rev>]
 kata meta unset <ref> <key> [--if-match <rev>]
 kata meta get <ref> [key]
 ```
@@ -1572,6 +1573,12 @@ global `--json` and `--agent` flags. Asking for a key the issue does not have
 succeeds with exit 0: the human form prints nothing, `--agent` prints
 `OK meta get <ref> count=0 revision=rev-<n>`, and `--json` returns the key with
 `"value": null`. An issue ref that does not resolve still fails as not found.
+
+Use `kata meta set abc4 work.attention stuck --reason "Waiting for review"`
+to update the state and message together. Pass `--reason ''` to clear the
+message or omit the flag to preserve it. Only `work.attention` accepts
+`--reason`. The reason stays literal when `--json-value` parses the value
+and `--if-value` as JSON.
 
 `kata schedule` sets the reserved `scheduled_on` value, and `kata deadline` sets
 `deadline_on`. To clear either value, pass `-`. A date or time can be

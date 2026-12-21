@@ -1,7 +1,7 @@
 ---
 title: Metadata
 description: Reference Kata's issue and project metadata model, reserved keys, scheduling fields, and update rules.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # Metadata
@@ -246,8 +246,17 @@ kata meta set abc4 work.branch "agent/task-slug"
 kata schedule abc4 "2026-09-01T09:30"
 kata deadline abc4 "2026-09-01T17:00"
 kata meta set abc4 someday true --json-value
-kata meta set abc4 work.attention needs-human --if-match rev-7
+kata meta set abc4 work.attention needs-human --reason "Waiting for browser approval" --if-match rev-7
+kata meta set abc4 work.attention ok --reason ''
 ```
+
+Only `work.attention` accepts `--reason`. It updates `work.attention_msg` in
+the same write. Omit the flag to keep the current message or pass `--reason ''`
+to remove it. The reason is always literal text, even with `--json-value`,
+which applies to `<value>` and `--if-value` only.
+
+`--if-value` and `--if-absent` check the attention state. If a guard fails,
+the revision is stale, or the state is invalid, neither field changes.
 
 ### `kata meta unset`
 

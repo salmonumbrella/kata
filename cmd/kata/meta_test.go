@@ -82,6 +82,78 @@ func TestMetaAttentionValues(t *testing.T) {
 	assert.Len(t, issues, 1)
 }
 
+func TestMetaAttentionReason(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "attention handoff")
+	runCLI(t, env, dir, "meta", "set", ref, "work.branch", "topic")
+	runCLI(t, env, dir, "meta", "set", ref, "work.attention", "needs-human",
+		"--reason", "Waiting for browser approval", "--if-match", "rev-2")
+
+	before := fetchMetaIssueViaHTTP(t, env, pid, ref).Issue
+	require.Equal(t, int64(3), before.Revision)
+	require.JSONEq(t, `{"work.branch":"topic","work.attention":"needs-human","work.attention_msg":"Waiting for browser approval"}`,
+		string(before.Metadata))
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		exit int
+	}{
+		{"invalid state", []string{"work.attention", "user", "--reason", "new"}, ExitValidation},
+		{"null state", []string{"work.attention", "null", "--json-value", "--reason", "new"}, ExitValidation},
+		{"stale revision", []string{"work.attention", "ok", "--reason", "", "--if-match", "rev-2"}, ExitConfirm},
+		{"wrong key", []string{"work.branch", "other", "--reason", ""}, ExitValidation},
+		{"failed guard", []string{"work.attention", "ok", "--reason", "", "--if-value", "stuck"}, ExitConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := runCLIWithErr(t, env, dir, append([]string{"meta", "set", ref}, tc.args...)...)
+			_ = requireCLIError(t, err, tc.exit)
+			after := fetchMetaIssueViaHTTP(t, env, pid, ref).Issue
+			assert.Equal(t, before.Revision, after.Revision)
+			assert.JSONEq(t, string(before.Metadata), string(after.Metadata))
+		})
+	}
+
+	runCLI(t, env, dir, "meta", "set", ref, "work.attention", "stuck")
+	issue := fetchMetaIssueViaHTTP(t, env, pid, ref).Issue
+	assert.JSONEq(t, `{"work.branch":"topic","work.attention":"stuck","work.attention_msg":"Waiting for browser approval"}`,
+		string(issue.Metadata))
+
+	runCLI(t, env, dir, "meta", "set", ref, "work.attention", "ok", "--reason", "", "--if-match", "rev-4")
+	issue = fetchMetaIssueViaHTTP(t, env, pid, ref).Issue
+	assert.Equal(t, int64(5), issue.Revision)
+	assert.JSONEq(t, `{"work.branch":"topic","work.attention":"ok"}`, string(issue.Metadata))
+}
+
+func TestMetaAttentionReasonSinglePatch(t *testing.T) {
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects/resolve":
+			_, _ = w.Write([]byte(`{"project":{"id":7,"name":"example-project"}}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects/7/issues/abc4/metadata":
+			calls.Add(1)
+			assert.Equal(t, `"rev-7"`, r.Header.Get("If-Match"))
+			var body struct {
+				Patch json.RawMessage `json:"patch"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.JSONEq(t, `{"work.attention":"needs-human","work.attention_msg":"null"}`, string(body.Patch))
+			_, _ = w.Write([]byte(`{"issue":{"short_id":"abc4","revision":8},"changed":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	_, stderr, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL),
+		"--json", "--project", "example-project", "meta", "set", "abc4", "work.attention",
+		`"needs-human"`, "--json-value", "--reason", "null", "--if-match", "rev-7")
+	require.NoError(t, err, stderr)
+	assert.Equal(t, int64(1), calls.Load())
+}
+
 func TestMetaPRState(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	ref := createIssue(t, env, pid, "pull request")
