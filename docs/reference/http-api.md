@@ -187,6 +187,7 @@ no-op. No-op writes with a matching `If-Match` return `200` without advancing
 
 To guard title or body edits on `PATCH /projects/{project_id}/issues/{ref}`,
 send the `content_revision` you read as `expected_content_revision`. You can
+also send `expected_content_revision` on close, including dry runs. You can
 combine `If-Match` and `expected_content_revision` in the same request; the
 daemon checks both in the write transaction, so a mismatch on either returns
 HTTP `412` with code `revision_conflict` and writes nothing, including any
@@ -474,6 +475,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.147.0` | Close accepts `expected_content_revision` to guard the title and body against changes since verification. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |

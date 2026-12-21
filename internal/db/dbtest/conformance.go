@@ -560,6 +560,11 @@ var storageScenarios = []scenario{
 		run:     checkEditExpectedContentRevision,
 	},
 	{
+		name:    "close expected content revision",
+		methods: []string{"CreateIssue", "CreateProject", "EditIssue", "CloseIssueGuarded", "CreateComment", "EventsAfter", "IssueByID", "PatchIssueMetadata"},
+		run:     checkCloseExpectedContentRevision,
+	},
+	{
 		name:    "issue revision status",
 		methods: []string{"CloseIssue", "CreateIssue", "CreateProject", "IssueByID", "PatchIssueMetadata", "ReopenIssue"},
 		run:     checkIssueRevisionStatus,

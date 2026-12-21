@@ -1199,3 +1199,56 @@ func checkIssueRevisionCreateInitialLinks(t *testing.T, store db.Storage) error 
 	require.Equal(t, afterB.Revision+creators, finalB.Revision)
 	return nil
 }
+
+func checkCloseExpectedContentRevision(t *testing.T, store db.Storage) error {
+	t.Helper()
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "content-close")
+	require.NoError(t, err)
+	create := func() db.Issue {
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "original", Author: "agent"})
+		require.NoError(t, err)
+		return issue
+	}
+	zero := int64(0)
+	closeIssue := func(issue db.Issue, expected, revision *int64) error {
+		_, _, _, err := store.CloseIssueGuarded(ctx, db.CloseIssueParams{IssueID: issue.ID, Reason: "done", Actor: "agent", Message: "finished", ExpectedContentRevision: expected, IfMatchRev: revision})
+		return err
+	}
+	fresh := create()
+	require.NoError(t, closeIssue(fresh, &zero, nil))
+	for _, field := range []string{"title", "body"} {
+		issue := create()
+		value := "changed"
+		edit := db.EditIssueParams{IssueID: issue.ID, Actor: "agent"}
+		if field == "title" {
+			edit.Title = &value
+		} else {
+			edit.Body = &value
+		}
+		_, _, _, err := store.EditIssue(ctx, edit)
+		require.NoError(t, err)
+		before, err := store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: project.ID, Limit: 100})
+		require.NoError(t, err)
+		var conflict *db.ContentRevisionConflictError
+		require.ErrorAs(t, closeIssue(issue, &zero, &issue.Revision), &conflict)
+		after, err := store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: project.ID, Limit: 100})
+		require.NoError(t, err)
+		require.Len(t, after, len(before))
+		current, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		require.Equal(t, "open", current.Status)
+		stale := int64(0)
+		var revisionConflict *db.RevisionConflictError
+		require.ErrorAs(t, closeIssue(issue, &current.ContentRevision, &stale), &revisionConflict)
+		require.NoError(t, closeIssue(issue, nil, nil))
+		require.ErrorAs(t, closeIssue(issue, &zero, nil), &conflict)
+	}
+	metadata := create()
+	_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: metadata.ID, Author: "agent", Body: "A comment"})
+	require.NoError(t, err)
+	_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: metadata.ID, Actor: "agent", Patch: map[string]jsontext.Value{"work.state": jsontext.Value(`"ready"`)}})
+	require.NoError(t, err)
+	require.NoError(t, closeIssue(metadata, &zero, nil))
+	return nil
+}

@@ -824,15 +824,18 @@ func (c ClaimViolationOut) Validate() error {
 }
 
 type CloseActionRequestBody struct {
-	Actor               *string                              `json:"actor,omitempty"`
-	DryRun              *bool                                `json:"dry_run,omitempty"`
-	Evidence            []Evidence                           `json:"evidence,omitempty"`
-	Message             *string                              `json:"message,omitempty"`
-	Reason              *CloseActionRequestBodyReason        `json:"reason,omitempty"`
-	RetryProtocol       *CloseActionRequestBodyRetryProtocol `json:"retry_protocol,omitempty"`
-	Source              *CloseActionRequestBodySource        `json:"source,omitempty"`
-	Transcript          *Transcript                          `json:"transcript,omitempty"`
-	TranscriptSelection *TranscriptSelection                 `json:"transcript_selection,omitempty"`
+	Actor    *string    `json:"actor,omitempty"`
+	DryRun   *bool      `json:"dry_run,omitempty"`
+	Evidence []Evidence `json:"evidence,omitempty"`
+
+	// ExpectedContentRevision Content revision read before verifying the title and body; a mismatch returns 412 revision_conflict.
+	ExpectedContentRevision *int64                               `json:"expected_content_revision,omitempty" validate:"omitempty,gte=0"`
+	Message                 *string                              `json:"message,omitempty"`
+	Reason                  *CloseActionRequestBodyReason        `json:"reason,omitempty"`
+	RetryProtocol           *CloseActionRequestBodyRetryProtocol `json:"retry_protocol,omitempty"`
+	Source                  *CloseActionRequestBodySource        `json:"source,omitempty"`
+	Transcript              *Transcript                          `json:"transcript,omitempty"`
+	TranscriptSelection     *TranscriptSelection                 `json:"transcript_selection,omitempty"`
 }
 
 func (c CloseActionRequestBody) Validate() error {
@@ -842,6 +845,11 @@ func (c CloseActionRequestBody) Validate() error {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append(fmt.Sprintf("Evidence[%d]", i), err)
 			}
+		}
+	}
+	if c.ExpectedContentRevision != nil {
+		if err := typesValidator.Var(c.ExpectedContentRevision, "omitempty,gte=0"); err != nil {
+			errors = errors.Append("ExpectedContentRevision", err)
 		}
 	}
 	if c.Reason != nil {

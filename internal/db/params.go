@@ -94,17 +94,19 @@ type CreateIssueParams struct {
 // fields are written to the close event so a caller can recover its original
 // receipt after losing the response.
 type CloseIssueParams struct {
-	IssueID                int64
-	ExpectedProjectID      int64
-	Reason                 string
-	Actor                  string
-	ActorSubject           string
-	Message                string
-	Evidence               []Evidence
-	Transcript             *transcript.Transcript
-	IfMatchRev             *int64
-	IdempotencyKey         string
-	IdempotencyFingerprint string
+	IssueID           int64
+	ExpectedProjectID int64
+	Reason            string
+	Actor             string
+	ActorSubject      string
+	Message           string
+	Evidence          []Evidence
+	Transcript        *transcript.Transcript
+	IfMatchRev        *int64
+	// ExpectedContentRevision guards the title and body read by the caller.
+	ExpectedContentRevision *int64
+	IdempotencyKey          string
+	IdempotencyFingerprint  string
 	// VerificationFenceEventID, when set, rejects closure if project comment or
 	// lifecycle events landed after close verification read the comment graph.
 	VerificationFenceEventID *int64

@@ -401,6 +401,9 @@ func (s *Store) closeIssueWithEvents(
 		if p.IfMatchRev != nil && current.Revision != *p.IfMatchRev {
 			return &db.RevisionConflictError{CurrentRevision: current.Revision}
 		}
+		if p.ExpectedContentRevision != nil && current.ContentRevision != *p.ExpectedContentRevision {
+			return &db.ContentRevisionConflictError{CurrentContentRevision: current.ContentRevision}
+		}
 		if current.Status == "closed" {
 			issue = current
 			return nil

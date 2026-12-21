@@ -109,7 +109,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 			if match != nil {
 				idempotencyFingerprint = closeIdempotencyFingerprint(
 					issue.UID, in.Ref, actor, in.Body.Reason, in.Body.Message, in.Body.Source,
-					in.Body.Evidence, in.Body.DryRun, ifMatchRev, in.Body.Transcript)
+					in.Body.Evidence, in.Body.DryRun, ifMatchRev, in.Body.Transcript, in.Body.ExpectedContentRevision)
 				return closeIdempotencyResponse(ctx, cfg, match, idempotencyFingerprint)
 			}
 		}
@@ -119,7 +119,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if in.IdempotencyKey != "" {
 			idempotencyFingerprint = closeIdempotencyFingerprint(
 				issue.UID, in.Ref, actor, in.Body.Reason, in.Body.Message, in.Body.Source,
-				in.Body.Evidence, in.Body.DryRun, ifMatchRev, in.Body.Transcript)
+				in.Body.Evidence, in.Body.DryRun, ifMatchRev, in.Body.Transcript, in.Body.ExpectedContentRevision)
 		}
 		if selection := in.Body.TranscriptSelection; selection != nil && selection.ProjectID > 0 && selection.ProjectID != issue.ProjectID {
 			return nil, api.NewError(409, "issue_moved", "issue moved to another project before the close", "resolve the issue in its current project and retry", nil)
@@ -127,6 +127,9 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if ifMatchRev != nil && issue.Revision != *ifMatchRev {
 			return nil, api.NewError(412, "revision_conflict",
 				fmt.Sprintf("issue revision is %d", issue.Revision), "", nil)
+		}
+		if in.Body.ExpectedContentRevision != nil && issue.ContentRevision != *in.Body.ExpectedContentRevision {
+			return nil, closeContentRevisionConflict(issue.ContentRevision)
 		}
 		// Already-closed short-circuit. CloseIssue itself returns
 		// changed=false for this case; short-circuiting before the
@@ -237,6 +240,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 				IssueID: issue.ID, ExpectedProjectID: issue.ProjectID,
 				Reason: in.Body.Reason, Actor: actor, ActorSubject: actorSubject,
 				Message: in.Body.Message, Evidence: dbEvidence, IfMatchRev: ifMatchRev,
+				ExpectedContentRevision:   in.Body.ExpectedContentRevision,
 				Transcript:                recordedTranscript,
 				IdempotencyKey:            in.IdempotencyKey,
 				IdempotencyFingerprint:    idempotencyFingerprint,
@@ -277,6 +281,9 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 			if revisionConflict, ok := errors.AsType[*db.RevisionConflictError](err); ok {
 				return nil, api.NewError(412, "revision_conflict",
 					fmt.Sprintf("issue revision is %d", revisionConflict.CurrentRevision), "", nil)
+			}
+			if conflict, ok := errors.AsType[*db.ContentRevisionConflictError](err); ok {
+				return nil, closeContentRevisionConflict(conflict.CurrentContentRevision)
 			}
 			// In-transaction guard re-fires when a concurrent link/create
 			// added an open child between the read-side guard and the
@@ -652,12 +659,17 @@ func scopedMutationEvents(
 	return projectedEvents, true, nil
 }
 
+func closeContentRevisionConflict(revision int64) error {
+	return api.NewError(412, "revision_conflict", fmt.Sprintf("issue content revision is %d", revision), "reread the issue and check the evidence against its current title and body", nil)
+}
+
 func closeIdempotencyFingerprint(
 	issueUID, requestRef, actor, reason, message, source string,
 	evidence []api.Evidence,
 	dryRun bool,
 	ifMatchRev *int64,
 	ref *transcript.Transcript,
+	contentRevision *int64,
 ) string {
 	// The session identifies the request; its URL is a derived locator, so a
 	// changed AgentsView base still replays the original close.
@@ -666,18 +678,20 @@ func closeIdempotencyFingerprint(
 		session = &transcript.Transcript{Agent: ref.Agent, SessionID: ref.SessionID}
 	}
 	encoded, _ := json.Marshal(struct {
-		IssueUID   string                 `json:"issue_uid"`
-		RequestRef string                 `json:"request_ref"`
-		Actor      string                 `json:"actor"`
-		Reason     string                 `json:"reason"`
-		Message    string                 `json:"message"`
-		Source     string                 `json:"source"`
-		Evidence   []api.Evidence         `json:"evidence"`
-		DryRun     bool                   `json:"dry_run"`
-		IfMatchRev *int64                 `json:"if_match_revision"`
-		Transcript *transcript.Transcript `json:"transcript,omitempty"`
+		ExpectedContentRevision *int64                 `json:"expected_content_revision,omitempty"`
+		IssueUID                string                 `json:"issue_uid"`
+		RequestRef              string                 `json:"request_ref"`
+		Actor                   string                 `json:"actor"`
+		Reason                  string                 `json:"reason"`
+		Message                 string                 `json:"message"`
+		Source                  string                 `json:"source"`
+		Evidence                []api.Evidence         `json:"evidence"`
+		DryRun                  bool                   `json:"dry_run"`
+		IfMatchRev              *int64                 `json:"if_match_revision"`
+		Transcript              *transcript.Transcript `json:"transcript,omitempty"`
 	}{
-		IssueUID: issueUID, RequestRef: requestRef,
+		ExpectedContentRevision: contentRevision,
+		IssueUID:                issueUID, RequestRef: requestRef,
 		Actor: actor, Reason: reason, Message: message,
 		Source: source, Evidence: evidence, DryRun: dryRun, IfMatchRev: ifMatchRev,
 		Transcript: session,
