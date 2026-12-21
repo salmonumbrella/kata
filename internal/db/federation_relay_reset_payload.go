@@ -20,6 +20,10 @@ type RootResetProvenance struct {
 // DecodeRootResetPayload validates committed contents before native replacement.
 // Event bodies retain the original payload bytes, including across compaction.
 func DecodeRootResetPayload(pin RootKeyPin, snapshot RootResetSnapshot) ([]RemoteEvent, RootResetProvenance, error) {
+	return decodeRootResetPayload(pin, snapshot, nil)
+}
+
+func decodeRootResetPayload(pin RootKeyPin, snapshot RootResetSnapshot, prepared *lifecycleFold) ([]RemoteEvent, RootResetProvenance, error) {
 	var sources, entities [][]byte
 	var provenance RootResetProvenance
 	if err := json.Unmarshal(snapshot.Events, &sources, json.RejectUnknownMembers(true)); err != nil {
@@ -122,7 +126,11 @@ func DecodeRootResetPayload(pin RootKeyPin, snapshot RootResetSnapshot) ([]Remot
 			}
 		}
 	}
-	projection := FoldEvents(remoteResetFoldEvents(events))
+	history := remoteResetFoldEvents(events)
+	projection := FoldEvents(history)
+	if prepared != nil {
+		*prepared = lifecycleFold{history, projection}
+	}
 	digests := map[string]bool{}
 	for _, artifact := range artifacts {
 		_, issueExists := projection.Issues[artifact.IssueUID]

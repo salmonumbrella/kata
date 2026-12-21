@@ -1,6 +1,7 @@
 package dbtest
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -105,7 +106,26 @@ func checkFederationRejoinResetRetention(t *testing.T, store db.Storage) error {
 		require.True(t, kept)
 		binding, err := store.FederationBindingByProject(ctx, project.ID)
 		require.NoError(t, err)
+		// Reject publication after preparation. A reader must still see the
+		// old cursor and reply, and a fresh request must be able to retry.
+		rejected := db.WithTransactionFence(ctx, func(context.Context, db.Transaction) error {
+			return context.Canceled
+		})
+		err = store.ResetFederatedProjectIfNoPendingPush(rejected, project.ID, 9, 8, store.InstanceUID(), binding.PushCursorEventID)
+		require.ErrorIs(t, err, context.Canceled)
+		beforeRetry, err := store.FederationBindingByProject(ctx, project.ID)
+		require.NoError(t, err)
+		require.Equal(t, binding.PullCursorEventID, beforeRetry.PullCursorEventID)
+		require.Equal(t, binding.ReplayHorizonEventID, beforeRetry.ReplayHorizonEventID)
+		visible, err := store.CommentsByIssue(ctx, source.ID)
+		require.NoError(t, err)
+		require.Len(t, visible, 1)
+		require.Equal(t, "reply", visible[0].Body)
 		require.NoError(t, store.ResetFederatedProjectIfNoPendingPush(ctx, project.ID, 1, 0, store.InstanceUID(), binding.PushCursorEventID))
+		published, err := store.FederationBindingByProject(ctx, project.ID)
+		require.NoError(t, err)
+		require.Equal(t, int64(1), published.ReplayHorizonEventID)
+		require.Zero(t, published.PullCursorEventID)
 		events, err := store.EventsByUIDs(ctx, project.ID, []string{targetCreated.UID, sourceCreated.UID, root.UID, reply.UID})
 		require.NoError(t, err)
 		require.Len(t, events, 4)

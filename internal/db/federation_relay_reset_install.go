@@ -129,7 +129,7 @@ func (p RelayResetProtocol) InstallReset(ctx context.Context, bindingUID string,
 	if err := ValidateRelayResetTranslation(authority, manifest, translation); err != nil {
 		return err
 	}
-	install.events, install.provenance, err = DecodeRootResetPayload(historical, snapshot)
+	install.events, install.provenance, err = verifiedResetPayload(ctx, historical, manifest.SnapshotDigest, snapshot)
 	if err != nil {
 		return err
 	}

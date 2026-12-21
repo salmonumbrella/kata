@@ -260,10 +260,14 @@ func (s *Store) AcknowledgeFederationPush(ctx context.Context, projectID, nextCu
 			return db.FoldFederationAcknowledgedEvents(ctx, tx, projectID, s.InstanceUID())
 		})
 	}
+	ctx, err := s.prepareSnapshotDeletion(ctx, projectID, supersededEventUIDs)
+	if err != nil {
+		return err
+	}
 	original := ctx
 	runCtx := withProjectAccessFence(original, true)
 	var resets *db.FederationMoveResetCapture
-	err := s.withSerializableTx(runCtx, func(tx *sql.Tx) error {
+	err = s.withSerializableTx(runCtx, func(tx *sql.Tx) error {
 		var applyCtx context.Context
 		applyCtx, resets = db.WithFederationMoveResetCapture(runCtx)
 		ack, err := db.AcknowledgeSupersededFederationSnapshots(applyCtx, tx, projectID, s.instanceUID, supersededEventUIDs)
@@ -304,8 +308,9 @@ func (s *Store) AcknowledgeFederationPush(ctx context.Context, projectID, nextCu
 			}
 		} else {
 			if err := s.materializeFederatedProjectScopedTx(applyCtx, tx, projectID, federatedMaterializeOptions{
-				issueScope:     ack.IssueUIDs,
-				reconcileLinks: true,
+				issueScope:       ack.IssueUIDs,
+				snapshotDeletion: true,
+				reconcileLinks:   true,
 			}); err != nil {
 				return err
 			}
@@ -322,6 +327,21 @@ func (s *Store) AcknowledgeFederationPush(ctx context.Context, projectID, nextCu
 		db.CommitFederationMoveResets(original, resets.Resets)
 	}
 	return err
+}
+
+func (s *Store) prepareSnapshotDeletion(ctx context.Context, projectID int64, uids []string) (context.Context, error) {
+	tx, err := s.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return ctx, ctx.Err()
+	}
+	defer func() { _ = tx.Rollback() }()
+	snapshots, err := eventsByUIDs(ctx, tx, projectID, uids)
+	if err != nil {
+		// Repeated acknowledgements can refer to already removed events.
+		// Leave error handling and retries to the authoritative transaction.
+		return ctx, ctx.Err()
+	}
+	return db.PrepareSnapshotDeletion(ctx, tx, projectID, s.InstanceUID(), snapshots, federationFoldEventsForIssues)
 }
 
 // AcknowledgeFederationPushEvents records accepted local-origin events out of

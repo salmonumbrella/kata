@@ -15,6 +15,10 @@ func (s *Store) ResetFederatedProject(
 	replayHorizonEventID int64,
 	pullCursorEventID int64,
 ) error {
+	ctx, err := db.PrepareRetainedResetFold(ctx, s, projectID, scanFederationFoldEvents)
+	if err != nil {
+		return err
+	}
 	return s.withSerializableTx(ctx, func(tx *sql.Tx) error {
 		if _, err := scanFederationBinding(tx.QueryRowContext(ctx,
 			federationBindingSelect+` WHERE project_id=$1 FOR UPDATE`, projectID)); err != nil {
@@ -47,6 +51,10 @@ func (s *Store) ResetFederatedProjectIfNoPendingPush(
 	originInstanceUID string,
 	pushCursorEventID int64,
 ) error {
+	ctx, err := db.PrepareRetainedResetFold(ctx, s, projectID, scanFederationFoldEvents)
+	if err != nil {
+		return err
+	}
 	return s.withSerializableTx(ctx, func(tx *sql.Tx) error {
 		if _, err := scanFederationBinding(tx.QueryRowContext(ctx,
 			federationBindingSelect+` WHERE project_id=$1 FOR UPDATE`, projectID)); err != nil {

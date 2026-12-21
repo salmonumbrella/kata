@@ -1608,7 +1608,7 @@ func decisionsNeedMoveApply(projectID int64, decisions []db.FederatedMoveDecisio
 // into the fold, so the issue keeps its spoke-local discussion. It returns the
 // events it folded.
 func planFederatedMaterialization(ctx context.Context, tx *sql.Tx, projectID int64, events []db.FoldEvent) ([]db.FoldEvent, db.FoldProjection, db.FederatedMoveIndex, []db.FederatedMoveDecision, []int64, error) {
-	projection := db.FoldEvents(events)
+	projection := db.LifecycleFold(ctx, events)
 	moved := db.IndexFederatedMoveEvents(events)
 	decisions, destinations, err := db.PlanFederatedMovedIssues(ctx, tx, moved, projection, projectID)
 	if err != nil {
@@ -1697,6 +1697,10 @@ func updateFederatedProjectMetadataTx(ctx context.Context, tx *sql.Tx, projectID
 // ResetFederatedProject clears a spoke project's pulled event/projection state
 // and rewinds its binding to the supplied hub horizon cursor.
 func (d *Store) ResetFederatedProject(ctx context.Context, projectID, replayHorizonEventID, pullCursorEventID int64) error {
+	ctx, err := db.PrepareRetainedResetFold(ctx, d, projectID, scanFederationFoldEvents)
+	if err != nil {
+		return err
+	}
 	return d.RetryTransient(ctx, func() error {
 		return d.resetFederatedProject(ctx, projectID, replayHorizonEventID, pullCursorEventID)
 	})
