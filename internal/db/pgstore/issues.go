@@ -371,6 +371,9 @@ func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count
 	if params.ExactTitle != "" {
 		add(`i.title COLLATE "C" = $%d`, params.ExactTitle)
 	}
+	if params.ParentIssueID != 0 {
+		add("EXISTS (SELECT 1 FROM links l WHERE l.from_issue_id = i.id AND l.type = 'parent' AND l.to_issue_id = $%d)", params.ParentIssueID)
+	}
 	if params.Status != "" {
 		add("i.status = $%d", params.Status)
 	}
@@ -497,6 +500,9 @@ func buildListAllIssuesQuery(ctx context.Context, params db.ListAllIssuesParams,
 
 	if params.ProjectID > 0 {
 		add("i.project_id = $%d", params.ProjectID)
+	}
+	if params.ParentIssueID != 0 {
+		add("EXISTS (SELECT 1 FROM links l WHERE l.from_issue_id = i.id AND l.type = 'parent' AND l.to_issue_id = $%d)", params.ParentIssueID)
 	}
 	if params.Status != "" {
 		add("i.status = $%d", params.Status)

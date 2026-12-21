@@ -583,6 +583,7 @@ type ListIssuesRequest struct {
 	Compact      bool   `query:"compact,omitempty" doc:"Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read"`
 
 	ProjectID     int64    `path:"project_id" required:"true"`
+	Parent        string   `query:"parent,omitempty" doc:"Direct children of this parent ref. Use project#short_id or a ULID without project_id."`
 	Status        string   `query:"status,omitempty" enum:"open,closed,"`
 	Priority      string   `query:"priority,omitempty" doc:"exact priority filter (0..4 or none for unset); empty = no filter"`
 	MaxPriority   string   `query:"max_priority,omitempty" doc:"include only priority <= this value (0..4), excluding unset; empty = no filter"`
@@ -611,6 +612,7 @@ type ListAllIssuesRequest struct {
 	Compact      bool   `query:"compact,omitempty" doc:"Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read"`
 
 	ProjectID     int64    `query:"project_id,omitempty"`
+	Parent        string   `query:"parent,omitempty" doc:"Direct children of this parent ref. Use project#short_id or a ULID without project_id."`
 	Status        string   `query:"status,omitempty" enum:"open,closed,"`
 	Priority      string   `query:"priority,omitempty" doc:"exact priority filter (0..4 or none for unset); empty = no filter"`
 	MaxPriority   string   `query:"max_priority,omitempty" doc:"include only priority <= this value (0..4), excluding unset; empty = no filter"`

@@ -99,6 +99,28 @@ func checkListPagination(t *testing.T, store db.Storage) error {
 	count, err = store.CountIssues(ctx, db.ListIssuesParams{ProjectID: p.ID, AllowedIssueIDs: []int64{original[0].ID}, Labels: []string{"tracked"}})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), count)
+
+	parentID := original[5].ID
+	for _, child := range original[:2] {
+		_, err := store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: child.ID, ToIssueID: parentID, Type: "parent", Author: "example-agent"})
+		require.NoError(t, err)
+	}
+	scoped := db.ListIssuesParams{ProjectID: p.ID, ParentIssueID: parentID, CreatedFirst: true, Limit: 1}
+	global := db.ListAllIssuesParams{ParentIssueID: parentID, CreatedFirst: true, Limit: 1}
+	rows, err := store.ListIssues(ctx, scoped)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, original[1].ID, rows[0].ID)
+	rows, err = store.ListAllIssues(ctx, global)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, original[1].ID, rows[0].ID)
+	count, err = store.CountIssues(ctx, scoped)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
+	count, err = store.CountAllIssues(ctx, global)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), count)
 	return nil
 }
 

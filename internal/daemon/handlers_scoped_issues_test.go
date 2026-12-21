@@ -182,6 +182,12 @@ func TestIssueScopedTokenNarrowsListBeforeLimitAndHidesDirectLookups(t *testing.
 	})
 	require.NoError(t, err)
 	headers := map[string]string{"Authorization": "Bearer worker-token"}
+	for _, route := range []string{"/api/v1/projects/" + strconv.FormatInt(project.ID, 10) + "/issues", "/api/v1/issues"} {
+		for _, ref := range []string{outside.UID, "missing-project%23abc4"} {
+			resp, body := envDoRaw(t, env, http.MethodGet, route+"?parent="+ref, nil, headers)
+			assertAPIError(t, resp.StatusCode, body, http.StatusNotFound, "not_found")
+		}
+	}
 	healthResp, healthBody := envDoRaw(t, env, http.MethodGet, "/api/v1/health", nil, headers)
 	require.Equalf(t, http.StatusOK, healthResp.StatusCode, "body: %s", healthBody)
 	var health map[string]json.RawMessage

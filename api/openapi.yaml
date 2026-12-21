@@ -10103,7 +10103,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -11251,6 +11251,13 @@ paths:
           schema:
             format: int64
             type: integer
+        - description: Direct children of this parent ref. Use project#short_id or a ULID without project_id.
+          explode: false
+          in: query
+          name: parent
+          schema:
+            description: Direct children of this parent ref. Use project#short_id or a ULID without project_id.
+            type: string
         - explode: false
           in: query
           name: status
@@ -14435,6 +14442,13 @@ paths:
           schema:
             format: int64
             type: integer
+        - description: Direct children of this parent ref. Use project#short_id or a ULID without project_id.
+          explode: false
+          in: query
+          name: parent
+          schema:
+            description: Direct children of this parent ref. Use project#short_id or a ULID without project_id.
+            type: string
         - explode: false
           in: query
           name: status

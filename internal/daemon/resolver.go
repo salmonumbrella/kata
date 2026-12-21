@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/db"
@@ -87,7 +88,12 @@ func activeIssueByRef(ctx context.Context, store db.Storage, projectID int64, re
 	if err != nil {
 		return db.Issue{}, err
 	}
-	if issue.ProjectID != projectID {
+	return authorizeResolvedIssue(ctx, store, projectID, issue)
+}
+
+// checkedProjectID is the already authorized active project, or zero for a link target.
+func authorizeResolvedIssue(ctx context.Context, store db.Storage, checkedProjectID int64, issue db.Issue) (db.Issue, error) {
+	if issue.ProjectID != checkedProjectID {
 		if _, err := activeProjectByID(ctx, store, issue.ProjectID); err != nil {
 			return db.Issue{}, err
 		}
@@ -99,6 +105,29 @@ func activeIssueByRef(ctx context.Context, store db.Storage, projectID int64, re
 		return db.Issue{}, err
 	}
 	return issue, nil
+}
+
+// A parent can live outside the requested child collection. Check its access
+// independently so the child query keeps its original authorization scope.
+func resolveListParent(ctx context.Context, store db.Storage, projectID int64, ref string) (int64, error) {
+	if ref == "" {
+		return 0, nil
+	}
+	ref = strings.TrimSpace(ref)
+	if projectID == 0 {
+		if parsed, err := shortid.Parse(ref); err == nil && parsed.Project == "" && parsed.ULID == "" {
+			return 0, api.NewError(400, "validation", "parent requires project#short_id or a ULID without project_id", "", nil)
+		}
+	}
+	parent, err := resolveLinkTargetRef(ctx, store, projectID, ref, db.IncludeDeletedNo)
+	if err != nil {
+		return 0, hideMissingProject(ctx, err)
+	}
+	parent, err = authorizeResolvedIssue(ctx, store, 0, parent)
+	if err != nil {
+		return 0, hideMissingProject(ctx, err)
+	}
+	return parent.ID, nil
 }
 
 // qualifiedID renders the cross-project canonical form "project#short_id".

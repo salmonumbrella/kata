@@ -314,7 +314,12 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if in.Cursor != "" && in.Sort == "" {
 			return nil, api.NewError(400, "validation", "cursor requires sort=created or sort=oldest", "", nil)
 		}
+		parentID, err := resolveListParent(ctx, cfg.DB, in.ProjectID, in.Parent)
+		if err != nil {
+			return nil, err
+		}
 		params := db.ListAllIssuesParams{
+			ParentIssueID: parentID,
 			ProjectID:     in.ProjectID,
 			Status:        in.Status,
 			Priority:      priority,
@@ -418,7 +423,12 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if err != nil {
 			return nil, err
 		}
+		parentID, err := resolveListParent(ctx, cfg.DB, in.ProjectID, in.Parent)
+		if err != nil {
+			return nil, err
+		}
 		params := db.ListAllIssuesParams{
+			ParentIssueID:     parentID,
 			ProjectID:         in.ProjectID,
 			Status:            in.Status,
 			Priority:          priority,

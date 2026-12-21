@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # HTTP API schema
@@ -474,6 +474,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.147.0` | Adds the `parent` filter to both issue list routes. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |
@@ -1013,6 +1014,13 @@ to read. If a compact row exceeds 64 KiB, it carries only the issue's identity
 and status along with `oversized: true`, so a page of up to 100 compact rows
 stays under 8 MiB and still reaches the next cursor. `compact=true` requires
 API 0.43.0; older daemons ignore it and return full rows.
+
+Pass `parent=abc4` to list direct children before counting and pagination.
+A bare short ID resolves in the path project or the global route's singular
+`project_id`. Otherwise use a qualified ref such as `parent=demo%23abc4`
+or a full ULID. The parent must be visible in an active project. Its project
+does not change which child projects you selected. Both routes require API
+0.147.0 or newer for this filter.
 
 To filter for issues with unset priority, pass `priority=none`. That filter is
 mutually exclusive with `max_priority`; numeric `priority` accepts 0 through 4,

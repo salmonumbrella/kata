@@ -1083,6 +1083,10 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 		q.WriteString(` AND i.title = ? COLLATE BINARY`)
 		args = append(args, p.ExactTitle)
 	}
+	if p.ParentIssueID != 0 {
+		q.WriteString(` AND EXISTS (SELECT 1 FROM links l WHERE l.from_issue_id = i.id AND l.type = 'parent' AND l.to_issue_id = ?)`)
+		args = append(args, p.ParentIssueID)
+	}
 	if p.Status != "" {
 		q.WriteString(` AND i.status = ?`)
 		args = append(args, p.Status)
@@ -1219,6 +1223,10 @@ func buildListAllIssuesQuery(ctx context.Context, p db.ListAllIssuesParams, coun
 	if p.ProjectID > 0 {
 		q.WriteString(` AND i.project_id = ?`)
 		args = append(args, p.ProjectID)
+	}
+	if p.ParentIssueID != 0 {
+		q.WriteString(` AND EXISTS (SELECT 1 FROM links l WHERE l.from_issue_id = i.id AND l.type = 'parent' AND l.to_issue_id = ?)`)
+		args = append(args, p.ParentIssueID)
 	}
 	if p.Status != "" {
 		q.WriteString(` AND i.status = ?`)

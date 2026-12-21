@@ -136,9 +136,12 @@ type ListAllIssuesQuery struct {
 	IncludeTotal *bool `json:"include_total,omitempty"`
 
 	// Compact Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read
-	Compact   *bool                     `json:"compact,omitempty"`
-	ProjectID *int64                    `json:"project_id,omitempty"`
-	Status    *ListAllIssuesQueryStatus `json:"status,omitempty"`
+	Compact   *bool  `json:"compact,omitempty"`
+	ProjectID *int64 `json:"project_id,omitempty"`
+
+	// Parent Direct children of this parent ref. Use project#short_id or a ULID without project_id.
+	Parent *string                   `json:"parent,omitempty"`
+	Status *ListAllIssuesQueryStatus `json:"status,omitempty"`
 
 	// Priority exact priority filter (0..4 or none for unset); empty = no filter
 	Priority *string `json:"priority,omitempty"`
@@ -557,8 +560,11 @@ type ListIssuesQuery struct {
 	IncludeTotal *bool `json:"include_total,omitempty"`
 
 	// Compact Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read
-	Compact *bool                  `json:"compact,omitempty"`
-	Status  *ListIssuesQueryStatus `json:"status,omitempty"`
+	Compact *bool `json:"compact,omitempty"`
+
+	// Parent Direct children of this parent ref. Use project#short_id or a ULID without project_id.
+	Parent *string                `json:"parent,omitempty"`
+	Status *ListIssuesQueryStatus `json:"status,omitempty"`
 
 	// Priority exact priority filter (0..4 or none for unset); empty = no filter
 	Priority *string `json:"priority,omitempty"`

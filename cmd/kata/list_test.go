@@ -52,6 +52,48 @@ func TestList_DefaultsToOpenIssuesInProject(t *testing.T) {
 	assert.Contains(t, out, "beta")
 }
 
+func TestList_ParentFiltersDirectChildrenBeforeLimit(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	parent := createIssue(t, env, pid, "plan")
+	openChild := createIssue(t, env, pid, "handoff")
+	createLinkViaHTTP(t, env, pid, openChild, "parent", parent)
+	closedChild := createIssue(t, env, pid, "completed step")
+	createLinkViaHTTP(t, env, pid, closedChild, "parent", parent)
+	runCLI(t, env, dir, "close", closedChild, "--done", "--message",
+		"completed the work for this closed child fixture", "--commit", "abc1234")
+	grandchild := createIssue(t, env, pid, "nested step")
+	createLinkViaHTTP(t, env, pid, grandchild, "parent", openChild)
+	runCLI(t, env, dir, "create", "handoff", "--force-new")
+
+	out := runCLI(t, env, dir, "list", "--parent", parent, "--limit", "1", "--agent")
+	assert.Equal(t, 1, strings.Count(out, "- issue="))
+	assert.Contains(t, out, "- issue="+openChild+" status=open")
+
+	out = runCLI(t, env, dir, "list", "--parent", "kata#"+parent, "--status", "all", "--agent")
+	assert.Equal(t, 2, strings.Count(out, "- issue="))
+	assert.Contains(t, out, "- issue="+openChild+" status=open")
+	assert.Contains(t, out, "- issue="+closedChild+" status=closed")
+}
+
+func TestList_ParentRetryKeepsChildScope(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	parent := createIssue(t, env, pid, "plan")
+	child := createIssue(t, env, pid, "open child")
+	createLinkViaHTTP(t, env, pid, child, "parent", parent)
+	createIssue(t, env, pid, "unrelated")
+
+	out := runCLI(t, env, dir, "list", "--parent", parent, "--status", "closed", "--json")
+	var result struct {
+		Hints []cliHint `json:"hints"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.Len(t, result.Hints, 1)
+	assert.Contains(t, result.Hints[0].Message, "1 open match")
+	out = runCLI(t, env, dir, retryShellArgs(t, result.Hints[0].Next)...)
+	assert.Contains(t, out, "open child")
+	assert.NotContains(t, out, "unrelated")
+}
+
 func TestList_AllFiltersAcrossProjectsAndUsesQualifiedRefs(t *testing.T) {
 	env, _, primaryID := setupCLIWorkspace(t)
 	secondary, err := env.DB.CreateProject(t.Context(), "spoke-project")

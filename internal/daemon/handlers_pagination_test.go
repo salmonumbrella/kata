@@ -56,6 +56,39 @@ func getDiscoveryPage(t *testing.T, env *testenv.Env, path string) discoveryPage
 	return p
 }
 
+func TestHTTPListParentPagination(t *testing.T) {
+	env, pid, issues := paginationFixture(t, 4)
+	other, err := env.DB.CreateProject(t.Context(), "other-project")
+	require.NoError(t, err)
+	parent := createScopedHTTPTestIssue(t, env, other.ID, "plan", nil)
+	createScopedHTTPTestIssue(t, env, other.ID, "other child", &parent)
+	for _, child := range issues[:2] {
+		_, err := env.DB.CreateLink(t.Context(), db.CreateLinkParams{FromIssueID: child.ID, ToIssueID: parent.ID, Type: "parent", Author: "example-agent"})
+		require.NoError(t, err)
+	}
+	for _, route := range []string{fmt.Sprintf("/api/v1/projects/%d/issues?", pid), fmt.Sprintf("/api/v1/issues?project_ids=%d&", pid)} {
+		base := route + "sort=created&limit=1&include_total=true&parent="
+		first := getDiscoveryPage(t, env, base+url.QueryEscape(other.Name+"#"+parent.ShortID))
+		require.Len(t, first.Issues, 1)
+		require.Equal(t, issues[1].ID, first.Issues[0].ID)
+		require.Equal(t, new(int64(2)), first.Total)
+		require.NotEmpty(t, first.NextCursor)
+		cursor := "&cursor=" + url.QueryEscape(first.NextCursor)
+		second := getDiscoveryPage(t, env, base+parent.UID+cursor)
+		require.Len(t, second.Issues, 1)
+		require.Equal(t, issues[0].ID, second.Issues[0].ID)
+		require.True(t, second.Complete)
+		resp, body := envGetRaw(t, env, base+issues[2].UID+cursor)
+		assertAPIError(t, resp.StatusCode, body, http.StatusBadRequest, "validation")
+		resp, body = envGetRaw(t, env, base+"missing-project%23abc4")
+		assertAPIError(t, resp.StatusCode, body, http.StatusNotFound, "issue_not_found")
+	}
+	all := getDiscoveryPage(t, env, "/api/v1/issues?parent="+parent.UID)
+	require.Len(t, all.Issues, 3)
+	resp, body := envGetRaw(t, env, "/api/v1/issues?parent="+parent.ShortID)
+	assertAPIError(t, resp.StatusCode, body, http.StatusBadRequest, "validation")
+}
+
 // Rows edited during a limit=1 scan retain their place in both HTTP lists.
 func TestHTTPListPaginationSurvivesEdits(t *testing.T) {
 	for _, global := range []bool{false, true} {

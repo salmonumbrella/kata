@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -840,10 +840,10 @@ the request and can cause `idempotency_mismatch`.
 List and inspect:
 
 ```sh
-kata list [--status open|closed|all] [--sort oldest|created] [--limit N]
+kata list [--parent REF] [--status open|closed|all] [--sort oldest|created] [--limit N]
 kata list [--label LABEL] [--no-label LABEL] [--owner NAME] [--unowned]
 kata list [--meta key[=value]] [--cursor CURSOR] [--include-total]
-kata list --all [--status open|closed|all] [--sort oldest|created] [--limit N]
+kata list --all [--parent REF] [--status open|closed|all] [--sort oldest|created] [--limit N]
               [--priority N | --max-priority N | --priority-unset]
               [--owner NAME | --unowned]
               [--label LABEL] [--no-label LABEL] [--meta key[=value]]
@@ -1009,6 +1009,13 @@ you need to restart pagination after changes to filter membership, project
 membership, deletion, or imported creation timestamps. Cursors reject changed
 filters or scope, while the limit and count request may change. See the
 [HTTP listing contract](http-api.md#listing-issues).
+
+Use `kata list --parent abc4` to see open direct children in the selected
+project. A qualified ref can name a parent in another project while keeping
+the same child scope. For example, `kata list --parent demo#abc4 --status all --agent`
+includes closed children. To find children across projects, add `--all`
+and use a qualified parent ref or full ULID. This filter requires API 0.147.0
+or newer.
 
 `kata list --all` applies the same filters across every non-archived project.
 Human and agent rows use qualified refs such as `example-project#abc4`, and JSON

@@ -22,7 +22,7 @@ func newListCmd() *cobra.Command {
 	var priority int
 	var maxPriority int
 	var unowned bool
-	var owner string
+	var owner, parent string
 	var labels []string
 	var noLabels []string
 	var meta []string
@@ -36,9 +36,14 @@ project, newest created first, with no default row limit.
 --meta key or key=value filters metadata, for example work.attention=stuck.
 For what to work on next, use kata ready or kata next instead.`,
 		Example: `  kata list --agent
+  kata list --parent demo#abc4 --status all --agent
   kata list --status all --label bug --owner alice --agent
   kata list --meta work.attention=stuck --all --agent`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			parent = strings.TrimSpace(parent)
+			if cmd.Flags().Changed("parent") && parent == "" {
+				return &cliError{Message: "--parent requires an issue ref", Kind: kindValidation, ExitCode: ExitValidation}
+			}
 			if sortOrder != "" && sortOrder != "oldest" && sortOrder != "created" {
 				return &cliError{Message: "--sort must be oldest or created", Kind: kindValidation, ExitCode: ExitValidation}
 			}
@@ -72,7 +77,11 @@ For what to work on next, use kata ready or kata next instead.`,
 			if err != nil {
 				return err
 			}
-			if cursor != "" || includeTotal || priorityUnset || sortOrder == "created" {
+			if parent != "" {
+				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionListParent, "list --parent"); err != nil {
+					return err
+				}
+			} else if cursor != "" || includeTotal || priorityUnset || sortOrder == "created" {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionDiscoveryPagination, "paginated list"); err != nil {
 					return err
 				}
@@ -81,7 +90,7 @@ For what to work on next, use kata ready or kata next instead.`,
 					return err
 				}
 			}
-			if all && (unowned || owner != "" || len(labels) > 0 || len(noLabels) > 0 || len(meta) > 0) {
+			if parent == "" && all && (unowned || owner != "" || len(labels) > 0 || len(noLabels) > 0 || len(meta) > 0) {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL,
 					apiVersionGlobalListFilters, "filtered list --all"); err != nil {
 					return err
@@ -102,6 +111,9 @@ For what to work on next, use kata ready or kata next instead.`,
 				return err
 			}
 			params := &generated.ListIssuesQuery{Status: new(generated.ListIssuesQueryStatus(apiStatus)), Label: labels, ExcludeLabel: noLabels, Meta: meta}
+			if parent != "" {
+				params.Parent = &parent
+			}
 			if cursor != "" {
 				params.Cursor = &cursor
 			}
@@ -137,7 +149,7 @@ For what to work on next, use kata ready or kata next instead.`,
 			var countProjectID *int64
 			allQuery := generated.ListAllIssuesQuery{
 				Status: new(generated.ListAllIssuesQueryStatus(apiStatus)), Priority: params.Priority, MaxPriority: params.MaxPriority,
-				Limit: params.Limit, Sort: allSort, Cursor: params.Cursor, IncludeTotal: params.IncludeTotal, Unowned: params.Unowned, Owner: params.Owner, Label: labels, ExcludeLabel: noLabels, Meta: meta,
+				Limit: params.Limit, Sort: allSort, Cursor: params.Cursor, IncludeTotal: params.IncludeTotal, Unowned: params.Unowned, Owner: params.Owner, Parent: params.Parent, Label: labels, ExcludeLabel: noLabels, Meta: meta,
 			}
 			var bs []byte
 			if all {
@@ -179,7 +191,7 @@ For what to work on next, use kata ready or kata next instead.`,
 				count, err := apiClient.ListAllIssuesWithResponse(ctx, &generated.ListAllIssuesRequestOptions{Query: &probe})
 				if err == nil && count.JSON200 != nil && count.JSON200.Total != nil && *count.JSON200.Total > 0 {
 					commands, err := retryCommand(cmd, "list", []string{"--status", "all"}, []string{"all", "sort", "limit", "include-total",
-						"priority", "max-priority", "priority-unset", "unowned", "owner", "label", "no-label", "meta"})
+						"priority", "max-priority", "priority-unset", "unowned", "owner", "parent", "label", "no-label", "meta"})
 					if err != nil {
 						return err
 					}
@@ -190,7 +202,7 @@ For what to work on next, use kata ready or kata next instead.`,
 					message := fmt.Sprintf("no %s issues; %d %s; see %s", status, *count.JSON200.Total, opposite, next)
 					// The count applies the same filters, so it says nothing about
 					// issues outside them.
-					if params.Priority != nil || params.MaxPriority != nil || unowned || owner != "" || len(labels)+len(noLabels)+len(meta) > 0 {
+					if params.Parent != nil || params.Priority != nil || params.MaxPriority != nil || unowned || owner != "" || len(labels)+len(noLabels)+len(meta) > 0 {
 						message = fmt.Sprintf("no %s issues match the filters; %d %s match; see %s", status, *count.JSON200.Total, opposite, next)
 					}
 					if bs, err = reportHint(cmd, bs, cliHint{Code: "excluded_" + opposite, Message: message, Next: next}); err != nil {
@@ -349,6 +361,7 @@ For what to work on next, use kata ready or kata next instead.`,
 	cmd.Flags().IntVar(&priority, "priority", 0, "exact priority filter (0..4); 0 = highest")
 	cmd.Flags().IntVar(&maxPriority, "max-priority", 0, "include only priority <= this value (0..4); excludes unset")
 	cmd.Flags().BoolVar(&unowned, "unowned", false, "only issues with no owner")
+	cmd.Flags().StringVar(&parent, "parent", "", "only direct children of this ref (use project#short_id or a ULID with --all)")
 	cmd.Flags().StringVar(&owner, "owner", "", "only issues owned by this actor")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
