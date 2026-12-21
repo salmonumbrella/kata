@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-21
 ---
 
 # CLI reference
@@ -1363,9 +1363,10 @@ event it would record, and skips posting `--comment`, though an empty
 Pass `--idempotency-key` to make a close safe to retry after a lost response.
 For seven days, an exact retry returns the original `issue.closed` event through
 `original_event` without closing the issue again. Reusing the key with a
-different issue, actor, close payload, or revision returns a conflict. Because
-the CLI also uses the key for its follow-up `--comment`, an exact retry does not
-post the comment twice; keep the comment text unchanged when you retry.
+different issue, actor, close payload, revision, or content revision returns a
+conflict. Because the CLI also uses the key for its follow-up `--comment`, an
+exact retry does not post the comment twice; keep the comment text unchanged
+when you retry.
 
 Use `--expected-content-revision` with the `content_revision` read when
 verifying the title and body. Zero is valid. This guard is separate from

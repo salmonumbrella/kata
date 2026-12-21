@@ -124,12 +124,12 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if selection := in.Body.TranscriptSelection; selection != nil && selection.ProjectID > 0 && selection.ProjectID != issue.ProjectID {
 			return nil, api.NewError(409, "issue_moved", "issue moved to another project before the close", "resolve the issue in its current project and retry", nil)
 		}
+		if in.Body.ExpectedContentRevision != nil && issue.ContentRevision != *in.Body.ExpectedContentRevision {
+			return nil, closeContentRevisionConflict(issue.ContentRevision)
+		}
 		if ifMatchRev != nil && issue.Revision != *ifMatchRev {
 			return nil, api.NewError(412, "revision_conflict",
 				fmt.Sprintf("issue revision is %d", issue.Revision), "", nil)
-		}
-		if in.Body.ExpectedContentRevision != nil && issue.ContentRevision != *in.Body.ExpectedContentRevision {
-			return nil, closeContentRevisionConflict(issue.ContentRevision)
 		}
 		// Already-closed short-circuit. CloseIssue itself returns
 		// changed=false for this case; short-circuiting before the

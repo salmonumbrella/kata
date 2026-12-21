@@ -1,7 +1,7 @@
 ---
 title: Issue attachments
 description: Attach files through Docbank and view images and videos in Kata.
-last_edited: 2026-12-16
+last_edited: 2026-12-21
 ---
 
 # Issue attachments

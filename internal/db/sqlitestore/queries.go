@@ -1777,11 +1777,11 @@ func (d *Store) closeIssueGuarded(
 	if p.ExpectedProjectID != 0 && issue.ProjectID != p.ExpectedProjectID {
 		return db.Issue{}, nil, false, db.ErrIssueProjectChanged
 	}
-	if p.IfMatchRev != nil && issue.Revision != *p.IfMatchRev {
-		return db.Issue{}, nil, false, &db.RevisionConflictError{CurrentRevision: issue.Revision}
-	}
 	if p.ExpectedContentRevision != nil && issue.ContentRevision != *p.ExpectedContentRevision {
 		return db.Issue{}, nil, false, &db.ContentRevisionConflictError{CurrentContentRevision: issue.ContentRevision}
+	}
+	if p.IfMatchRev != nil && issue.Revision != *p.IfMatchRev {
+		return db.Issue{}, nil, false, &db.RevisionConflictError{CurrentRevision: issue.Revision}
 	}
 	if issue.Status == "closed" {
 		if err := tx.Commit(); err != nil {

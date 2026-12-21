@@ -398,11 +398,11 @@ func (s *Store) closeIssueWithEvents(
 		if p.ExpectedProjectID != 0 && current.ProjectID != p.ExpectedProjectID {
 			return db.ErrIssueProjectChanged
 		}
-		if p.IfMatchRev != nil && current.Revision != *p.IfMatchRev {
-			return &db.RevisionConflictError{CurrentRevision: current.Revision}
-		}
 		if p.ExpectedContentRevision != nil && current.ContentRevision != *p.ExpectedContentRevision {
 			return &db.ContentRevisionConflictError{CurrentContentRevision: current.ContentRevision}
+		}
+		if p.IfMatchRev != nil && current.Revision != *p.IfMatchRev {
+			return &db.RevisionConflictError{CurrentRevision: current.Revision}
 		}
 		if current.Status == "closed" {
 			issue = current
