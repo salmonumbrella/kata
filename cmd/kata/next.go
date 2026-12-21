@@ -108,7 +108,8 @@ func runNext(cmd *cobra.Command, options readyOptions, full bool) error {
 
 // Preserve all other show fields, including those unknown to this CLI.
 func withoutStoredAssignment(body []byte) ([]byte, error) {
-	var detail, issue map[string]jsontext.Value
+	detail := make(map[string]jsontext.Value)
+	var issue map[string]jsontext.Value
 	if err := json.Unmarshal(body, &detail); err != nil {
 		return nil, err
 	}
