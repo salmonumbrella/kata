@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -387,7 +388,7 @@ func runMetaPatchGuarded(
 		return callErr
 	}
 	if response.StatusCode >= 400 {
-		return metaAPIError(response.StatusCode, response.Body)
+		return metaPatchError(cmd, rawRef, response.StatusCode, response.Body)
 	}
 	if callErr != nil {
 		return callErr
@@ -463,6 +464,37 @@ func normalizeMetaIfMatch(raw string) (string, error) {
 		}
 	}
 	return fmt.Sprintf(`"rev-%d"`, n), nil
+}
+
+func metaPatchError(cmd *cobra.Command, ref string, status int, body []byte) *cliError {
+	return issueEditError(cmd, ref, metaAPIError(status, body))
+}
+
+// The daemon checks the hub lease before patching metadata or starting a recurrence.
+func issueEditError(cmd *cobra.Command, ref string, err *cliError) *cliError {
+	status := err.HTTPStatus
+	if err.Code != string(kindHubClaimFailed) || status < http.StatusInternalServerError || status >= 600 {
+		return err
+	}
+	err.Kind = kindHubClaimFailed
+	err.Message = fmt.Sprintf("Hub lease check returned HTTP %d. Edit was not applied.", status)
+	err.Hint = "Check the issue and hub availability before retrying."
+	var set []string
+	if !cmd.Flags().Changed("format") && !cmd.Flags().Changed("agent") && !cmd.Flags().Changed("json") {
+		set = []string{"--json"}
+	}
+	if commands, buildErr := retryCommandArgs(cmd, "show", set, nil, []string{ref}); buildErr == nil {
+		show := commands.POSIX
+		if runtime.GOOS == "windows" {
+			show = commands.PowerShell
+		}
+		err.Hint = fmt.Sprintf("Run %s and check hub availability before retrying.", show)
+	}
+	err.Data, _ = json.Marshal(struct {
+		HTTPStatus int  `json:"http_status"`
+		Applied    bool `json:"applied"`
+	}{HTTPStatus: status, Applied: false})
+	return err
 }
 
 func metaAPIError(status int, bs []byte) *cliError {
