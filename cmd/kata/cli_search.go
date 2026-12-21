@@ -13,6 +13,7 @@ func newCLICmd(root *cobra.Command) *cobra.Command {
 	// them on the real commands so discovery still follows the live tree.
 	for path, keywords := range map[string][]string{
 		"comment":       {"log", "note"},
+		"config":        {"file", "config.toml"},
 		"create":        {"bug"},
 		"show":          {"details"},
 		"ready":         {"unblocked"},

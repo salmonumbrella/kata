@@ -762,3 +762,31 @@ func FuzzRootActorOverride(f *testing.F) {
 		}
 	})
 }
+
+func TestConfigOutputModes(t *testing.T) {
+	t.Setenv("KATA_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+
+	help, _, err := executeRootCapture(t, t.Context(), "config", "--help")
+	require.NoError(t, err)
+	out, _, err := executeRootCapture(t, t.Context(), "config")
+	require.NoError(t, err)
+	require.Equal(t, help, out)
+
+	for _, mode := range []string{"--json", "--agent"} {
+		t.Run(mode, func(t *testing.T) {
+			stdout, stderr, err := executeRootCapture(t, t.Context(), "config", mode)
+			require.Error(t, err)
+			require.Empty(t, stdout)
+			require.Equal(t, ExitUsage, exitCodeForErr(err, runEEntered))
+			if mode == "--json" {
+				got := parseErrorEnvelope(t, []byte(stderr))
+				require.Equal(t, "usage", got.Error.Kind)
+				require.Equal(t, ExitUsage, got.Error.ExitCode)
+			} else {
+				require.True(t, strings.HasPrefix(stderr, "ERR config usage:"), stderr)
+			}
+			require.Contains(t, stderr, "kata config --help")
+		})
+	}
+}
