@@ -842,11 +842,13 @@ List and inspect:
 ```sh
 kata list [--status open|closed|all] [--sort oldest|created] [--limit N]
 kata list [--label LABEL] [--no-label LABEL] [--owner NAME] [--unowned]
-kata list [--meta key[=value]] [--cursor CURSOR] [--include-total]
+kata list [--meta key[=value]] [--meta-bool key=true|false]
+          [--cursor CURSOR] [--include-total]
 kata list --all [--status open|closed|all] [--sort oldest|created] [--limit N]
               [--priority N | --max-priority N | --priority-unset]
               [--owner NAME | --unowned]
-              [--label LABEL] [--no-label LABEL] [--meta key[=value]]
+              [--label LABEL] [--no-label LABEL]
+              [--meta key[=value]] [--meta-bool key=true|false]
 kata show <issue-ref> [--render]
 kata show <issue-ref> [--thread COMMENT | --inbound[=AUTHOR[/TEAMMATE]]]
                      [--kind reply|confirm|refute|supersede] [--since COMMENT]
@@ -975,8 +977,12 @@ The revision advances when ownership or open/closed status changes. A dispatcher
 can read `status --json` and pass that revision to `meta set --if-match` to
 reject a stale attention update after another worker claims or closes the issue.
 
-In `kata list`, you can repeat `--meta`. A bare key filters by presence, and
-`key=value` filters by string equality. Multiple filters combine with AND logic.
+In `kata list`, `--meta key` checks for presence and `--meta key=value` compares
+JSON strings. Use `--meta-bool key=true` or `--meta-bool key=false` to match
+JSON booleans (API 0.147.0 or newer). For example, `kata list --all --meta-bool
+someday=false` excludes issues without the key. You can repeat and combine
+both flags in either scope. Every filter must match.
+
 To list issues due on or before a day, select the issues that carry the key and
 compare their row dates with `jq`:
 
