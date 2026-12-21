@@ -51,7 +51,9 @@ form may already have started Docbank. Report the refusal instead of working aro
 
 ## Probe
 
-Run `kata doctor` and read the `daemon.docbank` check (see
+Run `kata doctor` as the daemon's owner and read the `daemon.docbank` check
+(a non-owner remote user gets Info: "did not provide Docbank health details;
+its attachment key state is unknown"; see
 [Findings and fixes](../operations/doctor.md#findings-and-fixes)). Only a
 current daemon's OK reading "Docbank answered and accepted the daemon's API
 key" proves the key.
@@ -64,28 +66,32 @@ is the proof.
 
 ## Round trip one synthetic file
 
-On a scratch issue, here `abc4`, in an empty scratch directory:
+Run these from the workspace, so the bare ref and the daemon stay the ones the
+steps above used, with the two files in a scratch directory. The scratch issue,
+here `abc4`, comes from `kata create "docbank round trip"`:
 
 ```sh
-cd "$(mktemp -d)"
-printf 'docbank round trip\n' > sample.txt
-kata docbank attachments add abc4 sample.txt --reuse-existing
+SCRATCH="$(mktemp -d)"
+printf 'docbank round trip\n' > "$SCRATCH/sample.txt"
+kata docbank attachments add abc4 "$SCRATCH/sample.txt" --reuse-existing --json
+kata docbank attachments get abc4 "$ATTACHMENT_ID" -o "$SCRATCH/received.txt"
+cmp "$SCRATCH/sample.txt" "$SCRATCH/received.txt"
 kata docbank attachments ls abc4 --json
-kata docbank attachments get abc4 "$ATTACHMENT_ID" -o received.txt
-cmp sample.txt received.txt
+kata docbank attachments rm abc4 "$ATTACHMENT_ID"
 ```
 
-Set `ATTACHMENT_ID` to the key under `attachments` in the `ls --json` output
-whose `name` is `sample.txt`. The output path must not exist.
+Set `ATTACHMENT_ID` to `results[0].attachment_id` from the `add --json`
+output. The output path must not exist. Read the `ls --json` output before the
+`rm` (see the next section); the `rm` ends the round trip.
 `--reuse-existing` needs daemon API 0.47.0; on an older daemon drop it, and a
 retry after a lost response can then add a second reference.
 
 For a file already in the vault, run
 `kata docbank attachments link abc4 /example-folder/sample.txt` instead of
 `add`, where the linked file is a harmless fixture placed in the vault for this
-check. The path must sit under the setup folder. A local
+check. A local
 `cmp` proves nothing then, so compare the `sha256` from `ls --json` with the
-platform SHA-256 tool run on `received.txt`.
+platform SHA-256 tool run on `$SCRATCH/received.txt`.
 
 Stop on any denial, route error, missing content, or mismatched bytes. Do not
 retry with broader access.
@@ -93,7 +99,7 @@ retry with broader access.
 ## Read the version before citing it
 
 `ls --json` shows `docbank_version` and `sha256`. Legacy references omit
-`sha256`. Open the fetched `received.txt` and confirm its contents are what you
+`sha256`. Open the fetched `$SCRATCH/received.txt` and confirm its contents are what you
 mean to cite: a matching hash shows only that the download equals the recorded
 version.
 
