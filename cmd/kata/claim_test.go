@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"go.kenn.io/kata/pkg/client/generated"
+
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,37 +41,73 @@ func TestClaim_Success(t *testing.T) {
 }
 
 func TestClaim_TTLAssignsUntilDaemonDeadline(t *testing.T) {
-	env, dir := setupCLIEnv(t)
-	pid := resolvePIDViaHTTP(t, env.URL, dir)
-	issue := createIssueViaHTTPFull(t, env, dir, "timed claim")
+	env, dir, pid := setupCLIWorkspace(t)
 
-	resetFlags(t)
-	out := runCLIAs(t, env, dir, "agent1", "claim", issue.ShortID, "--ttl", "2m")
+	for _, tc := range []struct {
+		value string
+		ttl   time.Duration
+	}{
+		{"1m", time.Minute},
+		{"2m", 2 * time.Minute},
+		{"24h", 24 * time.Hour},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			ref := createIssue(t, env, pid, "timed claim "+tc.value)
+			out := runCLIAs(t, env, dir, "agent1", "claim", ref, "--ttl", tc.value)
 
-	assert.Contains(t, out, "assigned to agent1 until ")
-	stored := mustGetTimedIssueViaHTTP(t, env.URL, pid, issue.ShortID)
-	require.NotNil(t, stored.AssignmentExpiresOn)
-	remaining := time.Until(*stored.AssignmentExpiresOn)
-	assert.Greater(t, remaining, 115*time.Second)
-	assert.LessOrEqual(t, remaining, 2*time.Minute)
+			assert.Contains(t, out, "assigned to agent1 until ")
+			stored := getJSON[generated.ShowIssueResponseBody](t, env.URL+"/api/v1/projects/"+itoa(pid)+"/issues/"+ref).Issue
+			require.NotNil(t, stored.AssignmentExpiresOn)
+			assert.Equal(t, tc.ttl, stored.AssignmentExpiresOn.Sub(stored.UpdatedAt))
+		})
+	}
 }
 
 func TestClaim_TTLValidation(t *testing.T) {
+	setupKataEnv(t)
+	const bounds = "between 1m and 24h"
+	outOfRange := []string{bounds}
 	for _, tc := range []struct {
 		value string
-		want  string
+		kind  string
+		exit  int
+		want  []string
+		avoid string
 	}{
-		{value: "59s", want: "between 1m and 24h"},
-		{value: "24h1s", want: "between 1m and 24h"},
-		{value: "90.5s", want: "whole number of seconds"},
-		{value: "120", want: "missing unit"},
+		{"5s", "validation", ExitValidation, outOfRange, ""},
+		{"59s", "validation", ExitValidation, outOfRange, ""},
+		{"0s", "validation", ExitValidation, outOfRange, ""},
+		{"0", "validation", ExitValidation, []string{bounds, "5m"}, ""},
+		{"-1m", "validation", ExitValidation, outOfRange, ""},
+		{"24h1s", "validation", ExitValidation, outOfRange, ""},
+		{"61.5s", "validation", ExitValidation, []string{"whole number of seconds"}, ""},
+		{"5", "usage", ExitUsage, []string{"missing unit", "1m", "24h", "5m"}, "5s"},
+		{"banana", "usage", ExitUsage, []string{"invalid duration", "1m", "24h", "5m"}, "30s"},
 	} {
-		t.Run(tc.value, func(t *testing.T) {
-			_, _, err := executeRootCapture(t, t.Context(),
-				"claim", "abcd", "--ttl", tc.value)
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tc.want)
-		})
+		for _, mode := range []string{"--agent", "--json"} {
+			t.Run(tc.value+"/"+mode, func(t *testing.T) {
+				_, stderr, err := executeRootCapture(t, t.Context(),
+					"claim", "abcd", "--ttl", tc.value, mode)
+				require.Error(t, err)
+				assert.Equal(t, tc.exit, exitCodeForErr(err, runEEntered))
+
+				message := stderr
+				if mode == "--json" {
+					got := parseErrorEnvelope(t, []byte(stderr))
+					assert.Equal(t, tc.kind, got.Error.Kind)
+					assert.Equal(t, tc.exit, got.Error.ExitCode)
+					message = got.Error.Message
+				} else {
+					assert.Truef(t, strings.HasPrefix(stderr, "ERR claim "+tc.kind+":"), "got %q", stderr)
+				}
+				for _, want := range tc.want {
+					assert.Contains(t, message, want)
+				}
+				if tc.avoid != "" {
+					assert.NotContains(t, stderr, tc.avoid)
+				}
+			})
+		}
 	}
 }
 
@@ -257,21 +295,6 @@ func mustGetIssueViaHTTP(t *testing.T, baseURL string, pid int64, ref string) st
 	type response struct {
 		Issue struct {
 			Owner *string `json:"owner"`
-		} `json:"issue"`
-	}
-	resp := getJSON[response](t, baseURL+"/api/v1/projects/"+itoa(pid)+"/issues/"+ref)
-	return resp.Issue
-}
-
-func mustGetTimedIssueViaHTTP(t *testing.T, baseURL string, pid int64, ref string) struct {
-	Owner               *string    `json:"owner"`
-	AssignmentExpiresOn *time.Time `json:"assignment_expires_on"`
-} {
-	t.Helper()
-	type response struct {
-		Issue struct {
-			Owner               *string    `json:"owner"`
-			AssignmentExpiresOn *time.Time `json:"assignment_expires_on"`
 		} `json:"issue"`
 	}
 	resp := getJSON[response](t, baseURL+"/api/v1/projects/"+itoa(pid)+"/issues/"+ref)
