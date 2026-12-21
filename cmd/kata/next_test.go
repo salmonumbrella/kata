@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -224,21 +225,16 @@ func TestNext_FullUsesDaemonOwnershipAcrossClockSkew(t *testing.T) {
 		detailOwner    string
 		expiry         string
 		wantOwner      string
+		changesAgain   bool
 	}{
 		{name: "expired on daemon", detailRevision: 2, detailOwner: "worker", expiry: future},
 		{name: "active on daemon", readyOwner: "worker", detailRevision: 2, detailOwner: "worker", expiry: past, wantOwner: "worker"},
+		{name: "repeated edits", detailRevision: 3, detailOwner: "worker", expiry: future, changesAgain: true},
+		{name: "unrelated edit after expiry", detailRevision: 3, detailOwner: "worker", expiry: future},
 		{name: "replacement after selection", detailRevision: 3, detailOwner: "replacement", expiry: past, wantOwner: "replacement"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ready := map[string]any{"short_id": "abc1", "title": "candidate", "revision": 2}
-			if tc.readyOwner != "" {
-				ready["owner"] = tc.readyOwner
-				ready["assignment_expires_on"] = tc.expiry
-			}
-			detail := map[string]any{
-				"short_id": "abc1", "title": "candidate", "revision": tc.detailRevision,
-				"owner": tc.detailOwner, "assignment_expires_on": tc.expiry,
-			}
+			var readyCalls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
@@ -247,8 +243,27 @@ func TestNext_FullUsesDaemonOwnershipAcrossClockSkew(t *testing.T) {
 				case "/api/v1/projects/resolve":
 					_, _ = w.Write([]byte(`{"project":{"id":1,"name":"example-project","uid":"01TESTPROJECTAAAAAAAAAAAAAA"}}`))
 				case "/api/v1/projects/1/ready":
+					revision, owner := 2, tc.readyOwner
+					if n := readyCalls.Add(1); n > 2 {
+						http.Error(w, "unexpected third selection", http.StatusInternalServerError)
+						return
+					} else if n == 2 {
+						revision, owner = tc.detailRevision, tc.wantOwner
+					}
+					ready := map[string]any{"short_id": "abc1", "title": "candidate", "revision": revision}
+					if owner != "" {
+						ready["owner"] = owner
+						ready["assignment_expires_on"] = tc.expiry
+					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"issues": []any{ready}})
 				case "/api/v1/projects/1/issues/abc1":
+					detail := map[string]any{
+						"short_id": "abc1", "title": "candidate", "revision": tc.detailRevision,
+						"owner": tc.detailOwner, "assignment_expires_on": tc.expiry,
+					}
+					if tc.changesAgain && readyCalls.Load() == 2 {
+						detail["revision"] = tc.detailRevision + 1
+					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"issue": detail})
 				default:
 					http.NotFound(w, r)
@@ -258,12 +273,20 @@ func TestNext_FullUsesDaemonOwnershipAcrossClockSkew(t *testing.T) {
 
 			out, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL),
 				"--project", "example-project", "--json", "next", "--full")
+			if tc.changesAgain {
+				require.ErrorContains(t, err, "retry")
+				assert.Equal(t, int32(2), readyCalls.Load())
+				return
+			}
 			require.NoError(t, err)
 			var got struct {
 				Issue map[string]any `json:"issue"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(out), &got))
 			require.Equal(t, "abc1", got.Issue["short_id"])
+			if tc.detailRevision != 2 {
+				assert.Equal(t, int32(2), readyCalls.Load())
+			}
 			if tc.wantOwner == "" {
 				assert.Nil(t, got.Issue["owner"])
 				assert.Nil(t, got.Issue["assignment_expires_on"])

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 
@@ -33,52 +34,12 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 				All: all, Unowned: unowned, Owner: owner,
 				Labels: labels, NoLabels: noLabels,
 			}
-			result, err := options.fetch(cmd)
-			if err != nil {
-				return err
+			err := runNext(cmd, options, full)
+			if errors.Is(err, errNextIssueChanged) {
+				// Reselect once with the same filters before reporting a conflict.
+				err = runNext(cmd, options, full)
 			}
-
-			selected, found := selectNextReadyIssue(result.Issues)
-			mode := currentOutputMode()
-			if !found {
-				switch mode {
-				case outputJSON:
-					return emitJSON(cmd.OutOrStdout(), struct {
-						Issue jsontext.Value `json:"issue"`
-					}{Issue: jsontext.Value("null")})
-				case outputAgent:
-					_, err := fmt.Fprintln(cmd.OutOrStdout(), "OK next found=false")
-					return err
-				default:
-					_, err := fmt.Fprintln(cmd.OutOrStdout(), "No ready issues.")
-					return err
-				}
-			}
-
-			issueRef := selected.ShortID
-			if all {
-				issueRef = selected.ProjectName + "#" + selected.ShortID
-			}
-			if full {
-				return runShow(cmd, issueRef, "next", showRunOptions{ReadyIssue: &selected})
-			}
-			switch mode {
-			case outputJSON:
-				return emitJSON(cmd.OutOrStdout(), struct {
-					Issue jsontext.Value `json:"issue"`
-				}{Issue: selected.Raw})
-			case outputAgent:
-				return writeNextAgent(cmd.OutOrStdout(), issueRef, selected)
-			default:
-				owner := "-"
-				if selected.Owner != nil {
-					owner = *selected.Owner
-				}
-				return newRowRenderer(cmd.OutOrStdout()).renderRows(cmd.OutOrStdout(), []issueRow{{
-					ID: issueRef, Title: selected.Title, Owner: owner,
-					Priority: selected.Priority, Status: "open",
-				}})
-			}
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "select a ready issue across all non-archived projects")
@@ -88,6 +49,61 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
 	cmd.Flags().BoolVar(&full, "full", false, "show full issue details")
 	return cmd
+}
+
+var errNextIssueChanged = &cliError{
+	Message:  "selected issue changed while loading details, retry kata next --full",
+	Kind:     kindConflict,
+	ExitCode: ExitConflict,
+}
+
+func runNext(cmd *cobra.Command, options readyOptions, full bool) error {
+	result, err := options.fetch(cmd)
+	if err != nil {
+		return err
+	}
+
+	selected, found := selectNextReadyIssue(result.Issues)
+	mode := currentOutputMode()
+	if !found {
+		switch mode {
+		case outputJSON:
+			return emitJSON(cmd.OutOrStdout(), struct {
+				Issue jsontext.Value `json:"issue"`
+			}{Issue: jsontext.Value("null")})
+		case outputAgent:
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "OK next found=false")
+			return err
+		default:
+			_, err := fmt.Fprintln(cmd.OutOrStdout(), "No ready issues.")
+			return err
+		}
+	}
+
+	issueRef := selected.ShortID
+	if options.All {
+		issueRef = selected.ProjectName + "#" + selected.ShortID
+	}
+	if full {
+		return runShow(cmd, issueRef, "next", showRunOptions{ReadyIssue: &selected})
+	}
+	switch mode {
+	case outputJSON:
+		return emitJSON(cmd.OutOrStdout(), struct {
+			Issue jsontext.Value `json:"issue"`
+		}{Issue: selected.Raw})
+	case outputAgent:
+		return writeNextAgent(cmd.OutOrStdout(), issueRef, selected)
+	default:
+		owner := "-"
+		if selected.Owner != nil {
+			owner = *selected.Owner
+		}
+		return newRowRenderer(cmd.OutOrStdout()).renderRows(cmd.OutOrStdout(), []issueRow{{
+			ID: issueRef, Title: selected.Title, Owner: owner,
+			Priority: selected.Priority, Status: "open",
+		}})
+	}
 }
 
 // Preserve all other show fields, including those unknown to this CLI.

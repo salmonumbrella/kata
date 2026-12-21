@@ -175,9 +175,11 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	if err != nil {
 		return err
 	}
-	// Ready evaluates expiry on the daemon. A newer detail revision may
-	// already have a replacement claim, so keep its ownership intact.
-	if ready := opts.ReadyIssue; ready != nil && ready.Owner == nil && ready.Revision == issue.Revision {
+	// Only apply the daemon's effective ownership to the revision it selected.
+	if opts.ReadyIssue != nil && opts.ReadyIssue.Revision != issue.Revision {
+		return errNextIssueChanged
+	}
+	if opts.ReadyIssue != nil && opts.ReadyIssue.Owner == nil {
 		bs, err = withoutStoredAssignment(bs)
 		if err != nil {
 			return err
