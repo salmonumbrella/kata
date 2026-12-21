@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1030,6 +1030,11 @@ suppresses the hint. JSON output includes a `hints` entry with code
 command keeps your scope, output, and filter flags and omits `--as` and
 `--cursor`. Retry commands use POSIX syntax on Unix and PowerShell syntax on
 Windows.
+
+If the checkout’s Git alias is unregistered, use
+`kata search --project <existing-project> <terms> --agent` to search once
+without attaching the checkout. The inferred name is a suggestion. The
+project may not exist. Run `kata init` to attach the checkout permanently.
 
 Lexical search returns only issues whose title, body, or comments contain every
 query word. If the first page of a multi-word lexical search finds nothing,
