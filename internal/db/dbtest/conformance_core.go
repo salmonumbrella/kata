@@ -1730,3 +1730,38 @@ func checkConcurrentExpectedOwnerUnassign(t *testing.T, store db.Storage) error 
 	assert.Equal(t, ownerB, *current.Owner)
 	return nil
 }
+
+func checkBooleanMetadataLists(t *testing.T, store db.Storage) error {
+	t.Helper()
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "boolean-lists")
+	require.NoError(t, err)
+	for _, value := range []string{"true", "false", `"true"`, `"false"`, "1", "0", "missing"} {
+		params := db.CreateIssueParams{ProjectID: project.ID, Title: value, Author: "tester"}
+		if value != "missing" {
+			params.Metadata = map[string]jsontext.Value{"custom.flag": jsontext.Value(value)}
+		}
+		_, _, err := store.CreateIssue(ctx, params)
+		require.NoError(t, err)
+	}
+	for _, value := range []string{"true", "false"} {
+		meta := []db.MetaFilter{{Key: "custom.flag", Value: value, HasValue: true, Boolean: true}}
+		local := db.ListIssuesParams{ProjectID: project.ID, Meta: meta}
+		global := db.ListAllIssuesParams{Meta: meta}
+		rows, err := store.ListIssues(ctx, local)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, value, rows[0].Title)
+		all, err := store.ListAllIssues(ctx, global)
+		require.NoError(t, err)
+		require.Len(t, all, 1)
+		assert.Equal(t, rows[0].ID, all[0].ID)
+		total, err := store.CountIssues(ctx, local)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), total)
+		total, err = store.CountAllIssues(ctx, global)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), total)
+	}
+	return nil
+}

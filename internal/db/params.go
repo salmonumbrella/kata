@@ -142,12 +142,13 @@ type ListIssuesParams struct {
 // metadata key, which MAY contain dots (e.g. "work.branch") — it is always a
 // literal top-level key, never a JSON path. When HasValue is false the filter
 // matches any issue with Key present in its top-level metadata; when true it
-// matches only issues whose Key holds the JSON string Value. Multiple filters
+// matches a JSON string, or a JSON boolean when Boolean is set. Multiple filters
 // AND together.
 type MetaFilter struct {
 	Key      string
 	Value    string
 	HasValue bool
+	Boolean  bool `json:",omitzero"` // Preserve existing list cursor fingerprints.
 }
 
 // ListAllIssuesParams filters cross-project list output. ProjectID==0 means

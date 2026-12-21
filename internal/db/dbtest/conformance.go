@@ -833,6 +833,11 @@ var storageScenarios = []scenario{
 		},
 	},
 	{
+		name:    "boolean metadata lists",
+		methods: []string{"CreateIssue", "CreateProject", "ListIssues", "ListAllIssues", "CountIssues", "CountAllIssues"},
+		run:     checkBooleanMetadataLists,
+	},
+	{
 		name: "issue create envelope",
 		methods: []string{
 			"CreateIssue", "CreateProject", "ListIssues", "MaxEventID",

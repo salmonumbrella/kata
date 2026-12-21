@@ -9772,7 +9772,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:
@@ -10988,6 +10988,15 @@ paths:
           in: query
           name: meta
           schema:
+            items:
+              type: string
+            type: array
+        - description: Match a JSON boolean with key=true or key=false. All metadata filters must match.
+          explode: true
+          in: query
+          name: meta_bool
+          schema:
+            description: Match a JSON boolean with key=true or key=false. All metadata filters must match.
             items:
               type: string
             type: array
@@ -14172,6 +14181,15 @@ paths:
           in: query
           name: meta
           schema:
+            items:
+              type: string
+            type: array
+        - description: Match a JSON boolean with key=true or key=false. All metadata filters must match.
+          explode: true
+          in: query
+          name: meta_bool
+          schema:
+            description: Match a JSON boolean with key=true or key=false. All metadata filters must match.
             items:
               type: string
             type: array

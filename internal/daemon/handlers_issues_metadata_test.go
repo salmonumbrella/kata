@@ -283,3 +283,34 @@ func TestListIssues_MetaEmptyKeyRejected(t *testing.T) {
 	resp, bs := envGetRaw(t, env, projectPath(projectID)+"/issues?meta==value")
 	assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
 }
+
+func TestListIssues_MetaBool(t *testing.T) {
+	env := testenv.New(t)
+	pid := mkProject(t, env, "github.com/test/a", "a")
+	for title, metadata := range map[string]map[string]any{
+		"match":          {"team": "core", "a": true, "b": false, "extra": "omit"},
+		"different team": {"team": "other", "a": true, "b": false},
+		"wrong a":        {"team": "core", "a": false, "b": false},
+		"wrong b":        {"team": "core", "a": true, "b": true},
+	} {
+		resp := envDoJSON(t, env, http.MethodPost, projectPath(pid)+"/issues", map[string]any{
+			"actor": "tester", "title": title, "metadata": metadata,
+		}, nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+	}
+	for _, path := range []string{projectPath(pid) + "/issues?sort=created&", "/api/v1/issues?"} {
+		for _, invalid := range []string{"=false", "flag", "flag=", "flag=True", "flag=0", "flag=true=false"} {
+			resp := envDoJSON(t, env, http.MethodGet, path+"meta_bool="+invalid, nil, nil)
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode, path+invalid)
+		}
+		var page struct {
+			Issues []struct {
+				Metadata map[string]any `json:"metadata"`
+			} `json:"issues"`
+		}
+		resp := envDoJSON(t, env, http.MethodGet, path+"meta=team=core&meta_bool=a=true&meta_bool=b=false&compact=true", nil, &page)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Len(t, page.Issues, 1)
+		assert.Equal(t, map[string]any{"team": "core", "a": true, "b": false}, page.Issues[0].Metadata)
+	}
+}

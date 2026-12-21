@@ -314,10 +314,19 @@ kata list --meta work.attention=needs-human  # issues where it equals this strin
 kata list --status closed --meta work.pr_state=open
 ```
 
-You can repeat `--meta`. A bare `key` matches on **presence**, and `key=value`
-matches on **equality against a string value**. Multiple `--meta` filters are
-ANDed together. To apply the same filters across the daemon's active projects
-(API 0.9.0 or newer), run `kata list --all --meta`.
+A bare `--meta key` matches any issue with the key, including a value of
+`false`. Use `--meta key=value` to match a JSON string. For JSON booleans,
+use `--meta-bool` with lowercase `true` or `false` (API 0.147.0 or newer).
+
+```sh
+kata list --meta-bool someday=true
+kata list --all --meta-bool someday=false
+```
+
+The second command finds issues explicitly marked `false` across active
+projects. It excludes issues without the key. You can repeat and combine
+both flags. Every filter must match. Using `--meta` with `--all` requires
+API 0.9.0 or newer.
 
 ## Issue creation teammate (`metadata.teammate`)
 

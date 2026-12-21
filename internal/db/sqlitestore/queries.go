@@ -1115,23 +1115,7 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 		q.WriteString(` AND NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = ?)`)
 		args = append(args, strings.ToLower(label))
 	}
-	// Apply metadata filters (AND logic). Each predicate iterates only the
-	// top-level keys of the metadata object via json_each, so a flat dotted
-	// key (e.g. "work.branch") is compared as a literal key and never
-	// traverses into a nested object like {"work":{"branch":...}}. The key is
-	// a bound parameter, so there is no path syntax and no injection surface.
-	// Equality targets string-valued keys (the common conventions case):
-	// json_each.value yields the JSON string's text, matched against the raw
-	// bound value.
-	for _, mf := range p.Meta {
-		if mf.HasValue {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
-			args = append(args, mf.Key, mf.Value)
-		} else {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ?)`)
-			args = append(args, mf.Key)
-		}
-	}
+	args = appendMetaFilters(&q, args, p.Meta)
 	if count {
 		return q.String(), args
 	}
@@ -1249,15 +1233,7 @@ func buildListAllIssuesQuery(ctx context.Context, p db.ListAllIssuesParams, coun
 		q.WriteString(` AND NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = ?)`)
 		args = append(args, strings.ToLower(label))
 	}
-	for _, mf := range p.Meta {
-		if mf.HasValue {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
-			args = append(args, mf.Key, mf.Value)
-		} else {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ?)`)
-			args = append(args, mf.Key)
-		}
-	}
+	args = appendMetaFilters(&q, args, p.Meta)
 	if count {
 		return q.String(), args
 	}
@@ -2994,4 +2970,23 @@ func stringPtrValue(s *string) any {
 		return nil
 	}
 	return *s
+}
+
+// json_each compares dotted keys literally. Its type distinguishes booleans
+// from the integers 0 and 1 returned by its value column.
+func appendMetaFilters(q *strings.Builder, args []any, filters []db.MetaFilter) []any {
+	for _, filter := range filters {
+		q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ?`)
+		args = append(args, filter.Key)
+		switch {
+		case filter.Boolean:
+			q.WriteString(` AND je.type = ?`)
+			args = append(args, filter.Value)
+		case filter.HasValue:
+			q.WriteString(` AND je.type = 'text' AND je.value = ?`)
+			args = append(args, filter.Value)
+		}
+		q.WriteByte(')')
+	}
+	return args
 }

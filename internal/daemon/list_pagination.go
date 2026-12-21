@@ -36,7 +36,7 @@ func listPageHash(cfg ServerConfig, route string, p db.ListAllIssuesParams) stri
 	p.AllowedProjectIDs = slices.Compact(p.AllowedProjectIDs)
 	p.Meta = slices.Clone(p.Meta)
 	slices.SortFunc(p.Meta, func(a, b db.MetaFilter) int {
-		return strings.Compare(fmt.Sprintf("%s\x00%t\x00%s", a.Key, a.HasValue, a.Value), fmt.Sprintf("%s\x00%t\x00%s", b.Key, b.HasValue, b.Value))
+		return strings.Compare(fmt.Sprintf("%s\x00%t\x00%t\x00%s", a.Key, a.HasValue, a.Boolean, a.Value), fmt.Sprintf("%s\x00%t\x00%t\x00%s", b.Key, b.HasValue, b.Boolean, b.Value))
 	})
 	return pagination.Fingerprint(struct {
 		Instance, Route string

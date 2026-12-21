@@ -474,6 +474,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.147.0` | Project and cross-project issue lists accept repeated `meta_bool` filters for JSON booleans. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |
@@ -1006,8 +1007,14 @@ remaining matches, and pass `include_total=true` to add `total`, a SQL count
 with the same filters and permissions that does not depend on the cursor or
 page size.
 
+Both issue list routes accept `meta=key` for presence and `meta=key=value`
+for JSON string equality. From API 0.147.0, use `meta_bool=key=true` or
+`meta_bool=key=false` for JSON booleans. Only these lowercase literals are
+valid. Missing keys match neither value. Repeat or combine parameters to
+require every condition, for example `?meta=team=core&meta_bool=someday=false`.
+
 Pass `compact=true` to omit `body` from each row and keep only the metadata
-keys named by `meta` filters. Use this when only those keys matter: an imported
+keys named by `meta` or `meta_bool` filters. Use this when only those keys matter: an imported
 issue can carry a body, title, or metadata value larger than your client wants
 to read. If a compact row exceeds 64 KiB, it carries only the issue's identity
 and status along with `oversized: true`, so a page of up to 100 compact rows

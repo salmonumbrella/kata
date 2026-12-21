@@ -133,3 +133,62 @@ func trimLine(s string) string {
 	}
 	return s
 }
+
+func TestList_MetaBool(t *testing.T) {
+	env, dir, _ := setupCLIWorkspace(t)
+	other, _ := initLocalBoundWorkspace(t, env, "other")
+	for _, value := range []string{"true", "false"} {
+		for _, workspace := range []string{dir, other} {
+			title := value
+			if workspace == other {
+				title = "other " + value
+			}
+			ref := trimLine(runCLI(t, env, workspace, "--quiet", "create", title))
+			runCLI(t, env, workspace, "meta", "set", ref, "someday", value, "--json-value")
+			runCLI(t, env, workspace, "meta", "set", ref, "custom.flag", value, "--json-value")
+		}
+		// The registered someday key accepts only booleans.
+		runCLI(t, env, dir, "create", "string "+value, "--meta", "custom.flag="+value)
+	}
+	runCLI(t, env, dir, "create", "unset")
+
+	for _, value := range []string{"true", "false"} {
+		for _, key := range []string{"someday", "custom.flag"} {
+			filter := key + "=" + value
+			out := runCLI(t, env, dir, "list", "--json", "--meta-bool", filter)
+			assertListJSONTitlesInOrder(t, out, []string{value})
+
+			out, stderr, err := executeRootCapture(t, contextWithBaseURL(t.Context(), env.URL),
+				"list", "--all", "--json", "--meta-bool", filter)
+			require.NoError(t, err, "%s", stderr)
+			var response struct {
+				Issues []struct {
+					Title string `json:"title"`
+				} `json:"issues"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(out), &response))
+			require.Len(t, response.Issues, 2)
+			assert.ElementsMatch(t, []string{value, "other " + value},
+				[]string{response.Issues[0].Title, response.Issues[1].Title})
+		}
+		out := runCLI(t, env, dir, "list", "--json", "--meta", "custom.flag="+value)
+		assertListJSONTitlesInOrder(t, out, []string{"string " + value})
+	}
+}
+
+func TestList_MetaBoolRetry(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "matching")
+	runCLI(t, env, dir, "meta", "set", ref, "someday", "false", "--json-value")
+	createIssue(t, env, pid, "unset")
+	out := runCLI(t, env, dir, "list", "--json", "--status", "closed", "--meta-bool", "someday=false")
+	var got struct {
+		Hints []cliHint `json:"hints"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.Len(t, got.Hints, 1)
+	assert.Contains(t, got.Hints[0].Message, "no closed issues match the filters; 1 open match")
+	out, stderr, err := executeRootCapture(t, contextWithBaseURL(t.Context(), env.URL), retryShellArgs(t, got.Hints[0].Next)...)
+	require.NoError(t, err, stderr)
+	assertListJSONTitlesInOrder(t, out, []string{"matching"})
+}

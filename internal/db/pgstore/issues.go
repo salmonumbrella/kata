@@ -394,20 +394,7 @@ func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count
 	for _, label := range params.ExcludeLabels {
 		add("NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = $%d)", strings.ToLower(label))
 	}
-	for _, filter := range params.Meta {
-		args = append(args, filter.Key)
-		keyPosition := len(args)
-		if filter.HasValue {
-			args = append(args, filter.Value)
-			conditions = append(conditions, fmt.Sprintf(
-				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
-                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = 'string'
-                    AND entry.value #>> '{}' = $%d)`,
-				keyPosition, len(args)))
-		} else {
-			conditions = append(conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
-		}
-	}
+	conditions, args = appendMetaFilters(conditions, args, params.Meta)
 	if count {
 		return `SELECT COUNT(*) FROM issues i JOIN projects p ON p.id = i.project_id WHERE ` + strings.Join(conditions, " AND "), args
 	}
@@ -521,20 +508,7 @@ func buildListAllIssuesQuery(ctx context.Context, params db.ListAllIssuesParams,
 	for _, label := range params.ExcludeLabels {
 		add("NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = $%d)", strings.ToLower(label))
 	}
-	for _, filter := range params.Meta {
-		args = append(args, filter.Key)
-		keyPosition := len(args)
-		if filter.HasValue {
-			args = append(args, filter.Value)
-			conditions = append(conditions, fmt.Sprintf(
-				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
-                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = 'string'
-                    AND entry.value #>> '{}' = $%d)`,
-				keyPosition, len(args)))
-		} else {
-			conditions = append(conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
-		}
-	}
+	conditions, args = appendMetaFilters(conditions, args, params.Meta)
 	if count {
 		return `SELECT COUNT(*) FROM issues i JOIN projects p ON p.id = i.project_id WHERE ` + strings.Join(conditions, " AND "), args
 	}
@@ -754,4 +728,26 @@ func scanScheduledIssue(ctx context.Context, row rowScanner) (db.Issue, string, 
 	issue.SourceFallback(issue.Author, handle)
 	db.RecordExposedIssue(ctx, issue.ID)
 	return issue, recurrenceTimezone.String, nil
+}
+
+func appendMetaFilters(conditions []string, args []any, filters []db.MetaFilter) ([]string, []any) {
+	for _, filter := range filters {
+		args = append(args, filter.Key)
+		keyPosition := len(args)
+		if filter.HasValue {
+			kind := "string"
+			if filter.Boolean {
+				kind = "boolean"
+			}
+			args = append(args, kind, filter.Value)
+			conditions = append(conditions, fmt.Sprintf(
+				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
+                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = $%d
+                    AND entry.value #>> '{}' = $%d)`,
+				keyPosition, len(args)-1, len(args)))
+		} else {
+			conditions = append(conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
+		}
+	}
+	return conditions, args
 }
