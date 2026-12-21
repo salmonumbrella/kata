@@ -1269,6 +1269,11 @@ var storageScenarios = []scenario{
 		runWithBackend: checkFederationResetLifecycle,
 	},
 	{
+		name:    "federation verify",
+		methods: []string{"CreateProject", "InsertRemoteEvent", "IssueByUID", "UpsertFederationBinding", "VerifyFederation"},
+		run:     checkFederationVerify,
+	},
+	{
 		name: "federation projection lifecycle",
 		methods: []string{
 			"AcquireClaim", "CommentsByIssue", "CountLiveClaims", "CreateComment", "CreateIssue",
