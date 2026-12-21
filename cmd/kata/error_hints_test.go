@@ -143,7 +143,7 @@ func TestClaim_AgentGuardedConflict(t *testing.T) {
 		t.Helper()
 		_, stderr, err := executeRootCapture(t, ctx, "--workspace", dir,
 			"claim", ref, "--as", actor, "--if-unowned", "--ttl", "5m", "--agent")
-		requireCLIError(t, err, ExitConflict)
+		_ = requireCLIError(t, err, ExitConflict)
 		assert.Contains(t, stderr, "fixture")
 		return stderr
 	}
@@ -169,7 +169,7 @@ func TestClaim_AgentGuardedConflict(t *testing.T) {
 
 	_, stderr, err := executeRootCapture(t, ctx, "--workspace", dir,
 		"claim", timed.ShortID, "--as", timedOwner, "--if-unowned", "--agent")
-	requireCLIError(t, err, ExitConflict)
+	_ = requireCLIError(t, err, ExitConflict)
 	assert.Contains(t, stderr, "kata status")
 	assert.NotContains(t, strings.ToLower(stderr), "renew")
 
@@ -183,7 +183,7 @@ func TestClaim_AgentGuardedConflict(t *testing.T) {
 
 	_, stderr, err = executeRootCapture(t, ctx, "--workspace", dir,
 		"claim", permanent.ShortID, "--as", "second", "--agent")
-	requireCLIError(t, err, ExitConflict)
+	_ = requireCLIError(t, err, ExitConflict)
 	assert.Contains(t, stderr, "kata status")
 	assert.Contains(t, stderr, "--force")
 }
