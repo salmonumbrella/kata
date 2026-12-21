@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1435,6 +1435,13 @@ comment itself, not the `confirm` or `refute` reply. A successful `--agent`
 close lists evidence in the returned close event. Claim citations use the full
 claim UID. File evidence shows only the source alias and relative path, without
 the local root path or file contents.
+
+After you edit a claim, `--confirmed` requires a confirmation posted after
+the latest edit. If the timestamps fall in the same millisecond and Kata
+cannot tell which came first, the confirmation does not count. Editing the
+reply preserves its creation time. Ask the reviewer to recheck the current
+claim and post a new confirmation. The same reviewer can use
+`kata comment <ref> --confirm c:<claim> --force --body <text>` to post again.
 
 For a runbook that will keep changing, use `--file <source>:<relative-path>`
 (short for `--evidence file:<source>:<relative-path>`, daemon API 0.127.0 or
