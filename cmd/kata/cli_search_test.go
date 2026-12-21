@@ -104,6 +104,23 @@ func TestCLISearchOffline(t *testing.T) {
 	require.Equal(t, "kata comment", response.Results[0].Command)
 	require.Equal(t, "append a comment to an issue", response.Results[0].Summary)
 	require.Equal(t, "kata comment <issue-ref>", response.Results[0].Usage)
+
+	for _, args := range [][]string{
+		{"config", "--help"},
+		{"cli", "search", "config.toml", "--agent", "--limit", "1"},
+		{"cli", "search", "where is the config file", "--limit", "1"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			out, stderr, err := executeRootCapture(t, t.Context(), args...)
+			require.NoError(t, err, stderr)
+			require.Contains(t, out, "kata config")
+			require.Contains(t, out, "~/.kata/config.toml")
+			require.Contains(t, out, "KATA_HOME")
+			require.Contains(t, out, ".kata.toml")
+			require.Contains(t, strings.ToLower(out), "workspace")
+		})
+	}
+
 	require.Nil(t, cliUseTarget.Load(), "metadata-only commands must never resolve a telemetry target")
 	entries, err := os.ReadDir(state)
 	require.NoError(t, err)
@@ -386,31 +403,5 @@ func BenchmarkCLISearch(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		clisearch.Search(root, "add a comment to an issue", 5, opts)
-	}
-}
-
-func TestConfigDiscovery(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
-	t.Setenv("KATA_HOME", t.TempDir())
-	t.Setenv("KATA_SERVER", "invalid://no-daemon")
-	t.Chdir(t.TempDir())
-
-	for _, args := range [][]string{
-		{"config", "--help"},
-		{"cli", "search", "config.toml", "--agent", "--limit", "1"},
-		{"cli", "search", "where is the config file", "--limit", "1"},
-	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			out, stderr, err := executeRootCapture(t, t.Context(), args...)
-			require.NoError(t, err, stderr)
-			require.Contains(t, out, "kata config")
-			require.Contains(t, out, "~/.kata/config.toml")
-			require.Contains(t, out, "KATA_HOME")
-			require.Contains(t, out, ".kata.toml")
-			require.Contains(t, strings.ToLower(out), "workspace")
-		})
 	}
 }
