@@ -1162,7 +1162,8 @@ duplicate follow-up comments when you use `--comment`. Keep the request and
 comment text unchanged. If the issue changed before the first close,
 `--if-match` returns a conflict. `--expected-content-revision` rejects a close
 if the title or body changed since the content revision you read. Inspect the
-issue again before deciding to close. See the [CLI close reference](../reference/cli.md#issue-lifecycle).
+issue again before deciding to close. See the
+[CLI close reference](../reference/cli.md#issue-lifecycle).
 
 Close each issue as soon as its work is verified, rather than in a batch at the
 end of a run. By default, the daemon allows sibling close bursts when each close

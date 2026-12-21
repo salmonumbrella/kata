@@ -1631,6 +1631,7 @@ func TestCloseContentPrecondition(t *testing.T) {
 	result = call("kata_close", closeArgs(stale))
 	require.True(t, result.IsError)
 	require.Contains(t, string(mustJSON(t, result)), "revision_conflict")
+	require.Contains(t, string(mustJSON(t, result.Content)), "reread the issue and check the evidence against its current title and body")
 }
 
 func TestEditContentPrecondition(t *testing.T) {
