@@ -102,7 +102,7 @@ func seedFederationFoldMoves(t testing.TB, history, moves int) (*Store, db.Proje
 
 // pageCountingConn opens one dedicated connection to the store's database so
 // cronPullPageFetches counts only the pages read by queries on it.
-func pageCountingConn(t *testing.T, d *Store) *sql.Conn {
+func pageCountingConn(t testing.TB, d *Store) *sql.Conn {
 	t.Helper()
 	raw, err := sql.Open("sqlite", d.Path())
 	require.NoError(t, err)
@@ -156,15 +156,19 @@ func TestFederationFoldSelection(t *testing.T) {
 		_, err := d.ExecContext(t.Context(), `INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash) VALUES(printf('%026d',?),?,?,'test-project',?,'cron.observed','tester',json_object('issue_uid',?),?,0,?)`, row.id, d.InstanceUID(), row.project, row.issue, one, row.id, strings.Repeat("c", 64))
 		require.NoError(t, err)
 	}
+	_, err := d.ExecContext(t.Context(), `INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash)
+ VALUES('01E00000000000000000000009',?1,?2,?3,NULL,'project.author_rewritten','tester','{"from":"tester","to":"revised"}',9,0,?4),
+       ('01E00000000000000000000010',?1,?2,?3,?5,'project.metadata_updated','tester','{"diff":{}}',10,0,?4)`, d.InstanceUID(), project.ID, project.Name, strings.Repeat("c", 64), one)
+	require.NoError(t, err)
 	for _, tc := range []struct {
 		name         string
 		types, scope []string
 		want         []string
-		projectEvent bool
+		projectTypes []string
 	}{
-		{"all", nil, nil, []string{"1", "2", "3", "4", "5", "6", "7"}, false},
-		{"typed", []string{"issue.updated"}, nil, []string{"1", "2", "3", "4"}, false},
-		{"scoped", nil, []string{one}, []string{"1", "3", "5", "7"}, true},
+		{"all", nil, nil, []string{"1", "2", "3", "4", "5", "6", "7"}, []string{"project.created", "project.federation_enabled", "project.author_rewritten", "project.metadata_updated"}},
+		{"typed", []string{"issue.updated"}, nil, []string{"1", "2", "3", "4"}, nil},
+		{"scoped", nil, []string{one}, []string{"1", "3", "5", "7"}, []string{"project.author_rewritten"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tx, err := d.BeginTx(t.Context(), nil)
@@ -173,19 +177,17 @@ func TestFederationFoldSelection(t *testing.T) {
 			events, err := federationFoldEventsScoped(t.Context(), tx, project.ID, tc.types, tc.scope)
 			require.NoError(t, err)
 			var ids []string
-			var projectEvent bool
+			var projectTypes []string
 			for _, event := range events {
 				if strings.HasPrefix(event.Type, "project.") {
-					projectEvent = true
+					projectTypes = append(projectTypes, event.Type)
 				}
 				if strings.HasPrefix(event.UID, "0000000000000000000000000") {
 					ids = append(ids, strings.TrimLeft(event.UID, "0"))
 				}
 			}
 			require.Equal(t, tc.want, ids)
-			if tc.projectEvent {
-				require.True(t, projectEvent)
-			}
+			require.Equal(t, tc.projectTypes, projectTypes)
 		})
 	}
 }
@@ -288,6 +290,41 @@ func TestFederationFoldScopedUnrelatedProjectPageBudget(t *testing.T) {
 	}
 }
 
+func BenchmarkFederationFoldScopedSiblingPageBudget(b *testing.B) {
+	d, project, issue := incrementalTestStore(b)
+	ctx := b.Context()
+	_, err := d.ExecContext(ctx, `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<5000)
+ INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash)
+ SELECT printf('%026d',x),$1,$2,$3,'01U00000000000000000000001','issue.updated','tester',
+ '{"title":"noise"}',x,0,$4 FROM n`, d.InstanceUID(), project.ID, project.Name, strings.Repeat("d", 64))
+	require.NoError(b, err)
+	conn := pageCountingConn(b, d)
+	for _, analyzed := range []bool{false, true} {
+		b.Run(fmt.Sprintf("analyzed=%t", analyzed), func(b *testing.B) {
+			if analyzed {
+				_, err := conn.ExecContext(ctx, "ANALYZE")
+				require.NoError(b, err)
+			}
+			tx, err := conn.BeginTx(ctx, nil)
+			require.NoError(b, err)
+			defer func() { require.NoError(b, tx.Rollback()) }()
+			cronPullPageFetches(b, conn, true)
+			var total int64
+			for b.Loop() {
+				events, err := federationFoldEventsForIssues(ctx, tx, project.ID, []string{issue.UID})
+				b.StopTimer()
+				pages := cronPullPageFetches(b, conn, true)
+				require.NoError(b, err)
+				require.NotEmpty(b, events)
+				require.LessOrEqual(b, pages, 100, "unrelated history in the target project, analyzed=%t", analyzed)
+				total += int64(pages)
+				b.StartTimer()
+			}
+			b.ReportMetric(float64(total)/float64(b.N), "pages/op")
+		})
+	}
+}
+
 func BenchmarkFederationFoldScopedUnrelatedProject(b *testing.B) {
 	d, project, issue := seedFederationFoldUnrelatedEvents(b, 15_000)
 	_, err := d.ExecContext(b.Context(), "ANALYZE")
@@ -346,6 +383,13 @@ func TestFederationFoldScopedMatchesFullQuery(t *testing.T) {
 	insert("01E00000000000000000000013", source.ID, source.Name, &roundTripUID, "issue.snapshot", fmt.Sprintf(`{"uid":%q,"title":"rt-after-return"}`, roundTripUID), 700)
 
 	insert("01E00000000000000000000014", foreign.ID, foreign.Name, &foreignOnlyUID, "issue.created", fmt.Sprintf(`{"uid":%q,"title":"foreign"}`, foreignOnlyUID), 170)
+	insert("01E00000000000000000000015", dest.ID, dest.Name, nil, "project.metadata_updated", `{"diff":{}}`, 710)
+	insert("01E00000000000000000000016", dest.ID, dest.Name, nil, "project.cron_runs_pruned", `{}`, 720)
+	insert("01E00000000000000000000017", dest.ID, dest.Name, nil, "project.author_rewritten", `{"from":"tester","to":"revised"}`, 9_000_000_000_000)
+	// A project event can carry a matching issue header. It must not
+	// enter the issue leg, even when that issue has a retained move.
+	insert("01E00000000000000000000018", dest.ID, dest.Name, &plain.UID, "project.metadata_updated", `{"diff":{}}`, 730)
+	insert("01E00000000000000000000019", dest.ID, dest.Name, &movedUID, "project.metadata_updated", `{"diff":{}}`, 740)
 
 	tx, err := d.BeginTx(ctx, nil)
 	require.NoError(t, err)
@@ -389,7 +433,23 @@ func TestFederationFoldScopedMatchesFullQuery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := federationFoldEventsForIssues(ctx, tx, dest.ID, tc.scope)
 			require.NoError(t, err)
-			require.Equal(t, filterFull(tc.scope), got)
+			// Project metadata is published only by the full fold. All issue,
+			// link and author effects must match the original project context.
+			all := filterFull(tc.scope)
+			want := db.FoldEvents(all)
+			actual := db.FoldEvents(got)
+			want.ProjectMetadata, actual.ProjectMetadata = nil, nil
+			require.Equal(t, want, actual)
+			var retained []db.FoldEvent
+			for _, event := range all {
+				if !strings.HasPrefix(event.Type, "project.") || event.Type == "project.author_rewritten" {
+					retained = append(retained, event)
+				}
+			}
+			require.Equal(t, retained, got)
+			if tc.name == "plain" {
+				require.Equal(t, "revised", actual.Issues[plain.UID].Author)
+			}
 		})
 	}
 }

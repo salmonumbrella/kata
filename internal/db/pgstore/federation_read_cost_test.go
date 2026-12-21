@@ -330,6 +330,54 @@ func TestPGFederationFoldScopedUnrelatedProjectBudget(t *testing.T) {
 	}
 }
 
+// A sibling's entire history should cost no more than unrelated projects.
+func BenchmarkPGFederationFoldScopedSiblingBudget(b *testing.B) {
+	if testing.Short() {
+		b.Skip("requires postgres testcontainer")
+	}
+	ctx := b.Context()
+	store, _ := openConformanceStore(b)
+	b.Cleanup(func() { require.NoError(b, store.Close()) })
+	_, err := store.ExecContext(ctx, "ALTER TABLE events SET (autovacuum_enabled=false)")
+	require.NoError(b, err)
+	project, err := store.CreateProject(ctx, "scoped-project")
+	require.NoError(b, err)
+	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "target", Author: "tester"})
+	require.NoError(b, err)
+	_, err = store.ExecContext(ctx, `INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at)
+ SELECT lpad(x::text,26,'0'),$1,$2,'scoped-project','01U00000000000000000000001','issue.updated','tester',
+ '{"title":"noise"}',x,0,$3,'2026-05-23T12:00:00.000Z'
+ FROM generate_series(1,5000) n(x)`, store.InstanceUID(), project.ID, strings.Repeat("d", 64))
+	require.NoError(b, err)
+	query, args := pgstore.FederationFoldEventsScopedQueryForTest(project.ID, nil, []string{issue.UID})
+	for _, analyzed := range []bool{false, true} {
+		b.Run(fmt.Sprintf("analyzed=%t", analyzed), func(b *testing.B) {
+			if analyzed {
+				_, err := store.ExecContext(ctx, "ANALYZE events")
+				require.NoError(b, err)
+			}
+			// Measure the plan once so EXPLAIN and JSON decoding stay outside the timer.
+			var raw []byte
+			require.NoError(b, store.QueryRowContext(ctx, `EXPLAIN (ANALYZE, FORMAT JSON) `+query, args...).Scan(&raw))
+			var plans []struct{ Plan federationPagePlan }
+			require.NoError(b, json.Unmarshal(raw, &plans))
+			require.Len(b, plans, 1)
+			visited := plans[0].Plan.visitedEvents()
+			require.LessOrEqual(b, visited, float64(100), "unrelated history in the target project, analyzed=%t", analyzed)
+			for b.Loop() {
+				rows, err := store.QueryContext(ctx, query, args...)
+				require.NoError(b, err)
+				for rows.Next() {
+					// Drain the result to include the complete history read.
+				}
+				require.NoError(b, rows.Close())
+				require.NoError(b, rows.Err())
+			}
+			b.ReportMetric(visited, "event-tuples/op")
+		})
+	}
+}
+
 // Folding a single moved issue must not scan the retained history rows
 // of unrelated moved issues in the former project.
 func TestPGFederationFoldScopedMovedHistoryBudget(t *testing.T) {
@@ -377,8 +425,8 @@ func TestPGFederationFoldScopedMovedHistoryBudget(t *testing.T) {
 			visited := plans[0].Plan.visitedEvents()
 			t.Logf("500 former history / 100 moves: %.0f event rows visited", visited)
 			require.False(t, plans[0].Plan.hasSeqScanOnEvents(), "scoped moved fold must not Seq Scan events")
-			// Dest has 100 events (project.% leg scans idx_events_project) plus
-			// ~6 rows for subject; the 500 source-project rows must be skipped.
+			// Move discovery can visit destination moves. The 500 source
+			// rows for other issues must stay outside the history read.
 			require.LessOrEqual(t, visited, float64(200), "scoped fold must skip unrelated former-project history")
 		})
 	}

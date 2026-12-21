@@ -484,6 +484,13 @@ func TestPGFederationFoldScopedMatchesFullQuery(t *testing.T) {
 	insert("01E00000000000000000000013", source.ID, source.Name, &roundTripUID, "issue.snapshot", fmt.Sprintf(`{"uid":%q,"title":"rt-after-return"}`, roundTripUID), 700)
 
 	insert("01E00000000000000000000014", foreign.ID, foreign.Name, &foreignOnlyUID, "issue.created", fmt.Sprintf(`{"uid":%q,"title":"foreign"}`, foreignOnlyUID), 170)
+	insert("01E00000000000000000000015", dest.ID, dest.Name, nil, "project.metadata_updated", `{"diff":{}}`, 710)
+	insert("01E00000000000000000000016", dest.ID, dest.Name, nil, "project.cron_runs_pruned", `{}`, 720)
+	insert("01E00000000000000000000017", dest.ID, dest.Name, nil, "project.author_rewritten", `{"from":"tester","to":"revised"}`, 9_000_000_000_000)
+	// A project event can carry a matching issue header. It must not
+	// enter the issue leg, even when that issue has a retained move.
+	insert("01E00000000000000000000018", dest.ID, dest.Name, &plain.UID, "project.metadata_updated", `{"diff":{}}`, 730)
+	insert("01E00000000000000000000019", dest.ID, dest.Name, &movedUID, "project.metadata_updated", `{"diff":{}}`, 740)
 
 	tx, err := store.BeginTx(ctx, nil)
 	require.NoError(t, err)
@@ -527,7 +534,23 @@ func TestPGFederationFoldScopedMatchesFullQuery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := federationFoldEventsForIssues(ctx, tx, dest.ID, tc.scope)
 			require.NoError(t, err)
-			require.Equal(t, filterFull(tc.scope), got)
+			// Project metadata is published only by the full fold. All issue,
+			// link and author effects must match the original project context.
+			all := filterFull(tc.scope)
+			want := db.FoldEvents(all)
+			actual := db.FoldEvents(got)
+			want.ProjectMetadata, actual.ProjectMetadata = nil, nil
+			require.Equal(t, want, actual)
+			var retained []db.FoldEvent
+			for _, event := range all {
+				if !strings.HasPrefix(event.Type, "project.") || event.Type == "project.author_rewritten" {
+					retained = append(retained, event)
+				}
+			}
+			require.Equal(t, retained, got)
+			if tc.name == "plain" {
+				require.Equal(t, "revised", actual.Issues[plain.UID].Author)
+			}
 		})
 	}
 }

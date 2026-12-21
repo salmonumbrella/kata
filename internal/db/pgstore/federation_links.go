@@ -458,6 +458,10 @@ func federationFoldEventsQuery(projectID int64, eventTypes []string) (string, []
 // (when issueScope is empty) or an issue-scoped fold query driven from
 // materialized CTEs and idx_events_issue_uid_id so unrelated projects and
 // untouched issues are not scanned.
+// Author rewrites are the only project events that alter issue state.
+// Metadata and the federation baseline are applied on full project folds.
+// Keep the bound scope visible to the planner even for joins with a CTE:
+// a single busy sibling can otherwise dominate the average rows per UID.
 //
 // A recorded snapshot relocation joins the issue's history in both of its
 // projects, as a retained move does. A project's snapshot stays out when, in fold
@@ -480,7 +484,7 @@ func federationFoldEventsQueryScoped(projectID int64, eventTypes, issueScope []s
 in_history AS MATERIALIZED (
   SELECT s.uid FROM scope s
   WHERE EXISTS(SELECT 1 FROM issues i WHERE i.uid = s.uid AND i.project_id = $1)
-     OR EXISTS(SELECT 1 FROM events h WHERE h.issue_uid = s.uid AND h.project_id = $1)
+     OR EXISTS(SELECT 1 FROM events h WHERE h.issue_uid = s.uid AND h.issue_uid = ANY($2::text[]) AND h.project_id = $1)
 ),
 moved_uids AS MATERIALIZED (
   SELECT h.uid FROM in_history h
@@ -500,21 +504,21 @@ FROM (
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid,
          e.related_issue_uid, e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at
   FROM events e JOIN projects p ON p.id = e.project_id
-  WHERE e.project_id = $1 AND e.type LIKE 'project.%'` + typeClause + `
+  WHERE e.project_id = $1 AND e.type = 'project.author_rewritten'` + typeClause + `
   UNION ALL
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid,
          e.related_issue_uid, e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at
-  FROM scope s
-  JOIN events e ON e.issue_uid = s.uid
+  FROM events e
   JOIN projects p ON p.id = e.project_id
-  WHERE e.project_id = $1 AND e.type NOT LIKE 'project.%'` + typeClause + `
+  WHERE e.project_id = $1 AND e.issue_uid = ANY($2::text[]) AND e.issue_uid <> ''
+    AND e.type NOT LIKE 'project.%'` + typeClause + `
   UNION ALL
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid,
          e.related_issue_uid, e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at
   FROM in_history h
   JOIN events e ON e.issue_uid = h.uid
   JOIN projects p ON p.id = e.project_id
-  WHERE e.project_id <> $1` + typeClause + `
+  WHERE e.project_id <> $1 AND e.issue_uid = ANY($2::text[])` + typeClause + `
     AND (EXISTS(SELECT 1 FROM moved_uids mu WHERE mu.uid = e.issue_uid)
       OR (EXISTS(SELECT 1 FROM reloc_resets rr WHERE rr.issue_uid = e.issue_uid AND (rr.snap_project_id = e.project_id OR rr.reset_project_id = e.project_id))
         AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets rr

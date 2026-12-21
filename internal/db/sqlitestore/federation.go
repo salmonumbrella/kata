@@ -2353,6 +2353,8 @@ ORDER BY id ASC`
 // federationFoldEventsScopedQuery drives issue-scoped history reads from the
 // requested UID list via CROSS JOIN so SQLite seeks idx_events_issue_uid_id
 // instead of scanning events across unrelated projects.
+// Only author rewrites affect the issue projection. The full fold still
+// applies project metadata and the federation baseline.
 func federationFoldEventsScopedQuery(projectID int64, eventTypes []string, scope federationFoldScope) (string, []any) {
 	args := []any{projectID, encodeFederationUIDArray(scope.issueUIDs)}
 	extraHistoryClause := ""
@@ -2400,16 +2402,16 @@ SELECT uid, origin_instance_uid, project_uid, issue_uid, related_issue_uid,
 FROM (
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid, e.related_issue_uid,
          e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at
-    FROM events e JOIN projects p ON p.id=e.project_id
-   WHERE e.project_id=?1 AND e.type LIKE 'project.%'
-     AND (e.issue_uid IS NULL OR e.issue_uid NOT IN (SELECT uid FROM scope))` + typeFilter + `
+    FROM events e INDEXED BY idx_events_project_author_rewrite JOIN projects p ON p.id=e.project_id
+   WHERE e.project_id=?1 AND e.type='project.author_rewritten'` + typeFilter + `
   UNION ALL
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid, e.related_issue_uid,
          e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at
     FROM scope s
     CROSS JOIN events e ON e.issue_uid = s.uid
     JOIN projects p ON p.id = e.project_id
-   WHERE (e.project_id=?1
+   WHERE (e.project_id<>?1 OR e.type NOT LIKE 'project.%')
+     AND (e.project_id=?1
       OR e.issue_uid IN (SELECT uid FROM moved_uids)
       OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid=e.issue_uid AND (r.move_project_id=e.project_id OR r.reset_project_id=e.project_id))
           AND NOT (e.type='issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r

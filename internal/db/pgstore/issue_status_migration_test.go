@@ -94,6 +94,8 @@ func dropProjectAccessSchema(ctx context.Context, t *testing.T, admin *sql.DB, s
 
 func dropRelaySchema(ctx context.Context, t *testing.T, admin *sql.DB, schema string) {
 	t.Helper()
+	// The schema 64 binding trigger depends on relay_config.
+	dropLinkSchemaAfter(ctx, t, admin, schema, "62")
 	_, err := admin.ExecContext(ctx, fmt.Sprintf(`
  DROP TABLE %[1]s.federation_embedding_artifacts;
  DROP TABLE %[1]s.federation_relay_outbox,%[1]s.federation_relay_inbox,%[1]s.federation_relay_cursors;
