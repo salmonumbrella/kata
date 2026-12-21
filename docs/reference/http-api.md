@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-21
 ---
 
 # HTTP API schema
@@ -18,12 +18,15 @@ workflow resources, see [Cron](cron.md).
 ## Cron run usage
 
 `GET /api/v1/projects/{project_id}/cron/runs/{run_uid}/usage` reads live
-AgentsView session cost. Ordinary project read authority is required; anonymous
-read-only callers receive `403`. When the source is off, the daemon returns
-`503` with `usage_source_disabled`. A total that cannot fit in a signed 64-bit
+AgentsView session cost. Ordinary project read authority is required. Anonymous
+read-only callers receive `403` with `usage_forbidden` before the daemon checks
+the source. A disabled source returns `503` with `usage_source_disabled`.
+A total that cannot fit in a signed 64-bit
 integer returns `502` with `usage_total_overflow`. Responses are private and
-non-cacheable. Read cron capabilities first: `usage.source` is `agentsview` or
-`none`. Each request fetches current usage. See
+non-cacheable. Native clients can read `usage.source` in cron capabilities
+to distinguish `agentsview` from `none`. Local web sessions and the daemon
+switcher proxy allow this usage GET for a full run UID, while cron capabilities
+and cron writes remain blocked. Each request fetches current usage. See
 [Live run cost](cron.md#live-run-cost) for states and limitations.
 
 ## Search configuration header

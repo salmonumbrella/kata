@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 
-import { runStatus, scheduleText } from './format'
+import { runCost, runStatus, scheduleText } from './format'
 
 it('names a stale running run and gives it the stale dot', () => {
   const stale = { basis: 'default', stale: true, stale_at: '2026-12-18T10:00:00Z' } as const
@@ -59,4 +59,23 @@ it('shows a once time in its own zone, falling back to the raw time for an unkno
   )
   expect(scheduleText({ kind: 'once', at: 'next tuesday' })).toBe('Once at next tuesday')
   expect(scheduleText({ kind: 'once' })).toBe('Once')
+})
+
+it.each([
+  [1, '$0.000001'],
+  [123_400, '$0.1234'],
+  [Number.MAX_SAFE_INTEGER, '$9007199254.740991'],
+  [Number.MAX_SAFE_INTEGER + 1, 'Unavailable (cannot display this amount exactly)'],
+])('formats %d microdollars without rounding', (cost, text) => {
+  expect(
+    runCost({
+      run_uid: 'run-1',
+      state: 'complete',
+      cost_microdollars: cost,
+      estimated: false,
+      sessions: [],
+      sessions_incomplete: false,
+      fetched_at: '2026-12-18T08:05:00Z',
+    }),
+  ).toBe(text)
 })

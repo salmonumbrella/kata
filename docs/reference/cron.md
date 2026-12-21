@@ -1,7 +1,7 @@
 ---
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-18
+last_edited: 2026-12-21
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.
@@ -1457,11 +1457,18 @@ daemon (API `0.100.0` or later), then run `kata cron run usage <run-uid>`. Add `
 response or `--agent` for agent output. Cost is read on demand and is not
 stored, federated, included in snapshots, or written to run evidence.
 
+In the web UI, open **Cron → Runs** and select a run to see **AgentsView cost**.
+Close and reopen the drawer to refresh the price. The list makes no usage
+requests. The drawer omits the cost row when AgentsView is disabled or you
+browse anonymously in `--insecure-readonly` mode.
+
 A complete total prices every recorded session. A partial total ends in `+`
-and is a floor; the output names unpriced sessions and explains an incomplete
-session list. Unknown means no recorded session could be priced or the recorded
-list is incomplete and empty. Unsupported source versions, upstream failures,
-and an exhausted lookup budget are reported per session. A run with no sessions
+and gives the minimum known cost. The CLI identifies each unpriced session
+and explains why its price is missing. The drawer summarizes the reasons,
+such as an unsupported source version, a failed lookup, or an exhausted
+lookup budget. Both indicate when the recorded session list is incomplete.
+Unknown means no recorded session could be priced or the recorded
+list is incomplete and empty. A run with no sessions
 causes no AgentsView request. Zero cost is distinct from missing
 cost. Computed and mixed prices carry `~`.
 

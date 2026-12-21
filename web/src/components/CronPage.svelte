@@ -15,13 +15,14 @@
   import { untrack } from 'svelte'
 
   import {
+    getCronRunUsage,
     listAllCronJobs,
     listAllCronRuns,
     listCronWorkflows,
   } from '../lib/api/generated/default/default'
   import type { CronJob, CronRun, CronWorkflow } from '../lib/api/generated'
   import type { ListAllCronRunsStatusItem } from '../lib/api/generated/models'
-  import { runStatus, scheduleText } from '../lib/cron/format'
+  import { runCost, runStatus, scheduleText } from '../lib/cron/format'
   import {
     cronStatusesFor,
     type CronRouteState,
@@ -32,13 +33,14 @@
 
   interface Props {
     route: CronRouteState
+    anonymous: boolean
     /** The projects this session can read. */
     projects: readonly { id: number; uid: string; name: string }[]
     onRoute: (next: CronRouteState) => void
     onOpenIssue: (projectUID: string, issueUID: string) => void
   }
 
-  let { route, projects, onRoute, onOpenIssue }: Props = $props()
+  let { route, projects, anonymous, onRoute, onOpenIssue }: Props = $props()
 
   interface JobRow {
     job: CronJob
@@ -70,7 +72,38 @@
   let failure = $state<Failure | undefined>()
   let reloads = $state(0)
   let selected = $state<CronRun | undefined>()
+  let cost = $state<string | undefined>()
   let generation = 0
+
+  async function readCost(run: CronRun, signal: AbortSignal): Promise<string | undefined> {
+    try {
+      const result = await getCronRunUsage(
+        { projectId: run.project_id, runUid: run.uid },
+        { signal },
+      )
+      if (result.status === 200) return runCost(result.data)
+      const code = result.data?.error?.code
+      if (
+        (result.status === 503 && code === 'usage_source_disabled') ||
+        (result.status === 403 && code === 'usage_forbidden')
+      ) {
+        return undefined
+      }
+      return `Unavailable (HTTP ${result.status})`
+    } catch {
+      return 'Unavailable'
+    }
+  }
+
+  $effect(() => {
+    cost = undefined
+    if (!selected || anonymous) return
+    const controller = new AbortController()
+    void readCost(selected, controller.signal).then((text) => {
+      if (!controller.signal.aborted) cost = text
+    })
+    return () => controller.abort()
+  })
 
   const projectIDs = $derived.by(() => {
     const project = projects.find((candidate) => candidate.uid === route.projectUID)
@@ -561,6 +594,10 @@
             <dd>{run.summary.trigger}</dd>{/if}
           {#if run.executor_label}<dt>Executor</dt>
             <dd>{run.executor_label}</dd>{/if}
+          {#if cost}
+            <dt>AgentsView cost</dt>
+            <dd>{cost}</dd>
+          {/if}
           <dt>Started</dt>
           <dd>{moment(run.started_at)}</dd>
           <dt>Ended</dt>

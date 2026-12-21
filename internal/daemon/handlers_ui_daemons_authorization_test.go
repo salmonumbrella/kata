@@ -890,6 +890,27 @@ func TestWebDaemonGatewayRejectsIncompatibleUIContracts(t *testing.T) {
 	}
 }
 
+func TestWebDaemonGatewayRejectsAnonymousCronRunUsageBeforeForwarding(t *testing.T) {
+	var calls atomic.Int64
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(upstream.Close)
+	handler, _ := newAuthorizedWebDaemonGateway(t, true, false, config.CatalogDaemonConfig{
+		Name: "example-remote", URL: upstream.URL, AllowInsecure: true,
+	})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet,
+		"http://127.0.0.1:27123/api/v1/ui/proxy/api/v1/projects/7/cron/runs/01K00000000000000000000001/usage", nil)
+	request.RemoteAddr = "127.0.0.1:40123"
+	request.Header.Set(webDaemonHeaderName, "example-remote")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
+	assert.JSONEq(t, `{"error":{"code":"usage_forbidden"}}`, response.Body.String())
+	assert.Zero(t, calls.Load())
+}
+
 func TestWebDaemonGatewayRejectsRemoteStreamsAndCredentialedReadonlyTargets(t *testing.T) {
 	var calls int
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
