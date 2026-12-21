@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-14
+last_edited: 2026-12-20
 ---
 
 # Agent output format
@@ -300,6 +300,10 @@ The callback can submit twice after the auth redirect.
 ```
 ````
 
+With `--all`, both the `OK next` and `Issue:` lines use a qualified ref such as
+`example-project#abc4`. You can pass it directly to `kata claim` or `kata show`
+from another project.
+
 The `Body:` block is always included, even when the body is empty. The show
 sections for labels, metadata, links, comments, and leases appear when present,
 following their existing ordering and omission rules.
@@ -310,7 +314,7 @@ following their existing ordering and omission rules.
 lease state on one line while keeping them separate:
 
 ```text
-OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=01HZNQ7VFPK1XGD8R5MABCD4AB owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
+OK status issue=abc4 project=example-project issue_status=open revision=4 actor=agent-a actor_source=daemon auth=db_token instance=<instance-id> owner=agent-a assignment_expires_on=2026-09-02T12:30:00Z hold=assigned
 ```
 
 The fixed field order is `issue`, `project`, `issue_status`, `revision`,

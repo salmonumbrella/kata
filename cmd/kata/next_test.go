@@ -175,7 +175,7 @@ func TestNext_JSONFullUsesShowEnvelope(t *testing.T) {
 }
 
 func TestNext_AllFullResolvesQualifiedProject(t *testing.T) {
-	env, _, pid := setupCLIWorkspace(t)
+	env, dir, pid := setupCLIWorkspace(t)
 	peer := createIssue(t, env, pid, "local peer")
 	project, err := env.DB.CreateProject(t.Context(), "example-project")
 	require.NoError(t, err)
@@ -187,6 +187,12 @@ func TestNext_AllFullResolvesQualifiedProject(t *testing.T) {
 
 	assert.Contains(t, out, target+"  global full candidate  [open]  by tester")
 	assert.Contains(t, out, "related: kata#"+peer)
+
+	t.Chdir(dir)
+	out = requireCmdOutput(t, env, "next", "--all", "--full", "--agent")
+	ref := "example-project#" + target
+	assert.True(t, strings.HasPrefix(out, "OK next "+ref+"\n"), out)
+	assert.Contains(t, out, "Issue: "+ref+` "global full candidate"`)
 }
 
 func TestNext_EmptyFullMatchesCompactOutputs(t *testing.T) {

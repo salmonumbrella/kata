@@ -22,7 +22,8 @@ func newNextCmd() *cobra.Command {
 		Short: "show the highest-priority ready issue",
 		Long: `Print the single highest-priority issue from kata ready, with the same
 filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
---json returns a null issue. Claim the selected issue next.`,
+--json returns a null issue. With --all, agent output keeps the project in
+the issue ref even with --full. Claim the selected issue next.`,
 		Example: `  kata next --unowned --agent
   kata next --label bug --full --json`,
 		Args: cobra.NoArgs,

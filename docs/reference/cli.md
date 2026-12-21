@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1917,8 +1917,10 @@ prints one `OK next ...` record or `OK next found=false`, and JSON returns
 `{"kata_api_version":1,"issue":<selected-issue>}` or
 `{"kata_api_version":1,"issue":null}`. Global compact results use a qualified
 `example-project#abc4` reference. To display the selected issue with the same
-detail and sections as `kata show`, pass `--full`. An empty `next --full` result
-uses the same successful empty output as compact mode.
+detail and sections as `kata show`, pass `--full`. With `--all`, the
+[full agent output](agent-output.md#single-result-next) keeps the qualified
+ref. An empty `next --full` result uses the same successful empty output as
+compact mode.
 
 ## External sync
 

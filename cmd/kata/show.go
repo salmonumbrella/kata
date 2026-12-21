@@ -286,6 +286,9 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 				}
 			}
 		}
+		if agentOperation == "next" && strings.Contains(issueRef, "#") {
+			b.Issue.ShortID = target
+		}
 		commands, err := retryCommandArgs(cmd, "show", set, nil, []string{target})
 		if err != nil {
 			return err
