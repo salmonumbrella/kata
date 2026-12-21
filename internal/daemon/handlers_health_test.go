@@ -7,12 +7,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/kata/internal/agentsview"
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon"
@@ -364,6 +366,46 @@ func TestHealthReportsUnconfiguredDocbank(t *testing.T) {
 	getAndUnmarshal(t, ts, "/api/v1/health", http.StatusOK, &body)
 	assert.JSONEq(t, `{"configured":false,"state":"unconfigured"}`, string(body["docbank_config"]))
 	assert.NotContains(t, body, "docbank")
+}
+
+func TestHealthReportsAgentsViewConfigurationWithoutProbing(t *testing.T) {
+	var probes atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		probes.Add(1)
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	t.Cleanup(upstream.Close)
+	cfg := config.ResolvedAgentsView{URL: upstream.URL, BrowserURL: upstream.URL, Token: "synthetic-secret"}
+	service, err := agentsview.NewService(cfg, false)
+	require.NoError(t, err)
+	d := openTestDB(t)
+	ts := startTestServer(t, daemon.ServerConfig{DB: d.db, StartedAt: d.now, AgentsView: service})
+	_, owner := doReq(t, ts, http.MethodGet, "/api/v1/health", nil, nil)
+	var ownerHealth map[string]jsontext.Value
+	require.NoError(t, json.Unmarshal(owner, &ownerHealth))
+	assert.JSONEq(t, `{"configured":true}`, string(ownerHealth["agentsview_config"]))
+	assert.NotContains(t, string(owner), upstream.URL)
+	assert.NotContains(t, string(owner), cfg.Token)
+	_, public := doReq(t, ts, http.MethodGet, "/api/v1/health", nil, map[string]string{"Forwarded": "for=198.51.100.1"})
+	var publicHealth map[string]jsontext.Value
+	require.NoError(t, json.Unmarshal(public, &publicHealth))
+	assert.NotContains(t, publicHealth, "agentsview_config")
+	assert.Zero(t, probes.Load())
+}
+
+func TestHealthReportsUnconfiguredAgentsView(t *testing.T) {
+	disabled, err := agentsview.NewService(config.ResolvedAgentsView{}, false)
+	require.NoError(t, err)
+	require.NotNil(t, disabled)
+	for name, service := range map[string]*agentsview.Service{"nil": nil, "disabled": disabled} {
+		t.Run(name, func(t *testing.T) {
+			d := openTestDB(t)
+			ts := startTestServer(t, daemon.ServerConfig{DB: d.db, StartedAt: d.now, AgentsView: service})
+			var body map[string]jsontext.Value
+			getAndUnmarshal(t, ts, "/api/v1/health", http.StatusOK, &body)
+			assert.JSONEq(t, `{"configured":false}`, string(body["agentsview_config"]))
+		})
+	}
 }
 
 func TestHealthSerializesSanitizedEmbeddingRejection(t *testing.T) {

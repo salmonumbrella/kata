@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # HTTP API schema
@@ -613,6 +613,8 @@ An unauthenticated `GET /api/v1/health` returns liveness and version fields.
 `db_path`, `embeddings`, `docbank`, `federation_config`, and `root_signing` are
 optional diagnostics that the daemon includes when configured. From API
 0.146.0, `docbank_config` is always included, even when Docbank is unconfigured.
+From API 0.147.0, owner responses also include `agentsview_config` even when
+AgentsView is unconfigured.
 These diagnostics are only available to daemon-owner credentials and genuine
 owner-local transport. Public remote probes and scoped credentials do not
 receive them. An explicit scoped bearer stays scoped even over loopback, and an
@@ -635,6 +637,10 @@ starting or contacting Docbank. Its `state` is `unconfigured` (`configured: fals
 `local` (runtime discovery) or `remote` (a configured URL). Both configured
 modes report `configured: true` even when Docbank is unreachable. An absent
 block means the mode is unknown.
+
+`agentsview_config.configured` reports whether this daemon has loaded an
+AgentsView usage source. Health does not query AgentsView or expose its
+connection settings. Use `kata doctor` for the existing AgentsView probe.
 
 `docbank` appears when `[docbank]` names a key source. When `local = true` and
 no `url` is set, the key comes from the local Docbank's runtime record and the

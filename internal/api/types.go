@@ -46,6 +46,7 @@ type HealthResponse struct {
 		Uptime           string                  `json:"uptime"`
 		StartedAt        time.Time               `json:"started_at"`
 		Embeddings       *EmbeddingsHealth       `json:"embeddings,omitempty"`
+		AgentsViewConfig *AgentsViewConfigHealth `json:"agentsview_config,omitempty"`
 		DocbankConfig    *DocbankConfigHealth    `json:"docbank_config,omitempty"`
 		Docbank          *DocbankHealth          `json:"docbank,omitempty"`
 		FederationConfig *FederationConfigHealth `json:"federation_config,omitempty"`
@@ -97,6 +98,11 @@ type UISessionResponse struct {
 	AllowedActions        []string       `json:"allowed_actions,omitempty"`
 	CloseRequiresEvidence bool           `json:"close_requires_evidence,omitempty,omitzero"`
 	TokenAuditRead        bool           `json:"token_audit_read,omitempty,omitzero"`
+}
+
+// AgentsViewConfigHealth reports loaded configuration, not connectivity.
+type AgentsViewConfigHealth struct {
+	Configured bool `json:"configured" doc:"Whether the daemon has enabled its AgentsView integration; does not probe AgentsView."`
 }
 
 // DocbankConfigHealth is separate from DocbankHealth because older clients
