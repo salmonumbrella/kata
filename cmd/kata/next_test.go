@@ -6,9 +6,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
 )
 
@@ -172,6 +174,42 @@ func TestNext_JSONFullUsesShowEnvelope(t *testing.T) {
 	require.NoError(t, json.Unmarshal(got["issue"], &issue))
 	assert.Equal(t, ref, issue["short_id"])
 	assert.Equal(t, "json full candidate", issue["title"])
+}
+
+func TestNext_FullUsesEffectiveOwnerBeforeCleanup(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "timed assignment")
+	issue, err := env.DB.IssueByShortID(t.Context(), pid, ref, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	_, err = env.DB.ClaimOwner(t.Context(), db.ClaimOwnerParams{
+		IssueID: issue.ID, Actor: "worker", TTL: time.Hour, Now: time.Now().Add(-2 * time.Hour),
+	})
+	require.NoError(t, err)
+
+	for name, out := range map[string]string{
+		"compact": runCLI(t, env, dir, "--json", "next", "--unowned"),
+		"full":    runCLI(t, env, dir, "--json", "next", "--unowned", "--full"),
+		"global":  requireCmdOutput(t, env, "--json", "next", "--unowned", "--full", "--all"),
+	} {
+		var got struct {
+			Issue map[string]any `json:"issue"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(out), &got))
+		require.Equal(t, ref, got.Issue["short_id"], "%s output %s", name, out)
+		assert.Nil(t, got.Issue["owner"], name)
+		assert.Nil(t, got.Issue["assignment_expires_on"], name)
+	}
+
+	agent := runCLI(t, env, dir, "--agent", "next", "--full", "--unowned")
+	assert.NotContains(t, agent, "Owner: worker")
+	assert.NotContains(t, agent, "Assignment-Expires-On:")
+	assert.NotContains(t, runCLI(t, env, dir, "next", "--full", "--unowned"), "owner: worker")
+	assert.Contains(t, runCLI(t, env, dir, "show", ref), "owner: worker until ")
+
+	runCLIAs(t, env, dir, "replacement", "claim", ref, "--if-unowned", "--ttl", "1h")
+	active := runCLI(t, env, dir, "--agent", "next", "--full")
+	assert.Contains(t, active, "Owner: replacement\n")
+	assert.Contains(t, active, "Assignment-Expires-On:")
 }
 
 func TestNext_AllFullResolvesQualifiedProject(t *testing.T) {

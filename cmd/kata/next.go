@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -87,6 +89,37 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
 	cmd.Flags().BoolVar(&full, "full", false, "show full issue details")
 	return cmd
+}
+
+// A claim may have changed since ready selected this issue. Check the detail
+// response itself and preserve all other fields for full JSON output.
+func nextFullIssue(body []byte, now time.Time) ([]byte, error) {
+	var detail, issue map[string]jsontext.Value
+	if err := json.Unmarshal(body, &detail); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(detail["issue"], &issue); err != nil {
+		return nil, err
+	}
+	raw, ok := issue["assignment_expires_on"]
+	if !ok {
+		return body, nil
+	}
+	var expiry *time.Time
+	if err := json.Unmarshal(raw, &expiry); err != nil {
+		return nil, err
+	}
+	if expiry == nil || expiry.After(now) {
+		return body, nil
+	}
+	delete(issue, "owner")
+	delete(issue, "assignment_expires_on")
+	updated, err := json.Marshal(issue, json.Deterministic(true))
+	if err != nil {
+		return nil, err
+	}
+	detail["issue"] = updated
+	return json.Marshal(detail, json.Deterministic(true))
 }
 
 func writeNextAgent(w io.Writer, issueRef string, issue readyIssueForCLI) error {

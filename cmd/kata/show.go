@@ -174,6 +174,12 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	if err != nil {
 		return err
 	}
+	if agentOperation == "next" {
+		bs, err = nextFullIssue(bs, time.Now())
+		if err != nil {
+			return err
+		}
+	}
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
 	if err != nil {
 		return err

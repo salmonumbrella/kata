@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1506,10 +1506,13 @@ temporary, pass `--ttl` with a whole number of seconds from one minute through
 If the same actor repeats a temporary claim, Kata renews its expiry. Repeating a
 permanent claim keeps an existing temporary expiry; to create a permanent
 assignment, omit `--ttl` when claiming an unassigned issue. Once a timed
-assignment expires, `ready` and `next` treat the issue as unassigned even before
-the cleanup worker records `issue.assignment_expired`.
-When that worker
-expires the claim on an open issue whose `work.attention` is `ok`, it sets
+assignment expires, `ready`, `next`, and `next --full` treat the issue as
+unassigned. Until the cleanup worker records `issue.assignment_expired`,
+`show` still displays the stored owner and expiry. The `list --owner` and
+`list --unowned` filters also use the stored owner during that interval.
+
+When the worker expires the claim on an open issue whose `work.attention`
+is `ok`, it sets
 `work.attention` to `needs-human` and `work.attention_msg` to
 `claim expired without hand-off`. Renew a timed claim before it expires by
 claiming again with `--ttl`, without `--if-unowned`. A new claim leaves the
