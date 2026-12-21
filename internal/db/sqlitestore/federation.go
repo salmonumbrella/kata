@@ -1083,6 +1083,19 @@ func (d *Store) enableProjectFederationTx(
 	return binding, nil
 }
 
+// PendingPurgeBaselines lists hubs whose deferred refresh is still due.
+func (d *Store) PendingPurgeBaselines(ctx context.Context) ([]int64, error) {
+	return db.PendingPurgeBaselines(ctx, d.DB)
+}
+
+// RefreshPendingPurgeBaseline rechecks the purge marker under the publication transaction.
+func (d *Store) RefreshPendingPurgeBaseline(ctx context.Context, projectID int64) error {
+	_, _, err := retryWrite2(ctx, d, func() (db.FederationBinding, bool, error) {
+		return d.refreshProjectFederationBaseline(ctx, projectID, "", true)
+	})
+	return err
+}
+
 // RefreshProjectFederationBaseline writes a fresh replay baseline for an
 // already-enabled hub project. It is used after hub-side purge reset boundaries
 // so spokes that re-bootstrap do not lose still-live pre-purge issues.
@@ -1092,7 +1105,7 @@ func (d *Store) RefreshProjectFederationBaseline(
 	actor string,
 ) (db.FederationBinding, bool, error) {
 	return retryWrite2(ctx, d, func() (db.FederationBinding, bool, error) {
-		return d.refreshProjectFederationBaseline(ctx, projectID, actor)
+		return d.refreshProjectFederationBaseline(ctx, projectID, actor, false)
 	})
 }
 
@@ -1100,6 +1113,7 @@ func (d *Store) refreshProjectFederationBaseline(
 	ctx context.Context,
 	projectID int64,
 	actor string,
+	pendingOnly bool,
 ) (db.FederationBinding, bool, error) {
 	tx, err := d.BeginTx(ctx, &sql.TxOptions{})
 	if err != nil {
@@ -1123,13 +1137,20 @@ func (d *Store) refreshProjectFederationBaseline(
 	if err != nil {
 		return db.FederationBinding{}, false, err
 	}
-	if existing.Role != db.FederationRoleHub || !existing.Enabled {
+	if existing.Role != db.FederationRoleHub || !existing.Enabled || db.FederationResetCovered(ctx, existing.ReplayHorizonEventID) {
 		if err := tx.Commit(); err != nil {
 			return db.FederationBinding{}, false, fmt.Errorf("commit skipped federation baseline refresh: %w", err)
 		}
 		return existing, false, nil
 	}
 
+	if pendingOnly {
+		var pending bool
+		actor, pending, err = db.TakePurgeBaseline(ctx, tx, project, existing)
+		if err != nil || !pending {
+			return existing, false, err
+		}
+	}
 	enableEvent, err := d.insertFederationBaselineEventsTx(ctx, tx, project, actor)
 	if err != nil {
 		return db.FederationBinding{}, false, err

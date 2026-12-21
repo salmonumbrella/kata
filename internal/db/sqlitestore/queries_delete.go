@@ -276,6 +276,9 @@ func (d *Store) purgeIssue(ctx context.Context, issueID int64, actor string, rea
 		if err != nil {
 			return db.PurgeLog{}, fmt.Errorf("collect purge reset projects: %w", err)
 		}
+		if err := db.RecordPurgeBaseline(ctx, conn, pl); err != nil {
+			return db.PurgeLog{}, fmt.Errorf("record purge baseline: %w", err)
+		}
 	}
 
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {

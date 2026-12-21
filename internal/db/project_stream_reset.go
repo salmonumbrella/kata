@@ -73,6 +73,14 @@ func RecordProjectStreamResets(ctx context.Context, tx Transaction, projectUIDs 
 		if err != nil {
 			return err
 		}
+		// A queued purge may predate a reset in this former stream.
+		// Retire that work in the same transaction so a stale wake cannot
+		// publish a baseline on behalf of the later operation.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM meta WHERE key=$1
+ AND EXISTS (SELECT 1 FROM purge_log WHERE uid=meta.value AND purge_reset_after_event_id<$2)`,
+			PurgeBaselineMetadataPrefix+projectUID, cursor); err != nil {
+			return err
+		}
 	}
 	return nil
 }

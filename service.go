@@ -18,6 +18,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	clientpkg "go.kenn.io/kata/internal/client"
@@ -291,6 +292,7 @@ type Service struct {
 	broadcaster            *daemon.EventBroadcaster
 	publish                daemon.EventPublisher
 	federationWake         *federation.WakeQueue
+	purgeWorker            *atomic.Bool
 	federationRetries      *federation.SyncRetries
 	gitHubSyncWake         chan struct{}
 	gitHubSyncFetcher      githubsync.Fetcher
@@ -501,6 +503,7 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		reconciler = daemon.NewConfiguredEmbeddingReconciler(store, index, embedder, cfg.Embeddings, publisher, nil, federationCredentials, federation.EmbeddingProducerConnected, federation.EmbeddingProducerAuthorized, cfg.EmbeddingProjectAllowed)
 	}
 	federationWake := federation.NewWakeQueue()
+	purgeWorker := new(atomic.Bool)
 	gitHubSyncWake := make(chan struct{}, 1)
 	wakeGitHubSync := func() {
 		select {
@@ -630,6 +633,7 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		Broadcaster:           broadcaster,
 		FederationWake:        federationWake.WakeAll,
 		FederationWakeProject: federationWake.WakeProject,
+		DeferPurgeBaseline:    purgeWorker.Load,
 		FederationSyncOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
 			return federation.SyncFederationOnceWithPulledEvents(ctx, store, binding, credential, clientpkg.Opts{}, publisher.Events, federationCredentials)
 		},
@@ -709,6 +713,7 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		broadcaster:            broadcaster,
 		publish:                publisher,
 		federationWake:         federationWake,
+		purgeWorker:            purgeWorker,
 		federationRetries:      federationRetries,
 		gitHubSyncWake:         gitHubSyncWake,
 		gitHubSyncFetcher:      gitHubSyncFetcher,
@@ -1129,18 +1134,23 @@ func (s *Service) runWorkers(ctx context.Context, selection workerSelection) err
 }
 
 func (s *Service) serviceWorkers() []namedWorker {
+	purgeBaselines, _ := s.store.(db.PurgeBaselineStore)
 	runner := &federation.Runner{
-		DB:          s.store,
-		Credentials: s.federationCredentials,
-		Interval:    30 * time.Second,
-		Wake:        s.federationWake,
-		Retries:     s.federationRetries,
+		DB:             s.store,
+		PurgeBaselines: purgeBaselines,
+		Credentials:    s.federationCredentials,
+		Interval:       30 * time.Second,
+		Wake:           s.federationWake,
+		Retries:        s.federationRetries,
 		OnError: func(err error) {
 			s.logger.Error("kata federation worker", "err", err)
 		},
 		OnPulledEvents: func(projectID int64, events []db.Event) {
 			s.publishWorkerEvents(projectID, events)
 		},
+	}
+	if s.purgeWorker != nil {
+		runner.OnPurgeWorkerActive = s.purgeWorker.Store
 	}
 	gitHubSyncRunner := githubsync.NewRunner(githubsync.RunnerConfig{
 		Progress: s.gitHubSyncProgress,

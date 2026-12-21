@@ -2030,7 +2030,10 @@ func buildProjectFederationBody(ctx context.Context, store db.Storage, projectID
 			return api.ProjectFederationBody{}, internalAPIError(err)
 		}
 		if resetTo > 0 {
-			binding, _, err = store.RefreshProjectFederationBaseline(ctx, projectID, "federation")
+			// A worker or another reader may publish between this check
+			// and the writer acquiring the binding.
+			refreshCtx := db.WithObservedFederationReset(ctx, resetTo)
+			binding, _, err = store.RefreshProjectFederationBaseline(refreshCtx, projectID, "federation")
 			if err != nil {
 				return api.ProjectFederationBody{}, internalAPIError(err)
 			}

@@ -2213,6 +2213,11 @@ func remoteEventFromEnvelope(ev api.EventEnvelope) db.RemoteEvent {
 
 // Runner quietly pulls every enabled spoke binding.
 type Runner struct {
+	// PurgeBaselines enables recovery of deferred unsigned hub baselines.
+	PurgeBaselines db.PurgeBaselineStore
+	// OnPurgeWorkerActive gates deferral on leadership in shared deployments.
+	OnPurgeWorkerActive func(bool)
+
 	DB          db.Storage
 	Credentials config.FederationCredentialStore
 	Opts        clientpkg.Opts
@@ -2297,6 +2302,29 @@ func (r *Runner) RunOnce(ctx context.Context) error {
 	return err
 }
 
+func (r *Runner) refreshPurgeBaselines(ctx context.Context, validateLease func(context.Context) error, only map[int64]bool) error {
+	ids, err := r.PurgeBaselines.PendingPurgeBaselines(ctx)
+	if err != nil {
+		return fmt.Errorf("list pending purge baselines: %w", err)
+	}
+	var failures []error
+	for _, id := range ids {
+		if len(only) > 0 && !only[id] {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := validateFederationRunnerLease(ctx, validateLease); err != nil {
+			return err
+		}
+		if err := r.PurgeBaselines.RefreshPendingPurgeBaseline(ctx, id); err != nil {
+			failures = append(failures, fmt.Errorf("refresh project %d purge baseline: %w", id, err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
 // runOnce gives every active spoke one sync turn, or only the spokes in only
 // when it is non-empty. It reports the projects whose relay turn stopped at
 // its budget with work remaining.
@@ -2321,6 +2349,7 @@ func (r *Runner) runOnce(
 	if len(only) == 0 {
 		woken, _ = r.Wake.take()
 	}
+	var purgeErr error
 	spokes, err := func() ([]activeSpokeBinding, error) {
 		if scan != nil {
 			defer scan.Release()
@@ -2329,8 +2358,12 @@ func (r *Runner) runOnce(
 		if err != nil {
 			return nil, err
 		}
+		var checkPurges bool
 		active := make([]activeSpokeBinding, 0, len(bindings))
 		for _, binding := range bindings {
+			if binding.Enabled && binding.Role == db.FederationRoleHub && (len(only) == 0 || only[binding.ProjectID]) {
+				checkPurges = true
+			}
 			if !binding.Enabled || binding.Role != db.FederationRoleSpoke {
 				continue
 			}
@@ -2343,6 +2376,9 @@ func (r *Runner) runOnce(
 			}
 			active = append(active, activeSpokeBinding{binding: binding, project: project})
 		}
+		if checkPurges && r.PurgeBaselines != nil {
+			purgeErr = r.refreshPurgeBaselines(ctx, validateLease, only)
+		}
 		return active, nil
 	}()
 	if err != nil {
@@ -2354,14 +2390,17 @@ func (r *Runner) runOnce(
 	}
 	retries.retain(active)
 	r.longPolls.reconcile(spokes)
-	if len(spokes) == 0 {
-		return nil, false, nil, nil
+	if len(spokes) == 0 || endsFederationPass(purgeErr) {
+		return nil, false, nil, purgeErr
 	}
 	credentialStore := r.Credentials
 	if credentialStore == nil {
 		credentialStore = config.DefaultFederationCredentialStore()
 	}
 	var errs []error
+	if purgeErr != nil {
+		errs = append(errs, purgeErr)
+	}
 	// awaiting holds the turns the hub refused because a move they push
 	// arrived before the hub had the moved issue's creation from the source
 	// project. A source that pushes cleanly later in this pass delivers that
@@ -3330,6 +3369,10 @@ func startSyncRetryCopier(ctx context.Context, save func(context.Context)) (wait
 }
 
 func (r *Runner) run(ctx context.Context, validateLease func(context.Context) error) error {
+	if r.PurgeBaselines != nil && r.OnPurgeWorkerActive != nil {
+		r.OnPurgeWorkerActive(true)
+		defer r.OnPurgeWorkerActive(false)
+	}
 	interval := r.effectiveInterval()
 	retries := r.Retries
 	if retries == nil {

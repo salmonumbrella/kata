@@ -88,8 +88,10 @@ type ServerConfig struct {
 	// binding.
 	FederationWake func()
 	// FederationWakeProject asks the federation runner for a pass over the
-	// spoke binding of one local project.
+	// binding of one local project.
 	FederationWakeProject func(projectID int64)
+	// DeferPurgeBaseline reports whether an embedded federation worker is running.
+	DeferPurgeBaseline func() bool
 	// FederationPushPending drains existing direct push replication under caller-held coordination.
 	FederationPushPending func(context.Context, db.FederationBinding, config.FederationCredential) error
 	// FederationHubClient builds the bearer-pinned hub client for a stored

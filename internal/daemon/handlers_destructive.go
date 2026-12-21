@@ -130,6 +130,10 @@ func registerDestructiveHandlers(humaAPI huma.API, cfg ServerConfig) {
 			r := in.Body.Reason
 			reasonPtr = &r
 		}
+		deferred := deferPurgeBaseline(ctx, cfg)
+		if deferred {
+			ctx = db.WithDeferredPurgeBaseline(ctx)
+		}
 		pl, err := cfg.DB.PurgeIssue(ctx, issue.ID, actor, reasonPtr)
 		if errors.Is(err, db.ErrNotFound) {
 			return nil, api.NewError(404, "issue_not_found", "issue not found", "", nil)
@@ -157,7 +161,9 @@ func registerDestructiveHandlers(humaAPI huma.API, cfg ServerConfig) {
 			for _, projectID := range projects {
 				cfg.Publish().Reset(projectID, *pl.PurgeResetAfterEventID)
 			}
-			if err := refreshFederationBaselineAfterPurge(ctx, cfg, pl.ProjectID, actor); err != nil {
+			if deferred {
+				cfg.FederationWakeProject(pl.ProjectID)
+			} else if err := refreshFederationBaselineAfterPurge(ctx, cfg, pl.ProjectID, actor); err != nil {
 				return nil, internalAPIError(err)
 			}
 		}
@@ -165,6 +171,13 @@ func registerDestructiveHandlers(humaAPI huma.API, cfg ServerConfig) {
 		out.Body.PurgeLog = pl
 		return out, nil
 	})
+}
+
+func deferPurgeBaseline(ctx context.Context, cfg ServerConfig) bool {
+	_, _, signed := db.RootAttributionFromContext(ctx)
+	_, supported := cfg.DB.(db.PurgeBaselineStore)
+	return supported && !signed && cfg.RootSigning == nil && cfg.FederationWakeProject != nil &&
+		cfg.DeferPurgeBaseline != nil && cfg.DeferPurgeBaseline()
 }
 
 func refreshFederationBaselineAfterPurge(ctx context.Context, cfg ServerConfig, projectID int64, actor string) error {

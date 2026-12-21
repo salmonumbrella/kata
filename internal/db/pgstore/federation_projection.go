@@ -87,11 +87,31 @@ replay_horizon_event_id,pull_cursor_event_id,enabled
 	return binding, nil
 }
 
+// PendingPurgeBaselines lists hubs whose deferred refresh is still due.
+func (s *Store) PendingPurgeBaselines(ctx context.Context) ([]int64, error) {
+	return db.PendingPurgeBaselines(ctx, s.DB)
+}
+
+// RefreshPendingPurgeBaseline rechecks the purge marker under the publication transaction.
+func (s *Store) RefreshPendingPurgeBaseline(ctx context.Context, projectID int64) error {
+	_, _, err := s.refreshProjectFederationBaseline(ctx, projectID, "", true)
+	return err
+}
+
 // RefreshProjectFederationBaseline writes a new baseline for an enabled hub binding.
 func (s *Store) RefreshProjectFederationBaseline(
 	ctx context.Context,
 	projectID int64,
 	actor string,
+) (db.FederationBinding, bool, error) {
+	return s.refreshProjectFederationBaseline(ctx, projectID, actor, false)
+}
+
+func (s *Store) refreshProjectFederationBaseline(
+	ctx context.Context,
+	projectID int64,
+	actor string,
+	pendingOnly bool,
 ) (db.FederationBinding, bool, error) {
 	var output db.FederationBinding
 	changed := false
@@ -112,8 +132,15 @@ func (s *Store) RefreshProjectFederationBaseline(
 			return err
 		}
 		output = existing
-		if existing.Role != db.FederationRoleHub || !existing.Enabled {
+		if existing.Role != db.FederationRoleHub || !existing.Enabled || db.FederationResetCovered(ctx, existing.ReplayHorizonEventID) {
 			return nil
+		}
+		if pendingOnly {
+			var pending bool
+			actor, pending, err = db.TakePurgeBaseline(ctx, tx, project, existing)
+			if err != nil || !pending {
+				return err
+			}
 		}
 		enableEvent, err := s.insertFederationBaselineEventsTx(ctx, tx, project, actor)
 		if err != nil {

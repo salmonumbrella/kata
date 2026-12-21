@@ -513,6 +513,18 @@ state. A spoke whose pull cursor is below that boundary receives
 push-enabled spoke refuses to reset while it has unaccepted local-origin events
 or an active quarantine. `kata federation status` reports these reset blockers.
 
+An unsigned embedded service leading the federation worker can return the
+committed purge log and reset cursor before the new baseline is ready. The
+purge transaction records the audit row UID for the worker. The worker checks
+for pending work at startup and on subsequent federation passes. It publishes
+the snapshots and horizon together, so interruption leaves the work pending.
+A metadata read that needs the new horizon can still refresh it immediately.
+
+Signed requests refresh synchronously to preserve the authenticated actor
+and signing authority. Services without a federation worker also refresh
+synchronously. Operations that return materialized state or acknowledge
+replication still wait for publication.
+
 ## Cron Replay And Compatibility
 
 Cron jobs and workflows replicate as complete documents, including deletion and
