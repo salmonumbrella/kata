@@ -15,6 +15,8 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+const recurrenceLinkHint = "Existing occurrences stay linked to the series even after it stops."
+
 // registerRecurrencesHandlers installs the five recurrence CRUD routes.
 func registerRecurrencesHandlers(humaAPI huma.API, cfg ServerConfig) {
 	huma.Register(humaAPI, huma.Operation{
@@ -171,6 +173,10 @@ func createRecurrenceHandler(cfg ServerConfig) func(context.Context, *api.Create
 			}
 			if errors.Is(createErr, db.ErrNotFound) {
 				return nil, api.NewError(404, "issue_not_found", "initial issue not found in the recurrence project", "", nil)
+			}
+			if errors.Is(createErr, db.ErrIssueAlreadyRecurring) {
+				return nil, api.NewError(400, "validation", createErr.Error(),
+					recurrenceLinkHint+" Start a new series from a new issue (kata schedule <new-ref> <date> --repeat '<rrule>').", nil)
 			}
 			rec, events, err = created.Recurrence, created.Events, createErr
 		} else {

@@ -152,7 +152,7 @@ func moveIssueRuleAPIError(err error) *api.APIError {
 	}
 	if rpErr, ok := errors.AsType[*db.RecurrencePinnedError](err); ok {
 		return api.NewError(409, "recurrence_pinned",
-			rpErr.Error(), "unpin the issue from its recurrence before moving", nil)
+			rpErr.Error(), recurrenceLinkHint+" Create a new issue in the destination project (kata create <title> --project <name>).", nil)
 	}
 	if parentErr, ok := errors.AsType[*db.NativeRecurringParentPinnedError](err); ok {
 		return api.NewError(409, "recurring_parent_pinned",
