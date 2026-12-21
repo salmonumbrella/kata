@@ -21,6 +21,10 @@ restarts that home's daemons, so for a remote daemon run it on that daemon's
 host. A shared project stores its files on the root hub, which exposes its
 whole configured `folder` subtree (see
 [Use attachments through project relays](attachments.md#use-attachments-through-project-relays)).
+For a project shared through a spoke or relay, setup, the doctor probe, and the
+audience approval apply to the root hub's host and vault. Setup on a spoke
+covers only standalone projects, and `docbank_hub_not_configured` from the
+round trip means the hub has none.
 
 Every issue reader and metadata writer of that daemon can read the vault. Name
 that audience and get approval before setup, and use separate vaults for
@@ -33,12 +37,17 @@ Use one of the two forms in
 
 ```sh
 kata docbank setup --folder /example-folder
-kata docbank setup --url https://docbank.example --key-file /path/to/docbank-key
+kata docbank setup --url https://docbank.example --folder /example-folder --key-file /path/to/docbank-key
 ```
+
+The local form needs `docbank` on `PATH` and the same `DOCBANK_HOME` as the
+daemon. Setup asks once (y/N); without a terminal it needs `--yes`, given only
+after approval.
 
 Setup changes nothing and stops when a `KATA_DOCBANK_*` variable is set, when
 `config.toml` already has a different `[docbank]` section, or when its key
-check fails. Report the refusal instead of working around it.
+check fails. A failed key check leaves Kata's config unchanged, but the local
+form may already have started Docbank. Report the refusal instead of working around it.
 
 ## Probe
 
@@ -55,9 +64,10 @@ is the proof.
 
 ## Round trip one synthetic file
 
-On a scratch issue, here `abc4`:
+On a scratch issue, here `abc4`, in an empty scratch directory:
 
 ```sh
+cd "$(mktemp -d)"
 printf 'docbank round trip\n' > sample.txt
 kata docbank attachments add abc4 sample.txt --reuse-existing
 kata docbank attachments ls abc4 --json
@@ -65,13 +75,15 @@ kata docbank attachments get abc4 "$ATTACHMENT_ID" -o received.txt
 cmp sample.txt received.txt
 ```
 
-Set `ATTACHMENT_ID` to the ID that `ls` lists. The output path must not exist.
+Set `ATTACHMENT_ID` to the key under `attachments` in the `ls --json` output
+whose `name` is `sample.txt`. The output path must not exist.
 `--reuse-existing` needs daemon API 0.47.0; on an older daemon drop it, and a
 retry after a lost response can then add a second reference.
 
 For a file already in the vault, run
 `kata docbank attachments link abc4 /example-folder/sample.txt` instead of
-`add`. In a shared project the path must be inside the exposed folder. A local
+`add`, where the linked file is a harmless fixture placed in the vault for this
+check. The path must sit under the setup folder. A local
 `cmp` proves nothing then, so compare the `sha256` from `ls --json` with the
 platform SHA-256 tool run on `received.txt`.
 
@@ -80,8 +92,10 @@ retry with broader access.
 
 ## Read the version before citing it
 
-`ls --json` shows `docbank_version`, `size`, and `sha256`; text output omits
-them. Legacy references have an empty `sha256`.
+`ls --json` shows `docbank_version` and `sha256`. Legacy references omit
+`sha256`. Open the fetched `received.txt` and confirm its contents are what you
+mean to cite: a matching hash shows only that the download equals the recorded
+version.
 
 A close with `--evidence attachment:<full-id>` checks only that the reference
 is on the issue and never contacts Docbank, so fetch and compare first.
@@ -97,7 +111,7 @@ After the close, `kata show abc4` prints the frozen name and size, marked
 reference:
 
 - Docbank keeps the bytes under its own retention rules.
-- Kata can no longer fetch them and returns `attachment_not_found`.
+- Kata can no longer fetch them: `get` reports "attachment not found".
 - The `issue.metadata_updated` event keeps the before and after values.
 - A close that cited it keeps its frozen description, shown as `(removed)`.
 - The daemon configuration is unchanged.
