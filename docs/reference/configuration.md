@@ -10,6 +10,9 @@ Kata splits its configuration across environment variables, committed workspace
 bindings, local per-machine overrides, and daemon settings.
 
 Run `kata config --help` to find the settings file without reading its contents.
+Bare `kata config` shows the same help in human mode and returns a usage
+error in JSON and agent modes.
+
 Kata looks for `~/.kata/config.toml` by default. Set `KATA_HOME` to use
 `<KATA_HOME>/config.toml` instead. The workspace's `.kata.toml` binds it to
 a project.

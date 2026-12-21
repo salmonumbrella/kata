@@ -181,6 +181,14 @@ Set KATA_HOME to use $KATA_HOME/config.toml instead.
 The workspace file .kata.toml binds the workspace to a project.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			switch currentOutputMode() {
+			case outputJSON, outputAgent:
+				return &cliError{
+					Message:  "config only provides human-readable help. Run kata config --help",
+					Kind:     kindUsage,
+					ExitCode: ExitUsage,
+				}
+			}
 			return cmd.Help()
 		},
 	}
