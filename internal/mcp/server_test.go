@@ -729,6 +729,7 @@ func TestCreateAndCommentRequireIdempotencyKeys(t *testing.T) {
 
 	closeProperties := schemaObject(t, byName["kata_close"].InputSchema)["properties"].(map[string]any)
 	require.ElementsMatch(t, []any{"done", "wontfix", "duplicate", "superseded", "audit-no-change"}, closeProperties["reason"].(map[string]any)["enum"])
+	require.EqualValues(t, 0, closeProperties["expected_content_revision"].(map[string]any)["minimum"])
 	evidenceItems := closeProperties["evidence"].(map[string]any)["items"].(map[string]any)
 	require.Len(t, evidenceItems["oneOf"], 12)
 	require.Contains(t, schemaObject(t, byName["kata_close"].InputSchema), "if")
@@ -1592,6 +1593,51 @@ func TestConvertEvidenceAttachmentPreservesID(t *testing.T) {
 	require.Equal(t, id, *converted.AttachmentID)
 	_, err = (toolHandlers{}).convertEvidence(t.Context(), ProjectIdentity{}, Evidence{Type: "attachment"})
 	require.Error(t, err)
+}
+
+func TestCloseContentPrecondition(t *testing.T) {
+	store, err := sqlitestore.Open(t.Context(), filepath.Join(t.TempDir(), "kata_db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	project, err := store.CreateProject(t.Context(), "spoke-project")
+	require.NoError(t, err)
+	daemonServer := daemon.NewServer(daemon.ServerConfig{DB: store, StartedAt: time.Now().UTC()})
+	t.Cleanup(func() { require.NoError(t, daemonServer.Close()) })
+	httpServer := httptest.NewServer(daemonServer.Handler())
+	t.Cleanup(httpServer.Close)
+	apiClient, err := kataclient.NewWithHTTPClient(httpServer.URL, httpServer.Client())
+	require.NoError(t, err)
+	session := connectTestServerWithOptions(t, Options{Client: apiClient, ProjectID: project.ID, ProjectName: project.Name, Actor: "agent", Version: "test"})
+	call := func(name string, args map[string]any) *sdkmcp.CallToolResult {
+		result, callErr := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: name, Arguments: args})
+		require.NoError(t, callErr)
+		return result
+	}
+	create := func(title, key string) string {
+		result := call("kata_create", map[string]any{"title": title, "idempotency_key": key})
+		require.False(t, result.IsError, result.Content)
+		return result.StructuredContent.(map[string]any)["issue"].(map[string]any)["ref"].(string)
+	}
+	closeArgs := func(ref string) map[string]any {
+		return map[string]any{
+			"ref": ref, "reason": "done", "message": "Completed the requested work and verified its behavior.",
+			"evidence":                  []any{map[string]any{"type": "test", "command": "go test ./internal/example"}},
+			"expected_content_revision": 0,
+		}
+	}
+	fresh := create("fresh", "close-content-fresh")
+	result := call("kata_close", closeArgs(fresh))
+	require.False(t, result.IsError, result.Content)
+
+	stale := create("stale", "close-content-stale")
+	result = call("kata_edit", map[string]any{"ref": stale, "body": "updated requirements"})
+	require.False(t, result.IsError, result.Content)
+	result = call("kata_close", closeArgs(stale))
+	require.True(t, result.IsError)
+	require.Contains(t, string(mustJSON(t, result)), "revision_conflict")
+	shown := call("kata_show", map[string]any{"ref": stale})
+	require.False(t, shown.IsError, shown.Content)
+	require.Equal(t, "open", shown.StructuredContent.(map[string]any)["issue"].(map[string]any)["status"])
 }
 
 func TestEditContentPrecondition(t *testing.T) {

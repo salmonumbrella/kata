@@ -469,6 +469,9 @@ at most 100 comments. Create and comment calls require idempotency keys, while
 `kata_close` accepts an optional `idempotency_key` for safe retries and an
 optional `revision` for a conditional close; an exact retry returns the
 original close event in the mutation output.
+`kata_close` also accepts `expected_content_revision` from `kata_show` to guard
+the verified title and body, including on dry runs; zero is valid and daemon API
+0.147.0 or newer is required.
 
 Call `kata_brief` with `ref` and an optional `comment_limit` (1–100, default
 20) and optional nonnegative `comment_offset` to get the `kata_show` result

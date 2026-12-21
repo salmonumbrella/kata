@@ -178,7 +178,9 @@ checked against `revision` in the same transaction as the write: `PATCH`
 `.../actions/assign`, `POST` `.../actions/unassign`, `POST` `.../actions/priority`,
 `POST` `.../labels`, `PATCH` `.../labels`, `DELETE` `.../labels/{label}`,
 `POST` `.../links`, and `DELETE` `.../links/{link_id}` (in addition to
-metadata patches, close, and move). Omit `If-Match` for an unconditional write.
+metadata patches, close, and move). Close also accepts
+`expected_content_revision`, including on dry runs. Omit `If-Match` for an
+unconditional write.
 An empty or malformed `If-Match` header returns HTTP `400` with code
 `validation`. A stale `If-Match` returns HTTP `412` with code
 `revision_conflict` and writes nothing, even when the requested write would be a
@@ -187,7 +189,6 @@ no-op. No-op writes with a matching `If-Match` return `200` without advancing
 
 To guard title or body edits on `PATCH /projects/{project_id}/issues/{ref}`,
 send the `content_revision` you read as `expected_content_revision`. You can
-also send `expected_content_revision` on close, including dry runs. You can
 combine `If-Match` and `expected_content_revision` in the same request; the
 daemon checks both in the write transaction, so a mismatch on either returns
 HTTP `412` with code `revision_conflict` and writes nothing, including any

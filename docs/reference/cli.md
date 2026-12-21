@@ -1347,10 +1347,10 @@ Pass `--evidence attachment:<id-or-unique-suffix>` to cite a live issue
 attachment as done evidence and freeze its descriptor in history. Repeat
 `--docbank` with a Docbank node ID or absolute path to link current file
 versions and cite them in one close. Both forms require daemon API 0.39.0.
-`--docbank` is done-only and rejects `--dry-run`, `--if-match`, `--expected-content-revision`, and
-`--idempotency-key`; link the files first for those workflows. Partial link
-failures leave the issue open and list the IDs already linked. For historical
-versions, offline closes, and stable retries, see
+`--docbank` is done-only and rejects `--dry-run`, `--if-match`,
+`--expected-content-revision`, and `--idempotency-key`; link the files first
+for those workflows. Partial link failures leave the issue open and list the
+IDs already linked. For historical versions, offline closes, and stable retries, see
 [document close evidence](../guide/attachments.md#cite-a-document-when-closing-work).
 
 `--dry-run` validates the close without changing the issue, reports the close
@@ -1367,7 +1367,11 @@ different issue, actor, close payload, or revision returns a conflict. Because
 the CLI also uses the key for its follow-up `--comment`, an exact retry does not
 post the comment twice; keep the comment text unchanged when you retry.
 
-Use `--expected-content-revision` with the `content_revision` read when verifying the title and body. Zero is valid. This guard is separate from `--if-match` and also applies to dry runs. It requires daemon API 0.147.0 or newer. On conflict, reread the issue and check the evidence against its current title and body.
+Use `--expected-content-revision` with the `content_revision` read when
+verifying the title and body. Zero is valid. This guard is separate from
+`--if-match` and also applies to dry runs. It requires daemon API 0.147.0 or
+newer. On conflict, reread the issue and check the evidence against its current
+title and body.
 
 `--if-match` accepts `7` or `rev-7`. The daemon checks that revision inside the
 close transaction and returns a revision conflict if it has changed. An exact

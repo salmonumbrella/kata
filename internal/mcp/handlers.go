@@ -977,15 +977,21 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 			headers.IfMatch = &ifMatch
 		}
 	}
+	if input.ExpectedContentRevision != nil {
+		if err := h.requireDaemonAPI(ctx, "0.147.0", "expected_content_revision"); err != nil {
+			return nil, MutationOutput{}, err
+		}
+	}
 	response, err := h.options.Client.CloseIssue(ctx, &generated.CloseIssueRequestOptions{
 		PathParams: &generated.CloseIssuePath{ProjectID: project.ID, Ref: ref},
 		Body: &generated.CloseIssueBody{
-			Actor:         &h.options.Actor,
-			Reason:        &reason,
-			Message:       &input.Message,
-			Evidence:      evidence,
-			DryRun:        optionalTrue(input.DryRun),
-			RetryProtocol: retryProtocol,
+			Actor:                   &h.options.Actor,
+			Reason:                  &reason,
+			Message:                 &input.Message,
+			Evidence:                evidence,
+			DryRun:                  optionalTrue(input.DryRun),
+			RetryProtocol:           retryProtocol,
+			ExpectedContentRevision: input.ExpectedContentRevision,
 		},
 		Header: headers,
 	})
