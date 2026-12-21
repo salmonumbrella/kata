@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/db"
 )
@@ -124,9 +125,20 @@ func TestCommentHandleEdit(t *testing.T) {
 	h, ts, pid, id := bootstrapProjectWithIssue(t)
 	c, _, err := h.DB().CreateComment(t.Context(), db.CreateCommentParams{IssueID: id, Author: "worker", Body: "Before"})
 	require.NoError(t, err)
-	response, body := patchJSON(t, ts, issueURL(pid, id, "comments/c:"+strings.ToLower(c.UID[20:])), map[string]any{"actor": "worker", "body": "After"})
-	require.Equal(t, 200, response.StatusCode, string(body))
-	require.Contains(t, string(body), "edited_at")
+	path := issueURL(pid, id, "comments/c:"+strings.ToLower(c.UID[20:]))
+	edit := map[string]any{"actor": "worker", "body": "After", "expected_version": "  "}
+	response, body := patchJSON(t, ts, path, edit)
+	assertAPIError(t, response.StatusCode, body, http.StatusBadRequest, "validation")
+
+	edit["expected_version"] = c.EditVersion()
+	response, body = patchJSON(t, ts, path, edit)
+	require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+	var saved api.CommentResponse
+	require.NoError(t, json.Unmarshal(body, &saved.Body))
+	require.NotNil(t, saved.Body.Comment.EditedAt)
+
+	response, body = patchJSON(t, ts, path, edit)
+	assertAPIError(t, response.StatusCode, body, http.StatusPreconditionFailed, "revision_conflict")
 }
 
 func TestDeletedIssueCommentSelectors(t *testing.T) {

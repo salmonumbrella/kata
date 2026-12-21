@@ -201,6 +201,9 @@ func registerCommentsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		if err != nil {
 			return nil, err
 		}
+		if in.Body.ExpectedVersion != nil && strings.TrimSpace(*in.Body.ExpectedVersion) == "" {
+			return nil, api.NewError(400, "validation", "expected_version must not be blank", "", nil)
+		}
 		resolved, err := resolveCommentReference(ctx, cfg.DB, issue, in.CommentRef)
 		if err != nil {
 			return nil, err
@@ -212,11 +215,16 @@ func registerCommentsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		// comment edits follow that model so redaction remains a comment-level
 		// maintenance action rather than leased issue work.
 		c, evt, changed, err := cfg.DB.EditComment(ctx, db.EditCommentParams{
-			IssueID:    issue.ID,
-			CommentUID: resolved.UID,
-			Actor:      actor,
-			Body:       in.Body.Body,
+			IssueID:         issue.ID,
+			CommentUID:      resolved.UID,
+			Actor:           actor,
+			Body:            in.Body.Body,
+			ExpectedVersion: in.Body.ExpectedVersion,
 		})
+		if errors.Is(err, db.ErrCommentVersionConflict) {
+			return nil, api.NewError(412, "revision_conflict", "comment version does not match",
+				"reload the comment and reapply the edit", nil)
+		}
 		if errors.Is(err, db.ErrNotFound) {
 			return nil, api.NewError(404, "comment_not_found", "comment not found", "", nil)
 		}

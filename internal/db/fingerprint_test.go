@@ -4,10 +4,26 @@ import (
 	"encoding/json/jsontext"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"go.kenn.io/kata/internal/db"
 )
+
+func TestCommentEditVersion(t *testing.T) {
+	const uid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	edited := time.UnixMilli(1700000000123).UTC()
+	comment := db.Comment{UID: uid, Body: "one two", EditedAt: &edited}
+	version := comment.EditVersion()
+	comment.Body = "one  two"
+	assert.NotEqual(t, version, comment.EditVersion(), "same timestamp, different whitespace")
+	comment.Body = "one two"
+	comment.UID = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	assert.NotEqual(t, version, comment.EditVersion())
+	comment.UID = uid
+	edited = edited.Add(time.Millisecond)
+	assert.NotEqual(t, version, comment.EditVersion())
+}
 
 func TestFingerprint_DeterministicOverInputOrder(t *testing.T) {
 	owner := "alice"

@@ -1537,6 +1537,9 @@ func (d *Store) editComment(ctx context.Context, p db.EditCommentParams) (db.Com
 	if err != nil {
 		return db.Comment{}, nil, false, err
 	}
+	if err := p.CheckVersion(comment); err != nil {
+		return db.Comment{}, nil, false, err
+	}
 	if comment.Body == p.Body {
 		comment, err = hydrateCommentTx(ctx, tx, comment)
 		if err != nil {

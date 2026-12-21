@@ -817,6 +817,9 @@ components:
             - pending
             - legacy
           type: string
+        version:
+          description: Opaque version for guarded comment edits, returned by showIssue.
+          type: string
       required:
         - id
         - uid
@@ -2763,6 +2766,10 @@ components:
         actor:
           type: string
         body:
+          type: string
+        expected_version:
+          description: Version from comments[].version in showIssue. A mismatch returns 412 revision_conflict and writes nothing.
+          minLength: 1
           type: string
       required:
         - actor
@@ -10103,7 +10110,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.146.0
+  version: 0.147.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:

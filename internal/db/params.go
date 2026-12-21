@@ -193,10 +193,19 @@ type CreateCommentParams struct {
 
 // EditCommentParams carries inputs for editing one existing comment body.
 type EditCommentParams struct {
-	IssueID    int64
-	CommentUID string
-	Actor      string
-	Body       string
+	IssueID         int64
+	CommentUID      string
+	Actor           string
+	Body            string
+	ExpectedVersion *string
+}
+
+// CheckVersion checks the current row inside the edit transaction, even for a no-op.
+func (p EditCommentParams) CheckVersion(current Comment) error {
+	if p.ExpectedVersion != nil && *p.ExpectedVersion != current.EditVersion() {
+		return ErrCommentVersionConflict
+	}
+	return nil
 }
 
 // RewriteAuthorIdentityParams carries a scoped project identity rewrite.

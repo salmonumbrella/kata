@@ -1023,6 +1023,9 @@ type CommentOut struct {
 	Teammate           *string                 `json:"teammate,omitempty"`
 	UID                string                  `json:"uid" validate:"required"`
 	Verification       *CommentOutVerification `json:"verification,omitempty"`
+
+	// Version Opaque version for guarded comment edits, returned by showIssue.
+	Version *string `json:"version,omitempty"`
 }
 
 func (c CommentOut) Validate() error {
@@ -3241,6 +3244,9 @@ type DurationStats struct {
 type EditCommentRequestBody struct {
 	Actor string `json:"actor" validate:"required"`
 	Body  string `json:"body" validate:"required"`
+
+	// ExpectedVersion Version from comments[].version in showIssue. A mismatch returns 412 revision_conflict and writes nothing.
+	ExpectedVersion *string `json:"expected_version,omitempty" validate:"omitempty,min=1"`
 }
 
 func (e EditCommentRequestBody) Validate() error {

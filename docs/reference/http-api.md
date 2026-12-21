@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-20
 ---
 
 # HTTP API schema
@@ -474,6 +474,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.147.0` | Issue reads include `comments[].version`. Comment edits accept `expected_version` to prevent stale writes. |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |
@@ -1415,8 +1416,19 @@ Append a comment with
 `POST /api/v1/projects/{project_id}/issues/{ref}/comments` and edit one in
 place with
 `PATCH /api/v1/projects/{project_id}/issues/{ref}/comments/{comment_ref}`.
-Use the comment UID for `comment_ref`; numeric comment IDs are local storage
-artifacts.
+Use the comment UID or handle for `comment_ref`. Numeric comment IDs are local
+storage artifacts.
+
+From API 0.147.0, pass the opaque `comments[].version` from the issue GET as
+`expected_version` alongside `actor` and `body` in the PATCH request. The
+receiving daemon checks the comment’s current UID, exact body, and saved
+edit time. Restoring the same text within the same stored millisecond can
+restore the same version.
+
+A mismatch returns HTTP 412 `revision_conflict` and writes nothing, even if
+the submitted body matches the current text. Reload the comment, reapply
+your changes, and retry with the current version. Omit `expected_version`
+for an unconditional edit.
 
 If you may need to retry comment creation, send `Idempotency-Key`. For seven
 days, repeating the same issue, actor, body, and key returns the original

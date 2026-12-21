@@ -221,10 +221,14 @@ func checkComments(t *testing.T, store db.Storage) error {
 	require.Len(t, snapshot.Comments, 1)
 	assert.Equal(t, "reviewer-7", snapshot.Comments[0].Teammate)
 
+	// Replies and edits to other comments must leave the first draft valid.
+	version := first.EditVersion()
 	second, _, err := store.CreateComment(ctx, db.CreateCommentParams{
-		IssueID: primary.Issue.ID,
-		Author:  "original-author",
-		Body:    "second body",
+		IssueID:    primary.Issue.ID,
+		Author:     "original-author",
+		Body:       "second body",
+		ReplyToUID: first.UID,
+		ReplyKind:  "reply",
 	})
 	if err != nil {
 		return fmt.Errorf("create second comment: %w", err)
@@ -239,12 +243,20 @@ func checkComments(t *testing.T, store db.Storage) error {
 	assert.Equal(t, "reviewer-7", comments[0].Teammate)
 	assert.Empty(t, comments[1].Teammate)
 
-	updated, editedEvent, changed, err := store.EditComment(ctx, db.EditCommentParams{
-		IssueID:    primary.Issue.ID,
-		CommentUID: first.UID,
-		Actor:      "comment-editor",
-		Body:       "edited body",
+	_, _, changed, err := store.EditComment(ctx, db.EditCommentParams{
+		IssueID: primary.Issue.ID, CommentUID: second.UID, Actor: "comment-editor", Body: "new reply",
 	})
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	edit := db.EditCommentParams{
+		IssueID:         primary.Issue.ID,
+		CommentUID:      first.UID,
+		Actor:           "comment-editor",
+		Body:            "edited body",
+		ExpectedVersion: &version,
+	}
+	updated, editedEvent, changed, err := store.EditComment(ctx, edit)
 	if err != nil {
 		return fmt.Errorf("edit comment: %w", err)
 	}
@@ -262,12 +274,29 @@ func checkComments(t *testing.T, store db.Storage) error {
 	}
 	assert.Equal(t, "edited body", body)
 
-	unchanged, noEvent, changed, err := store.EditComment(ctx, db.EditCommentParams{
-		IssueID:    primary.Issue.ID,
-		CommentUID: first.UID,
-		Actor:      "comment-editor",
-		Body:       "edited body",
-	})
+	before, err := store.IssueByID(ctx, primary.Issue.ID)
+	require.NoError(t, err)
+	for _, replacement := range []string{updated.Body, "stale overwrite"} {
+		stale := edit
+		stale.Body = replacement
+		_, event, changed, err := store.EditComment(ctx, stale)
+		require.ErrorIs(t, err, db.ErrCommentVersionConflict)
+		assert.False(t, changed)
+		assert.Nil(t, event)
+	}
+	comments, err = store.CommentsByIssue(ctx, primary.Issue.ID)
+	require.NoError(t, err)
+	require.Len(t, comments, 2)
+	assert.Equal(t, updated, comments[0])
+	after, err := store.IssueByID(ctx, primary.Issue.ID)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	events, err := store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: primary.Project.ID, AfterID: editedEvent.ID, Limit: 1})
+	require.NoError(t, err)
+	assert.Empty(t, events)
+
+	version = updated.EditVersion()
+	unchanged, noEvent, changed, err := store.EditComment(ctx, edit)
 	if err != nil {
 		return fmt.Errorf("repeat comment edit: %w", err)
 	}

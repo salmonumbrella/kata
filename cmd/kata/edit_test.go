@@ -2,9 +2,6 @@ package main
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -467,22 +464,24 @@ func TestEditContentPreconditionOldDaemon(t *testing.T) {
 	env, dir := setupCLIEnv(t)
 	pid := resolvePIDViaHTTP(t, env.URL, dir)
 	issue := createIssue(t, env, pid, "subject")
-	target, err := url.Parse(env.URL)
-	require.NoError(t, err)
-	proxy := httputil.NewSingleHostReverseProxy(target)
+	serverURL, patches := oldDaemonPatchProxy(t, env, "0.52.0")
+	_, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), serverURL), "--workspace", dir, "edit", issue, "--body", "unsafe", "--expected-content-revision", "0")
+	require.ErrorContains(t, err, "requires daemon API 0.53.0")
+	assert.Zero(t, patches.Load())
+}
+
+func oldDaemonPatchProxy(t *testing.T, env *testenv.Env, version string) (string, *atomic.Int32) {
+	t.Helper()
 	var patches atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	serverURL := interceptingProxy(t, env, func(w http.ResponseWriter, r *http.Request) bool {
 		if r.URL.Path == "/api/v1/health" {
-			_, _ = w.Write([]byte(`{"ok":true,"api_schema_version":"0.52.0"}`))
-			return
+			_, _ = w.Write([]byte(`{"ok":true,"api_schema_version":"` + version + `"}`))
+			return true
 		}
 		if r.Method == http.MethodPatch {
 			patches.Add(1)
 		}
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	_, _, err = executeRootCapture(t, contextWithBaseURL(t.Context(), server.URL), "--workspace", dir, "edit", issue, "--body", "unsafe", "--expected-content-revision", "0")
-	require.ErrorContains(t, err, "requires daemon API 0.53.0")
-	assert.Zero(t, patches.Load())
+		return false
+	})
+	return serverURL, &patches
 }

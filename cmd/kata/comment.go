@@ -169,10 +169,13 @@ func commentMutationDescription(changed bool) string {
 
 func newCommentEditCmd() *cobra.Command {
 	var src BodySources
+	var expectedVersion string
 	cmd := &cobra.Command{
-		Use:   "edit <issue-ref> <comment-uid>",
+		Use:   "edit <issue-ref> <comment-uid-or-handle>",
 		Short: "edit a comment body",
-		Long:  `Replace the body of one comment. Find its comment UID with kata show; use -m/--body, --body-file, or --body-stdin.`,
+		Long: `Replace the body of one comment with -m/--body, --body-file, or --body-stdin.
+Read the comment UID and version together with kata show <issue-ref> --json.
+Pass --expected-version to avoid overwriting a newer edit.`,
 		Example: `  kata comment edit abc4 <comment-uid> --body-stdin --agent <<-'EOF'
 	Corrected repro steps: run ` + "`make test`" + ` twice.
 	EOF`,
@@ -183,6 +186,10 @@ func newCommentEditCmd() *cobra.Command {
 			body, err := resolveCommentBody(cmd, src)
 			if err != nil {
 				return err
+			}
+			guarded := cmd.Flags().Changed("expected-version")
+			if guarded && strings.TrimSpace(expectedVersion) == "" {
+				return &cliError{Message: "--expected-version must not be blank", Kind: kindValidation, ExitCode: ExitValidation}
 			}
 			commentRef := strings.TrimSpace(args[1])
 			if commentRef == "" {
@@ -201,9 +208,16 @@ func newCommentEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			payload := &generated.EditCommentBody{Actor: actor, Body: body}
+			if guarded {
+				if err := requireDaemonAPIVersion(ctx, client, baseURL, "0.147.0", "--expected-version"); err != nil {
+					return err
+				}
+				payload.ExpectedVersion = &expectedVersion
+			}
 			response, callErr := apiClient.EditCommentWithResponse(ctx, &generated.EditCommentRequestOptions{
 				PathParams: &generated.EditCommentPath{ProjectID: pid, Ref: issue.RefForAPI, CommentRef: commentRef},
-				Body:       &generated.EditCommentBody{Actor: actor, Body: body},
+				Body:       payload,
 			})
 			if err := externalCLITransportError(response, callErr); err != nil {
 				return err
@@ -235,6 +249,7 @@ func newCommentEditCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&src.Body, "body", "m", "", "comment body")
 	cmd.Flags().StringVar(&src.File, "body-file", "", "read body from file")
 	cmd.Flags().BoolVar(&src.Stdin, "body-stdin", false, "read body from stdin")
+	cmd.Flags().StringVar(&expectedVersion, "expected-version", "", "require the comment version from kata show --json (daemon API 0.147.0+)")
 	cmd.Flags().SetNormalizeFunc(normalizeCommentMessageFlag)
 	return cmd
 }

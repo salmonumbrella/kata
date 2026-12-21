@@ -30,5 +30,7 @@ export interface CommentOut {
   teammate?: string
   uid: string
   verification?: CommentOutVerification
+  /** Opaque version for guarded comment edits, returned by showIssue. */
+  version?: string
   [key: string]: unknown
 }

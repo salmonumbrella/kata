@@ -8,10 +8,22 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/similarity"
 )
+
+// EditVersion identifies the exact saved comment text, including whitespace.
+// The body distinguishes edits that share a stored timestamp.
+func (c Comment) EditVersion() string {
+	var edited string
+	if c.EditedAt != nil {
+		edited = c.EditedAt.UTC().Format(time.RFC3339Nano)
+	}
+	sum := sha256.Sum256([]byte(c.UID + "\x00" + edited + "\x00" + c.Body))
+	return hex.EncodeToString(sum[:])
+}
 
 // Fingerprint returns the lowercase hex SHA-256 of the canonical concatenation
 // of (title, body, owner, sorted labels, sorted links, priority) per spec §3.6.

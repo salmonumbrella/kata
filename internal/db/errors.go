@@ -49,6 +49,9 @@ var (
 	ErrOwnerMismatch = errors.New("owner mismatch")
 )
 
+// ErrCommentVersionConflict means the saved comment differs from the draft's base.
+var ErrCommentVersionConflict = errors.New("comment version conflict")
+
 // EditIssueAtomic sentinels.
 var (
 	// ErrParentMismatch is returned by EditIssueAtomic when RemoveParent's

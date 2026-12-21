@@ -1172,6 +1172,9 @@ func hydrateShowIssueResponse(ctx context.Context, cfg ServerConfig, issue db.Is
 	}
 	recordCommentResponseScope(ctx, records, selected.Comments)
 	out.Body.Comments = selected.Comments
+	for i := range out.Body.Comments {
+		out.Body.Comments[i].Version = out.Body.Comments[i].EditVersion()
+	}
 	out.Body.CommentsTruncated = selected.Truncated
 	out.Body.Links = links
 	out.Body.Labels = labels

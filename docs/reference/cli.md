@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1257,7 +1257,7 @@ kata comment <ref> --reply COMMENT [--idempotency-key KEY] [--force] --body TEXT
 kata comment <ref> --confirm COMMENT --body TEXT
 kata comment <ref> --refute COMMENT --body TEXT
 kata comment <ref> --supersede COMMENT --body TEXT
-kata comment edit <ref> <comment-uid-or-handle> \
+kata comment edit <ref> <comment-uid-or-handle> [--expected-version VERSION] \
   [--body TEXT | --body-file PATH | --body-stdin]
 ```
 
@@ -1310,6 +1310,19 @@ UID, author, teammate, creation time, reply edge, and thread position. Read
 views show when a comment was edited and when its target changed after the reply
 was posted. Use `kata comment edit` for pre-federation content redaction; it
 does not rewrite historical events that have already been shared.
+
+To protect a draft, read the comment’s `uid`, `body`, and `version` together
+from `kata show <ref> --json`. Save with
+`kata comment edit <ref> <uid> --expected-version <version> --body-stdin`
+on daemon API 0.147.0 or newer. The daemon compares the version with its
+current copy of that comment. Replies and edits to other comments leave the
+version valid. A mismatch returns `revision_conflict` (exit 6) and leaves the
+comment unchanged. Reload it, reapply your changes to the latest body, and
+retry with the new version. Omit the flag for an unconditional edit.
+
+Two federated daemons can both accept edits before they sync. Use a
+[shared daemon](../operations/remote-daemon.md) so both sessions check
+the same copy.
 
 You can redact a confirmation or refutation. If the edited body has fewer
 than 40 Unicode characters after whitespace normalization, it no longer

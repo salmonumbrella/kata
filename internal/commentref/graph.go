@@ -21,6 +21,7 @@ type CommentOut struct {
 	// OriginalReplyKind keeps the original reply classification when an
 	// issue-scoped read redacts the hidden target edge.
 	OriginalReplyKind  string `json:"-"`
+	Version            string `json:"version,omitempty" doc:"Opaque version for guarded comment edits, returned by showIssue."`
 	IssueUID           string `json:"issue_uid,omitempty"`
 	IssueShortID       string `json:"issue_short_id,omitempty"`
 	ProjectUID         string `json:"project_uid,omitempty"`

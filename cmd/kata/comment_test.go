@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/api"
 )
 
 func TestPostFollowupCommentFailureRecommendsSafeKeyedRetry(t *testing.T) {
@@ -63,6 +64,66 @@ func TestComment_EditUpdatesExistingCommentByUID(t *testing.T) {
 	assert.NotContains(t, runCLI(t, env, dir, "show", short), "token=leaked")
 	assert.Contains(t, runCLI(t, env, dir, "show", short), commentUID)
 	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", short), "uid="+commentUID)
+}
+
+func TestComment_EditRejectsStaleVersion(t *testing.T) {
+	env, dir, _, ref := setupWorkspaceWithIssue(t, "Export settings")
+	runCLI(t, env, dir, "comment", ref, "--body", "Export format is CSV. Batch size is 10.")
+
+	show := func() api.CommentOut {
+		t.Helper()
+		var result api.ShowIssueResponseBody
+		out := runCLI(t, env, dir, "show", ref, "--json")
+		require.NoError(t, json.Unmarshal([]byte(out), &result))
+		require.Len(t, result.Comments, 1)
+		got := result.Comments[0]
+		require.NotEmpty(t, got.UID)
+		require.NotEmpty(t, got.Version, "show --json must include the comment version")
+		return got
+	}
+	edit := func(baseURL string, draft api.CommentOut, body string) (string, string, error) {
+		t.Helper()
+		ctx := contextWithBaseURL(t.Context(), baseURL)
+		return executeRootCaptureWithInput(ctx, t, body, "--workspace", dir, "comment", "edit",
+			ref, draft.UID, "--body-stdin", "--json", "--expected-version", draft.Version)
+	}
+
+	first, stale := show(), show()
+	require.Equal(t, first, stale)
+
+	oldURL, patches := oldDaemonPatchProxy(t, env, "0.146.0")
+	for _, blank := range []string{"", "  "} {
+		draft := first
+		draft.Version = blank
+		_, _, err := edit(oldURL, draft, "unsafe")
+		assert.Equal(t, "--expected-version must not be blank", requireCLIError(t, err, ExitValidation).Message)
+	}
+	_, _, err := edit(oldURL, first, "unsafe")
+	require.ErrorContains(t, err, "requires daemon API 0.147.0")
+	assert.Zero(t, patches.Load())
+
+	out, stderr, err := edit(env.URL, first, strings.Replace(first.Body, "CSV", "JSON", 1))
+	require.NoError(t, err, stderr)
+	var saved api.CommentResponse
+	require.NoError(t, json.Unmarshal([]byte(out), &saved.Body))
+	require.True(t, saved.Body.Changed)
+	current := show()
+	require.Equal(t, first.UID, current.UID)
+	require.Equal(t, "Export format is JSON. Batch size is 10.", current.Body)
+	require.NotEqual(t, first.Version, current.Version)
+
+	_, stderr, err = edit(env.URL, stale, strings.Replace(stale.Body, "10", "20", 1))
+	require.Error(t, err)
+	conflict := parseErrorEnvelope(t, []byte(stderr)).Error
+	assert.Equal(t, ExitConfirm, conflict.ExitCode)
+	assert.Equal(t, "revision_conflict", conflict.Code)
+	assert.Contains(t, conflict.Hint, "reload the comment and reapply the edit")
+	fresh := show()
+	require.Equal(t, current, fresh)
+
+	_, stderr, err = edit(env.URL, fresh, strings.Replace(fresh.Body, "10", "20", 1))
+	require.NoError(t, err, stderr)
+	assert.Equal(t, "Export format is JSON. Batch size is 20.", show().Body)
 }
 
 func TestComment_RelationshipFlagSuggestsEditCommentComposition(t *testing.T) {
