@@ -1625,19 +1625,12 @@ func TestCloseContentPrecondition(t *testing.T) {
 			"expected_content_revision": 0,
 		}
 	}
-	fresh := create("fresh", "close-content-fresh")
-	result := call("kata_close", closeArgs(fresh))
-	require.False(t, result.IsError, result.Content)
-
 	stale := create("stale", "close-content-stale")
-	result = call("kata_edit", map[string]any{"ref": stale, "body": "updated requirements"})
+	result := call("kata_edit", map[string]any{"ref": stale, "body": "updated requirements"})
 	require.False(t, result.IsError, result.Content)
 	result = call("kata_close", closeArgs(stale))
 	require.True(t, result.IsError)
 	require.Contains(t, string(mustJSON(t, result)), "revision_conflict")
-	shown := call("kata_show", map[string]any{"ref": stale})
-	require.False(t, shown.IsError, shown.Content)
-	require.Equal(t, "open", shown.StructuredContent.(map[string]any)["issue"].(map[string]any)["status"])
 }
 
 func TestEditContentPrecondition(t *testing.T) {

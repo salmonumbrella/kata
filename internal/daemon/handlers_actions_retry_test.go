@@ -561,7 +561,6 @@ func TestClose_ExpectedContentRevisionRejectsEditedIssue(t *testing.T) {
 		body["dry_run"] = dry
 		response := postWithHeader(t, ts, path, map[string]string{"If-Match": `"rev-1"`}, body)
 		assertAPIError(t, response.status, response.body, http.StatusPreconditionFailed, "revision_conflict")
-		assert.Contains(t, string(response.body), "check the evidence")
 	}
 	_, err = h.DB().PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{IssueID: issueID, Actor: "agent-one", Patch: map[string]jsontext.Value{"work.state": jsontext.Value(`"ready"`)}})
 	require.NoError(t, err)

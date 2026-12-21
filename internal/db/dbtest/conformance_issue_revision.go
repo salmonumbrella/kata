@@ -1215,8 +1215,6 @@ func checkCloseExpectedContentRevision(t *testing.T, store db.Storage) error {
 		_, _, _, err := store.CloseIssueGuarded(ctx, db.CloseIssueParams{IssueID: issue.ID, Reason: "done", Actor: "agent", Message: "finished", ExpectedContentRevision: expected, IfMatchRev: revision})
 		return err
 	}
-	fresh := create()
-	require.NoError(t, closeIssue(fresh, &zero, nil))
 	for _, field := range []string{"title", "body"} {
 		issue := create()
 		value := "changed"

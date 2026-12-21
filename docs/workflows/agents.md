@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-18
+last_edited: 2026-12-21
 ---
 
 # Agent workflows
@@ -1152,6 +1152,7 @@ kata close abc4 --done \
   --commit "$SHA" \
   --idempotency-key close-abc4-docs \
   --if-match <revision> \
+  --expected-content-revision <content_revision> \
   --agent
 ```
 
@@ -1159,8 +1160,9 @@ After a lost response, retry the exact command with the same key and revision.
 For seven days, an exact retry returns the original close result and avoids
 duplicate follow-up comments when you use `--comment`. Keep the request and
 comment text unchanged. If the issue changed before the first close,
-`--if-match` returns a conflict; inspect the issue again before deciding to
-close. See the [CLI close reference](../reference/cli.md#issue-lifecycle).
+`--if-match` returns a conflict. `--expected-content-revision` rejects a close
+if the title or body changed since the content revision you read. Inspect the
+issue again before deciding to close. See the [CLI close reference](../reference/cli.md#issue-lifecycle).
 
 Close each issue as soon as its work is verified, rather than in a batch at the
 end of a run. By default, the daemon allows sibling close bursts when each close

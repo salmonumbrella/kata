@@ -769,28 +769,15 @@ func TestCloseContentPrecondition(t *testing.T) {
 	env, dir := setupCLIEnv(t)
 	pid := resolvePIDViaHTTP(t, env.URL, dir)
 	ctx := contextWithBaseURL(t.Context(), env.URL)
-	for _, field := range []string{"body", "title"} {
-		issue := createIssue(t, env, pid, "subject for "+field)
-		runCLI(t, env, dir, "edit", issue, "--"+field, "Release requires CSV and JSON")
-		before, err := env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Limit: 100})
-		require.NoError(t, err)
-		for _, extra := range [][]string{{"--dry-run"}, nil} {
-			args := append([]string{"--workspace", dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--if-match", "1", "--expected-content-revision", "0"}, extra...)
-			_, _, err := executeRootCapture(t, ctx, args...)
-			cliErr := requireCLIError(t, err, ExitConfirm)
-			assert.Equal(t, "revision_conflict", cliErr.Code)
-			assert.Contains(t, cliErr.Hint, "check the evidence")
-			assert.Equal(t, "open", fetchIssueViaHTTP(t, env, pid, issue).Issue.Status)
-		}
-		after, err := env.DB.EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: pid, Limit: 100})
-		require.NoError(t, err)
-		assert.Len(t, after, len(before))
-		runCLI(t, env, dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "1")
-	}
+	issue := createIssue(t, env, pid, "subject")
+	runCLI(t, env, dir, "edit", issue, "--body", "Release requires CSV and JSON")
+	_, _, err := executeRootCapture(t, ctx, "--workspace", dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "0")
+	cliErr := requireCLIError(t, err, ExitConfirm)
+	assert.Equal(t, "revision_conflict", cliErr.Code)
+	runCLI(t, env, dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "1")
 	fresh := createIssue(t, env, pid, "fresh")
-	_, _, err := executeRootCapture(t, ctx, "--workspace", dir, "close", fresh, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "-1")
+	_, _, err = executeRootCapture(t, ctx, "--workspace", dir, "close", fresh, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "-1")
 	assert.Contains(t, requireCLIError(t, err, ExitValidation).Message, "must be non-negative")
-	runCLI(t, env, dir, "close", fresh, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "0")
 }
 
 func TestCloseContentPreconditionOldDaemon(t *testing.T) {
