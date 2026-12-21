@@ -138,7 +138,12 @@ alternative path. A reply asks or answers and never changes the verdict:
 Confirm and refute bodies need at least 40 characters, after whitespace is
 collapsed, describing what you actually observed. A confirmation counts only
 from a different author or teammate, and only if posted after the claim's
-latest edit. Never switch identity or teammate to confirm your own claim.
+latest edit; editing a claim with kata_edit_comment voids earlier
+confirmations, and re-confirming needs force. Independent verification is a
+fresh run of your own, not a reread of the claim. Confirm and refute run from
+a different actor's MCP session; from the claim author's session they are
+recorded, but verification.confirmed stays empty. Never switch identity or
+teammate to confirm your own claim.
 ` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"confirm","body":"Reran the empty-harvest export and saw one header line and no data rows.","idempotency_key":"hdr1-confirm-1"}`) +
 			call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"refute","body":"With a trailing newline in the fixture the export writes the header line twice.","idempotency_key":"hdr1-refute-1"}`) + `
 Read one thread with thread, then the default view for verification:
@@ -149,16 +154,21 @@ open refutation. open_refutations names each refutation, its target, author
 and a summary. verification is absent until there is confirm or refute
 activity, verify.required is set, or a closed issue retains confirmed or
 refuted close evidence. A confirmed claim with an open refutation is contested
-and supports nothing.
+and supports nothing. open_refutations omits objections aimed at a
+rebuttal, so read the thread before treating a dispute as settled.
 
 After a refutation, leave the issue open and tell the user. On an issue you
 own, record the dispute with the refutation's handle:
 ` + call("kata_set_metadata", `{"ref":"spoke-project#hdr1","patch":{"work.attention":"needs-human","work.attention_msg":"Claim c:xbzxrq is refuted by c:r7fq2m; reproduce before closing."}}`) + `
-A shortened or redacted objection still stays open. To settle it, reproduce,
-then either supersede the claim, which needs fresh independent confirmation,
-or refute the refutation with your own evidence; the dispute stays settled
-only while that rebuttal is not itself refuted.
-` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"supersede","body":"Exporting the empty-harvest fixture writes one header line, even with a trailing newline.","idempotency_key":"hdr1-supersede-1"}`) + `
+A shortened or redacted objection still stays open. Settle it only by
+reproducing and refuting the refutation with your own evidence; it stays
+settled only while that rebuttal is not itself refuted. Then clear attention:
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:r7fq2m","kind":"refute","body":"Reran the export with a trailing newline in the fixture and saw one header line.","idempotency_key":"hdr1-rebut-1"}`) +
+			call("kata_set_metadata", `{"ref":"spoke-project#hdr1","patch":{"work.attention":null,"work.attention_msg":null}}`) + `
+Supersede only replaces an outdated claim. It also drops the claim's
+refutations from open_refutations, so tell the user first and name the
+refutation and why it no longer applies; the new claim needs fresh confirmation.
+` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:xbzxrq","kind":"supersede","body":"Exports write one header line with or without a trailing newline; c:r7fq2m used the old fixture.","idempotency_key":"hdr1-supersede-1"}`) + `
 A second same-kind reply by the same author and teammate to the same target is
 refused unless force is set; read the existing reply first.
 `, true
