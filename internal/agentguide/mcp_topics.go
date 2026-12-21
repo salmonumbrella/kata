@@ -150,10 +150,13 @@ author and a summary; use those handles. verification appears after the first
 confirm or refute. A claim with an open refutation drops out of confirmed.
 
 After a refutation, leave the issue open and tell the user what was refuted and
-by whom. Settle it by reproducing and refuting the refutation with your own
-evidence. A rebuttal resolves the refutation only while it is not itself refuted
-and keeps 40 characters of evidence, so re-read kata_show after posting and treat
-the dispute as settled when the claim is back in verification.confirmed:
+by whom. Reproduce it yourself: if your run matches the refutation, report that
+to the user and leave the dispute unresolved. Only when your run contradicts it,
+refute the refutation with your own evidence. A rebuttal resolves the refutation
+only while it is not itself refuted and keeps 40 characters of evidence, so
+re-read kata_show after posting and treat the dispute as settled when
+open_refutations no longer lists the refutation (the claim returns to
+verification.confirmed only if it has a counting confirmation):
 ` + call("kata_comment", `{"ref":"spoke-project#hdr1","reply_to":"c:r7fq2m","kind":"refute","body":"Reran the export with a trailing newline in the fixture and saw one header line.","idempotency_key":"hdr1-rebut-1"}`) + `
 Supersede only replaces an outdated claim. It also closes the claim's
 refutations (they leave open_refutations), so tell the user first and name the
