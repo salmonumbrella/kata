@@ -42,7 +42,7 @@ func TestNativeVerifyFinding(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, examples)
-	var seen int
+	var walked []string
 	for _, ex := range examples {
 		data := string(mustJSON(t, ex.Arguments))
 		data = strings.NewReplacer("spoke-project#hdr1", ref, "c:xbzxrq", claim, "c:r7fq2m", objection).Replace(data)
@@ -58,7 +58,7 @@ func TestNativeVerifyFinding(t *testing.T) {
 			require.Contains(t, args["body"], objection, "supersede must name the refutation")
 		}
 		out := callWorkflowTool(t, session, ex.Tool, args)
-		seen++
+		walked = append(walked, ex.Tool+":"+kind)
 		if ex.Tool == "kata_comment" {
 			uid := out["comment"].(map[string]any)["uid"].(string)
 			h := handle(uid)
@@ -107,7 +107,19 @@ func TestNativeVerifyFinding(t *testing.T) {
 			}
 		}
 	}
-	require.Equal(t, len(examples), seen)
+	require.Equal(t, []string{
+		"kata_comment:",
+		"kata_show:",
+		"kata_comment:reply",
+		"kata_comment:confirm",
+		"kata_comment:refute",
+		"kata_show:",
+		"kata_show:",
+		"kata_set_metadata:",
+		"kata_comment:refute",
+		"kata_set_metadata:",
+		"kata_comment:supersede",
+	}, walked)
 	require.True(t, rebutted, "guide must include an author rebuttal to the refutation")
 	issue := show()["issue"].(map[string]any)
 	require.Equal(t, "open", issue["status"])
