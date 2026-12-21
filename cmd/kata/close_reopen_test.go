@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -46,6 +47,52 @@ func TestClose_AgentOutput(t *testing.T) {
 	assert.Contains(t, out, "Reason: done")
 	assert.Contains(t, out, "Evidence: commit:abc1234")
 	assert.Contains(t, out, "Reminder:")
+}
+
+func TestClose_AgentReviewBlockedParent(t *testing.T) {
+	env, dir, pid, parent := setupWorkspaceWithIssue(t, "Release bundle")
+	child := createIssue(t, env, pid, "Check packaging")
+	blocker := createIssue(t, env, pid, "Obtain approval")
+	runCLI(t, env, dir, "edit", child, "--parent", parent)
+	runCLI(t, env, dir, "edit", parent, "--blocked-by", blocker)
+
+	stdout, stderr, err := runCLIWithErr(t, env, dir, "close", child, "--done", "--agent",
+		"--message", "Completed the sample work and checked the result against the fixture.",
+		"--test", "test -d .")
+	require.NoError(t, err)
+	assert.Contains(t, stdout, "Status: closed")
+	parentReviewArgs(t, stderr, dir, "kata#"+parent, "Hint: parent kata#"+parent+" has no open children and is still blocked by kata#"+blocker)
+}
+
+func TestClose_ReviewCrossProjectParent(t *testing.T) {
+	env, dir, pid, child := setupWorkspaceWithIssue(t, "Check packaging")
+	_, other := initLocalBoundWorkspace(t, env, "other")
+	parent := "other#" + createIssue(t, env, other, "Release bundle")
+	blocker := createIssue(t, env, pid, "Obtain approval")
+	closed := createIssue(t, env, pid, "Verify labels")
+	deleted := createIssue(t, env, pid, "Obsolete check")
+	outgoing := createIssue(t, env, pid, "Publish release")
+	createLinkViaHTTP(t, env, pid, child, "parent", parent)
+	for _, ref := range []string{blocker, closed, deleted} {
+		createLinkViaHTTP(t, env, pid, ref, "blocks", parent)
+	}
+	runCLI(t, env, dir, "edit", parent, "--blocks", "kata#"+outgoing)
+	runCLI(t, env, dir, "delete", deleted, "--force", "--confirm", "DELETE kata#"+deleted)
+	runCLI(t, env, dir, "close", closed, "--done", "--test", "true",
+		"-m", "Checked the labels against the release checklist.")
+
+	stdout, stderr, err := runCLIWithErr(t, env, dir, "close", child, "--wontfix", "--json", "--quiet",
+		"-m", "The packaging check is redundant because the release job already covers it.")
+	require.NoError(t, err)
+	assert.Empty(t, stderr)
+	var result struct {
+		Hints []cliHint `json:"hints"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(stdout), &result))
+	require.Len(t, result.Hints, 1)
+	hint := result.Hints[0]
+	assert.Equal(t, "parent_ready", hint.Code)
+	parentReviewArgs(t, hint.Message, dir, parent, "parent "+parent+" has no open children and is still blocked by kata#"+blocker)
 }
 
 func TestClose_AgentOpenChildren(t *testing.T) {
@@ -687,19 +734,25 @@ type failingHintWriter struct{}
 func (failingHintWriter) Write([]byte) (int, error) { return 0, errors.New("stderr unavailable") }
 
 func TestClose_CommentAndHintFailures(t *testing.T) {
-	for _, failure := range []string{"none", "stderr", "comment"} {
+	for _, failure := range []string{"none", "stderr", "comment", "graph"} {
 		t.Run(failure, func(t *testing.T) {
 			env, dir, pid := setupCLIWorkspace(t)
 			parent := createIssue(t, env, pid, "Parent")
 			child := createIssue(t, env, pid, "Child")
 			runCLI(t, env, dir, "edit", child, "--parent", parent)
+			var graphIntercepted atomic.Bool
 			baseURL := env.URL
-			if failure == "comment" {
+			if failure == "comment" || failure == "graph" {
 				target, err := url.Parse(env.URL)
 				require.NoError(t, err)
 				proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments") {
+					if failure == "graph" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/graph") {
+						graphIntercepted.Store(true)
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
+						return
+					}
+					if failure == "comment" && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments") {
 						http.Error(w, "unavailable", http.StatusServiceUnavailable)
 						return
 					}
@@ -721,9 +774,12 @@ func TestClose_CommentAndHintFailures(t *testing.T) {
 			cmd.SetContext(contextWithBaseURL(t.Context(), baseURL))
 			err := cmd.Execute()
 			switch failure {
-			case "none":
+			case "none", "graph":
 				require.NoError(t, err)
-				assert.Contains(t, stderr.String(), "Hint: parent kata#"+parent+" ")
+				if failure == "graph" {
+					assert.True(t, graphIntercepted.Load())
+				}
+				parentReviewArgs(t, stderr.String(), dir, "kata#"+parent, "Hint: parent kata#"+parent+" has no open children")
 			case "stderr":
 				require.ErrorContains(t, err, "stderr unavailable")
 				issue := fetchIssueViaHTTPWithComments(t, env, pid, child)
@@ -738,28 +794,43 @@ func TestClose_CommentAndHintFailures(t *testing.T) {
 	}
 }
 
-func TestParentReadyHint_QuotesRefAndCarriesDaemonSelection(t *testing.T) {
-	for _, tc := range []struct {
-		name, ref, daemon, workspace, want string
-	}{
-		{
-			name: "plain ref", ref: "kata#abc1", want: "parent kata#abc1 has no open children: close it with kata close kata#abc1 --done …",
-		},
-		{
-			name:      "explicit daemon and workspace",
-			ref:       "My Project#abc1",
-			daemon:    "work laptop",
-			workspace: "/tmp/my repo",
-			want: "parent My Project#abc1 has no open children: close it with kata close 'My Project#abc1'" +
-				" --daemon 'work laptop' --workspace '/tmp/my repo' --done …",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			resetFlags(t)
-			flags.Daemon, flags.Workspace = tc.daemon, tc.workspace
-			hint := parentReadyHint(tc.ref)
-			assert.Equal(t, "parent_ready", hint.Code)
-			assert.Equal(t, tc.want, hint.Message)
-		})
-	}
+func parentReviewArgs(t *testing.T, message, dir, ref, wantProse string) []string {
+	t.Helper()
+	prose, command, ok := strings.Cut(message, ". Review it with ")
+	require.True(t, ok)
+	assert.Equal(t, wantProse, prose)
+	args := retryShellArgs(t, command)
+	require.Equal(t, []string{"show", "--workspace", dir, "--", ref}, args)
+	return args
+}
+
+func TestParentReadyHint_LeadingDashProject(t *testing.T) {
+	env, dir, _ := setupCLIWorkspace(t)
+	_, pid := initLocalBoundWorkspace(t, env, "--sample")
+	parent := "--sample#" + createIssue(t, env, pid, "Release bundle")
+	flags.Workspace = dir
+	hint := parentReadyHint(parent, nil)
+	args := parentReviewArgs(t, hint.Message, dir, parent, "parent "+parent+" has no open children")
+
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	out, stderr, err := executeRootCapture(t, ctx, args...)
+	require.NoError(t, err, stderr)
+	assert.Contains(t, out, "Release bundle")
+}
+
+func TestParentReadyHint_ShellQuoting(t *testing.T) {
+	resetFlags(t)
+	plain := parentShowCommands("kata#abc1")
+	assert.Equal(t, "kata show -- 'kata#abc1'", plain.POSIX)
+	assert.Equal(t, "& 'kata' 'show' '--' 'kata#abc1'", plain.PowerShell)
+
+	flags.Workspace = "=sample"
+	quoted := parentShowCommands("--reader's project#abc1")
+	assert.Equal(t, `kata show --workspace '=sample' -- '--reader'\''s project#abc1'`, quoted.POSIX)
+	assert.Equal(t, `& 'kata' 'show' '--workspace' '=sample' '--' '--reader''s project#abc1'`, quoted.PowerShell)
+
+	flags.Daemon, flags.Workspace = "work laptop", "reader's workspace"
+	selected := parentShowCommands("=sample#abc1")
+	assert.Equal(t, `kata show --daemon 'work laptop' --workspace 'reader'\''s workspace' -- '=sample#abc1'`, selected.POSIX)
+	assert.Equal(t, `& 'kata' 'show' '--daemon' 'work laptop' '--workspace' 'reader''s workspace' '--' '=sample#abc1'`, selected.PowerShell)
 }
