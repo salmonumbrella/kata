@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/shlex"
 	"github.com/stretchr/testify/assert"
@@ -135,6 +136,58 @@ func TestErrorHintsAgentKeepsFollowupOnOneLine(t *testing.T) {
 	assert.Equal(t, "ERR list not_found: missing\nHint: try again\n", out.String())
 }
 
+func TestClaim_AgentGuardedConflict(t *testing.T) {
+	env, dir := setupCLIEnv(t)
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	conflict := func(ref, actor string) string {
+		t.Helper()
+		_, stderr, err := executeRootCapture(t, ctx, "--workspace", dir,
+			"claim", ref, "--as", actor, "--if-unowned", "--ttl", "5m", "--agent")
+		requireCLIError(t, err, ExitConflict)
+		assert.Contains(t, stderr, "fixture")
+		return stderr
+	}
+
+	const timedOwner = "fixture\nworker\tone"
+	timed := createIssueViaHTTPFull(t, env, dir, "timed claim")
+	runCLIAs(t, env, dir, timedOwner, "claim", timed.ShortID, "--if-unowned", "--ttl", "5m", "--agent")
+	stored := mustGetTimedIssueViaHTTP(t, env.URL, resolvePIDViaHTTP(t, env.URL, dir), timed.ShortID)
+	require.NotNil(t, stored.AssignmentExpiresOn)
+	deadline := stored.AssignmentExpiresOn.Format(time.RFC3339Nano)
+
+	other := conflict(timed.ShortID, "second")
+	assert.Contains(t, other, `"fixture\nworker\tone"`)
+	assert.Contains(t, other, deadline)
+	assert.NotContains(t, other, "--if-unowned")
+	assert.NotContains(t, strings.ToLower(other), "renew")
+
+	owner := conflict(timed.ShortID, timedOwner)
+	assert.Contains(t, owner, deadline)
+	assert.Contains(t, strings.ToLower(owner), "renew")
+	assert.Contains(t, owner, "with --ttl")
+	assert.Contains(t, owner, "without --if-unowned")
+
+	_, stderr, err := executeRootCapture(t, ctx, "--workspace", dir,
+		"claim", timed.ShortID, "--as", timedOwner, "--if-unowned", "--agent")
+	requireCLIError(t, err, ExitConflict)
+	assert.Contains(t, stderr, "kata status")
+	assert.NotContains(t, strings.ToLower(stderr), "renew")
+
+	permanent := createIssueViaHTTPFull(t, env, dir, "permanent assignment")
+	runCLI(t, env, dir, "assign", permanent.ShortID, "fixture")
+	other = conflict(permanent.ShortID, "second")
+	assert.Contains(t, other, "kata status")
+	assert.NotContains(t, other, "--if-unowned")
+	assert.NotContains(t, strings.ToLower(other), "renew")
+	assert.NotRegexp(t, `\d{4}-\d{2}-\d{2}T`, other)
+
+	_, stderr, err = executeRootCapture(t, ctx, "--workspace", dir,
+		"claim", permanent.ShortID, "--as", "second", "--agent")
+	requireCLIError(t, err, ExitConflict)
+	assert.Contains(t, stderr, "kata status")
+	assert.Contains(t, stderr, "--force")
+}
+
 func TestErrorHintsNameCLIFlags(t *testing.T) {
 	setupKataEnv(t)
 	t.Setenv("KATA_SERVER", "")
@@ -162,11 +215,6 @@ func TestErrorHintsNameCLIFlags(t *testing.T) {
 			runCLI(t, env, dir, append([]string{"close", ref}, closeArgs...)...)
 			return append([]string{"close", ref, "--idempotency-key", "close-retry"}, closeArgs...)
 		}, "omit --idempotency-key to accept the current state"},
-		{"claim if unowned", func(t *testing.T) []string {
-			ref := newIssue(t)
-			runCLI(t, env, dir, "--as", "alice", "claim", ref)
-			return []string{"--as", "bob", "claim", ref, "--if-unowned"}
-		}, "choose another issue, or omit --if-unowned only for a deliberate retry"},
 		{"list empty meta key", func(*testing.T) []string {
 			return []string{"list", "--meta", "=value"}
 		}, "pass --meta key or --meta key=value"},

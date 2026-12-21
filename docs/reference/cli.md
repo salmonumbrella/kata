@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1527,8 +1527,12 @@ individual identity tokens. See
 [federation identities](../operations/federation.md#token-boundaries).
 
 Pass `--if-unowned` when competing workers must claim only a currently
-unassigned issue; it conflicts even if the current actor already holds the
-assignment. `--force` may replace another actor's assignment.
+unassigned issue. It conflicts even if the current actor already holds the
+assignment. The conflict shows the quoted owner and any expiry. Kata suggests
+renewal only when you already hold a timed claim and pass both `--if-unowned`
+and `--ttl`. Otherwise it points you to `kata status <ref>`. Without
+`--if-unowned`, the hint also explains how to use `--force` to replace another
+actor's assignment.
 
 On a push-enabled spoke, `kata claim --ttl` bounds its pending push, hub claim,
 and move recovery under one deadline inside `KATA_HTTP_TIMEOUT` (default 15 s

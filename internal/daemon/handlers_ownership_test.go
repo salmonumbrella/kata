@@ -767,22 +767,30 @@ func TestClaim_HostPrincipalUsesAttributedActorForAssignment(t *testing.T) {
 		DB: d.db, StartedAt: d.now, HostAccess: assignmentHostAccess{},
 	})
 	t.Cleanup(func() { _ = server.Close() })
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
-		issuePathRef(project.ID, issue.ShortID, "actions/claim"),
-		strings.NewReader(`{"actor":"ignored","ttl_seconds":300}`))
-	request.Header.Set("Content-Type", "application/json")
-	request = request.WithContext(daemon.WithPrincipal(request.Context(), daemon.Principal{
-		Kind: daemon.PrincipalHost, Subject: "subject-a", Actor: "alice",
-	}))
-	response := httptest.NewRecorder()
+	claim := func(body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+			issuePathRef(project.ID, issue.ShortID, "actions/claim"), strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request = request.WithContext(daemon.WithPrincipal(request.Context(), daemon.Principal{
+			Kind: daemon.PrincipalHost, Subject: "subject-a", Actor: " alice ",
+		}))
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, request)
+		return response
+	}
 
-	server.Handler().ServeHTTP(response, request)
-
+	response := claim(`{"actor":"ignored","ttl_seconds":300}`)
 	require.Equalf(t, http.StatusOK, response.Code, "response: %s", response.Body.String())
 	stored, err := d.db.IssueByID(t.Context(), issue.ID)
 	require.NoError(t, err)
 	require.NotNil(t, stored.Owner)
 	assert.Equal(t, "alice", *stored.Owner)
+
+	response = claim(`{"actor":"ignored","if_unowned":true,"ttl_seconds":300}`)
+	require.Equalf(t, http.StatusConflict, response.Code, "response: %s", response.Body.String())
+	assert.Contains(t, response.Body.String(), "renew")
+	assert.Contains(t, response.Body.String(), "with --ttl")
+	assert.Contains(t, response.Body.String(), "without --if-unowned")
 }
 
 func TestClaim_HonorsTrustedProxyActor(t *testing.T) {

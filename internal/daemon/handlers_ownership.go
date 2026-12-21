@@ -234,9 +234,8 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg ServerConfig) {
 			return err
 		})
 		if errors.Is(err, db.ErrAlreadyAssigned) {
-			if trackAttempt &&
-				result.CurrentOwner != nil && *result.CurrentOwner == actor &&
-				result.Issue.AssignmentExpiresOn != nil {
+			sameOwner := result.CurrentOwner != nil && *result.CurrentOwner == strings.TrimSpace(actor)
+			if trackAttempt && sameOwner && result.Issue.AssignmentExpiresOn != nil {
 				if committedEvents, matched := cfg.forwardedClaims.matchCommitted(
 					attemptKey, attemptID, principal.HolderInstanceUID,
 					*result.Issue.AssignmentExpiresOn, time.Now().UTC(),
@@ -266,18 +265,20 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg ServerConfig) {
 			if result.CurrentOwner != nil {
 				currentOwner = *result.CurrentOwner
 			}
-			hint := "use --force to reassign"
-			if in.Body.IfUnowned {
-				hint = "choose another issue, or omit --if-unowned only for a deliberate retry"
+			message := fmt.Sprintf("issue is already assigned to %q", currentOwner)
+			hint := "run kata status <ref> for the local view"
+			if !in.Body.IfUnowned {
+				hint += " or use --force to reassign"
 			}
 			details := map[string]any{"current_owner": currentOwner}
-			if result.Issue.AssignmentExpiresOn != nil {
-				details["assignment_expires_on"] = result.Issue.AssignmentExpiresOn
+			if expires := result.Issue.AssignmentExpiresOn; expires != nil {
+				message += " until " + expires.Format(time.RFC3339Nano)
+				details["assignment_expires_on"] = expires
+				if in.Body.IfUnowned && in.Body.TTLSeconds != nil && sameOwner {
+					hint = "to renew, claim again with --ttl and without --if-unowned"
+				}
 			}
-			return nil, api.NewError(409, "already_claimed",
-				fmt.Sprintf("issue is already assigned to %s", currentOwner),
-				hint,
-				details)
+			return nil, api.NewError(409, "already_claimed", message, hint, details)
 		}
 		if err != nil {
 			releaseClaimLock()
