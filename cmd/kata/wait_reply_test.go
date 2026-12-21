@@ -205,7 +205,7 @@ func TestWaitReplyJoinAndClosedCompletion(t *testing.T) {
 			}
 			require.True(t, evalTarget(run, targets[0], issueState{status: "open", reply: jsontext.Value(`{"message":"reply","from":"worker"}`)}, ""))
 			require.Equal(t, join == joinAny, waitComplete(targets, join))
-			require.False(t, evalTarget(run, targets[0], issueState{status: "open"}, ""))
+			require.False(t, evalTarget(run, targets[0], issueState{status: "open", reply: jsontext.Value(`{"from":"reviewer","message":"new request"}`)}, ""))
 			require.True(t, evalTarget(run, targets[1], issueState{status: "closed", reply: jsontext.Value(`{"from":"other"}`)}, ""))
 			requireWaitResultJSON(t, targets[1].result, `"reason":"closed"`)
 			requireWaitResultJSON(t, targets[0].result, `"reason":"reply","cleared":false,"from":"worker"`)
