@@ -44,18 +44,21 @@ Planning dates use kata schedule and kata deadline.`,
 }
 
 func newMetaSetCmd() *cobra.Command {
+	var reason string
 	var jsonValue bool
 	var ifMatch string
 	var ifValue string
 	var ifAbsent bool
 	cmd := &cobra.Command{
 		Use:   "set <ref> <key> <value>",
-		Short: "set one metadata key",
+		Short: "set issue metadata",
 		Long: `Set <key> to <value>. Values are strings unless --json-value. --if-absent,
 --if-value, and --if-match make the write conditional.
+For work.attention, --reason sets the message in the same write.
+Pass --reason '' to remove the message or omit it to keep the current message.
 See kata meta --help for the keys agents use.`,
-		Example: `  kata meta set abc4 work.attention stuck --agent
-  kata meta set abc4 work.attention_msg "waiting on schema review" --agent
+		Example: `  kata meta set abc4 work.attention stuck --reason "waiting on schema review" --agent
+  kata meta set abc4 work.attention ok --reason '' --agent
   kata meta set abc4 someday true --json-value --agent`,
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -70,9 +73,25 @@ See kata meta --help for the keys agents use.`,
 			if err != nil {
 				return err
 			}
-			return runMetaPatchGuarded(cmd, args[0], args[1], value, ifMatch, "set", guard)
+			patch := map[string]any{args[1]: value}
+			if cmd.Flags().Changed("reason") {
+				if args[1] != attentionKey {
+					return &cliError{
+						Message:  "--reason requires work.attention",
+						Kind:     kindValidation,
+						ExitCode: ExitValidation,
+					}
+				}
+				if reason == "" {
+					patch[attentionMsgKey] = nil
+				} else {
+					patch[attentionMsgKey] = reason
+				}
+			}
+			return runMetaPatchGuarded(cmd, args[0], args[1], patch, ifMatch, "set", guard)
 		},
 	}
+	cmd.Flags().StringVar(&reason, "reason", "", "set work.attention_msg with work.attention (empty clears it)")
 	cmd.Flags().BoolVar(&jsonValue, "json-value", false, "treat value and --if-value as raw JSON")
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
 	cmd.Flags().StringVar(&ifValue, "if-value", "", "apply only when the key has this value")
@@ -98,7 +117,7 @@ func newMetaUnsetCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return runMetaPatchGuarded(cmd, args[0], args[1], jsontext.Value("null"), ifMatch, "unset", guard)
+			return runMetaPatchGuarded(cmd, args[0], args[1], map[string]any{args[1]: nil}, ifMatch, "unset", guard)
 		},
 	}
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
@@ -331,13 +350,13 @@ func validateMetaIfMatchFlag(cmd *cobra.Command, ifMatch string) error {
 }
 
 func runMetaPatch(cmd *cobra.Command, rawRef, key string, value jsontext.Value, ifMatch, verb string) error {
-	return runMetaPatchGuarded(cmd, rawRef, key, value, ifMatch, verb, nil)
+	return runMetaPatchGuarded(cmd, rawRef, key, map[string]any{key: value}, ifMatch, verb, nil)
 }
 
 func runMetaPatchGuarded(
 	cmd *cobra.Command,
 	rawRef, key string,
-	value jsontext.Value,
+	patch map[string]any,
 	ifMatch, verb string,
 	guard *metaPatchGuard,
 ) error {
@@ -357,7 +376,7 @@ func runMetaPatchGuarded(
 	// work.attention, so no revision is fetched and no If-Match is sent.
 	options := &generated.PatchIssueMetadataRequestOptions{
 		PathParams: &generated.PatchIssueMetadataPath{ProjectID: pid, Ref: ref.RefForAPI},
-		Body:       &generated.PatchIssueMetadataBody{Patch: map[string]any{key: value}},
+		Body:       &generated.PatchIssueMetadataBody{Patch: patch},
 	}
 	if strings.TrimSpace(ifMatch) != "" {
 		etag, err := normalizeMetaIfMatch(ifMatch)

@@ -1,7 +1,7 @@
 ---
 title: Agent orchestration
 description: Coordinate agent work through Kata issues, attention metadata, branches, and fan-out/join workflows.
-last_edited: 2026-12-17
+last_edited: 2026-12-20
 ---
 
 # Agent orchestration
@@ -110,7 +110,7 @@ Use the session-start hook to mark the issue in progress and healthy:
 
 ```sh
 # runs when the agent session starts
-kata meta set "$KATA_REF" work.attention ok
+kata meta set "$KATA_REF" work.attention ok --reason ''
 ```
 
 Use the stop/idle hook to raise `needs-human` if the session ends and the agent
@@ -120,8 +120,8 @@ never cleared to a terminal state, so the issue does not silently go quiet:
 # runs when the agent session stops or goes idle
 current=$(kata meta get "$KATA_REF" work.attention --json | jq -r '.value')
 if [ "$current" = "ok" ]; then
-  kata meta set "$KATA_REF" work.attention needs-human
-  kata meta set "$KATA_REF" work.attention_msg "session ended without hand-off"
+  kata meta set "$KATA_REF" work.attention needs-human --if-value ok \
+    --reason "session ended without hand-off"
 fi
 ```
 
@@ -132,8 +132,7 @@ On top of that default wiring, the agent writes mid-session signals that hooks
 cannot see, because it knows it is stuck long before the session stops:
 
 ```sh
-kata meta set abc4 work.attention stuck
-kata meta set abc4 work.attention_msg "auth library has no async API; need a decision"
+kata meta set abc4 work.attention stuck --reason "Need a decision on async auth support"
 ```
 
 Hooks and self-assertion complement each other. Hooks provide the floor that
@@ -332,7 +331,7 @@ recipe.
 - Claim with `kata claim <ref> --ttl 2h`. Renew before expiry by claiming
   again with `--ttl`, without `--if-unowned`.
 - When you claim or start a kata issue, immediately mark it actively tracked:
-  `kata meta set <ref> work.attention ok`. This makes in-flight work visible
+  `kata meta set <ref> work.attention ok --reason ''`. This makes in-flight work visible
   to coordinators and dashboards from the moment it is grabbed.
 - If the work happens on a dedicated branch, stamp it once:
   `kata meta set <ref> work.branch <branch>` (or bind at creation:
@@ -341,10 +340,10 @@ recipe.
   Change the URL and `work.pr_state` in one patch or clear the state first.
   When closing completed work with a PR, attach it with `--pr <url>`.
 - Keep your live state truthful on the issue:
-  `kata meta set <ref> work.attention stuck|needs-human|ok`, with a one-line
-  `kata meta set <ref> work.attention_msg "<why>"`. Raise `stuck` when you
+  `kata meta set <ref> work.attention <state> --reason "<why>"`.
+  Raise `stuck` when you
   cannot proceed, `needs-human` when you want input or review (you may keep
-  working), and clear back to `ok` when unblocked.
+  working), and use `ok --reason ''` when unblocked.
 - Never end a session with the signal stale: before stopping, either close
   the issue or set the attention pair to reflect the hand-off.
 
