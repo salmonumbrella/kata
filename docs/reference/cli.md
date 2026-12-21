@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-18
+last_edited: 2026-12-20
 ---
 
 # CLI reference
@@ -1174,6 +1174,10 @@ them. Purging history or merging a former project ends that compatibility; use
 the current reference returned by the move instead. When an old reference
 resolves a moved issue, human and agent output from `show`, `edit`, and label
 commands qualifies its current project.
+
+You cannot move an occurrence to another project. Stopping the recurrence
+leaves existing occurrences linked to the series. Create a new issue in the
+destination project instead.
 
 Pass `--dry-run` to ask the daemon to validate the same move restrictions without
 changing issues, claims, comments, or the event cursor. The preview lists every

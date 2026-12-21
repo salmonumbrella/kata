@@ -168,7 +168,7 @@ func (s *Store) CreateRecurrenceForIssue(
 			return fmt.Errorf("%w: initial recurrence issue must be open", db.ErrInvalidRecurrence)
 		}
 		if issue.RecurrenceID != nil {
-			return fmt.Errorf("%w: issue is already part of a recurrence", db.ErrInvalidRecurrence)
+			return db.ErrIssueAlreadyRecurring
 		}
 
 		var recurrenceID int64

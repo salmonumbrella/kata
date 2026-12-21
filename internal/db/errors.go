@@ -94,6 +94,9 @@ var (
 var (
 	// ErrInvalidRecurrence is returned when a recurrence rule fails validation.
 	ErrInvalidRecurrence = errors.New("invalid recurrence")
+
+	// ErrIssueAlreadyRecurring also applies when the issue's series has stopped.
+	ErrIssueAlreadyRecurring = fmt.Errorf("%w: issue is already part of a recurrence", ErrInvalidRecurrence)
 )
 
 // Project archive / alias / merge sentinels.

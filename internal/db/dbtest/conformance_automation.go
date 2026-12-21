@@ -327,14 +327,15 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	assert.Empty(t, refused)
 
 	matchingRev := initialIssue.Revision
-	attached, err := store.CreateRecurrenceForIssue(ctx, db.CreateRecurrenceForIssueIn{
+	attachment := db.CreateRecurrenceForIssueIn{
 		IssueID: initialIssue.ID, IfMatchRev: &matchingRev,
 		Recurrence: db.CreateRecurrenceIn{
 			ProjectID: attachmentProject.ID, Actor: "scheduler", Rule: "FREQ=WEEKLY",
 			DTStart: "2026-08-03", Timezone: "UTC",
 			Template: db.RecurrenceTemplate{Title: "Initial review"},
 		},
-	})
+	}
+	attached, err := store.CreateRecurrenceForIssue(ctx, attachment)
 	if err != nil {
 		return fmt.Errorf("attach initial recurrence issue: %w", err)
 	}
@@ -353,6 +354,12 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	assert.Equal(t, "UTC", linkedMetadata["timezone"])
 	require.NotNil(t, attached.Recurrence.NextOccurrenceKey)
 	assert.Equal(t, "2026-08-10", *attached.Recurrence.NextOccurrenceKey)
+
+	attachment.IfMatchRev = nil
+	_, err = store.CreateRecurrenceForIssue(ctx, attachment)
+	assert.ErrorIs(t, err, db.ErrIssueAlreadyRecurring)
+	assert.ErrorIs(t, err, db.ErrInvalidRecurrence)
+
 	exhaustedRule := "FREQ=DAILY;COUNT=1"
 	exhausted, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
 		RecurrenceID: attached.Recurrence.ID, IfMatchRev: attached.Recurrence.Revision, Actor: "scheduler",

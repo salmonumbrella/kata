@@ -367,6 +367,41 @@ func TestScheduleRepeatStopEndsTheRecurrenceAndKeepsTheIssue(t *testing.T) {
 	assert.Contains(t, runCLI(t, env, dir, "show", ref), "[open]")
 }
 
+func TestStoppedRecurrenceGuidance(t *testing.T) {
+	env, dir, source, target, issue := setupMoveCLIProjects(t)
+	ref := source.Name + "#" + issue.ShortID
+	start := []string{"--agent", "schedule", ref, "2027-01-04", "--repeat", "FREQ=WEEKLY;COUNT=3", "--timezone", "Asia/Tokyo"}
+	runCLI(t, env, dir, start...)
+	runCLI(t, env, dir, "--agent", "schedule", ref, "--repeat", "-")
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		exit int
+	}{
+		{"preview", []string{"--agent", "move", ref, target.Name, "--dry-run"}, ExitConflict},
+		{"move", []string{"--agent", "move", ref, target.Name, "--single"}, ExitConflict},
+		{"restart", start, ExitValidation},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stderr, err := runCLIAgainst(t, env.URL, dir, tc.args...)
+			requireCLIError(t, err, tc.exit)
+			message := strings.ToLower(stderr)
+			assert.NotContains(t, message, "unpin")
+			assert.Contains(t, message, "stay linked to the series even after it stops")
+			assert.Contains(t, message, "new issue")
+			if tc.exit == ExitConflict {
+				assert.Contains(t, message, "destination project")
+				assert.Contains(t, message, "kata create")
+				assert.Contains(t, message, "--project")
+			} else {
+				assert.Contains(t, message, "kata schedule")
+				assert.Contains(t, message, "--repeat")
+			}
+		})
+	}
+}
+
 func TestScheduleRepeatStopWhenAlreadyStoppedWritesNothing(t *testing.T) {
 	isolateCallerZone(t)
 	env, dir, pid := setupCLIWorkspace(t)
