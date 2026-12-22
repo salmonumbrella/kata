@@ -5062,6 +5062,7 @@ type InstanceResponseBody struct {
 
 	// FederationSigningRequired True when this daemon requires request signatures on its federation transport routes, so a bridge needs a signing source.
 	FederationSigningRequired *bool          `json:"federation_signing_required,omitempty"`
+	GithubSyncAuthor          bool           `json:"github_sync_author"`
 	InstanceUID               string         `json:"instance_uid" validate:"required"`
 	IssuePublish              bool           `json:"issue_publish"`
 	IssueStatusSync           bool           `json:"issue_status_sync"`

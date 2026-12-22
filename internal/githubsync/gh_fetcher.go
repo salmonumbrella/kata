@@ -81,6 +81,7 @@ func (d ParentData) ChildScanned(childNumber int) bool {
 // sub-issues are also checked, because a link to a parent outside the cutoff
 // was dropped earlier.
 type ParentRequest struct {
+	Author       string
 	Since        *time.Time
 	IssueNumbers []int
 	ChildrenOf   []int
@@ -89,7 +90,7 @@ type ParentRequest struct {
 // Fetcher reads GitHub repository data needed by the sync importer.
 type Fetcher interface {
 	Repository(ctx context.Context, host, owner, repo string) (Repository, error)
-	Issues(ctx context.Context, binding Binding, since *time.Time) ([]Issue, error)
+	Issues(ctx context.Context, binding Binding, since *time.Time, author string) ([]Issue, error)
 	Comments(ctx context.Context, binding Binding, issueNumber int) ([]Comment, error)
 	// RepositoryComments groups comments updated at or after since by issue
 	// number, in creation order, and reports incomplete at 30,000 rows or more.
@@ -154,12 +155,15 @@ func repositoryEndpoint(binding Binding) string {
 	return "repos/" + url.PathEscape(binding.Owner) + "/" + url.PathEscape(binding.Repo)
 }
 
-func issuesEndpoint(binding Binding, since *time.Time) string {
+func issuesEndpoint(binding Binding, since *time.Time, author string) string {
 	query := url.Values{}
 	query.Set("direction", "asc")
 	query.Set("per_page", "100")
 	query.Set("sort", "updated")
 	query.Set("state", "all")
+	if author != "" {
+		query.Set("creator", author)
+	}
 	if since != nil {
 		query.Set("since", since.Format(time.RFC3339))
 	}

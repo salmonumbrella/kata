@@ -105,12 +105,12 @@ func (f *HTTPFetcher) repositoryWithClient(ctx context.Context, client *http.Cli
 
 // Issues reads repository issues over REST through a single-use binding
 // session, following Link rel="next" pages.
-func (f *HTTPFetcher) Issues(ctx context.Context, binding Binding, since *time.Time) ([]Issue, error) {
+func (f *HTTPFetcher) Issues(ctx context.Context, binding Binding, since *time.Time, author string) ([]Issue, error) {
 	session, err := f.ForBinding(ctx, binding)
 	if err != nil {
 		return nil, err
 	}
-	return session.Issues(ctx, binding, since)
+	return session.Issues(ctx, binding, since, author)
 }
 
 // Comments reads issue comments over REST through a single-use binding
@@ -202,7 +202,7 @@ func (s *httpFetcherBindingSession) Repository(ctx context.Context, host, owner,
 	return s.fetcher.repositoryWithClient(ctx, s.client, binding)
 }
 
-func (s *httpFetcherBindingSession) Issues(ctx context.Context, binding Binding, since *time.Time) ([]Issue, error) {
+func (s *httpFetcherBindingSession) Issues(ctx context.Context, binding Binding, since *time.Time, author string) ([]Issue, error) {
 	binding, err := normalizeBinding(binding)
 	if err != nil {
 		return nil, err
@@ -211,7 +211,7 @@ func (s *httpFetcherBindingSession) Issues(ctx context.Context, binding Binding,
 		return nil, fmt.Errorf("GitHub fetcher session for %s/%s/%s cannot read %s/%s/%s",
 			s.binding.Host, s.binding.Owner, s.binding.Repo, binding.Host, binding.Owner, binding.Repo)
 	}
-	requestURL, err := s.fetcher.restEndpointURL(binding, issuesEndpoint(binding, since))
+	requestURL, err := s.fetcher.restEndpointURL(binding, issuesEndpoint(binding, since, author))
 	if err != nil {
 		return nil, err
 	}

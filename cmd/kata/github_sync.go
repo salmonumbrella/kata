@@ -23,6 +23,7 @@ type githubSyncOptions struct {
 	host        string
 	interval    string
 	titlePrefix bool
+	author      string
 	since       string
 }
 
@@ -108,11 +109,15 @@ func newGitHubSyncEnableCmd() *cobra.Command {
 		Long: `Bind the Kata project (bound or --project) to one GitHub repository (--repo
 owner/repo; --host for GitHub Enterprise) and start daemon-side polling.
 --since limits the import to issues updated after a date; omit it to keep
-the saved cutoff, or pass --since= to clear it. Re-enable also keeps an
-omitted --status-sync and --title-prefix, but an omitted --interval resets to
-5m and an omitted --repo is inferred from the project's GitHub git alias.
+the saved cutoff, or pass --since= to clear it. --author limits it to issues
+one GitHub login filed; set it before the first import. Omit it to keep the
+saved login, or pass --author= to import the whole repository. Re-enable
+also keeps an omitted --status-sync and --title-prefix, but an omitted
+--interval resets to 5m and an omitted --repo is inferred from the project's
+GitHub git alias.
 --status-sync two-way also sends close and reopen back to GitHub.`,
 		Example: `  kata sync github enable --repo example-org/example-repo --agent
+  kata sync github enable --repo example-org/example-repo --author octo-author --agent
   kata sync github enable --since 2026-09-01 --status-sync two-way --agent`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -144,6 +149,12 @@ omitted --status-sync and --title-prefix, but an omitted --interval resets to
 			body := &generated.EnableIssueSyncBody{StatusSync: mode, Config: map[string]any{
 				"host": binding.Host, "owner": binding.Owner, "repo": binding.Repo,
 			}}
+			if cmd.Flags().Changed("author") {
+				if err := requireDaemonCapability(a, "github_sync_author", "GitHub sync by author"); err != nil {
+					return err
+				}
+				body.Config["author"] = opts.author
+			}
 			if cmd.Flags().Changed("title-prefix") {
 				body.Config["title_prefix"] = opts.titlePrefix
 			}
@@ -174,6 +185,7 @@ omitted --status-sync and --title-prefix, but an omitted --interval resets to
 	cmd.Flags().StringVar(&opts.repo, "repo", "", "GitHub repository as owner/repo")
 	cmd.Flags().StringVar(&opts.host, "host", "", "GitHub host (default: github.com)")
 	cmd.Flags().StringVar(&opts.interval, "interval", "", "sync interval duration, such as 5m")
+	cmd.Flags().StringVar(&opts.author, "author", "", "only import issues filed by one GitHub login (one-way status only); omit to keep the login, use --author= to clear it")
 	cmd.Flags().StringVar(&opts.since, "since", "", "only import issues updated after YYYY-MM-DD (UTC) or RFC3339 with whole seconds; omit to keep the cutoff, use --since= to clear it")
 	cmd.Flags().BoolVar(&opts.titlePrefix, "title-prefix", true, "prefix titles with [GitHub #N]; false keeps source titles and adds the github label (omitted preserves saved choice)")
 	return cmd

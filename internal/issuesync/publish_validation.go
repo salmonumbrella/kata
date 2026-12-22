@@ -15,6 +15,8 @@ const (
 	PublicationBindingInvalid PublicationValidation = "publication_binding_invalid"
 	// PublicationTwentyRequiredField means task creation needs an unsupported field.
 	PublicationTwentyRequiredField PublicationValidation = "publication_twenty_required_field"
+	// PublicationGitHubAuthor means a filtered binding cannot publish.
+	PublicationGitHubAuthor PublicationValidation = "publication_github_author"
 	// PublicationGitHubAdoptionInvalid means GitHub needs a repository issue number.
 	PublicationGitHubAdoptionInvalid PublicationValidation = "publication_github_adoption_invalid"
 	// PublicationContentInvalid means content requires valid UTF-8, no NULs, and bounded title and body.
@@ -59,6 +61,8 @@ func publicationValidationDetails(code, provider string) (message, hint string, 
 		return "Invalid sync settings.", "Check the daemon provider origin and credential account, then run sync enable with valid source and status settings and publish again.", true
 	case PublicationTwentyRequiredField:
 		return "Twenty requires an additional task field before publication.", "Make the additional required task field optional or give it a default in Twenty, then publish again.", true
+	case PublicationGitHubAuthor:
+		return "Publishing is unavailable while GitHub sync is limited to one author.", "Re-enable sync with --author= to import the whole repository, then publish again.", true
 	case PublicationGitHubAdoptionInvalid:
 		return "GitHub adoption requires a repository issue number.", "Use the issue number from the bound repository, then publish again.", true
 	case PublicationContentInvalid:

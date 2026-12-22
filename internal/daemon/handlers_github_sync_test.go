@@ -850,7 +850,7 @@ func (f *fakeGitHubSyncFetcher) Repository(_ context.Context, host, owner, repo 
 	return f.repo, nil
 }
 
-func (f *fakeGitHubSyncFetcher) Issues(_ context.Context, _ githubsync.Binding, _ *time.Time) ([]githubsync.Issue, error) {
+func (f *fakeGitHubSyncFetcher) Issues(_ context.Context, _ githubsync.Binding, _ *time.Time, _ string) ([]githubsync.Issue, error) {
 	f.issueCalls++
 	if f.issuesBlocked != nil {
 		close(f.issuesBlocked)
@@ -1033,4 +1033,56 @@ func TestGitHubSyncIntervalPresenceCompatibility(t *testing.T) {
 			require.Equal(t, tc.seconds, out.Binding.IntervalSeconds)
 		})
 	}
+}
+
+func TestGitHubSyncAuthor(t *testing.T) {
+	h := newGitHubSyncHandlerHarness(t)
+	config := map[string]any{"owner": "example-owner", "repo": "example-repo"}
+	payload := map[string]any{"config": config}
+	enable := func(code int) string {
+		t.Helper()
+		resp, body := postJSON(t, h.server, githubSyncEndpoint(h.project.ID, "enable"), payload)
+		require.Equal(t, code, resp.StatusCode, string(body))
+		return string(body)
+	}
+	for _, value := range []any{"@me", " alice", "alice,bob", "\u212Aate", 42} {
+		config["author"] = value
+		enable(http.StatusBadRequest)
+	}
+	config["author"] = "alice"
+	enable(http.StatusOK)
+	config["author"] = nil
+	enable(http.StatusOK)
+	saved, err := h.store.IssueSyncBindingByProject(t.Context(), h.project.ID)
+	require.NoError(t, err)
+	assert.NotContains(t, string(saved.Config), `"author"`)
+	config["author"] = "alice[bot]"
+	payload["status_sync"] = "two-way"
+	enable(http.StatusBadRequest)
+	delete(payload, "status_sync")
+	enable(http.StatusOK)
+	delete(config, "author")
+	enable(http.StatusOK)
+	binding := func() db.IssueSyncBinding {
+		b, err := h.store.IssueSyncBindingByProject(t.Context(), h.project.ID)
+		require.NoError(t, err)
+		return b
+	}
+	assert.Contains(t, string(binding().Config), "alice[bot]")
+	now := time.Now().UTC()
+	h.fetcher.issues = []githubsync.Issue{{ID: 1, NodeID: "I_example", Number: 1, Title: "Example", State: "open", CreatedAt: &now, UpdatedAt: &now, User: &githubsync.User{Login: "alice[bot]"}}}
+	resp, body := postJSON(t, h.server, githubSyncEndpoint(h.project.ID, "once"), map[string]any{})
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	require.NotNil(t, binding().LastCursorAt)
+	config["author"] = "bob"
+	assert.Contains(t, enable(http.StatusConflict), "issue_sync_author_has_imports")
+	config["author"] = "ALICE[bot]"
+	enable(http.StatusOK)
+	assert.NotNil(t, binding().LastCursorAt)
+	config["author"] = ""
+	enable(http.StatusOK)
+	assert.Nil(t, binding().LastCursorAt)
+	assert.NotContains(t, string(binding().Config), `"author"`)
+	config["author"] = strings.Repeat("a", 40)
+	enable(http.StatusBadRequest)
 }

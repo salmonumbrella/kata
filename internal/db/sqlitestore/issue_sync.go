@@ -49,6 +49,18 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 				return db.IssueSyncBinding{}, db.ErrIssueSyncBindingChanged
 			}
 		}
+		if p.RequireNoImportedIssues {
+			if err := publications.EnsureNoPending(ctx, tx, p.ProjectID, 0); err != nil {
+				return db.IssueSyncBinding{}, err
+			}
+			var imported bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM import_mappings WHERE project_id=$1 AND source=$2 AND object_type='issue')`, p.ProjectID, strings.TrimSpace(p.SourceKey)).Scan(&imported); err != nil {
+				return db.IssueSyncBinding{}, err
+			}
+			if imported {
+				return db.IssueSyncBinding{}, db.ErrIssueSyncAuthorHasImports
+			}
+		}
 		if err == nil {
 			if existing.Provider != p.Provider || existing.RemoteID != p.RemoteID || existing.SourceKey != p.SourceKey {
 				if err := publications.EnsureNoPending(ctx, tx, p.ProjectID, 0); err != nil {

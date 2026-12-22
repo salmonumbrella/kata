@@ -181,6 +181,7 @@ type InstanceResponse struct {
 		EmbeddingArtifactProtocolVersion int            `json:"embedding_artifact_protocol_version,omitempty"`
 		WebUIContractVersion             string         `json:"web_ui_contract_version,omitempty"`
 		WebUICapabilities                UICapabilities `json:"web_ui_capabilities"`
+		GitHubSyncAuthor                 bool           `json:"github_sync_author"`
 		IssuePublish                     bool           `json:"issue_publish"`
 		IssueStatusSync                  bool           `json:"issue_status_sync"`
 		IssueSubtreeTokens               bool           `json:"issue_subtree_tokens"`

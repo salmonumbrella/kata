@@ -29,9 +29,9 @@ const (
 )
 
 const parentGraphQLQuery = `
-query($owner: String!, $repo: String!, $after: String) {
+query($owner: String!, $repo: String!, $after: String, $author: String) {
   repository(owner: $owner, name: $repo) {
-    issues(first: 100, after: $after, states: [OPEN, CLOSED]) {
+    issues(first: 100, after: $after, states: [OPEN, CLOSED], filterBy: {createdBy: $author}) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number
@@ -65,10 +65,10 @@ func (f *HTTPFetcher) parentDataWithClient(ctx context.Context, client *http.Cli
 	if request.IssueNumbers != nil {
 		return f.selectedParentData(ctx, client, binding, request, ParentScanComplete, &gitHubRetryBudget{})
 	}
-	return f.fullParentData(ctx, client, binding)
+	return f.fullParentData(ctx, client, binding, request.Author)
 }
 
-func (f *HTTPFetcher) fullParentData(ctx context.Context, client *http.Client, binding Binding) (ParentData, error) {
+func (f *HTTPFetcher) fullParentData(ctx context.Context, client *http.Client, binding Binding, author string) (ParentData, error) {
 	requestURL, err := f.graphQLEndpointURL(binding)
 	if err != nil {
 		return ParentData{}, err
@@ -81,7 +81,7 @@ func (f *HTTPFetcher) fullParentData(ctx context.Context, client *http.Client, b
 	var after *string
 	retryBudget := &gitHubRetryBudget{}
 	for {
-		page, err := f.fetchParentGraphQLPage(ctx, client, requestURL, binding, after, retryBudget, nil)
+		page, err := f.fetchParentGraphQLPage(ctx, client, requestURL, binding, after, retryBudget, nil, author)
 		if err != nil {
 			if errors.Is(err, errParentFeatureUnsupported) {
 				f.parentCapabilityCache().markUnsupported(binding.Host)
@@ -120,9 +120,9 @@ func (f *HTTPFetcher) fullParentData(ctx context.Context, client *http.Client, b
 	}
 }
 
-func (f *HTTPFetcher) fetchParentGraphQLPage(ctx context.Context, client *http.Client, requestURL string, binding Binding, after *string, budget *gitHubRetryBudget, numbers []int) (parentGraphQLIssues, error) {
+func (f *HTTPFetcher) fetchParentGraphQLPage(ctx context.Context, client *http.Client, requestURL string, binding Binding, after *string, budget *gitHubRetryBudget, numbers []int, author string) (parentGraphQLIssues, error) {
 	for attempt := 1; attempt <= gitHubMaxRetryAttempts; attempt++ {
-		page, retry, err := f.fetchParentGraphQLPageOnce(ctx, client, requestURL, binding, after, numbers)
+		page, retry, err := f.fetchParentGraphQLPageOnce(ctx, client, requestURL, binding, after, numbers, author)
 		if err == nil {
 			return page, nil
 		}
@@ -154,19 +154,23 @@ func (f *HTTPFetcher) fetchParentGraphQLPage(ctx context.Context, client *http.C
 	return parentGraphQLIssues{}, fmt.Errorf("%s exhausted retries", parentGraphQLResource)
 }
 
-func (f *HTTPFetcher) fetchParentGraphQLPageOnce(ctx context.Context, client *http.Client, requestURL string, binding Binding, after *string, numbers []int) (parentGraphQLIssues, gitHubRetry, error) {
+func (f *HTTPFetcher) fetchParentGraphQLPageOnce(ctx context.Context, client *http.Client, requestURL string, binding Binding, after *string, numbers []int, author string) (parentGraphQLIssues, gitHubRetry, error) {
 	query := parentGraphQLQuery
 	if numbers != nil {
 		query = targetedParentGraphQLQuery(numbers)
 	}
-	body, err := json.Marshal(parentGraphQLRequest{
+	payload := parentGraphQLRequest{
 		Query: query,
 		Variables: map[string]any{
 			"owner": binding.Owner,
 			"repo":  binding.Repo,
 			"after": after,
 		},
-	})
+	}
+	if author != "" {
+		payload.Variables["author"] = author
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return parentGraphQLIssues{}, gitHubRetry{}, fmt.Errorf("encode %s request: %w", parentGraphQLResource, err)
 	}

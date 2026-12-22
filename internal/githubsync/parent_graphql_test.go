@@ -29,6 +29,7 @@ func TestHTTPFetcherParentDataPaginatesAndIncludesRESTDatabaseIDs(t *testing.T) 
 	})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		request := decodeParentGraphQLTestRequest(t, r)
+		assert.NotContains(t, string(request.RawBody), `"author":`)
 		requests = append(requests, request)
 
 		assert.Equal(t, http.MethodPost, r.Method)

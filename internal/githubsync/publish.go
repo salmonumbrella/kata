@@ -24,6 +24,9 @@ func (a *adapter) OpenPublish(ctx context.Context, b db.IssueSyncBinding) (issue
 	if err != nil {
 		return nil, issuesync.NewPublicationValidationError(issuesync.PublicationBindingInvalid)
 	}
+	if c.Author != "" {
+		return nil, issuesync.NewPublicationValidationError(issuesync.PublicationGitHubAuthor)
+	}
 	if b.Provider != "github" || b.RemoteID == "" || b.SourceKey != "github:"+b.RemoteID || c.RepoID <= 0 {
 		return nil, issuesync.NewPublicationValidationError(issuesync.PublicationBindingInvalid)
 	}

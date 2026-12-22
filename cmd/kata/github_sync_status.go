@@ -29,6 +29,11 @@ func githubSyncPrintAgentDetails(w io.Writer, status githubSyncStatusOut, bindin
 		if _, err := fmt.Fprintf(w, " interval_seconds=%d title_prefix=%t", binding.IntervalSeconds, githubSyncConfigTitlePrefix(binding.Config)); err != nil {
 			return err
 		}
+		if author := githubSyncConfigString(binding.Config, "author"); author != "" {
+			if _, err := fmt.Fprintf(w, " author=%s", agentValue(author)); err != nil {
+				return err
+			}
+		}
 		if since := githubSyncConfigString(binding.Config, "since"); since != "" {
 			if _, err := fmt.Fprintf(w, " since=%s", agentValue(since)); err != nil {
 				return err
@@ -67,6 +72,11 @@ func githubSyncPrintHumanDetails(w io.Writer, body githubSyncBindingBody) error 
 	if body.Binding != nil {
 		if _, err := fmt.Fprintf(w, "Repository: %s\nInterval: %ds\nTitle prefix: %t\n", textsafe.Line(githubSyncRepoLabel(body.Binding)), body.Binding.IntervalSeconds, githubSyncConfigTitlePrefix(body.Binding.Config)); err != nil {
 			return err
+		}
+		if author := githubSyncConfigString(body.Binding.Config, "author"); author != "" {
+			if _, err := fmt.Fprintf(w, "Author: %s\n", textsafe.Line(author)); err != nil {
+				return err
+			}
 		}
 		if since := githubSyncConfigString(body.Binding.Config, "since"); since != "" {
 			if _, err := fmt.Fprintf(w, "Since: %s (updated after)\n", textsafe.Line(since)); err != nil {

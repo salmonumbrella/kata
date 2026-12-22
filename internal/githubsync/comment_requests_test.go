@@ -147,3 +147,47 @@ func TestRunnerCommentRequestCounts(t *testing.T) {
 	require.Len(t, idleTotals, 2)
 	assert.Equal(t, idleTotals[0], idleTotals[1])
 }
+
+func TestRunnerAuthor(t *testing.T) {
+	h := newRunnerHarness(t)
+	setRunnerAuthor(t, h)
+	issue := testIssue(101, 1, "mine", h.now)
+	issue.User.Login = "alice"
+	issue.Comments = 1
+	other := testIssue(102, 2, "other", h.now)
+	other.User.Login = "bob"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch strings.TrimPrefix(r.URL.Path, "/repos/example-owner/example-repo") {
+		case "":
+			writeHTTPFetcherTestResponse(t, w, `{"node_id":"R_example_repo","id":101,"full_name":"example-owner/example-repo"}`)
+		case "/graphql":
+			var req parentGraphQLRequest
+			assert.NoError(t, json.UnmarshalRead(r.Body, &req))
+			assert.Equal(t, "alice", req.Variables["author"])
+			assert.Contains(t, req.Query, "createdBy: $author")
+			writeParentGraphQLTestResponse(t, w, `{"data":{"repository":{"issues":{"nodes":[{"number":1,"fullDatabaseId":101}],"pageInfo":{"hasNextPage":false}}}}}`)
+		case "/issues":
+			rows := []Issue{issue}
+			if r.URL.Query().Get("creator") != "alice" {
+				rows = append(rows, other)
+			}
+			assert.NoError(t, json.MarshalWrite(w, rows))
+		case "/issues/1/comments":
+			assert.NoError(t, json.MarshalWrite(w, []Comment{{ID: 1, NodeID: "C_1", Body: "reply", User: &User{Login: "bob"}, CreatedAt: issue.CreatedAt}}))
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	h.runner.config.Fetcher = NewHTTPFetcher(HTTPFetcherConfig{Client: server.Client(), CredentialResolver: newStaticHTTPFetcherTestResolver("test-token"), RESTBaseURLOverride: server.URL, GraphQLURLOverride: server.URL + "/graphql"})
+	result, err := h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Import.Created)
+	require.Equal(t, 1, result.Import.Comments)
+	h.advance(5 * time.Minute)
+	issue.State = "closed"
+	issue.UpdatedAt = new(h.now)
+	_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+}

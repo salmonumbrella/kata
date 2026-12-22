@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"go.kenn.io/kata/internal/lazyre"
 )
 
 const (
@@ -73,6 +75,7 @@ type Binding struct {
 // Config is the GitHub-owned issue sync binding configuration stored in the
 // provider-neutral issue_sync_bindings.config_json column.
 type Config struct {
+	Author             string `json:"author,omitempty"`
 	Since              string `json:"since,omitempty"`
 	Host               string `json:"host"`
 	Owner              string `json:"owner"`
@@ -118,6 +121,8 @@ func (c Config) WithParentLinksBackfilled() Config {
 	return c
 }
 
+var authorLogin = lazyre.New(`^[A-Za-z0-9_-]{1,39}(\[bot\])?$`)
+
 // Validate reports whether the config has the GitHub repository identity needed
 // for fetch operations.
 func (c Config) Validate() error {
@@ -126,6 +131,14 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.Host) == "" || strings.TrimSpace(c.Owner) == "" || strings.TrimSpace(c.Repo) == "" {
 		return fmt.Errorf("GitHub sync config requires host, owner, and repo")
+	}
+	if c.Author != "" {
+		if !authorLogin.MatchString(c.Author) {
+			return fmt.Errorf("GitHub sync author must be one login without @, such as octo-author or example-app[bot]")
+		}
+		if c.StatusSync == "two-way" {
+			return fmt.Errorf("GitHub sync by author requires one-way status; pass --status-sync=one-way, or --author= to sync every issue")
+		}
 	}
 	_, err := c.SinceTime()
 	return err
@@ -164,6 +177,7 @@ func DecodeConfig(raw jsontext.Value) (Config, error) {
 }
 
 func (c Config) withDefaults() Config {
+	c.Author = strings.ToLower(c.Author)
 	if c.TitlePrefix == nil {
 		titlePrefix := true
 		c.TitlePrefix = &titlePrefix

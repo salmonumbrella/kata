@@ -49,14 +49,15 @@ type IssueSyncBindingPrecondition struct {
 // UpsertIssueSyncBindingParams creates or re-enables the binding for a
 // project. SourceKey is caller-derived, normally "<provider>:<remote_id>".
 type UpsertIssueSyncBindingParams struct {
-	ExpectedBinding *IssueSyncBindingPrecondition
-	ProjectID       int64
-	Provider        string
-	SourceKey       string
-	RemoteID        string
-	DisplayName     string
-	Config          jsontext.Value
-	IntervalSeconds int
+	ExpectedBinding         *IssueSyncBindingPrecondition
+	RequireNoImportedIssues bool
+	ProjectID               int64
+	Provider                string
+	SourceKey               string
+	RemoteID                string
+	DisplayName             string
+	Config                  jsontext.Value
+	IntervalSeconds         int
 }
 
 // IssueSyncSuccessParams records a completed sync and advances the import
