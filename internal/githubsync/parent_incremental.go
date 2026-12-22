@@ -90,7 +90,7 @@ func (f *HTTPFetcher) incrementalParentData(ctx context.Context, client *http.Cl
 		return ParentData{}, err
 	}
 	if !covered {
-		return f.fullParentData(ctx, client, binding)
+		return f.fullParentData(ctx, client, binding, "")
 	}
 	request.IssueNumbers = append(numbers, request.IssueNumbers...)
 	return f.selectedParentData(ctx, client, binding, request, ParentScanIncremental, budget)
@@ -152,7 +152,7 @@ func (f *HTTPFetcher) checkChildrenOf(ctx context.Context, client *http.Client, 
 func (f *HTTPFetcher) checkParentBatches(ctx context.Context, client *http.Client, binding Binding, requestURL string, budget *gitHubRetryBudget, numbers []int, done int, data *ParentData) error {
 	for start := 0; start < len(numbers); start += parentQueryBatchSize {
 		end := min(start+parentQueryBatchSize, len(numbers))
-		page, err := f.fetchParentGraphQLPage(ctx, client, requestURL, binding, nil, budget, numbers[start:end])
+		page, err := f.fetchParentGraphQLPage(ctx, client, requestURL, binding, nil, budget, numbers[start:end], "")
 		if err != nil {
 			return err
 		}

@@ -60,7 +60,7 @@ func TestRESTPageProgressSurvivesResourceLabelChange(t *testing.T) {
 	binding := Binding{Host: "github.com", Owner: "example-owner", Repo: "example-repo"}
 	session, err := fetcher.ForBinding(t.Context(), binding)
 	require.NoError(t, err)
-	requestURL, err := fetcher.restEndpointURL(binding, issuesEndpoint(binding, nil))
+	requestURL, err := fetcher.restEndpointURL(binding, issuesEndpoint(binding, nil, ""))
 	require.NoError(t, err)
 	var counts []int
 	ctx := withProgressReporter(t.Context(), func(phase string, count, total int) {
@@ -89,6 +89,7 @@ func TestHTTPFetcherIssuesPaginatesAndEncodesSince(t *testing.T) {
 		assert.Equal(t, "Bearer test-token", r.Header.Get("Authorization"))
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Equal(t, "/repos/example-owner/example-repo/issues", r.URL.Path)
+		assert.Equal(t, "alice", r.URL.Query().Get("creator"))
 		seenPages = append(seenPages, r.URL.Query().Get("page"))
 
 		switch r.URL.Query().Get("page") {
@@ -120,7 +121,7 @@ func TestHTTPFetcherIssuesPaginatesAndEncodesSince(t *testing.T) {
 		Host:  "github.com",
 		Owner: "example-owner",
 		Repo:  "example-repo",
-	}, &since)
+	}, &since, "alice")
 	require.NoError(t, err)
 
 	require.Len(t, issues, 2)
@@ -169,7 +170,7 @@ func TestHTTPFetcherIssuesPaginationUsesOriginGuardWithCanonicalCase(t *testing.
 		Host:  "github.com",
 		Owner: "example-owner",
 		Repo:  "example-repo",
-	}, nil)
+	}, nil, "")
 	require.NoError(t, err)
 
 	require.Len(t, issues, 2)
@@ -215,7 +216,7 @@ func TestHTTPFetcherIssuesPaginationRewritesNumericRepositoryURLs(t *testing.T) 
 		Host:  "github.com",
 		Owner: "example-owner",
 		Repo:  "example-repo",
-	}, nil)
+	}, nil, "")
 	require.NoError(t, err)
 
 	require.Len(t, issues, 2)
@@ -336,7 +337,7 @@ func TestHTTPFetcherIssuesRetriesRetryableRESTStatus(t *testing.T) {
 		Host:  "github.com",
 		Owner: "example-owner",
 		Repo:  "example-repo",
-	}, nil)
+	}, nil, "")
 	require.NoError(t, err)
 
 	require.Len(t, issues, 1)
@@ -398,7 +399,7 @@ func TestHTTPFetcherRESTRetryTotalBudgetSpansPages(t *testing.T) {
 		Host:  "github.com",
 		Owner: "example-owner",
 		Repo:  "example-repo",
-	}, nil)
+	}, nil, "")
 	require.Error(t, err)
 
 	assert.Equal(t, 5, attempts)
@@ -556,7 +557,7 @@ func TestHTTPFetcherBindingSessionReusesCredentialTransport(t *testing.T) {
 
 	_, err = session.Repository(t.Context(), "github.com", "example-owner", "example-repo")
 	require.NoError(t, err)
-	_, err = session.Issues(t.Context(), Binding{Host: "github.com", Owner: "example-owner", Repo: "example-repo"}, nil)
+	_, err = session.Issues(t.Context(), Binding{Host: "github.com", Owner: "example-owner", Repo: "example-repo"}, nil, "")
 	require.NoError(t, err)
 	_, err = session.Comments(t.Context(), Binding{Host: "github.com", Owner: "example-owner", Repo: "example-repo"}, 1)
 	require.NoError(t, err)
@@ -607,7 +608,7 @@ func TestHTTPFetcherUnboundReadsResolveCredentialsOncePerCall(t *testing.T) {
 
 	_, err := fetcher.Repository(t.Context(), "github.com", "example-owner", "example-repo")
 	require.NoError(t, err)
-	_, err = fetcher.Issues(t.Context(), binding, nil)
+	_, err = fetcher.Issues(t.Context(), binding, nil, "")
 	require.NoError(t, err)
 	_, err = fetcher.Comments(t.Context(), binding, 1)
 	require.NoError(t, err)

@@ -223,7 +223,7 @@ func (f *serviceGitHubFetcher) Repository(_ context.Context, host, owner, repo s
 	return githubsync.Repository{NodeID: "R_exampleNode", ID: 12345, FullName: "example-owner/example-repo"}, nil
 }
 
-func (*serviceGitHubFetcher) Issues(context.Context, githubsync.Binding, *time.Time) ([]githubsync.Issue, error) {
+func (*serviceGitHubFetcher) Issues(context.Context, githubsync.Binding, *time.Time, string) ([]githubsync.Issue, error) {
 	return nil, nil
 }
 
@@ -250,7 +250,7 @@ func (*serviceGitHubProgressFetcher) Repository(context.Context, string, string,
 	return githubsync.Repository{NodeID: "R_exampleNode", ID: 12345, FullName: "example-owner/example-repo"}, nil
 }
 
-func (f *serviceGitHubProgressFetcher) Issues(ctx context.Context, _ githubsync.Binding, _ *time.Time) ([]githubsync.Issue, error) {
+func (f *serviceGitHubProgressFetcher) Issues(ctx context.Context, _ githubsync.Binding, _ *time.Time, _ string) ([]githubsync.Issue, error) {
 	f.startedOnce.Do(func() { close(f.issuesStarted) })
 	select {
 	case <-f.releaseIssues:

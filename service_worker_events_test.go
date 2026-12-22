@@ -46,7 +46,7 @@ func (*workerEventFetcher) Repository(context.Context, string, string, string) (
 	}, nil
 }
 
-func (f *workerEventFetcher) Issues(context.Context, githubsync.Binding, *time.Time) ([]githubsync.Issue, error) {
+func (f *workerEventFetcher) Issues(context.Context, githubsync.Binding, *time.Time, string) ([]githubsync.Issue, error) {
 	return append([]githubsync.Issue(nil), f.issues...), nil
 }
 

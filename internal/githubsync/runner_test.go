@@ -1403,7 +1403,7 @@ func (f *fakeRunnerFetcher) Repository(_ context.Context, _, _ string, repo stri
 	return f.repo, nil
 }
 
-func (f *fakeRunnerFetcher) Issues(_ context.Context, binding Binding, since *time.Time) ([]Issue, error) {
+func (f *fakeRunnerFetcher) Issues(_ context.Context, binding Binding, since *time.Time, _ string) ([]Issue, error) {
 	var sinceCopy *time.Time
 	if since != nil {
 		v := *since
@@ -1625,6 +1625,7 @@ func TestRunnerSinceFiltersBeforeCommentsAndSurvivesRename(t *testing.T) {
 	cutoff := h.now.Add(-30 * time.Minute)
 	cfg, err := DecodeConfig(h.binding.Config)
 	require.NoError(t, err)
+	cfg.Author = "alice"
 	cfg.Since = cutoff.Format(time.RFC3339)
 	raw, err := EncodeConfig(cfg)
 	require.NoError(t, err)
@@ -1644,6 +1645,7 @@ func TestRunnerSinceFiltersBeforeCommentsAndSurvivesRename(t *testing.T) {
 	assert.Equal(t, cutoff, *h.fetcher.issueCalls[0].since)
 	stored, err := DecodeConfig(result.Binding.Config)
 	require.NoError(t, err)
+	assert.Equal(t, cfg.Author, stored.Author)
 	assert.Equal(t, cfg.Since, stored.Since)
 }
 
@@ -2188,6 +2190,52 @@ func TestRunnerCommentWindowsAndFallbacks(t *testing.T) {
 			if tc.prComments > 0 && tc.cursor {
 				assert.Nil(t, h.fetcher.issueCalls[0].since)
 			}
+		})
+	}
+}
+
+func setRunnerAuthor(t *testing.T, h *runnerHarness) {
+	t.Helper()
+	cfg, err := DecodeConfig(h.binding.Config)
+	require.NoError(t, err)
+	cfg.Author = "alice"
+	raw, err := EncodeConfig(cfg)
+	require.NoError(t, err)
+	_, err = h.db.RefreshIssueSyncBinding(h.ctx, db.IssueSyncBindingUpdateParams{BindingID: h.binding.ID, DisplayName: h.binding.DisplayName, Config: raw})
+	require.NoError(t, err)
+}
+
+func TestRunnerAuthorParents(t *testing.T) {
+	for _, deleted := range []string{"", "issue-id:101", "issue-id:102"} {
+		t.Run("deleted="+deleted, func(t *testing.T) {
+			var logs bytes.Buffer
+			h := newRunnerHarness(t, withLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))))
+			setRunnerAuthor(t, h)
+			h.fetcher.issues = []Issue{testIssue(101, 1, "child", h.now), testIssue(102, 2, "parent", h.now)}
+			_, err := h.runner.RunOnce(h.ctx, h.binding.ID)
+			require.NoError(t, err)
+			if deleted != "" {
+				m, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", deleted)
+				require.NoError(t, err)
+				_, _, _, err = h.db.SoftDeleteIssue(h.ctx, *m.IssueID, "worker", "removed")
+				require.NoError(t, err)
+			}
+			h.fetcher.issues = nil
+			h.fetcher.parentDataSet = true
+			h.fetcher.parentData = ParentData{Scan: ParentScanComplete, ScannedChildIDs: map[int]int64{1: 101, 2: 102}, ParentByChild: map[int]int64{1: 102}}
+			h.advance(5 * time.Minute)
+			_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+			require.NoError(t, err)
+			if deleted != "" {
+				return
+			}
+			assertSourceParent(t, h, "issue-id:101", "issue-id:102")
+			h.fetcher.parentData.ParentByChild[1] = 103
+			h.advance(5 * time.Minute)
+			_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+			require.NoError(t, err)
+			assertNoParent(t, h, "issue-id:101")
+			assert.Empty(t, logs.String())
 		})
 	}
 }

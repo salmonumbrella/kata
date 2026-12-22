@@ -494,6 +494,9 @@ func (e *MetadataGuardConflictError) Error() string {
 	return fmt.Sprintf("metadata guard failed for key %q", e.Key)
 }
 
+// ErrIssueSyncAuthorHasImports prevents a filter change from stranding imports.
+var ErrIssueSyncAuthorHasImports = errors.New("cannot set or change the GitHub sync author after importing issues from this repository")
+
 // ErrIssueSyncBindingChanged means an enable snapshot is no longer current.
 var ErrIssueSyncBindingChanged = errors.New("issue sync binding changed during validation")
 

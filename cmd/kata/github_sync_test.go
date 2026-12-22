@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -233,7 +234,7 @@ func (f *fakeGitHubSyncCLIFetcher) Repository(_ context.Context, host, owner, re
 	return f.repo, nil
 }
 
-func (f *fakeGitHubSyncCLIFetcher) Issues(context.Context, githubsync.Binding, *time.Time) ([]githubsync.Issue, error) {
+func (f *fakeGitHubSyncCLIFetcher) Issues(context.Context, githubsync.Binding, *time.Time, string) ([]githubsync.Issue, error) {
 	return nil, errors.New("CLI tests should not fetch GitHub issues")
 }
 
@@ -325,6 +326,25 @@ func TestGitHubSyncSinceEnableAndValidation(t *testing.T) {
 	binding, err = f.env.DB.IssueSyncBindingByProject(t.Context(), f.projectID)
 	require.NoError(t, err)
 	assert.NotContains(t, string(binding.Config), `"since"`)
+}
+
+func TestGitHubSyncAuthor(t *testing.T) {
+	env, dir := statusSyncCLIHTTP(t, false, func(http.ResponseWriter, *http.Request) { t.Error("unexpected sync request") })
+	_, _, err := runCLIWithErr(t, env, dir, "sync", "github", "enable", "--repo", "example-owner/example-repo", "--author=")
+	require.ErrorContains(t, err, "upgrade the daemon")
+	f := newGitHubSyncCLIFixture(t)
+	for _, author := range []string{"alice", ""} {
+		runCLI(t, f.env, f.dir, "sync", "github", "enable", "--repo", "example-owner/example-repo", "--author="+author)
+		human := runCLI(t, f.env, f.dir, "sync", "github", "status")
+		agent := runCLI(t, f.env, f.dir, "--agent", "sync", "github", "status")
+		if author == "" {
+			assert.NotContains(t, human, "Author:")
+			assert.NotContains(t, agent, " author=")
+		} else {
+			assert.Contains(t, human, "Author: alice")
+			assert.Contains(t, agent, " author=alice")
+		}
+	}
 }
 
 func TestGitHubSyncProgressDetailedStatusAllModes(t *testing.T) {

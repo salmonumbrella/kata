@@ -23,6 +23,7 @@ type githubSyncOptions struct {
 	host        string
 	interval    string
 	titlePrefix bool
+	author      string
 	since       string
 }
 
@@ -144,6 +145,12 @@ omitted --status-sync and --title-prefix, but an omitted --interval resets to
 			body := &generated.EnableIssueSyncBody{StatusSync: mode, Config: map[string]any{
 				"host": binding.Host, "owner": binding.Owner, "repo": binding.Repo,
 			}}
+			if cmd.Flags().Changed("author") {
+				if err := requireDaemonCapability(a, "github_sync_author", "GitHub sync by author"); err != nil {
+					return err
+				}
+				body.Config["author"] = opts.author
+			}
 			if cmd.Flags().Changed("title-prefix") {
 				body.Config["title_prefix"] = opts.titlePrefix
 			}
@@ -174,6 +181,7 @@ omitted --status-sync and --title-prefix, but an omitted --interval resets to
 	cmd.Flags().StringVar(&opts.repo, "repo", "", "GitHub repository as owner/repo")
 	cmd.Flags().StringVar(&opts.host, "host", "", "GitHub host (default: github.com)")
 	cmd.Flags().StringVar(&opts.interval, "interval", "", "sync interval duration, such as 5m")
+	cmd.Flags().StringVar(&opts.author, "author", "", "import only issues filed by one GitHub login (one-way sync only). Omit to keep the login or use --author= to clear it")
 	cmd.Flags().StringVar(&opts.since, "since", "", "only import issues updated after YYYY-MM-DD (UTC) or RFC3339 with whole seconds; omit to keep the cutoff, use --since= to clear it")
 	cmd.Flags().BoolVar(&opts.titlePrefix, "title-prefix", true, "prefix titles with [GitHub #N]; false keeps source titles and adds the github label (omitted preserves saved choice)")
 	return cmd

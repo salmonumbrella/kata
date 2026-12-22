@@ -66,3 +66,17 @@ func TestPublishRoundTrip(t *testing.T) {
 	require.Equal(t, native.UID, updated.UID)
 	require.Contains(t, updated.Title, "Upstream edit")
 }
+
+func TestPublishAuthor(t *testing.T) {
+	h := newRunnerHarness(t)
+	setRunnerAuthor(t, h)
+	native, _, err := h.db.CreateIssue(h.ctx, db.CreateIssueParams{ProjectID: h.project.ID, Title: "Native", Author: "worker"})
+	require.NoError(t, err)
+	publisher := issuesync.NewPublisher(issuesync.PublisherConfig{Store: h.db, Adapter: NewPublishAdapter(h.fetcher)})
+	_, err = publisher.Publish(h.ctx, issuesync.PublishRequest{ProjectID: h.project.ID, IssueID: native.ID, Provider: "github", Actor: "worker"})
+	require.ErrorContains(t, err, "author")
+	pending, err := h.db.PendingIssuePublication(h.ctx, h.project.ID)
+	require.NoError(t, err)
+	require.Nil(t, pending)
+	require.Empty(t, h.fetcher.repoCallsSnapshot())
+}

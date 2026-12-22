@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -552,5 +553,36 @@ func checkIssuePublishUnrelatedFederatedEdit(t *testing.T, store db.Storage, _ B
 	require.NoError(t, err)
 	require.NotNil(t, saved)
 	require.Equal(t, pending.AttemptUID, saved.AttemptUID)
+	return nil
+}
+
+func checkIssueSyncAuthor(t *testing.T, store db.Storage, _ Backend) error {
+	ctx := t.Context()
+	for _, existing := range []bool{false, true} {
+		f, err := createIssueFixture(ctx, store, fmt.Sprintf("author-%t", existing), "Imported", "worker", nil)
+		require.NoError(t, err)
+		params := db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:R_example", RemoteID: "R_example", DisplayName: "Example", Config: []byte(`{}`), IntervalSeconds: 60, RequireNoImportedIssues: true}
+		if existing {
+			_, err = store.UpsertIssueSyncBinding(ctx, params)
+			require.NoError(t, err)
+		}
+		_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: f.Project.ID, Source: params.SourceKey, ObjectType: "issue", ExternalID: "issue-id:1", IssueID: &f.Issue.ID})
+		require.NoError(t, err)
+		params.Config = []byte(`{"author":"alice"}`)
+		_, err = store.UpsertIssueSyncBinding(ctx, params)
+		require.ErrorIs(t, err, db.ErrIssueSyncAuthorHasImports)
+		saved, err := store.IssueSyncBindingByProject(ctx, f.Project.ID)
+		if existing {
+			require.NoError(t, err)
+			require.JSONEq(t, "{}", string(saved.Config))
+		} else {
+			require.ErrorIs(t, err, db.ErrNotFound)
+		}
+	}
+	_, claim, _ := publicationFixture(t, store, "{}")
+	b := claim.Binding
+	_, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID, DisplayName: b.DisplayName, Config: b.Config, IntervalSeconds: b.IntervalSeconds, RequireNoImportedIssues: true})
+	var pending *db.IssuePublicationPendingError
+	require.ErrorAs(t, err, &pending)
 	return nil
 }

@@ -3165,7 +3165,7 @@ func (f *daemonGitHubSyncFetcher) Repository(ctx context.Context, _, _, _ string
 	return f.repo, nil
 }
 
-func (f *daemonGitHubSyncFetcher) Issues(_ context.Context, _ githubsync.Binding, _ *time.Time) ([]githubsync.Issue, error) {
+func (f *daemonGitHubSyncFetcher) Issues(_ context.Context, _ githubsync.Binding, _ *time.Time, _ string) ([]githubsync.Issue, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]githubsync.Issue(nil), f.issues...), nil

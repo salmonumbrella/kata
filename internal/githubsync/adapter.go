@@ -59,11 +59,12 @@ func (r *adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, sync
 	// Probe unsupported hosts before forcing a backfill REST pass. Otherwise
 	// their permanently pending marker would force full issue reads every run.
 	filteredBootstrap := binding.LastCursorAt == nil && cutoff != nil
-	preflightParents := !filteredBootstrap && (binding.LastCursorAt == nil || ghConfig.NeedsParentLinkBackfill())
+	byAuthor := ghConfig.Author != ""
+	preflightParents := byAuthor || !filteredBootstrap && (binding.LastCursorAt == nil || ghConfig.NeedsParentLinkBackfill())
 	var parentData ParentData
 	if preflightParents {
 		reportProgress(ctx, "parents", 0, 0)
-		parentData, err = fetcher.ParentData(ctx, ghConfig.Binding(), ParentRequest{})
+		parentData, err = fetcher.ParentData(ctx, ghConfig.Binding(), ParentRequest{Author: ghConfig.Author})
 		if err != nil {
 			return issuesync.Prepared{Binding: binding}, err
 		}
@@ -78,7 +79,7 @@ func (r *adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, sync
 		since = cutoff
 	}
 	reportProgress(ctx, "issues", 0, 0)
-	issues, err := fetcher.Issues(ctx, ghConfig.Binding(), since)
+	issues, err := fetcher.Issues(ctx, ghConfig.Binding(), since, ghConfig.Author)
 	if err != nil {
 		return issuesync.Prepared{Binding: binding}, err
 	}
@@ -113,7 +114,7 @@ func (r *adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, sync
 	batch.PreserveLocalParentConflicts = true
 	if parentData.Scan == ParentScanComplete || parentData.Scan == ParentScanIncremental {
 		batch.ReconcileLinkTypesForUnchanged = map[string]bool{"parent": true}
-		batch.Items, err = r.appendScannedParentReconcileItems(ctx, batch, parentData, cutoff != nil)
+		batch.Items, err = r.appendScannedParentReconcileItems(ctx, batch, parentData, cutoff != nil, byAuthor)
 		if err != nil {
 			return issuesync.Prepared{Binding: binding}, err
 		}
@@ -121,7 +122,7 @@ func (r *adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, sync
 	if parentLinkBackfill {
 		batch.ReconcileLinkTypesForUnchanged = map[string]bool{"parent": true}
 	}
-	batch.Items, err = r.filterUnresolvableParentLinks(ctx, batch, cutoff != nil)
+	batch.Items, err = r.filterUnresolvableParentLinks(ctx, batch, cutoff != nil, byAuthor)
 	if err != nil {
 		return issuesync.Prepared{Binding: binding}, err
 	}
@@ -214,6 +215,7 @@ func (r *adapter) refreshRepository(ctx context.Context, binding db.IssueSyncBin
 	}
 	refreshedConfig := Config{
 		Since:              ghConfig.Since,
+		Author:             ghConfig.Author,
 		StatusSync:         ghConfig.StatusSync,
 		Host:               ghConfig.Host,
 		Owner:              owner,
@@ -290,7 +292,7 @@ func (r *adapter) fetchComments(ctx context.Context, fetcher Fetcher, binding db
 	var windowed, individual []Issue
 	individualPages := 0
 	for _, issue := range commented {
-		if fullHistory[issue.Number] {
+		if ghConfig.Author != "" || fullHistory[issue.Number] {
 			individual = append(individual, issue)
 		} else {
 			windowed = append(windowed, issue)
@@ -356,7 +358,7 @@ func (r *adapter) firstImportsBefore(ctx context.Context, binding db.IssueSyncBi
 	return numbers, nil
 }
 
-func (r *adapter) appendScannedParentReconcileItems(ctx context.Context, batch db.ImportBatchParams, parentData ParentData, hasCutoff bool) ([]db.ImportItem, error) {
+func (r *adapter) appendScannedParentReconcileItems(ctx context.Context, batch db.ImportBatchParams, parentData ParentData, hasCutoff, byAuthor bool) ([]db.ImportItem, error) {
 	if (parentData.Scan != ParentScanComplete && parentData.Scan != ParentScanIncremental) || len(parentData.ScannedChildIDs) == 0 {
 		return batch.Items, nil
 	}
@@ -378,7 +380,7 @@ func (r *adapter) appendScannedParentReconcileItems(ctx context.Context, batch d
 		mapping, err := r.config.Store.ImportMappingBySource(ctx, batch.ProjectID, batch.Source, "issue", childExternalID)
 		if err != nil {
 			if errors.Is(err, db.ErrNotFound) {
-				if !hasCutoff {
+				if !hasCutoff && !byAuthor {
 					r.config.Logger.Warn("github sync skipped parent reconciliation for unmapped scanned child",
 						"source", batch.Source,
 						"child_external_id", childExternalID,
@@ -405,12 +407,32 @@ func (r *adapter) appendScannedParentReconcileItems(ctx context.Context, batch d
 			}
 			return nil, fmt.Errorf("lookup github scanned child issue %q: %w", childExternalID, err)
 		}
+		if byAuthor && issue.DeletedAt != nil {
+			continue
+		}
 		item := issuesync.LocalReconcileItem(issue, childExternalID)
 		item.LinkTypesAuthoritative = map[string]bool{"parent": parentData.ChildScanned(number)}
 		if parentID, ok := parentData.ParentID(number); ok {
+			target := fmt.Sprintf("issue-id:%d", parentID)
+			if byAuthor {
+				// The full author scan also sees unchanged issues outside the incremental import.
+				parent, err := r.config.Store.ImportMappingBySource(ctx, batch.ProjectID, batch.Source, "issue", target)
+				if err != nil && !errors.Is(err, db.ErrNotFound) {
+					return nil, err
+				}
+				if err == nil && parent.IssueID != nil {
+					local, err := r.config.Store.IssueByID(ctx, *parent.IssueID)
+					if err != nil {
+						return nil, err
+					}
+					if local.DeletedAt != nil {
+						continue
+					}
+				}
+			}
 			item.Links = append(item.Links, db.ImportLink{
 				Type:             "parent",
-				TargetExternalID: fmt.Sprintf("issue-id:%d", parentID),
+				TargetExternalID: target,
 			})
 		}
 		items = append(items, item)
@@ -419,7 +441,7 @@ func (r *adapter) appendScannedParentReconcileItems(ctx context.Context, batch d
 	return items, nil
 }
 
-func (r *adapter) filterUnresolvableParentLinks(ctx context.Context, batch db.ImportBatchParams, hasCutoff bool) ([]db.ImportItem, error) {
+func (r *adapter) filterUnresolvableParentLinks(ctx context.Context, batch db.ImportBatchParams, hasCutoff, byAuthor bool) ([]db.ImportItem, error) {
 	if len(batch.Items) == 0 {
 		return batch.Items, nil
 	}
@@ -444,6 +466,9 @@ func (r *adapter) filterUnresolvableParentLinks(ctx context.Context, batch db.Im
 			}
 			if _, err := r.config.Store.ImportMappingBySource(ctx, batch.ProjectID, batch.Source, "issue", link.TargetExternalID); err != nil {
 				if errors.Is(err, db.ErrNotFound) {
+					if byAuthor {
+						continue
+					}
 					if !hasCutoff {
 						r.config.Logger.Warn("github sync skipped unresolved parent link",
 							"source", batch.Source,

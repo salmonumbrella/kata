@@ -4591,6 +4591,8 @@ components:
         federation_signing_required:
           description: True when this daemon requires request signatures on its federation transport routes, so a bridge needs a signing source.
           type: boolean
+        github_sync_author:
+          type: boolean
         instance_uid:
           type: string
         issue_publish:
@@ -4619,6 +4621,7 @@ components:
         - version
         - schema_version
         - web_ui_capabilities
+        - github_sync_author
         - issue_publish
         - issue_status_sync
         - issue_subtree_tokens
@@ -9857,7 +9860,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.152.0
+  version: 0.153.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:

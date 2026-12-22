@@ -413,6 +413,21 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, err
 	}
+	savedAuthor := ""
+	if previous != nil {
+		savedAuthor = previous.Author
+	}
+	author := savedAuthor
+	if value, ok := in.Body.Config["author"]; ok {
+		switch v := value.(type) {
+		case nil:
+			author = ""
+		case string:
+			author = v
+		default:
+			return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", "GitHub sync author must be a string", "", nil)
+		}
+	}
 	since := ""
 	if value, ok := in.Body.Config["since"]; ok {
 		switch v := value.(type) {
@@ -434,6 +449,18 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 	} else {
 		since = ""
 	}
+	ghConfig := githubsync.Config{
+		StatusSync:  statusSync,
+		Author:      author,
+		Since:       since,
+		Host:        host,
+		Owner:       owner,
+		Repo:        repoName,
+		TitlePrefix: &titlePrefix,
+	}
+	if err := ghConfig.Validate(); err != nil {
+		return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)
+	}
 	fetched, err := githubSyncFetcher(cfg).Repository(ctx, host, owner, repoName)
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)
@@ -446,31 +473,24 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 		if !ok || strings.TrimSpace(canonicalOwner) == "" || strings.TrimSpace(canonicalRepo) == "" {
 			return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", "GitHub repository full_name is invalid", "", nil)
 		}
-		owner = canonicalOwner
-		repoName = canonicalRepo
+		ghConfig.Owner = canonicalOwner
+		ghConfig.Repo = canonicalRepo
 	}
-	ghConfig := githubsync.Config{
-		StatusSync:  statusSync,
-		Since:       since,
-		Host:        host,
-		Owner:       owner,
-		Repo:        repoName,
-		RepoID:      fetched.ID,
-		TitlePrefix: &titlePrefix,
-	}
+	ghConfig.RepoID = fetched.ID
 	configJSON, err := githubsync.EncodeConfig(ghConfig)
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)
 	}
 	return db.UpsertIssueSyncBindingParams{
-		ProjectID:       in.ProjectID,
-		Provider:        issueSyncProviderGitHub,
-		SourceKey:       "github:" + fetched.NodeID,
-		RemoteID:        fetched.NodeID,
-		DisplayName:     ghConfig.DisplayName(),
-		ExpectedBinding: expected,
-		Config:          configJSON,
-		IntervalSeconds: intervalSeconds,
+		ProjectID:               in.ProjectID,
+		Provider:                issueSyncProviderGitHub,
+		SourceKey:               "github:" + fetched.NodeID,
+		RemoteID:                fetched.NodeID,
+		DisplayName:             ghConfig.DisplayName(),
+		ExpectedBinding:         expected,
+		RequireNoImportedIssues: author != "" && !strings.EqualFold(author, savedAuthor),
+		Config:                  configJSON,
+		IntervalSeconds:         intervalSeconds,
 	}, nil
 }
 
@@ -604,6 +624,9 @@ func issueSyncStorageError(err error, provider string) error {
 		}
 		return api.NewError(http.StatusConflict, "issue_sync_federation_conflict",
 			fmt.Sprintf("project is a federation spoke; enable %s sync on the hub project so federation can replicate %s issues to spokes", name, name), "", nil)
+	}
+	if errors.Is(err, db.ErrIssueSyncAuthorHasImports) {
+		return api.NewError(http.StatusConflict, "issue_sync_author_has_imports", err.Error(), "", nil)
 	}
 	if errors.Is(err, db.ErrIssueSyncProjectAlreadyBound) || errors.Is(err, db.ErrImportValidation) {
 		return api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)
