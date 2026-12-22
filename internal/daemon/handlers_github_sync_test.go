@@ -1045,7 +1045,7 @@ func TestGitHubSyncAuthor(t *testing.T) {
 		require.Equal(t, code, resp.StatusCode, string(body))
 		return string(body)
 	}
-	for _, value := range []any{"@me", " alice", "alice,bob", 42} {
+	for _, value := range []any{"@me", " alice", "alice,bob", "\u212Aate", 42} {
 		config["author"] = value
 		enable(http.StatusBadRequest)
 	}

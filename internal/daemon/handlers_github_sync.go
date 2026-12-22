@@ -422,7 +422,6 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, err
 	}
-	author = strings.ToLower(author)
 	since, err := githubSyncOptionalString(in.Body.Config, "since", savedSince)
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, err
@@ -472,7 +471,7 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 		RemoteID:                fetched.NodeID,
 		DisplayName:             ghConfig.DisplayName(),
 		ExpectedBinding:         expected,
-		RequireNoImportedIssues: author != "" && author != savedAuthor,
+		RequireNoImportedIssues: author != "" && !strings.EqualFold(author, savedAuthor),
 		Config:                  configJSON,
 		IntervalSeconds:         intervalSeconds,
 	}, nil

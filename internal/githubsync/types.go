@@ -177,6 +177,7 @@ func DecodeConfig(raw jsontext.Value) (Config, error) {
 }
 
 func (c Config) withDefaults() Config {
+	c.Author = strings.ToLower(c.Author)
 	if c.TitlePrefix == nil {
 		titlePrefix := true
 		c.TitlePrefix = &titlePrefix
