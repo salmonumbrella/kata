@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-16
+last_edited: 2026-12-22
 ---
 
 # HTTP API schema
@@ -103,13 +103,15 @@ present, states when to retry.
 {"error":{"code":"project_not_initialized","message":"no .kata.toml ancestor and no git ancestor","hint":"run \"kata init --project <name>\" in the workspace root, or pass --project <name>"}}
 ```
 
-`project_not_initialized` includes the looked-up name in `data`, only when the
-message names it:
+`project_not_initialized` includes the looked-up name in `data` when the
+message names it. For an unregistered Git alias, `data` also carries `project`:
+the project the hint names.
 
 | Request | `data` |
 | --- | --- |
 | An alias that points at an archived project | `alias` |
-| Only an alias, not registered (the CLI in a git workspace without `.kata.toml`) | `alias` |
+| Only a Git alias, not registered (the CLI in a git workspace with a remote, without `.kata.toml`) | `alias`, `project` |
+| Only a local alias, not registered | `alias` |
 | A project name that is not registered, from `--project`, `.kata.toml`, or a `name:` project selector, with or without an alias | `project` |
 | A `start_path` whose `.kata.toml` names an unregistered project | `project` |
 | A `start_path` in a git workspace whose alias is not registered | none |
@@ -119,7 +121,7 @@ An unregistered Git alias whose derived project name is invalid returns HTTP
 400 with error code `validation`.
 
 ```json
-{"error":{"code":"project_not_initialized","message":"alias github.com/example/spoke-project is not registered","hint":"run \"kata init\": it attaches this workspace to the active project \"spoke-project\", or creates it if none exists","data":{"alias":"github.com/example/spoke-project"}}}
+{"error":{"code":"project_not_initialized","message":"alias github.com/example/spoke-project is not registered","hint":"run \"kata init\": it attaches this workspace to the active project \"spoke-project\", or creates it if none exists","data":{"alias":"github.com/example/spoke-project","project":"spoke-project"}}}
 ```
 
 The CLI keeps the hint in human, agent, and JSON errors. See
@@ -472,6 +474,8 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
+| `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
 | `0.135.0` | Issue and lease status may report `timed_claim_actor`, the actor the hub assigns to a forwarded timed claim. |
 | `0.134.0` | Relays can offer signed root key transitions to recover a restored hub. |
@@ -808,6 +812,43 @@ An ordinary account token may also include `expires_in_seconds` without
 `scope`. The lifetime must be positive and within the server's duration range.
 The token keeps its account authority until it expires; omitting the field or
 passing zero keeps the existing non-expiring ordinary credential.
+
+## Read-only tokens
+
+`POST /api/v1/tokens` accepts `access`, either `write` (the default) or `read`:
+
+```json
+{ "actor": "viewer-1", "name": "laptop", "access": "read" }
+```
+
+A read-only token reads what its account can read, except a deleted issue's
+history view and connector administration, and cannot change issues, projects,
+tokens or settings. It reads issues, comments, events, the event stream,
+issue-sync status, and the UI snapshot. The `?issue=` history of a deleted
+issue stays limited to callers who could restore it. For a token without an
+issue scope, the global and project event feeds, their stream and the MCP
+`kata_events` tool carry every event of a readable project, deleted issues'
+included, as they do for any reader of the project. Connector administration
+stays refused even with `allow_identity_connector_administration`. Every
+request that changes an issue, project, token or setting returns
+`403 token_read_only`; MCP write tools stay listed and fail the same way. Besides
+reads, the token may resolve projects and make two requests that change none of
+these: MCP event subscriptions, whose inbox-change pings carry no issue or
+project content, and anonymous usage telemetry. It resolves a project by name, alias, or `start_path` (including a
+`.kata.toml` workspace) without attaching an alias or repairing `.kata.toml`.
+The access level is fixed when the token is
+created. A token created read-only is stored so that a daemon from before this
+release cannot authenticate it, including after a backup restore. Creating a
+read-only token requires identity mode; otherwise the request returns
+`409 token_identity_mode_required`.
+
+Token rows include `access`. `GET /api/v1/instance` reports `auth.access` for a
+database-backed token, and reports `web_ui_capabilities.writable` as `false`
+for a read-only one. A browser session signed in with a read-only token keeps
+the existing browser `403 read_only` code for refused mutations, and a
+read-only issue-scoped token keeps `403 scoped_operation_forbidden` outside its
+subtree. Federation connect refuses a read-only hub token with
+`409 hub_readonly`, as it does a read-only listener.
 
 ## Issue-scoped credentials
 

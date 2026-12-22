@@ -239,6 +239,7 @@ CREATE INDEX idx_events_issue_uid ON events(issue_uid) WHERE issue_uid IS NOT NU
 CREATE INDEX idx_events_issue_uid_id ON events(issue_uid, id) WHERE issue_uid IS NOT NULL;
 CREATE INDEX idx_events_moved_from ON events(json_extract(payload, '$.from_project_uid'), json_extract(payload, '$.from_short_id')) WHERE type = 'issue.moved';
 CREATE INDEX idx_events_moved_from_id ON events(json_extract(payload, '$.from_project_uid'), id) WHERE type = 'issue.moved';
+CREATE INDEX idx_events_claim_violated ON events(project_id, id) WHERE type = 'claim.violated';
 CREATE INDEX idx_events_project_moves ON events(project_id, id) WHERE type = 'issue.moved';
 CREATE INDEX idx_events_reset_from ON events(json_extract(payload, '$.from_project_uid'), json_extract(payload, '$.from_short_id')) WHERE type = 'sync.reset_required';
 CREATE INDEX idx_events_reply_to ON events(json_extract(payload, '$.reply_to_uid')) WHERE type = 'issue.commented' AND json_extract(payload, '$.reply_to_uid') IS NOT NULL;
@@ -267,6 +268,7 @@ CREATE TABLE api_tokens (
   created_at   DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   last_used_at DATETIME,
   revoked_at   DATETIME,
+  access       TEXT NOT NULL DEFAULT 'write',
   CHECK (length(token_hash) = 64),
   CHECK (length(trim(actor)) > 0),
   CHECK (actor <> 'bootstrap'),
@@ -517,6 +519,7 @@ CREATE TABLE issue_claims (
 CREATE UNIQUE INDEX uniq_issue_claims_live_issue
   ON issue_claims(issue_uid)
   WHERE released_at IS NULL;
+CREATE INDEX idx_issue_claims_issue ON issue_claims(issue_id);
 CREATE INDEX idx_issue_claims_project_issue
   ON issue_claims(project_id, issue_id, released_at);
 CREATE INDEX idx_issue_claims_timed_expiry
@@ -548,6 +551,7 @@ CREATE TABLE pending_claim_requests (
 CREATE UNIQUE INDEX uniq_pending_claim_active
   ON pending_claim_requests(issue_uid, holder_instance_uid, holder, client_kind)
   WHERE rejected_at IS NULL AND resolved_at IS NULL;
+CREATE INDEX idx_pending_claim_requests_issue ON pending_claim_requests(issue_id);
 
 CREATE TABLE meta (
   key   TEXT PRIMARY KEY,

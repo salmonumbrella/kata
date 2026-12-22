@@ -208,6 +208,14 @@ forward them, while a missing endpoint stays deferred until it arrives. An
 older peer receives the events before a crossing, and then the stream pauses
 until you upgrade the peer.
 
+To move linked direct spokes on the same root hub to bridge connect, run
+`kata federation leave <project>` and `kata federation bridge connect` one
+project at a time. A direct-to-root bridge accepts root-authored links to a
+sibling project that is still a direct spoke on that same root hub. If you
+purge a former direct spoke and connect fresh on the same daemon, the root
+bootstraps that enrollment from a signed checkpoint so the daemon recovers
+events it previously authored.
+
 Relays check the peer's current access to each referenced project before
 releasing events or checkpoints.
 
@@ -2356,6 +2364,9 @@ A missing `--hub <name>` entry, or one whose URL does not match the binding's
 hub URL, is rejected so a catalog admin token cannot leak to a different hub.
 Use `--hub-token-env` when you deliberately need to present a token the catalog
 does not associate with that hub.
+If the hub refuses the enrollment list with 401, 403, or 404, leave may need
+the hub's administrator token via `--hub-token-env`, or you can use
+`--local-only` and revoke on the hub later.
 
 For plain-HTTP overlay hubs joined with `--allow-insecure`, Kata records the
 transport opt-in on both the binding and the credential, so the leave-time hub

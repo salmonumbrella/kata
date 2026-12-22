@@ -189,6 +189,9 @@ func TestAutoCutoverAddsIndexOnlyVersionsInPlace(t *testing.T) {
 					if entry[0].String == "table" && entry[1].String == "pending_claim_requests" {
 						entry[3].String = strings.Replace(entry[3].String, ", accepted_upstream INTEGER NOT NULL DEFAULT 0,\n", ",\n  accepted_upstream INTEGER NOT NULL DEFAULT 0,\n", 1)
 					}
+					if entry[0].String == "table" && entry[1].String == "api_tokens" {
+						entry[3].String = strings.Replace(entry[3].String, ", access TEXT NOT NULL DEFAULT 'write',\n", ",\n  access       TEXT NOT NULL DEFAULT 'write',\n", 1)
+					}
 					entries = append(entries, entry)
 				}
 				require.NoError(t, rows.Err())
@@ -240,6 +243,8 @@ func indexOnlySource(t *testing.T, version int) string {
 	t.Cleanup(func() { _ = source.Close() })
 	_, err = source.ExecContext(t.Context(), `ALTER TABLE pending_claim_requests DROP COLUMN accepted_upstream`)
 	require.NoError(t, err)
+	_, err = source.ExecContext(t.Context(), `ALTER TABLE api_tokens DROP COLUMN access`)
+	require.NoError(t, err)
 	if version < 51 {
 		// Schema 51 replaced the released schema 43 index with a header-UID index.
 		var raw []byte
@@ -271,6 +276,8 @@ func indexOnlySource(t *testing.T, version int) string {
 		{60, []string{"idx_events_cron_summary_v2", "idx_cron_runs_summary_v2"}, nil},
 		{61, []string{"idx_cron_access_teams_team"}, []string{"cron_access_teams", "cron_access_policies"}},
 		{62, []string{"idx_events_close_idempotency"}, nil},
+		{63, []string{"idx_events_claim_violated"}, nil},
+		{65, []string{"idx_issue_claims_issue", "idx_pending_claim_requests_issue"}, nil},
 	} {
 		if step.to > version {
 			for _, name := range step.indexes {

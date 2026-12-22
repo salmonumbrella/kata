@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Release history for kata
-last_edited: 2026-12-17
+last_edited: 2026-12-22
 ---
 
 All notable changes to kata, grouped by release. Versioned releases start with
@@ -28,9 +28,56 @@ All notable changes to kata, grouped by release. Versioned releases start with
   is unchanged. A capped `--thread` now prints a `Next:` command in agent
   output. See [Agent output format](reference/agent-output.md#wrapped-text).
 
+- Index project claim violations in schema 63 (`idx_events_claim_violated`) so
+  federation status avoids scanning a project’s event history. On 120k events
+  with 1.6 KB payloads, status fell from 2.0–3.5 s to under 1 ms without
+  violations, and from 19–40 s to 5–8 ms with 20 violations. See
+  [schema 63](development/postgres-migrations.md#schema-63-claim-violation-lookup-index).
+
+- Purge projects and prune stale federated issues without scanning every claim
+  once per issue. With 50,000 claims and 20,000 claim requests, pruning 1,000
+  issues fell from 15 s to 46 ms on SQLite and from 1.5 s to 96 ms on
+  PostgreSQL. See
+  [schema 65](development/postgres-migrations.md#schema-65-claim-issue-indexes).
+
 - Follow Kata’s recorded shared embedding server with `kata daemon local-embeddings --server`, `--model`, and `--dimension`.
 
+- Catch a duplicate that shares a title when you run `kata create`. When the
+  look-alike search finds an existing issue with the same normalized title, such
+  as `Fix login race` for a new `fix login race`, it now blocks the create
+  whatever the bodies say, and the refusal shows each match's status, for
+  example `example-project#abc4 (open)`. A closed issue blocks only when the
+  text is similar too, so you can reuse a recurring title. Word order,
+  repeats, endings, and symbols like version numbers, dates, and `C++` stay
+  distinct, so `Release widget 1.2.1` and `Release widget 1.2.2` do not
+  collide. A single
+  ASCII word such as `Cleanup` no longer matches on the title alone and needs
+  body overlap, unless the caller asks for titles only. Clients that create
+  issues in code can pass `--boilerplate-body` to compare titles only,
+  `--lookalike-exclude-label` to leave their own issues out, or
+  `--lookalikes report` to create anyway and get the matches back; these need
+  daemon API `0.152.0` or newer. Matches come sorted by score, each with its
+  status, owner, labels, metadata, lease holder, and close message. See
+  [issue lifecycle](reference/cli.md#issue-lifecycle) for the exact rule, what
+  counts as a word, and the limits of the search.
+
+- Give viewers on a shared identity-mode daemon a read-only token:
+  `kata tokens create --actor viewer --read-only`, or **Read-only** under
+  **Settings** > **Access** in the web UI. The token reads what its account
+  can read, except a deleted issue's history view and connector
+  administration, and cannot change issues, projects, tokens or settings; the
+  TUI and web UI show the connection as read-only. Token listings show each
+  token's access. Existing tokens keep write access (schema `64`, API
+  `0.151.0`). See [Read-only tokens](reference/http-api.md#read-only-tokens).
+
 - `kata mcp serve --all` lists `kata_project_create` at startup, so clients that keep the first tool list, such as Codex, can create a project.
+
+- When a request names an unregistered Git alias, the `project_not_initialized`
+  error now carries the project its hint names in `error.data.project`.
+  Since 0.27.0 that name can differ from the remote's last segment
+  (`work-co-api` when another remote holds `api`), so clients that named the
+  project from the alias could join another repository's project. See
+  [HTTP API errors](reference/http-api.md#errors).
 - `GET /api/v1/ui/snapshot?include_descendants=true` returns the subtrees under
   the collection's issues in one read, across projects and whatever the view's
   filters, so a client can nest a filtered list such as `label=epic` under its
@@ -2413,7 +2460,7 @@ procedure. This release also requires these changes:
   priority. See [exhaustive issue discovery](reference/mcp.md#exhaustive-issue-discovery).
 - Copy a hub backup without its access using `kata import --as-standalone`. The
   copy keeps content and historical authors but drops token authority,
-  federation credentials, connections, and active claims. See
+  federation credentials, connections, and federation leases. See
   [Make an independent copy](operations/backup-restore.md#make-an-independent-copy-of-a-federated-hub).
 - Set separate document and query prefixes for embedding models, with optional
   dimension requests. Changing a prefix rebuilds embeddings while search falls
