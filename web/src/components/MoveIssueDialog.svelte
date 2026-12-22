@@ -186,7 +186,7 @@
             {#if destinationContext(project)}
               <span class="move-project-context">{destinationContext(project)}</span>
             {/if}
-            <span class="move-project-count">{project.open_count}</span>
+            <span class="move-project-count" data-testid="kata-move-project-count">{project.open_count}</span>
           </button>
         {:else}
           <p role="status">No matching projects</p>

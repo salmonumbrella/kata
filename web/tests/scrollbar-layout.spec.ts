@@ -191,7 +191,7 @@ test('move picker counts stay in place when clearing its search makes the list s
     options
       .getByTestId('kata-move-project')
       .filter({ has: page.getByText('example-extra-39', { exact: true }) })
-      .locator('.move-project-count'),
+      .getByTestId('kata-move-project-count'),
     async () => {
       await search.fill('')
       await expect(filler).toBeVisible()
