@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1304,11 +1304,32 @@ Up to six issues move concurrently. Agent and JSON output include
 | --- | --- |
 | `moved` | The issue moved. |
 | `refused` | The ref or target is invalid, or a move rule refused it. Exits 5. |
-| `unknown` | The move response could not confirm the outcome. Check the issue and its move history before retrying. |
+| `unknown` | The move may still complete. Check the issue and its move history before retrying. |
 | `unattempted` | The CLI stopped before sending it. Retry it. |
 
+On unreleased main, Kata checks each unconfirmed move once by UID. An issue
+still in its source stays `unknown` because the move may still complete. An
+issue found in the target is reported as `moved` without an `event_id`.
+If every issue checked is in its source or target, Kata continues one move
+at a time with only the requests it never sent. It never resends a move.
+Kata 0.27.0 stops at the first unconfirmed move.
+
+If a request times out, the hint on an unresolved row suggests raising
+`KATA_HTTP_TIMEOUT`. For an `unknown` row, run the suggested `kata show` command
+and compare `issue.project_id` with `source_project_id` and `target_project_id`.
+If neither matches, check the move history.
+
+With `--comment`, each row reports `comment` as `sent`, `failed` (the comment
+may still have been posted), or `not_sent`.
+
 `--comment` is posted to each moved issue; a failed comment leaves the move in
-place. To retry, remove `moved` rows from the refs file, check `unknown` rows,
+place. When a comment is `failed`, or the move is `unknown`, the hint includes a
+`kata comment` command that adds only the comment. Keep its `--idempotency-key`
+so the comment is not posted twice. For an `unknown` row, run it only if the
+issue is already in the target; rerunning the move with `--comment` posts the
+comment itself.
+
+To retry moves, remove `moved` rows from the refs file, check `unknown` rows,
 and fix `refused` rows. For a shared target, extract the `unattempted` refs:
 
 ```sh

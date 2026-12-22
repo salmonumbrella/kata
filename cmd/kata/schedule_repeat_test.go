@@ -301,13 +301,20 @@ func proxyBefore(t *testing.T, env *testenv.Env, match func(*http.Request) bool,
 // request itself and returns true.
 func interceptingProxy(t *testing.T, env *testenv.Env, intercept func(http.ResponseWriter, *http.Request) bool) string {
 	t.Helper()
+	return interceptingProxyWithForward(t, env, func(w http.ResponseWriter, r *http.Request, _ http.Handler) bool {
+		return intercept(w, r)
+	})
+}
+
+func interceptingProxyWithForward(t *testing.T, env *testenv.Env, intercept func(http.ResponseWriter, *http.Request, http.Handler) bool) string {
+	t.Helper()
 	target, err := url.Parse(env.URL)
 	require.NoError(t, err)
 	// Rewrite, unlike the default director, adds no X-Forwarded-For header,
 	// which the daemon would read as a remote caller.
 	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !intercept(w, r) {
+		if !intercept(w, r, proxy) {
 			proxy.ServeHTTP(w, r)
 		}
 	}))
