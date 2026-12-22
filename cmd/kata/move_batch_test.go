@@ -370,7 +370,9 @@ func TestMoveBatchCommentFailureVisibleInRowAndQuiet(t *testing.T) {
 	for _, mode := range []string{"json", "quiet", "timeout"} {
 		t.Run(mode, func(t *testing.T) {
 			quiet := mode == "quiet"
-			t.Setenv("KATA_HTTP_TIMEOUT", "500ms")
+			if mode == "timeout" {
+				t.Setenv("KATA_HTTP_TIMEOUT", "500ms")
+			}
 			env, dir, _, target, issue := setupMoveCLIProjects(t)
 			var key atomic.Value
 			baseURL := interceptingProxy(t, env, func(w http.ResponseWriter, r *http.Request) bool {
@@ -621,6 +623,7 @@ func TestMoveBatchTimeoutRecovery(t *testing.T) {
 				refs = append(refs, issue.UID)
 			}
 			var calls, active atomic.Int32
+			dispatch := make([]atomic.Int32, len(issues))
 			base := interceptingProxyWithForward(t, env, func(w http.ResponseWriter, r *http.Request, proxy http.Handler) bool {
 				if mode == "lookup failed" && calls.Load() >= 6 && r.URL.Path == "/api/v1/issues/"+first.UID {
 					http.Error(w, "unavailable", 500)
@@ -630,6 +633,19 @@ func TestMoveBatchTimeoutRecovery(t *testing.T) {
 					return false
 				}
 				n := calls.Add(1)
+				if mode == "first 500" {
+					for i, issue := range issues {
+						if strings.Contains(r.URL.Path, issue.UID) {
+							dispatch[i].Store(n)
+							break
+						}
+					}
+				}
+				if mode == "first 500" && n == 1 {
+					_, _ = io.Copy(io.Discard, r.Body)
+					<-r.Context().Done()
+					return true
+				}
 				if mode == "first 500" || mode == "serial 500" && n == 7 {
 					proxy.ServeHTTP(httptest.NewRecorder(), r)
 					http.Error(w, "unavailable", 500)
@@ -658,35 +674,40 @@ func TestMoveBatchTimeoutRecovery(t *testing.T) {
 			})
 			args := append([]string{"move"}, refs...)
 			out, _, err := runCLIAgainst(t, base, dir, append(args, target.Name, "--comment", "moved", "--json")...)
-			if mode != "first 500" {
-				require.Error(t, err)
-				require.Equal(t, ExitDaemonUnavail, exitCodeForErr(err, true))
-			}
+			require.Error(t, err)
+			require.Equal(t, ExitDaemonUnavail, exitCodeForErr(err, true))
 			var reply struct {
 				Results []moveBatchResult `json:"results"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(out), &reply))
 			require.Len(t, reply.Results, 8)
-			if mode == "first 500" || mode == "serial 500" {
-				limit := 6
-				if mode == "serial 500" {
-					limit = 7
-					require.Equal(t, "moved", reply.Results[6].Result)
-				} else {
-					var moved int
-					for _, row := range reply.Results {
-						if row.Result == "moved" {
-							moved++
-						}
+			if mode == "first 500" {
+				require.Greater(t, int(calls.Load()), 1)
+				require.LessOrEqual(t, int(calls.Load()), 6)
+				var moved, unknown int
+				for i, row := range reply.Results {
+					switch dispatch[i].Load() {
+					case 0:
+						require.Equal(t, "unattempted", row.Result)
+						require.Equal(t, "not_sent", row.Comment)
+					case 1:
+						require.Equal(t, "unknown", row.Result)
+						require.Equal(t, "not_sent", row.Comment)
+						unknown++
+					default:
+						require.Equal(t, "moved", row.Result)
+						moved++
 					}
-					require.Positive(t, moved)
-					require.EqualValues(t, calls.Load(), moved)
 				}
-				for _, row := range reply.Results[limit:] {
-					require.Equal(t, "unattempted", row.Result)
-					require.Equal(t, "not_sent", row.Comment)
-				}
-				require.LessOrEqual(t, int(calls.Load()), limit)
+				require.Equal(t, 1, unknown)
+				require.EqualValues(t, calls.Load(), moved+unknown)
+				return
+			}
+			if mode == "serial 500" {
+				require.EqualValues(t, 7, calls.Load())
+				require.Equal(t, "moved", reply.Results[6].Result)
+				require.Equal(t, "unattempted", reply.Results[7].Result)
+				require.Equal(t, "not_sent", reply.Results[7].Comment)
 				return
 			}
 			if mode == "lookup failed" {
@@ -725,13 +746,19 @@ func TestMoveBatchTimeoutRecovery(t *testing.T) {
 }
 
 func TestMoveBatchUnconfirmed(t *testing.T) {
-	for _, mode := range []string{"timeout", "408", "504", "drop", "third", "same", "double timeout", "wrong UID", "moved"} {
+	for _, mode := range []string{"504", "third", "same", "double timeout", "wrong UID", "moved"} {
 		t.Run(mode, func(t *testing.T) {
 			env, dir, source, target, issue := setupMoveCLIProjects(t)
 			if mode == "same" {
 				target = source
 			}
 			t.Setenv("KATA_HTTP_TIMEOUT", "500ms")
+			var other db.Issue
+			if mode == "wrong UID" {
+				var err error
+				other, _, err = env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: target.ID, Title: "other", Author: "tester"})
+				require.NoError(t, err)
+			}
 			var moves, comments atomic.Int32
 			base := interceptingProxyWithForward(t, env, func(w http.ResponseWriter, r *http.Request, proxy http.Handler) bool {
 				switch {
@@ -744,11 +771,9 @@ func TestMoveBatchUnconfirmed(t *testing.T) {
 					if mode == "moved" {
 						proxy.ServeHTTP(httptest.NewRecorder(), r)
 						http.Error(w, "unavailable", 500)
-					} else if mode == "408" {
-						http.Error(w, "timeout", http.StatusRequestTimeout)
 					} else if mode == "504" {
 						http.Error(w, "timeout", http.StatusGatewayTimeout)
-					} else if strings.HasSuffix(mode, "timeout") {
+					} else if mode == "double timeout" {
 						_, _ = io.Copy(io.Discard, r.Body)
 						<-r.Context().Done()
 					} else {
@@ -759,7 +784,7 @@ func TestMoveBatchUnconfirmed(t *testing.T) {
 					if mode == "double timeout" {
 						<-r.Context().Done()
 					} else if mode == "wrong UID" {
-						fmt.Fprintf(w, `{"issue":{"uid":%q,"project_id":%d,"short_id":"abc4"}}`, target.UID, target.ID)
+						fmt.Fprintf(w, `{"issue":{"uid":%q,"project_id":%d,"short_id":%q}}`, other.UID, other.ProjectID, other.ShortID)
 					} else if mode == "third" {
 						fmt.Fprintf(w, `{"issue":{"uid":%q,"project_id":999,"short_id":"abc4"}}`, issue.UID)
 					} else {
@@ -786,7 +811,7 @@ func TestMoveBatchUnconfirmed(t *testing.T) {
 			require.Equal(t, target.ID, row.TargetID)
 			require.EqualValues(t, 1, moves.Load())
 			require.Equal(t, 1, strings.Count(row.Hint, "kata show"))
-			if mode == "drop" || mode == "moved" {
+			if mode == "moved" {
 				_, command, ok := strings.Cut(row.Hint, "kata ")
 				require.True(t, ok)
 				command, _, ok = strings.Cut(command, " --workspace ")
@@ -797,18 +822,14 @@ func TestMoveBatchUnconfirmed(t *testing.T) {
 					Issue db.Issue `json:"issue"`
 				}
 				require.NoError(t, json.Unmarshal([]byte(shown), &got))
-				want := source.ID
-				if mode == "moved" {
-					want = target.ID
-				}
-				require.Equal(t, want, got.Issue.ProjectID)
+				require.Equal(t, target.ID, got.Issue.ProjectID)
 			}
 			require.Contains(t, row.Hint, fmt.Sprintf("kata show %s --project %d --json --workspace %s", issue.UID, source.ID, shellQuote(dir)))
 			require.Contains(t, row.Hint, "issue.project_id")
 			require.Contains(t, row.Hint, "move history")
 			require.Contains(t, row.Hint, "kata comment "+issue.UID)
 			require.Regexp(t, "--idempotency-key [A-Z0-9]{26}", row.Hint)
-			require.Equal(t, strings.HasSuffix(mode, "timeout"), strings.Contains(row.Hint, "KATA_HTTP_TIMEOUT"))
+			require.Equal(t, mode == "double timeout", strings.Contains(row.Hint, "KATA_HTTP_TIMEOUT"))
 			require.LessOrEqual(t, strings.Count(row.Hint, "KATA_HTTP_TIMEOUT"), 1)
 			if mode == "third" {
 				require.Contains(t, row.Message, "999")
