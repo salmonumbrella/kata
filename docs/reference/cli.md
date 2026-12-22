@@ -1310,8 +1310,8 @@ Up to six issues move concurrently. Agent and JSON output include
 On unreleased main, Kata checks each unconfirmed move once by UID. An issue
 still in its source stays `unknown` because the move may still complete. An
 issue found in the target is reported as `moved` without an `event_id`.
-If every issue checked is in its source or target, Kata continues one move
-at a time with only the requests it never sent. It never resends a move.
+Kata continues, one unsent move at a time, only if every unconfirmed move
+timed out and is in its source or target. It never resends a move.
 Kata 0.27.0 stops at the first unconfirmed move.
 
 If a request times out, the hint on an unresolved row suggests raising

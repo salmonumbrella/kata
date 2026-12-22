@@ -50,6 +50,7 @@ type moveBatchResult struct {
 	SourceID int64  `json:"source_project_id,omitzero"`
 	TargetID int64  `json:"target_project_id,omitzero"`
 	Comment  string `json:"comment,omitempty"`
+	timedOut bool   // the move request timed out on this side
 }
 
 func moveBatchUsage(format string, args ...any) error {
@@ -232,21 +233,21 @@ func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string) error {
 }
 
 func recoverMoveBatch(a daemonAPI, client *kataclient.Client, prepared []*moveBatchPrepared, results []moveBatchResult, actor string, subtreeSupported bool) {
-	found, unresolved := false, false
+	timedOut, unresolved := false, false
 	for i := range results {
 		r := &results[i]
+		timedOut = timedOut || r.timedOut
 		if r.Result != "unknown" {
 			continue
 		}
 		if a.ctx.Err() != nil {
 			return
 		}
-		found = true
-		if !confirmMoveBatchOne(a, client, r) {
+		if !confirmMoveBatchOne(a, client, r) || !r.timedOut {
 			unresolved = true
 		}
 	}
-	if !found || unresolved {
+	if !timedOut || unresolved {
 		return
 	}
 	// Only send moves that never went out, one at a time.
@@ -261,16 +262,25 @@ func recoverMoveBatch(a daemonAPI, client *kataclient.Client, prepared []*moveBa
 		r.Message, r.Hint = "", "not sent; safe to rerun"
 		var halt atomic.Bool
 		moveBatchOne(a, client, p, r, actor, subtreeSupported, &halt)
-		if r.Result == "unknown" && (a.ctx.Err() != nil || !confirmMoveBatchOne(a, client, r)) {
+		if r.Result == "unknown" && (a.ctx.Err() != nil || !confirmMoveBatchOne(a, client, r) || !r.timedOut) {
 			return
 		}
 	}
 }
 
+const moveBatchTimeoutAdvice = "A request timed out; raise KATA_HTTP_TIMEOUT."
+
+// moveBatchCommentHint ends with the command, so no punctuation touches it.
+func moveBatchCommentHint(retry string, err error) string {
+	if requestTimedOut(err) {
+		return moveBatchTimeoutAdvice + " Then retry with: " + retry
+	}
+	return "retry with: " + retry
+}
+
 func (r *moveBatchResult) addTimeoutHint() {
-	const advice = "A request timed out; raise KATA_HTTP_TIMEOUT."
-	if !strings.HasSuffix(r.Hint, advice) {
-		r.Hint = strings.TrimSuffix(r.Hint, ".") + ". " + advice
+	if !strings.HasSuffix(r.Hint, moveBatchTimeoutAdvice) {
+		r.Hint = strings.TrimSuffix(r.Hint, ".") + ". " + moveBatchTimeoutAdvice
 	}
 }
 
@@ -282,13 +292,13 @@ func confirmMoveBatchOne(a daemonAPI, client *kataclient.Client, r *moveBatchRes
 		}
 		return false
 	}
-	switch issue.ProjectID {
-	case 0:
+	switch {
+	case issue.UID != r.UID || issue.ProjectID == 0:
 		return false
-	case r.SourceID:
+	case issue.ProjectID == r.SourceID:
 		// The original move may still commit.
 		return true
-	case r.TargetID:
+	case issue.ProjectID == r.TargetID:
 		r.Code, r.Message = "", ""
 		r.Result, r.To, r.Hint = "moved", moveQualifiedID(r.Target, issue.ShortID), ""
 		return true
@@ -336,7 +346,7 @@ func postMoveBatchComments(cmd *cobra.Command, a daemonAPI, results []moveBatchR
 				if err != nil {
 					detail := strings.Replace(err.Error(), " (rerun the original kata close command with the same --idempotency-key)", "", 1)
 					r.Message = strings.TrimSpace(r.Message + " comment failed: " + detail)
-					r.Hint = "retry with: " + retry
+					r.Hint = moveBatchCommentHint(retry, err)
 					errs[i] = fmt.Errorf("comment for %s failed: %s; %s", r.UID, detail, r.Hint)
 				} else {
 					r.Comment = "sent"
@@ -480,29 +490,27 @@ func moveBatchOne(a daemonAPI, client *kataclient.Client, prepared *moveBatchPre
 	}
 	request := moveRequest(pid, ref, actor, target.UID, issue.Revision, false, subtreeSupported)
 	response, callErr := client.MoveIssueWithResponse(a.ctx, request)
+	result.timedOut = requestTimedOut(callErr)
 	unknown := func() {
 		halt.Store(true)
 		result.Result = "unknown"
 		result.Hint = moveBatchUnknownHint(result.UID, result.TargetID, issue.ProjectID)
-		if requestTimedOut(callErr) {
+		if result.timedOut {
 			result.addTimeoutHint()
 		}
 	}
-	if response == nil {
-		transportErr, marked := errors.AsType[*daemonTransportError](callErr)
-		if marked && !transportErr.mutationOutcomeUnknown() {
-			if callErr != nil && a.ctx.Err() == nil {
-				result.Message = callErr.Error()
-				if requestTimedOut(callErr) {
-					result.addTimeoutHint()
-				}
+	transportErr, marked := errors.AsType[*daemonTransportError](callErr)
+	if response == nil && marked && !transportErr.mutationOutcomeUnknown() {
+		if callErr != nil && a.ctx.Err() == nil {
+			result.Message = callErr.Error()
+			if result.timedOut {
+				halt.Store(true)
+				result.addTimeoutHint()
 			}
-			return
 		}
-		unknown()
 		return
 	}
-	if response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= 500 && response.StatusCode <= 599 {
+	if response == nil || response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= 500 && response.StatusCode <= 599 {
 		unknown()
 		return
 	}
@@ -527,7 +535,7 @@ func moveBatchComplete(moved moveResponseWire, targetID int64, uid string) bool 
 
 func moveBatchUnknownHint(uid string, targetID, sourceID int64) string {
 	flags := moveBatchRecoveryFlags()
-	return fmt.Sprintf("outcome unconfirmed. Run kata show %s --project %d --json%s and check issue.project_id. If it is %d, the issue is in the target; do not rerun the move. Otherwise, if it is %d, rerun the move. Check move history before retrying if the ID differs from both or the issue may have moved more than once.", uid, targetID, flags, targetID, sourceID)
+	return fmt.Sprintf("outcome unconfirmed. Run kata show %s --project %d --json%s and check issue.project_id. If it is %d, the issue is in the target; do not rerun the move. Otherwise, if it is %d, rerun the move. Check move history before retrying if the ID differs from both or the issue may have moved more than once.", uid, sourceID, flags, targetID, sourceID)
 }
 
 func moveBatchRecoveryFlags() string {
