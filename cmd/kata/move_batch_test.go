@@ -768,26 +768,28 @@ func TestMoveBatchUnconfirmed(t *testing.T) {
 					if moves.Add(1) > 1 {
 						return false
 					}
-					if mode == "moved" {
+					switch mode {
+					case "moved":
 						proxy.ServeHTTP(httptest.NewRecorder(), r)
 						http.Error(w, "unavailable", 500)
-					} else if mode == "504" {
+					case "504":
 						http.Error(w, "timeout", http.StatusGatewayTimeout)
-					} else if mode == "double timeout" {
+					case "double timeout":
 						_, _ = io.Copy(io.Discard, r.Body)
 						<-r.Context().Done()
-					} else {
+					default:
 						panic(http.ErrAbortHandler)
 					}
 					return true
 				case r.Method == "GET" && moves.Load() > 0 && mode != "same" && strings.Contains(r.URL.Path, issue.UID):
-					if mode == "double timeout" {
+					switch mode {
+					case "double timeout":
 						<-r.Context().Done()
-					} else if mode == "wrong UID" {
-						fmt.Fprintf(w, `{"issue":{"uid":%q,"project_id":%d,"short_id":%q}}`, other.UID, other.ProjectID, other.ShortID)
-					} else if mode == "third" {
-						fmt.Fprintf(w, `{"issue":{"uid":%q,"project_id":999,"short_id":"abc4"}}`, issue.UID)
-					} else {
+					case "wrong UID":
+						_, _ = fmt.Fprintf(w, `{"issue":{"uid":%q,"project_id":%d,"short_id":%q}}`, other.UID, other.ProjectID, other.ShortID)
+					case "third":
+						_, _ = fmt.Fprintf(w, `{"issue":{"uid":%q,"project_id":999,"short_id":"abc4"}}`, issue.UID)
+					default:
 						http.Error(w, "unavailable", 500)
 					}
 					return true
