@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"go.kenn.io/kata/internal/db"
-	"go.kenn.io/kata/internal/recurrence"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
@@ -60,13 +59,6 @@ type View struct {
 	Timezone          string  `json:"timezone"`
 	NextOccurrenceKey *string `json:"next_occurrence_key"`
 	Revision          int64   `json:"revision"`
-}
-
-// HasNextAfter walks from the issue like close does. The series cursor
-// can be past a reopened occurrence after a rule change.
-func (r *View) HasNextAfter(key string) bool {
-	next, err := recurrence.Walk(r.RRule, r.DTStart, r.Timezone, key)
-	return err == nil && next != nil
 }
 
 // Zone is the recurrence's zone, or "" when there is no recurrence yet.

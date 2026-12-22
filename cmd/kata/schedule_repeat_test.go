@@ -51,7 +51,7 @@ func TestShowLegacyRepeatLabels(t *testing.T) {
 	_, err = env.DB.CreateRecurrenceForIssue(t.Context(), db.CreateRecurrenceForIssueIn{
 		IssueID: issue.ID,
 		Recurrence: db.CreateRecurrenceIn{
-			ProjectID: pid, Actor: "tester", Rule: "FREQ=DAILY", DTStart: "2030-02-12", Timezone: "UTC",
+			ProjectID: pid, Actor: "tester", Rule: "FREQ=DAILY;COUNT=1", DTStart: "2030-02-12", Timezone: "UTC",
 			Template: db.RecurrenceTemplate{Title: issue.Title, Labels: []string{"p2"}},
 		},
 	})
@@ -620,11 +620,11 @@ func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	raw := runCLI(t, env, dir, "--json", "create", "Review old feed", "--body", "Read the old report.", "--label", "old", "--priority", "3")
 	ref := extractShortID(t, raw)
 	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=WEEKLY", "--timezone", "UTC")
-	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "next occurrence:")
+	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "differs from repeat template:")
 	runCLI(t, env, dir, "edit", ref, "--title", "Review revised feed", "--body", "Read the new report.", "--priority", "0")
 	runCLI(t, env, dir, "label", "add", ref, "revised")
 	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY", "--timezone", "UTC")
-	assert.Contains(t, runCLI(t, env, dir, "show", ref), "next 2030-02-13\nnext occurrence: uses the saved title, body, priority, labels, not this issue's")
+	assert.Contains(t, runCLI(t, env, dir, "show", ref), "next 2030-02-13\ndiffers from repeat template: title, body, priority, labels")
 	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs: title,body,priority,labels")
 	var shown struct {
 		Recurrence recurrenceRow `json:"recurrence"`
@@ -637,7 +637,7 @@ func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	require.NotNil(t, rec.Priority)
 	assert.EqualValues(t, 3, *rec.Priority)
 	runCLI(t, env, dir, "close", ref, "--done", "--message", "Completed the review and checked the new report contents.", "--test", "true")
-	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "next occurrence:")
+	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "differs from repeat template:")
 	var listed generated.ListIssuesResponseBody
 	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "list")), &listed))
 	require.Len(t, listed.Issues, 1)
@@ -646,17 +646,4 @@ func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	assert.Equal(t, rec.Body, next.Body)
 	assert.Equal(t, rec.Priority, next.Priority)
 	assert.Equal(t, rec.Labels, next.Labels)
-}
-
-func TestShowReopenedOccurrenceAfterShorteningRepeat(t *testing.T) {
-	env, dir, pid := setupCLIWorkspace(t)
-	ref := createIssue(t, env, pid, "Review")
-	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=WEEKLY", "--timezone", "UTC")
-	runCLI(t, env, dir, "close", ref, "--done", "--message", "Completed the review and checked the report contents.", "--test", "true")
-	runCLI(t, env, dir, "reopen", ref)
-	runCLI(t, env, dir, "edit", ref, "--body", "Read the revised report.")
-	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY;COUNT=3", "--timezone", "UTC")
-	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs: body")
-	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY;COUNT=1", "--timezone", "UTC")
-	assert.NotContains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs")
 }

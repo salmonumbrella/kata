@@ -247,7 +247,7 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		}
 	}
 	b.Recurrence = recurrence
-	if recurrence != nil && b.Issue.Status == "open" && recurrence.HasNextAfter(b.Issue.OccurrenceKey) {
+	if recurrence != nil && b.Issue.Status == "open" {
 		tpl := recurrenceclient.Template{Title: b.Issue.Title, Body: b.Issue.Body, Priority: b.Issue.Priority}
 		for _, l := range b.Labels {
 			tpl.Labels = append(tpl.Labels, l.Label)
@@ -435,7 +435,7 @@ func printShowHuman(
 			return err
 		}
 		if len(b.RepeatDiffers) > 0 {
-			if _, err := fmt.Fprintf(out, "next occurrence: uses the saved %s, not this issue's\n", strings.Join(b.RepeatDiffers, ", ")); err != nil {
+			if _, err := fmt.Fprintf(out, "differs from repeat template: %s\n", strings.Join(b.RepeatDiffers, ", ")); err != nil {
 				return err
 			}
 		}
@@ -610,7 +610,6 @@ type showResponseForCLI struct {
 		db.AttributionView
 		Owner               *string                   `json:"owner"`
 		AssignmentExpiresOn *time.Time                `json:"assignment_expires_on"`
-		OccurrenceKey       string                    `json:"occurrence_key"`
 		Priority            *int64                    `json:"priority"`
 		Revision            int64                     `json:"revision"`
 		Metadata            map[string]jsontext.Value `json:"metadata"`
