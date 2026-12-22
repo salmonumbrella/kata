@@ -261,11 +261,12 @@ capability must be upgraded first.
 If you omit `--author`, Kata keeps the stored login. `--author=` clears it and
 widens the binding to the whole repository. You can clear the login at any time,
 but you can set or change it only while the project has no issues imported from or
-published to that repository and no unfinished publication. A mistyped login
-imports nothing, so you can correct it with another `enable`.
+published to that repository and no unfinished publication. If a mistyped login
+filed no issues there, nothing is imported, so run `enable` again. If it did, its
+issues are imported and the login is locked: use a separate project, as below.
 
-If the project already syncs the whole repository, import one login's issues into
-a separate project:
+If the project already has issues from the repository, import the login's issues
+into a separate project:
 
 ```sh
 kata projects create example-project
@@ -280,8 +281,14 @@ imports the whole repository, or sync the new login into a separate project.
 
 An author limit works only with one-way status, and a saved two-way mode counts.
 To leave two-way, pass `--status-sync=one-way` in the same command as `--author`.
-`kata sync github publish` is refused until you clear the login, including with
-`--adopt`. `--resolve-not-created` still works.
+`kata sync github publish` is refused until you clear the login, except with
+`--resolve-not-created`. Because `--adopt` is refused too, sync imports a second
+copy of any upstream issue you already created by hand in Kata. After the first
+run, close each hand-made one:
+
+```sh
+kata close <ref> --duplicate-of <imported-ref> -m "Same issue as the imported copy."
+```
 
 With an author limit, GitHub requests grow with that login's issues and pull
 requests, not with the repository. Each run lists the login's changed issues,
