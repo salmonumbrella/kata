@@ -1636,8 +1636,8 @@ credential chain, stores the repository identity, and returns the binding and
 status.
 
 `config.author` is an optional string that limits the import to issues one GitHub
-login filed. Omitting it keeps the saved login; `""` or `null` clears it and widens
-the binding to the whole repository. A malformed login, including one with
+login filed; it is stored and returned in lowercase. Omitting it keeps
+the saved login; `""` or `null` clears it and widens the binding to the whole repository. A malformed login, including one with
 surrounding spaces, returns HTTP `400`. So does a login combined with `two-way`
 status, whether requested or saved; send `"status_sync": "one-way"` in the same
 request to leave a saved `two-way` mode. Setting or changing the login returns
@@ -1645,7 +1645,8 @@ HTTP `409` with error code `issue_sync_author_has_imports` once the project has
 issues imported from or published to that repository, or
 `issue_publication_pending` while a publication is unfinished. While a login is
 set, the `publish` endpoint, including with `adopt`, returns HTTP `400` with error
-code `publication_github_author`; `resolve_not_created` still works. See
+code `publication_github_author`; without `adopt`, an already linked issue still
+returns `already_published`. `resolve_not_created` still works. See
 [Limit imported history](../operations/github-sync.md#limit-imported-history).
 
 For Notion, use `/api/v1/projects/{project_id}/issue-sync/notion/enable`. All

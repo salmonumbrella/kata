@@ -282,7 +282,8 @@ imports the whole repository, or sync the new login into a separate project.
 An author limit works only with one-way status, and a saved two-way mode counts.
 To leave two-way, pass `--status-sync=one-way` in the same command as `--author`.
 `kata sync github publish` is refused until you clear the login, except with
-`--resolve-not-created`. Because `--adopt` is refused too, sync imports a second
+`--resolve-not-created`; without `--adopt`, an already linked issue still reports
+`already_published`. Because `--adopt` is refused too, sync imports a second
 copy of any upstream issue you already created by hand in Kata. After the first
 run, close each hand-made one:
 

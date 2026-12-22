@@ -195,8 +195,10 @@ never changes, but the filter stores the login string, so issues imported before
 an account rename leave the filter and stop updating.
 
 The filter is limited to one-way status and refuses publishing, including
-adoption. Two-way status has its own repository-wide scan, and an issue published
-under the daemon's login could fall outside the filter and never update.
+adoption; without adoption, an already linked issue still reports
+`already_published`. Two-way status has its own repository-wide scan, and an
+issue published under the daemon's login could fall outside the filter and never
+update.
 Resolving an attempt as not created still works because it reads nothing from
 GitHub.
 

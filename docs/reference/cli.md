@@ -2297,8 +2297,8 @@ or change the login only while the project has no issues imported from or
 published to the repository and no unfinished publication. It requires a daemon
 with the `github_sync_author` capability and one-way status; if the saved mode is
 two-way, pass `--status-sync=one-way` in the same command. While a login is set,
-`publish` is refused, including with `--adopt`; `--resolve-not-created` still
-works. See
+`publish` is refused, including with `--adopt`; without it, an already linked
+issue still reports `already_published`. `--resolve-not-created` still works. See
 [Limit imported history](../operations/github-sync.md#limit-imported-history).
 
 GitHub sync runs in the daemon. The daemon resolves credentials from a matching
