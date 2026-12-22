@@ -247,7 +247,7 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		}
 	}
 	b.Recurrence = recurrence
-	if recurrence != nil && recurrence.NextOccurrenceKey != nil && b.Issue.Status == "open" {
+	if b.Issue.Status == "open" && recurrence.HasNextAfter(b.Issue.OccurrenceKey) {
 		tpl := recurrenceclient.Template{Title: b.Issue.Title, Body: b.Issue.Body, Priority: b.Issue.Priority}
 		for _, l := range b.Labels {
 			tpl.Labels = append(tpl.Labels, l.Label)
@@ -598,15 +598,16 @@ type showResponseForCLI struct {
 	Verification    *db.Verification `json:"verification"`
 	CloseEvidence   []db.Evidence    `json:"close_evidence"`
 	Issue           struct {
-		ProjectID    int64            `json:"project_id"`
-		ShortID      string           `json:"short_id"`
-		UID          string           `json:"uid"`
-		Title        string           `json:"title"`
-		Body         string           `json:"body"`
-		Status       string           `json:"status"`
-		Author       string           `json:"author"`
-		ClosedReason *string          `json:"closed_reason"`
-		Successor    *successorForCLI `json:"successor"`
+		OccurrenceKey string           `json:"occurrence_key"`
+		ProjectID     int64            `json:"project_id"`
+		ShortID       string           `json:"short_id"`
+		UID           string           `json:"uid"`
+		Title         string           `json:"title"`
+		Body          string           `json:"body"`
+		Status        string           `json:"status"`
+		Author        string           `json:"author"`
+		ClosedReason  *string          `json:"closed_reason"`
+		Successor     *successorForCLI `json:"successor"`
 		db.AttributionView
 		Owner               *string                   `json:"owner"`
 		AssignmentExpiresOn *time.Time                `json:"assignment_expires_on"`

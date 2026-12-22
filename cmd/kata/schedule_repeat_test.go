@@ -671,3 +671,14 @@ func TestShowExhaustedRepeatOmitsDifferences(t *testing.T) {
 	runCLI(t, env, dir, "edit", ref, "--title", "Revised")
 	assert.NotContains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs")
 }
+
+func TestShowReopenedOccurrenceAfterShorteningRepeat(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "Review")
+	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=WEEKLY", "--timezone", "UTC")
+	runCLI(t, env, dir, "close", ref, "--done", "--message", "Completed the review and checked the report contents.", "--test", "true")
+	runCLI(t, env, dir, "reopen", ref)
+	runCLI(t, env, dir, "edit", ref, "--body", "Read the revised report.")
+	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY;COUNT=3", "--timezone", "UTC")
+	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs: body")
+}
