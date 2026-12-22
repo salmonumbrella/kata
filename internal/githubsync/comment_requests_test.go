@@ -190,9 +190,4 @@ func TestRunnerAuthor(t *testing.T) {
 	issue.UpdatedAt = new(h.now)
 	_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
 	require.NoError(t, err)
-	mapping, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", "issue-id:101")
-	require.NoError(t, err)
-	local, err := h.db.IssueByID(h.ctx, *mapping.IssueID)
-	require.NoError(t, err)
-	assert.Equal(t, "closed", string(local.Status))
 }

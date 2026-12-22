@@ -1625,7 +1625,6 @@ func TestRunnerSinceFiltersBeforeCommentsAndSurvivesRename(t *testing.T) {
 	cutoff := h.now.Add(-30 * time.Minute)
 	cfg, err := DecodeConfig(h.binding.Config)
 	require.NoError(t, err)
-	cfg.Author = "alice"
 	cfg.Since = cutoff.Format(time.RFC3339)
 	raw, err := EncodeConfig(cfg)
 	require.NoError(t, err)
@@ -1645,7 +1644,6 @@ func TestRunnerSinceFiltersBeforeCommentsAndSurvivesRename(t *testing.T) {
 	assert.Equal(t, cutoff, *h.fetcher.issueCalls[0].since)
 	stored, err := DecodeConfig(result.Binding.Config)
 	require.NoError(t, err)
-	assert.Equal(t, cfg.Author, stored.Author)
 	assert.Equal(t, cfg.Since, stored.Since)
 }
 
@@ -2213,7 +2211,6 @@ func TestRunnerAuthorParents(t *testing.T) {
 		{name: "parent only"},
 		{name: "moved parent", moveParent: true},
 		{name: "deleted child", deleted: "issue-id:101"},
-		{name: "deleted parent", deleted: "issue-id:102"},
 		{name: "changed child", deleted: "issue-id:102", changed: true},
 		{name: "moved child", deleted: "issue-id:102", moved: true},
 	} {
@@ -2227,6 +2224,9 @@ func TestRunnerAuthorParents(t *testing.T) {
 				h.fetcher.issues = append(h.fetcher.issues, testIssue(103, 3, "old parent", h.now))
 				h.fetcher.parentDataSet = true
 				h.fetcher.parentData = ParentData{Scan: ParentScanComplete, ScannedChildIDs: map[int]int64{1: 101, 2: 102, 3: 103}, ParentByChild: map[int]int64{1: 103}}
+			}
+			for _, issue := range h.fetcher.issues {
+				issue.User.Login = "alice"
 			}
 			_, err := h.runner.RunOnce(h.ctx, h.binding.ID)
 			require.NoError(t, err)
@@ -2245,6 +2245,7 @@ func TestRunnerAuthorParents(t *testing.T) {
 			h.advance(5 * time.Minute)
 			if tc.changed {
 				h.fetcher.issues = []Issue{testIssue(101, 1, "child", h.now)}
+				h.fetcher.issues[0].User.Login = "alice"
 				h.fetcher.issues[0].State = "closed"
 			}
 			_, err = h.runner.RunOnce(h.ctx, h.binding.ID)

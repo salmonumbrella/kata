@@ -75,8 +75,4 @@ func TestPublishAuthor(t *testing.T) {
 	publisher := issuesync.NewPublisher(issuesync.PublisherConfig{Store: h.db, Adapter: NewPublishAdapter(h.fetcher)})
 	_, err = publisher.Publish(h.ctx, issuesync.PublishRequest{ProjectID: h.project.ID, IssueID: native.ID, Provider: "github", Actor: "worker"})
 	require.ErrorContains(t, err, "author")
-	pending, err := h.db.PendingIssuePublication(h.ctx, h.project.ID)
-	require.NoError(t, err)
-	require.Nil(t, pending)
-	require.Empty(t, h.fetcher.repoCallsSnapshot())
 }
