@@ -173,7 +173,7 @@ func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string) error {
 	}
 	client, err := kataclient.NewWithHTTPClient(a.baseURL, a.client)
 	if err != nil {
-		return startupError(err)
+		return errors.Join(err, printMoveBatch(cmd, results))
 	}
 	subtreeSupported := true
 	if err := requireDaemonAPIVersion(a.ctx, a.client, a.baseURL, apiVersionMoveSubtree, "subtree move"); err != nil {
@@ -240,9 +240,6 @@ func recoverMoveBatch(a daemonAPI, client *kataclient.Client, prepared []*moveBa
 		if r.Result != "unknown" {
 			continue
 		}
-		if a.ctx.Err() != nil {
-			return
-		}
 		if !confirmMoveBatchOne(a, client, r) || !r.timedOut {
 			unresolved = true
 		}
@@ -262,7 +259,7 @@ func recoverMoveBatch(a daemonAPI, client *kataclient.Client, prepared []*moveBa
 		r.Message, r.Hint = "", "not sent; safe to rerun"
 		var halt atomic.Bool
 		moveBatchOne(a, client, p, r, actor, subtreeSupported, &halt)
-		if r.Result == "unknown" && (a.ctx.Err() != nil || !confirmMoveBatchOne(a, client, r) || !r.timedOut) {
+		if r.Result == "unknown" && (!confirmMoveBatchOne(a, client, r) || !r.timedOut) {
 			return
 		}
 	}
@@ -293,13 +290,12 @@ func confirmMoveBatchOne(a daemonAPI, client *kataclient.Client, r *moveBatchRes
 		return false
 	}
 	switch {
-	case issue.UID != r.UID || issue.ProjectID == 0:
+	case issue.UID != r.UID:
 		return false
 	case issue.ProjectID == r.SourceID:
 		// The original move may still commit.
 		return true
 	case issue.ProjectID == r.TargetID:
-		r.Code, r.Message = "", ""
 		r.Result, r.To, r.Hint = "moved", moveQualifiedID(r.Target, issue.ShortID), ""
 		return true
 	default:
@@ -499,18 +495,22 @@ func moveBatchOne(a daemonAPI, client *kataclient.Client, prepared *moveBatchPre
 			result.addTimeoutHint()
 		}
 	}
-	transportErr, marked := errors.AsType[*daemonTransportError](callErr)
-	if response == nil && marked && !transportErr.mutationOutcomeUnknown() {
-		if callErr != nil && a.ctx.Err() == nil {
-			result.Message = callErr.Error()
-			if result.timedOut {
-				halt.Store(true)
-				result.addTimeoutHint()
+	if response == nil {
+		transportErr, marked := errors.AsType[*daemonTransportError](callErr)
+		if marked && !transportErr.mutationOutcomeUnknown() {
+			if callErr != nil && a.ctx.Err() == nil {
+				result.Message = callErr.Error()
+				if result.timedOut {
+					halt.Store(true)
+					result.addTimeoutHint()
+				}
 			}
+			return
 		}
+		unknown()
 		return
 	}
-	if response == nil || response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= 500 && response.StatusCode <= 599 {
+	if response.StatusCode == http.StatusRequestTimeout || response.StatusCode >= 500 && response.StatusCode <= 599 {
 		unknown()
 		return
 	}

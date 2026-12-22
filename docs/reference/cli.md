@@ -1304,7 +1304,7 @@ Up to six issues move concurrently. Agent and JSON output include
 | --- | --- |
 | `moved` | The issue moved. |
 | `refused` | The ref or target is invalid, or a move rule refused it. Exits 5. |
-| `unknown` | The move may still complete. Check the issue and its move history before retrying. |
+| `unknown` | The move response could not confirm the outcome. Check the issue and its move history before retrying. |
 | `unattempted` | The CLI stopped before sending it. Retry it. |
 
 On unreleased main, Kata checks each unconfirmed move once by UID. An issue
@@ -1320,16 +1320,13 @@ and compare `issue.project_id` with `source_project_id` and `target_project_id`.
 If neither matches, check the move history.
 
 With `--comment`, each row reports `comment` as `sent`, `failed` (the comment
-may still have been posted), or `not_sent`.
+may still have been posted), or `not_sent`. When a comment is `failed`, or the
+move is `unknown`, the hint includes a `kata comment` command that adds only the
+comment. Keep its `--idempotency-key` so the comment is not posted twice. For an
+`unknown` row, run it only if the issue is already in the target.
 
 `--comment` is posted to each moved issue; a failed comment leaves the move in
-place. When a comment is `failed`, or the move is `unknown`, the hint includes a
-`kata comment` command that adds only the comment. Keep its `--idempotency-key`
-so the comment is not posted twice. For an `unknown` row, run it only if the
-issue is already in the target; rerunning the move with `--comment` posts the
-comment itself.
-
-To retry moves, remove `moved` rows from the refs file, check `unknown` rows,
+place. To retry, remove `moved` rows from the refs file, check `unknown` rows,
 and fix `refused` rows. For a shared target, extract the `unattempted` refs:
 
 ```sh
