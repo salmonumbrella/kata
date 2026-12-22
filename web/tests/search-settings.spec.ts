@@ -55,18 +55,20 @@ test('Settings keeps status colors, spacing, and title alignment consistent', as
   ]) {
     current = { ...off, ...patch }
     await page.goto(`${kata.origin}/kata?view=settings`)
+    const row = page.getByTestId('kata-search-settings')
+    await expect(row).toBeVisible()
     const title = page.getByRole('heading', { name: 'Search by meaning' })
     await expect(title).toBeVisible()
     if (!patch.indexing || (patch.indexing.total > 0 && !patch.indexing.failed)) {
       const titleBox = (await title.boundingBox())!
       positions.push(titleBox.y)
-      const secondary = page
-        .locator('.kit-search-by-meaning__line, [role="progressbar"], .search-row .kit-notice')
+      const secondary = row
+        .locator('.kit-search-by-meaning__line, [role="progressbar"], [role="alert"]')
         .first()
       if (await secondary.count()) {
         // The row names its status under the section title; details sit
         // the same distance below that name in every state.
-        const nameBox = (await page.locator('.kit-search-by-meaning__name').boundingBox())!
+        const nameBox = (await row.getByText('Status', { exact: true }).boundingBox())!
         const secondaryBox = (await secondary.boundingBox())!
         gaps.push(secondaryBox.y - nameBox.y - nameBox.height)
       }
@@ -82,7 +84,7 @@ test('Settings keeps status colors, spacing, and title alignment consistent', as
       )
     }
     if (patch.job?.state === 'failed' || patch.indexing?.failed) {
-      const alert = page.locator('.search-row .kit-notice')
+      const alert = row.getByRole(patch.indexing?.failed ? 'status' : 'alert')
       await expect(alert).toBeVisible()
       const colors = await alert.evaluate((element) => {
         const probe = document.createElement('span')

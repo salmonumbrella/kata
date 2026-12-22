@@ -1178,7 +1178,7 @@
 
 <svelte:window onkeyup={handleWindowKeyup} onblur={handleWindowBlur} />
 
-<section class="issue-list" aria-label="Issues">
+<section data-testid="kata-issue-list" class="issue-list" aria-label="Issues">
   <div class="pane-header" class:empty-header={!!empty}>
     {#if empty}
       <PageHeader level={2} title={viewTitle(currentView)} />
@@ -1233,12 +1233,19 @@
     <div class="lead" {@attach overlayScrollbars({ axis: 'y' })}>{@render lead()}</div>
   {/if}
   {#if empty}
-    <div class="table-body" {@attach overlayScrollbars({ axis: 'both' })}>{@render empty()}</div>
+    <div
+      data-testid="kata-issue-scroll"
+      class="table-body"
+      {@attach overlayScrollbars({ axis: 'both' })}
+    >
+      {@render empty()}
+    </div>
   {:else}
     {#if toolbar}{@render toolbar()}{/if}
 
     <div
       bind:this={tableFrame}
+      data-testid="kata-issue-table"
       class="table"
       class:table--project-scoped={isProjectScoped}
       class:table--detail-beside={detailBeside}
@@ -1253,6 +1260,7 @@
          ↔ to expand or collapse subtasks. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
+        data-testid="kata-issue-scroll"
         class="table-body"
         bind:this={tableBody}
         onkeydown={handleListKeydown}
@@ -1428,6 +1436,7 @@
       aria-keyshortcuts="c"
       aria-current={isSelected(issue) ? 'true' : undefined}
       aria-expanded={expandable ? isExpanded : undefined}
+      data-testid="kata-issue-row"
       data-uid={issue.uid}
       data-list-key={listKey}
       onclick={() => selectNow(issue)}

@@ -527,6 +527,7 @@
 
 <div class="kata-detail-frame" bind:this={detailFrame}>
   <section
+    data-testid="kata-issue-detail"
     class="kata-detail"
     aria-label="Task detail"
     aria-busy={actionsDisabled || detailInert}

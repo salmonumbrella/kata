@@ -13,7 +13,7 @@ test('production CSP permits the dynamic styles used by the application layout',
 
   await kata.launch(page)
 
-  const table = page.getByRole('region', { name: 'Issues' }).locator('.table')
+  const table = page.getByTestId('kata-issue-list').getByTestId('kata-issue-table')
   await expect(table).toBeVisible()
   await expect
     .poll(() =>

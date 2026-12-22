@@ -184,6 +184,7 @@
         {@const count = viewCount(view.name)}
         <button
           type="button"
+          data-testid={`kata-nav-${view.name}`}
           class:group-start={view.name === 'all'}
           class:active={!settingsActive &&
             currentView.name === view.name &&
@@ -212,6 +213,7 @@
         {#each area.projects as project (project.uid)}
           <button
             type="button"
+            data-testid="kata-nav-project"
             class="project-select-button"
             class:active={isProjectActive(project.uid)}
             onclick={() => void onOpenProject(project.uid)}

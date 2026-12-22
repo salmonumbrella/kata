@@ -155,7 +155,7 @@
 </script>
 
 <Modal open={menuOpen} title="Move task" onClose={() => closeMenu(false, true)} width={560}>
-  <div class="move-picker">
+  <div data-testid="kata-move-picker" class="move-picker">
     <div>
       <strong>{issue.issue.title}</strong>
       <div class="task-id">{issue.issue.qualified_id}</div>
@@ -169,6 +169,7 @@
     />
     <div class="move-options-frame" bind:this={optionsFrame}>
       <div
+        data-testid="kata-move-options"
         class="move-options"
         aria-label="Project destinations"
         {@attach overlayScrollbars({ axis: 'y', host: optionsFrame })}
@@ -176,6 +177,7 @@
         {#each displayedProjects as project (project.uid)}
           <button
             type="button"
+            data-testid="kata-move-project"
             disabled={movePending || activeMoveOperation !== null}
             aria-busy={movingProjectUID === project.uid}
             onclick={() => void moveIssue(project)}

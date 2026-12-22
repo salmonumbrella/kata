@@ -331,7 +331,7 @@
 <div class="search-settings">
   <SettingsSection title="Search by meaning">
     {#if row}
-      <div class="search-row" class:turning-on={turning}>
+      <div data-testid="kata-search-settings" class="search-row" class:turning-on={turning}>
         <!-- Disables Turn on and Turn off while a request is in flight. -->
         <fieldset class="row-actions" class:has-turn-off={canTurnOff} disabled={posting}>
           <SearchByMeaningRow
