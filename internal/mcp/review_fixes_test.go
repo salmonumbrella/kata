@@ -804,9 +804,12 @@ func TestProjectsListingSurvivesMissingAllowlistMember(t *testing.T) {
 }
 
 func TestScopedSyncEnableRequiresDaemonWideScope(t *testing.T) {
+	var supported bool
 	var syncRequests []string
 	client := reviewClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		switch {
+		case request.URL.Path == "/api/v1/instance":
+			writeJSON(writer, map[string]any{"github_sync_author": supported})
 		case request.URL.Path == "/api/v1/projects":
 			writeJSON(writer, map[string]any{"projects": []any{
 				projectJSON(1, "01HAAAAAAAAAAAAAAAAAAAAAAA", "spoke-project"),
@@ -841,6 +844,14 @@ func TestScopedSyncEnableRequiresDaemonWideScope(t *testing.T) {
 	})
 	require.NoError(t, err, "daemon-wide enable remains an operator action")
 	require.Len(t, syncRequests, 2)
+	input := SyncUpdateInput{Project: "spoke-project", Action: "enable", Config: map[string]any{"owner": "example-org", "repo": "example-repo", "author": "alice"}}
+	_, _, err = wide.syncUpdate(t.Context(), nil, input)
+	require.ErrorContains(t, err, "does not support GitHub sync author filters")
+	require.Len(t, syncRequests, 2)
+	supported = true
+	_, _, err = wide.syncUpdate(t.Context(), nil, input)
+	require.NoError(t, err)
+	require.Len(t, syncRequests, 3)
 }
 
 func TestEventRedactionCoversThrottleAndEvidenceDisplayRefs(t *testing.T) {

@@ -100,7 +100,7 @@ func TestHTTPFetcherIssuesPaginatesAndEncodesSince(t *testing.T) {
 			assert.Equal(t, "asc", query.Get("direction"))
 			assert.Equal(t, "100", query.Get("per_page"))
 			assert.Equal(t, since.Format(time.RFC3339), query.Get("since"))
-			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/example-owner/example-repo/issues?page=2>; rel="next"`, server.URL))
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/example-owner/example-repo/issues?page=2&creator=alice>; rel="next"`, server.URL))
 			writeHTTPFetcherTestResponse(t, w, `[{"id":101,"node_id":"I_first","number":1,"title":"first"}]`)
 		case "2":
 			assert.Equal(t, []int{1}, counts)

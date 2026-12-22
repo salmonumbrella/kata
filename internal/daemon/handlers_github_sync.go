@@ -449,18 +449,6 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 	} else {
 		since = ""
 	}
-	ghConfig := githubsync.Config{
-		StatusSync:  statusSync,
-		Author:      author,
-		Since:       since,
-		Host:        host,
-		Owner:       owner,
-		Repo:        repoName,
-		TitlePrefix: &titlePrefix,
-	}
-	if err := ghConfig.Validate(); err != nil {
-		return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)
-	}
 	fetched, err := githubSyncFetcher(cfg).Repository(ctx, host, owner, repoName)
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)
@@ -473,10 +461,19 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 		if !ok || strings.TrimSpace(canonicalOwner) == "" || strings.TrimSpace(canonicalRepo) == "" {
 			return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", "GitHub repository full_name is invalid", "", nil)
 		}
-		ghConfig.Owner = canonicalOwner
-		ghConfig.Repo = canonicalRepo
+		owner = canonicalOwner
+		repoName = canonicalRepo
 	}
-	ghConfig.RepoID = fetched.ID
+	ghConfig := githubsync.Config{
+		StatusSync:  statusSync,
+		Author:      author,
+		Since:       since,
+		Host:        host,
+		Owner:       owner,
+		Repo:        repoName,
+		RepoID:      fetched.ID,
+		TitlePrefix: &titlePrefix,
+	}
 	configJSON, err := githubsync.EncodeConfig(ghConfig)
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)

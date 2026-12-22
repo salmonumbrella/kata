@@ -2206,14 +2206,32 @@ func setRunnerAuthor(t *testing.T, h *runnerHarness) {
 }
 
 func TestRunnerAuthorParents(t *testing.T) {
-	for _, deleted := range []string{"", "issue-id:101", "issue-id:102"} {
-		t.Run("deleted="+deleted, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, deleted  string
+		changed, moved bool
+	}{
+		{name: "parent only"},
+		{name: "deleted child", deleted: "issue-id:101"},
+		{name: "deleted parent", deleted: "issue-id:102"},
+		{name: "changed child", deleted: "issue-id:102", changed: true},
+		{name: "moved child", deleted: "issue-id:102", moved: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deleted := tc.deleted
 			var logs bytes.Buffer
 			h := newRunnerHarness(t, withLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))))
 			setRunnerAuthor(t, h)
 			h.fetcher.issues = []Issue{testIssue(101, 1, "child", h.now), testIssue(102, 2, "parent", h.now)}
+			if tc.moved {
+				h.fetcher.issues = append(h.fetcher.issues, testIssue(103, 3, "old parent", h.now))
+				h.fetcher.parentDataSet = true
+				h.fetcher.parentData = ParentData{Scan: ParentScanComplete, ScannedChildIDs: map[int]int64{1: 101, 2: 102, 3: 103}, ParentByChild: map[int]int64{1: 103}}
+			}
 			_, err := h.runner.RunOnce(h.ctx, h.binding.ID)
 			require.NoError(t, err)
+			if tc.moved {
+				assertSourceParent(t, h, "issue-id:101", "issue-id:103")
+			}
 			if deleted != "" {
 				m, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", deleted)
 				require.NoError(t, err)
@@ -2224,9 +2242,23 @@ func TestRunnerAuthorParents(t *testing.T) {
 			h.fetcher.parentDataSet = true
 			h.fetcher.parentData = ParentData{Scan: ParentScanComplete, ScannedChildIDs: map[int]int64{1: 101, 2: 102}, ParentByChild: map[int]int64{1: 102}}
 			h.advance(5 * time.Minute)
+			if tc.changed {
+				h.fetcher.issues = []Issue{testIssue(101, 1, "child", h.now)}
+				h.fetcher.issues[0].State = "closed"
+			}
 			_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
 			require.NoError(t, err)
 			if deleted != "" {
+				assertNoParent(t, h, "issue-id:101")
+				m, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", "issue-id:101")
+				require.NoError(t, err)
+				child, err := h.db.IssueByID(h.ctx, *m.IssueID)
+				require.NoError(t, err)
+				assert.Equal(t, deleted == "issue-id:101", child.DeletedAt != nil)
+				if tc.changed {
+					assert.Equal(t, "closed", string(child.Status))
+				}
+				assert.Empty(t, logs.String())
 				return
 			}
 			assertSourceParent(t, h, "issue-id:101", "issue-id:102")

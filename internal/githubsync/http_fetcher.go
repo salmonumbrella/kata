@@ -479,11 +479,6 @@ func nextGitHubLinkURL(currentURL, linkHeader string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("parse GitHub next page URL: %w", err)
 	}
-	if creator := base.Query().Get("creator"); creator != "" {
-		query := nextURL.Query()
-		query.Set("creator", creator)
-		nextURL.RawQuery = query.Encode()
-	}
 	return base.ResolveReference(nextURL).String(), nil
 }
 

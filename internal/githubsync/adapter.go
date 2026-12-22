@@ -414,22 +414,6 @@ func (r *adapter) appendScannedParentReconcileItems(ctx context.Context, batch d
 		item.LinkTypesAuthoritative = map[string]bool{"parent": parentData.ChildScanned(number)}
 		if parentID, ok := parentData.ParentID(number); ok {
 			target := fmt.Sprintf("issue-id:%d", parentID)
-			if byAuthor {
-				// The full author scan also sees unchanged issues outside the incremental import.
-				parent, err := r.config.Store.ImportMappingBySource(ctx, batch.ProjectID, batch.Source, "issue", target)
-				if err != nil && !errors.Is(err, db.ErrNotFound) {
-					return nil, err
-				}
-				if err == nil && parent.IssueID != nil {
-					local, err := r.config.Store.IssueByID(ctx, *parent.IssueID)
-					if err != nil {
-						return nil, err
-					}
-					if local.DeletedAt != nil {
-						continue
-					}
-				}
-			}
 			item.Links = append(item.Links, db.ImportLink{
 				Type:             "parent",
 				TargetExternalID: target,
@@ -464,7 +448,8 @@ func (r *adapter) filterUnresolvableParentLinks(ctx context.Context, batch db.Im
 				links = append(links, link)
 				continue
 			}
-			if _, err := r.config.Store.ImportMappingBySource(ctx, batch.ProjectID, batch.Source, "issue", link.TargetExternalID); err != nil {
+			parent, err := r.config.Store.ImportMappingBySource(ctx, batch.ProjectID, batch.Source, "issue", link.TargetExternalID)
+			if err != nil {
 				if errors.Is(err, db.ErrNotFound) {
 					if byAuthor {
 						continue
@@ -481,6 +466,15 @@ func (r *adapter) filterUnresolvableParentLinks(ctx context.Context, batch db.Im
 					continue
 				}
 				return nil, fmt.Errorf("lookup github parent link target %q: %w", link.TargetExternalID, err)
+			}
+			if byAuthor && parent.IssueID != nil {
+				local, err := r.config.Store.IssueByID(ctx, *parent.IssueID)
+				if err != nil {
+					return nil, err
+				}
+				if local.DeletedAt != nil {
+					continue
+				}
 			}
 			links = append(links, link)
 		}

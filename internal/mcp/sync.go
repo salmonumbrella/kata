@@ -92,6 +92,15 @@ func (h toolHandlers) syncUpdate(ctx context.Context, _ *sdkmcp.CallToolRequest,
 		if h.options.Scope.Mode() != ScopeAll {
 			return nil, SyncStatusOutput{}, errors.New("enabling issue synchronization requires the --all daemon-wide scope; scoped MCP can only disable or run the operator-configured binding")
 		}
+		if _, ok := input.Config["author"]; ok && strings.EqualFold(provider, "github") {
+			instance, err := h.options.Client.Instance(ctx)
+			if err != nil {
+				return nil, SyncStatusOutput{}, err
+			}
+			if !instance.GithubSyncAuthor {
+				return nil, SyncStatusOutput{}, errors.New("the selected daemon does not support GitHub sync author filters")
+			}
+		}
 		response, err = h.options.Client.EnableIssueSync(ctx, &generated.EnableIssueSyncRequestOptions{PathParams: &generated.EnableIssueSyncPath{ProjectID: project.ID, Provider: provider}, Body: &generated.EnableIssueSyncBody{Config: input.Config, Interval: optionalString(input.Interval), IntervalSeconds: input.IntervalSeconds}})
 	case "disable":
 		empty := generated.DisableIssueSyncBody{}
