@@ -9,6 +9,7 @@ export interface InstanceResponseBody {
   embedding_artifact_protocol_version?: number
   /** True when this daemon requires request signatures on its federation transport routes, so a bridge needs a signing source. */
   federation_signing_required?: boolean
+  github_sync_author: boolean
   instance_uid: string
   issue_publish: boolean
   issue_status_sync: boolean
