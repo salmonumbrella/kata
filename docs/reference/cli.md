@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1296,6 +1296,18 @@ any move; an empty file succeeds without contacting the daemon. An invalid ref
 or unknown target is refused while other rows still move. When refs resolve to
 the same issue, only the first moves; if they name different targets, all are
 refused.
+
+To retry a file of qualified refs without moving issues that have left their
+source project, run `kata move --refs-from refs.txt target-project --if-in-source`.
+The flag requires two or more refs or a refs file, even for a one-row retry.
+Bare IDs use the project selected by `--project` or the workspace. UID rows
+name no source project and move without this check.
+
+A mismatch returns `refused` with `code=source_mismatch`, even if the issue
+is already in the target. Other rows can still move. Refusals give exit code 5
+when there are no other errors. When available, `current_ref` shows where the
+issue was when checked, before this batch moved anything. If a `moved` row
+has the same `uid`, its `to` field gives the newer location.
 
 Up to six issues move concurrently. Agent and JSON output include
 `includes_descendants=false`. Each input gets a result, in input order:

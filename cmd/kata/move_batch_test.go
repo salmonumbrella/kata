@@ -67,9 +67,9 @@ func TestMoveBatchUnknownStopsNewRowsAndFinishesInflight(t *testing.T) {
 	inflight := moveBatchResult{Result: "unattempted"}
 	unknown := moveBatchResult{Result: "unattempted"}
 	next := moveBatchResult{Result: "unattempted"}
-	preparedSecond := resolveMoveBatchOne(a, client, projects, flags.Project, nil, row(second.ShortID), &inflight, &halt)
-	preparedFirst := resolveMoveBatchOne(a, client, projects, flags.Project, nil, row(first.ShortID), &unknown, &halt)
-	preparedThird := resolveMoveBatchOne(a, client, projects, flags.Project, nil, row(third.ShortID), &next, &halt)
+	preparedSecond := resolveMoveBatchOne(a, client, projects, flags.Project, nil, false, row(second.ShortID), &inflight, &halt)
+	preparedFirst := resolveMoveBatchOne(a, client, projects, flags.Project, nil, false, row(first.ShortID), &unknown, &halt)
+	preparedThird := resolveMoveBatchOne(a, client, projects, flags.Project, nil, false, row(third.ShortID), &next, &halt)
 	require.NotNil(t, preparedSecond)
 	require.NotNil(t, preparedFirst)
 	require.NotNil(t, preparedThird)
@@ -572,4 +572,71 @@ func TestMoveBatchRefusalOutputModes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMoveBatchIfInSourceRetry(t *testing.T) {
+	env, dir, source, target, first := setupMoveCLIProjects(t)
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	third, err := env.DB.CreateProject(ctx, "third-project")
+	require.NoError(t, err)
+	create := func(title string) db.Issue {
+		t.Helper()
+		issue, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: source.ID, Title: title, Author: "tester"})
+		require.NoError(t, err)
+		return issue
+	}
+	second, fresh := create("second"), create("fresh")
+	path := filepath.Join(t.TempDir(), "refs")
+	refs := source.Name + "#" + first.ShortID + "\n" + source.Name + "#" + second.ShortID
+	require.NoError(t, os.WriteFile(path, []byte(refs), 0600))
+	args := []string{"--workspace", dir, "move", "--refs-from", path, target.Name}
+	_, _, err = executeRootCapture(t, ctx, args...)
+	require.NoError(t, err)
+	_, _, err = executeRootCapture(t, ctx, "--workspace", dir, "--project", target.Name, "move", first.UID, third.Name)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte(refs+"\n"+source.Name+"#"+fresh.ShortID), 0600))
+	out, _, err := executeRootCapture(t, ctx, append(args, "--if-in-source", "--comment", "routed", "--json")...)
+	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
+	var reply struct {
+		Results []moveBatchResult `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &reply))
+	require.Len(t, reply.Results, 3)
+	for i, issue := range []db.Issue{first, second, fresh} {
+		project := []db.Project{third, target, target}[i]
+		stored, err := env.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.Equal(t, project.ID, stored.ProjectID)
+		comments, err := env.DB.CommentsByIssue(ctx, stored.ID)
+		require.NoError(t, err)
+		row := reply.Results[i]
+		require.Equal(t, issue.UID, row.UID)
+		if issue.UID == fresh.UID {
+			require.Equal(t, "moved", row.Result)
+			require.Len(t, comments, 1)
+			continue
+		}
+		require.Empty(t, comments)
+		require.Equal(t, "refused", row.Result)
+		require.Equal(t, "source_mismatch", row.Code)
+		require.Equal(t, project.Name+"#"+stored.ShortID, row.CurrentRef)
+	}
+}
+
+func TestMoveBatchIfInSourceBareAndUID(t *testing.T) {
+	env, dir, source, target, issue := setupMoveCLIProjects(t)
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	args := []string{"--workspace", dir, "--project", source.Name, "move", "--if-in-source", "--agent", issue.ShortID}
+	_, _, err := executeRootCapture(t, ctx, append(args, target.Name)...)
+	require.Equal(t, ExitUsage, exitCodeForErr(err, true))
+	require.ErrorContains(t, err, "--if-in-source needs")
+	_, _, err = executeRootCapture(t, ctx, "--workspace", dir, "move", source.Name+"#"+issue.ShortID, target.Name)
+	require.NoError(t, err)
+	stored, err := env.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	out, _, err := executeRootCapture(t, ctx, append(args, issue.UID, source.Name)...)
+	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
+	require.Contains(t, out, "current_ref="+target.Name+"#"+stored.ShortID)
+	require.Contains(t, out, "code=source_mismatch")
+	require.Contains(t, out, "result=moved")
 }

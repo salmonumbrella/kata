@@ -17,7 +17,7 @@ import (
 )
 
 func newMoveCmd() *cobra.Command {
-	var dryRun, single bool
+	var dryRun, single, ifInSource bool
 	var refsFrom string
 	cmd := &cobra.Command{
 		Use:   "move <issue-ref>... <project>",
@@ -40,16 +40,20 @@ assigned in the target project.`,
 				return moveBatchUsage("--refs-from requires a file path")
 			}
 			if !cmd.Flags().Changed("refs-from") && len(args) == 2 {
+				if ifInSource {
+					return moveBatchUsage("--if-in-source needs two or more refs or --refs-from")
+				}
 				return runMove(cmd, args[0], args[1], dryRun, single)
 			}
 			if dryRun {
 				return moveBatchUsage("--dry-run accepts one issue ref and a target project")
 			}
-			return runMoveBatch(cmd, args, refsFrom)
+			return runMoveBatch(cmd, args, refsFrom, ifInSource)
 		},
 	}
 	registerDryRunFlags(cmd, &dryRun, "validate and preview without mutating")
 	cmd.Flags().BoolVar(&single, "single", false, "move only the selected issue")
+	cmd.Flags().BoolVar(&ifInSource, "if-in-source", false, "batch moves: skip a ref whose issue has left the project it names; UID rows are not checked")
 	cmd.Flags().StringVar(&refsFrom, "refs-from", "", "read ref or ref<TAB>project per line from a file")
 	addCommentFlag(cmd)
 	return cmd

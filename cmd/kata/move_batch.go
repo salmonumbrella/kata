@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,16 +39,17 @@ type moveBatchSummary struct {
 	Unattempted int `json:"unattempted"`
 }
 type moveBatchResult struct {
-	Ref      string `json:"ref"`
-	UID      string `json:"uid,omitempty"`
-	Target   string `json:"target,omitempty"`
-	Result   string `json:"result"`
-	Code     string `json:"code,omitempty"`
-	Message  string `json:"message,omitempty"`
-	Hint     string `json:"hint,omitempty"`
-	To       string `json:"to,omitempty"`
-	EventID  int64  `json:"event_id,omitempty,omitzero"`
-	targetID int64
+	Ref        string `json:"ref"`
+	UID        string `json:"uid,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Result     string `json:"result"`
+	Code       string `json:"code,omitempty"`
+	Message    string `json:"message,omitempty"`
+	Hint       string `json:"hint,omitempty"`
+	To         string `json:"to,omitempty"`
+	CurrentRef string `json:"current_ref,omitempty"`
+	EventID    int64  `json:"event_id,omitempty,omitzero"`
+	targetID   int64
 }
 
 func moveBatchUsage(format string, args ...any) error {
@@ -113,7 +115,7 @@ func validateMoveBatchRows(rows []moveBatchRow) ([]moveBatchRow, error) {
 	return rows, nil
 }
 
-func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string) error {
+func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string, ifInSource bool) error {
 	rows, err := readMoveBatchRows(args, refsFrom)
 	if err != nil {
 		return err
@@ -173,7 +175,7 @@ func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string) error {
 	var halt atomic.Bool
 	prepared := make([]*moveBatchPrepared, len(rows))
 	runMoveBatchJobs(a, &halt, len(rows), func(i int) {
-		prepared[i] = resolveMoveBatchOne(a, client, projects, bareProject, bareErr, rows[i], &results[i], &halt)
+		prepared[i] = resolveMoveBatchOne(a, client, projects, bareProject, bareErr, ifInSource, rows[i], &results[i], &halt)
 	})
 	refuseDuplicateMoveBatchRows(prepared, results)
 	runMoveBatchJobs(a, &halt, len(rows), func(i int) {
@@ -318,7 +320,7 @@ func runMoveBatchJobs(a daemonAPI, halt *atomic.Bool, count int, job func(int)) 
 	wg.Wait()
 }
 
-func resolveMoveBatchOne(a daemonAPI, client *kataclient.Client, projects []projectRef, bareProject string, bareErr error, row moveBatchRow, result *moveBatchResult, halt *atomic.Bool) *moveBatchPrepared {
+func resolveMoveBatchOne(a daemonAPI, client *kataclient.Client, projects []projectRef, bareProject string, bareErr error, ifInSource bool, row moveBatchRow, result *moveBatchResult, halt *atomic.Bool) *moveBatchPrepared {
 	if a.ctx.Err() != nil {
 		return nil
 	}
@@ -376,6 +378,13 @@ func resolveMoveBatchOne(a daemonAPI, client *kataclient.Client, projects []proj
 		return nil
 	}
 	result.UID = issue.UID
+	if ifInSource && issue.ProjectID != pid {
+		if current, err := resolveProjectSelectorFromRefs(strconv.FormatInt(issue.ProjectID, 10), projects); err == nil {
+			result.CurrentRef = moveQualifiedID(current.Name, issue.ShortID)
+		}
+		refuse("source_mismatch", errors.New("issue is no longer in the project its ref names"))
+		return nil
+	}
 	return &moveBatchPrepared{issue: issue, target: target, pid: pid, ref: ref}
 }
 
@@ -481,7 +490,7 @@ func printMoveBatch(cmd *cobra.Command, results []moveBatchResult) error {
 		}
 		_ = writeAgentKVRow(&rows, agentRowField("ref", r.Ref), agentRowField("result", r.Result),
 			agentOptionalRowField("uid", &r.UID), agentOptionalRowField("target", &r.Target), agentOptionalRowField("to", &r.To),
-			agentOptionalRowField("code", &r.Code), agentOptionalRowField("message", &r.Message), agentOptionalRowField("hint", &r.Hint))
+			agentOptionalRowField("current_ref", &r.CurrentRef), agentOptionalRowField("code", &r.Code), agentOptionalRowField("message", &r.Message), agentOptionalRowField("hint", &r.Hint))
 	}
 	if quiet && rows.Len() == 0 {
 		return nil
