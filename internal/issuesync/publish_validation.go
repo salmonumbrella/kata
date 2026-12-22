@@ -62,7 +62,7 @@ func publicationValidationDetails(code, provider string) (message, hint string, 
 	case PublicationTwentyRequiredField:
 		return "Twenty requires an additional task field before publication.", "Make the additional required task field optional or give it a default in Twenty, then publish again.", true
 	case PublicationGitHubAuthor:
-		return "GitHub publishing is unavailable while sync filters by author.", "Re-enable GitHub sync with --author= to import the whole repository before publishing.", true
+		return "Publishing is unavailable while GitHub sync is limited to one author.", "Re-enable sync with --author= to import the whole repository, then publish again.", true
 	case PublicationGitHubAdoptionInvalid:
 		return "GitHub adoption requires a repository issue number.", "Use the issue number from the bound repository, then publish again.", true
 	case PublicationContentInvalid:

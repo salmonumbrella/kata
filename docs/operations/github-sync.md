@@ -1,7 +1,7 @@
 ---
 title: GitHub sync
 description: Configure GitHub issue synchronization, optional two-way status, credentials, mappings, and operational recovery.
-last_edited: 2026-12-10
+last_edited: 2026-12-22
 ---
 
 # GitHub sync
@@ -244,6 +244,51 @@ imports and comments still respect `--since` during those scans. On hosts
 without parent support, Kata keeps incremental issue fetching and preserves
 existing parent links.
 
+To import only the issues one GitHub login filed, pass `--author`:
+
+```sh
+kata sync github enable --repo example-org/example-repo --author octo-author
+```
+
+Kata imports that login's issues with their comments, open and closed state, and
+the parent links among them. If someone else filed an issue's parent, the issue
+has no GitHub parent in Kata. With `--since` as well, an issue must pass both
+limits. `--author` takes one login, ignoring case. For an App, quote the `[bot]`
+suffix: `--author='example-app[bot]'`. `@me` is rejected because an App
+credential has no user. An older daemon without the `github_sync_author`
+capability must be upgraded first.
+
+If you omit `--author`, Kata keeps the stored login. `--author=` clears it and
+widens the binding to the whole repository. You can clear the login at any time,
+but you can set or change it only while the project has no issues imported from or
+published to that repository and no unfinished publication. A mistyped login
+imports nothing, so you can correct it with another `enable`.
+
+If the project already syncs the whole repository, import one login's issues into
+a separate project:
+
+```sh
+kata projects create example-project
+kata sync github enable --project example-project --repo example-org/example-repo --author octo-author
+```
+
+The first project keeps syncing until you run `kata sync github disable` there.
+
+Kata does not follow a renamed account: it keeps filtering by the old login, and
+issues already imported stop updating. To resume updates, clear the login, which
+imports the whole repository, or sync the new login into a separate project.
+
+An author limit works only with one-way status, and a saved two-way mode counts.
+To leave two-way, pass `--status-sync=one-way` in the same command as `--author`.
+`kata sync github publish` is refused until you clear the login, including with
+`--adopt`. `--resolve-not-created` still works.
+
+With an author limit, GitHub requests grow with that login's issues and pull
+requests, not with the repository. Each run lists the login's changed issues,
+reads comments issue by issue for those that have any, and checks the parents of
+all the login's issues, even when `--since` is set. It does not read the
+repository's comment or event feeds.
+
 Before storing a binding, the daemon validates the repository. Kata stores the
 binding, sync cursor, interval, status, and import mappings in the daemon
 database rather than in `.kata.toml`.
@@ -266,12 +311,12 @@ To inspect the binding and its latest outcome, run:
 kata sync github status
 ```
 
-Status shows the repository, polling interval, active cutoff, saved status mode,
-pending status count, attempt, success, and error timestamps, and totals from
-the **last successful run**. The pending count includes retained intent while
-the binding is disabled. Before the first success, status reports that no
-successful run exists. Failed runs do not overwrite those successful totals,
-even if earlier import chunks committed.
+Status shows the repository, polling interval, active cutoff, author, saved
+status mode, pending status count, attempt, success, and error timestamps, and
+totals from the **last successful run**. The pending count includes retained
+intent while the binding is disabled. Before the first success, status reports
+that no successful run exists. Failed runs do not overwrite those successful
+totals, even if earlier import chunks committed.
 
 While a run is active, status reports `running` along with live phase progress:
 
@@ -282,7 +327,8 @@ Progress: comments — 25/120 completed; updated 2026-01-02T12:34:56Z
 
 Incremental runs and filtered initial sync move through `repository`, `issues`,
 `parents`, `comments`, `importing`, and `finalizing`. Unfiltered initial sync
-and an existing binding's parent-link backfill check `parents` before `issues`.
+and an existing binding's parent-link backfill check `parents` before `issues`,
+as does every run with an author limit.
 Counts reset at each phase transition. Here is what each phase counts:
 
 - **Filtered initial parents.** Counts eligible children against a known total.

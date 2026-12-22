@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -2266,7 +2266,8 @@ permissions, pending intent, and recovery, see
 
 ```sh
 kata sync github enable [--repo example-org/example-repo] [--host github.com] [--interval 5m]
-    [--since YYYY-MM-DD] [--title-prefix=false] [--status-sync=one-way|two-way]
+    [--since YYYY-MM-DD] [--author octo-author] [--title-prefix=false]
+    [--status-sync=one-way|two-way]
 kata sync github disable
 kata sync github status
 kata sync github once
@@ -2289,7 +2290,15 @@ keeps your saved choice, and an explicit true restores prefixing. Presentation
 refreshes keep local title edits and local labels, retain upstream labels, and
 deduplicate matching normalized `github` labels. `--since` imports only issues
 updated after a UTC date or an RFC 3339 time with whole seconds; omitting it on
-re-enable keeps the saved cutoff, and `--since=` clears it. See
+re-enable keeps the saved cutoff, and `--since=` clears it. `--author` imports
+only issues filed by one GitHub login; omitting it keeps the saved login, and
+`--author=` clears it and widens the binding to the whole repository. You can set
+or change the login only while the project has no issues imported from or
+published to the repository and no unfinished publication. It requires a daemon
+with the `github_sync_author` capability and one-way status; if the saved mode is
+two-way, pass `--status-sync=one-way` in the same command. While a login is set,
+`publish` is refused, including with `--adopt`; `--resolve-not-created` still
+works. See
 [Limit imported history](../operations/github-sync.md#limit-imported-history).
 
 GitHub sync runs in the daemon. The daemon resolves credentials from a matching
@@ -2312,7 +2321,7 @@ back, and newer GitHub state can overwrite them. Only the first GitHub assignee
 maps to the Kata owner.
 
 `disable` stops polling while keeping the binding and import mappings. `status`
-reports the current binding, import cutoff, live progress, and last sync
+reports the current binding, import cutoff, author, live progress, and last sync
 outcome; see [Run and inspect](../operations/github-sync.md#run-and-inspect).
 `once` runs an immediate sync through the daemon and requires an enabled
 binding.

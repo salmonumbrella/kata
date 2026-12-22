@@ -626,7 +626,8 @@ func issueSyncStorageError(err error, provider string) error {
 			fmt.Sprintf("project is a federation spoke; enable %s sync on the hub project so federation can replicate %s issues to spokes", name, name), "", nil)
 	}
 	if errors.Is(err, db.ErrIssueSyncAuthorHasImports) {
-		return api.NewError(http.StatusConflict, "issue_sync_author_has_imports", err.Error(), "", nil)
+		return api.NewError(http.StatusConflict, "issue_sync_author_has_imports", err.Error(),
+			"use a separate project: run `kata projects create <name>`, then `kata sync github enable --project <name> --repo <owner/repo> --author <login>`", nil)
 	}
 	if errors.Is(err, db.ErrIssueSyncProjectAlreadyBound) || errors.Is(err, db.ErrImportValidation) {
 		return api.NewError(http.StatusBadRequest, "validation", err.Error(), "", nil)

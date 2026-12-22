@@ -134,10 +134,10 @@ func (c Config) Validate() error {
 	}
 	if c.Author != "" {
 		if !authorLogin.MatchString(c.Author) {
-			return fmt.Errorf("GitHub sync author must be one GitHub login without @")
+			return fmt.Errorf("GitHub sync author must be one login without @, such as octo-author or example-app[bot]")
 		}
 		if c.StatusSync == "two-way" {
-			return fmt.Errorf("GitHub sync with --author requires --status-sync one-way")
+			return fmt.Errorf("GitHub sync by author requires one-way status; pass --status-sync=one-way, or --author= to sync every issue")
 		}
 	}
 	_, err := c.SinceTime()

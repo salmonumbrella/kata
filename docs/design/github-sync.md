@@ -139,7 +139,8 @@ repeated syncs are idempotent. The import path compares source timestamps for
 issue fields, which is why newer GitHub state can replace local edits to
 GitHub-owned fields.
 
-Parent links are imported from a full-repository GraphQL parent scan. When the
+Parent links are imported from a full-repository GraphQL parent scan, or from a
+scan of one login's issues when the binding has an author filter. When the
 GitHub host does not support the parent fields, kata treats parent data as
 unsupported for that host and preserves existing source-managed parent links.
 GitHub reparent and unparent operations may not advance the child issue's
@@ -177,6 +178,27 @@ attaches a copy only when its live entry matches the durable active claim.
 Runner-owned repository refresh and parent-backfill configuration writes also
 check the active claim atomically, preventing superseded runs from restoring
 obsolete filter settings. This adds no persisted objects or schema changes.
+
+An optional `author` limits the binding to issues one GitHub login created.
+GitHub applies it to both the REST issue list and the GraphQL parent scan, so
+cost follows that login's issues and pull requests. Every run checks the parents
+of all the login's issues, because finding parent-only changes any other way
+means reading the repository-wide event feed. Comments are read per issue to
+avoid the repository comment feed.
+
+The login can be set or switched only while the project has no import mapping
+from the repository, which a published issue also creates; otherwise issues from
+outside the new filter would stay in Kata and never update. The check runs in the
+same transaction as the binding write, and that write makes a running import's
+later writes fail, so no issue can slip in under the old rule. An issue's creator
+never changes, but the filter stores the login string, so issues imported before
+an account rename leave the filter and stop updating.
+
+The filter is limited to one-way status and refuses publishing, including
+adoption. Two-way status has its own repository-wide scan, and an issue published
+under the daemon's login could fall outside the filter and never update.
+Resolving an attempt as not created still works because it reads nothing from
+GitHub.
 
 Pagination carries a context-local progress reporter so authenticated fetcher
 sessions can report completed parent, issue, and repository comment rows without
