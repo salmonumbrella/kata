@@ -1294,8 +1294,9 @@ project-qualified short IDs or issue UIDs. Bare short IDs resolve in the
 `--project` project or, when omitted, the bound workspace. A malformed row or more than 5,000 rows fails before
 any move; an empty file succeeds without contacting the daemon. An invalid ref
 or unknown target is refused while other rows still move. When refs resolve to
-the same issue, only the first moves; if they name different targets, all are
-refused.
+the same issue, only the first can move, even if it fails the source check.
+If they name different targets, all are refused with `code=duplicate_ref`
+before the source check.
 
 To retry a file of qualified refs without moving issues that have left their
 source project, run `kata move --refs-from refs.txt target-project --if-in-source`.
@@ -1306,8 +1307,7 @@ name no source project and move without this check.
 A mismatch returns `refused` with `code=source_mismatch`, even if the issue
 is already in the target. Other rows can still move. Refusals give exit code 5
 when there are no other errors. When available, `current_ref` shows where the
-issue was when checked, before this batch moved anything. If a `moved` row
-has the same `uid`, its `to` field gives the newer location.
+issue was when checked, before this batch moved anything.
 
 Up to six issues move concurrently. Agent and JSON output include
 `includes_descendants=false`. Each input gets a result, in input order:
@@ -1326,7 +1326,7 @@ and fix `refused` rows. For a shared target, extract the `unattempted` refs:
 ```sh
 kata move --refs-from refs.txt target-project --json > results.json
 jq -r '.results[] | select(.result == "unattempted") | .ref' results.json > retry.txt
-kata move --refs-from retry.txt target-project
+kata move --refs-from retry.txt target-project --if-in-source
 ```
 
 Federated moves require both projects to use the same active hub. On spokes, a

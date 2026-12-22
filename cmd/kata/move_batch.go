@@ -175,9 +175,23 @@ func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string, ifInSource
 	var halt atomic.Bool
 	prepared := make([]*moveBatchPrepared, len(rows))
 	runMoveBatchJobs(a, &halt, len(rows), func(i int) {
-		prepared[i] = resolveMoveBatchOne(a, client, projects, bareProject, bareErr, ifInSource, rows[i], &results[i], &halt)
+		prepared[i] = resolveMoveBatchOne(a, client, projects, bareProject, bareErr, rows[i], &results[i], &halt)
 	})
 	refuseDuplicateMoveBatchRows(prepared, results)
+	if ifInSource {
+		for i, entry := range prepared {
+			if entry == nil || entry.issue.ProjectID == entry.pid {
+				continue
+			}
+			issue := entry.issue
+			if current, err := resolveProjectSelectorFromRefs(strconv.FormatInt(issue.ProjectID, 10), projects); err == nil {
+				results[i].CurrentRef = moveQualifiedID(current.Name, issue.ShortID)
+			}
+			results[i].Result, results[i].Code, results[i].Hint = "refused", "source_mismatch", ""
+			results[i].Message = "issue is no longer in the project its ref names"
+			prepared[i] = nil
+		}
+	}
 	runMoveBatchJobs(a, &halt, len(rows), func(i int) {
 		if prepared[i] != nil {
 			moveBatchOne(a, client, prepared[i], &results[i], actor, subtreeSupported, &halt)
@@ -320,7 +334,7 @@ func runMoveBatchJobs(a daemonAPI, halt *atomic.Bool, count int, job func(int)) 
 	wg.Wait()
 }
 
-func resolveMoveBatchOne(a daemonAPI, client *kataclient.Client, projects []projectRef, bareProject string, bareErr error, ifInSource bool, row moveBatchRow, result *moveBatchResult, halt *atomic.Bool) *moveBatchPrepared {
+func resolveMoveBatchOne(a daemonAPI, client *kataclient.Client, projects []projectRef, bareProject string, bareErr error, row moveBatchRow, result *moveBatchResult, halt *atomic.Bool) *moveBatchPrepared {
 	if a.ctx.Err() != nil {
 		return nil
 	}
@@ -378,13 +392,6 @@ func resolveMoveBatchOne(a daemonAPI, client *kataclient.Client, projects []proj
 		return nil
 	}
 	result.UID = issue.UID
-	if ifInSource && issue.ProjectID != pid {
-		if current, err := resolveProjectSelectorFromRefs(strconv.FormatInt(issue.ProjectID, 10), projects); err == nil {
-			result.CurrentRef = moveQualifiedID(current.Name, issue.ShortID)
-		}
-		refuse("source_mismatch", errors.New("issue is no longer in the project its ref names"))
-		return nil
-	}
 	return &moveBatchPrepared{issue: issue, target: target, pid: pid, ref: ref}
 }
 

@@ -67,9 +67,9 @@ func TestMoveBatchUnknownStopsNewRowsAndFinishesInflight(t *testing.T) {
 	inflight := moveBatchResult{Result: "unattempted"}
 	unknown := moveBatchResult{Result: "unattempted"}
 	next := moveBatchResult{Result: "unattempted"}
-	preparedSecond := resolveMoveBatchOne(a, client, projects, flags.Project, nil, false, row(second.ShortID), &inflight, &halt)
-	preparedFirst := resolveMoveBatchOne(a, client, projects, flags.Project, nil, false, row(first.ShortID), &unknown, &halt)
-	preparedThird := resolveMoveBatchOne(a, client, projects, flags.Project, nil, false, row(third.ShortID), &next, &halt)
+	preparedSecond := resolveMoveBatchOne(a, client, projects, flags.Project, nil, row(second.ShortID), &inflight, &halt)
+	preparedFirst := resolveMoveBatchOne(a, client, projects, flags.Project, nil, row(first.ShortID), &unknown, &halt)
+	preparedThird := resolveMoveBatchOne(a, client, projects, flags.Project, nil, row(third.ShortID), &next, &halt)
 	require.NotNil(t, preparedSecond)
 	require.NotNil(t, preparedFirst)
 	require.NotNil(t, preparedThird)
@@ -579,13 +579,8 @@ func TestMoveBatchIfInSourceRetry(t *testing.T) {
 	ctx := contextWithBaseURL(t.Context(), env.URL)
 	third, err := env.DB.CreateProject(ctx, "third-project")
 	require.NoError(t, err)
-	create := func(title string) db.Issue {
-		t.Helper()
-		issue, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: source.ID, Title: title, Author: "tester"})
-		require.NoError(t, err)
-		return issue
-	}
-	second, fresh := create("second"), create("fresh")
+	second, _ := createShowFlagsIssue(t, env, source.ID, "")
+	fresh, _ := createShowFlagsIssue(t, env, source.ID, "")
 	path := filepath.Join(t.TempDir(), "refs")
 	refs := source.Name + "#" + first.ShortID + "\n" + source.Name + "#" + second.ShortID
 	require.NoError(t, os.WriteFile(path, []byte(refs), 0600))
@@ -638,5 +633,36 @@ func TestMoveBatchIfInSourceBareAndUID(t *testing.T) {
 	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
 	require.Contains(t, out, "current_ref="+target.Name+"#"+stored.ShortID)
 	require.Contains(t, out, "code=source_mismatch")
+	require.Contains(t, out, "code=duplicate_ref")
+	require.Contains(t, out, "moved=0")
+	out, _, err = executeRootCapture(t, ctx, "--workspace", dir, "--project", source.Name, "move", "--if-in-source", "--agent", issue.UID, issue.ShortID, source.Name)
+	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
 	require.Contains(t, out, "result=moved")
+	require.Contains(t, out, "code=duplicate_ref")
+}
+
+func TestMoveBatchIfInSourceConflictingTargets(t *testing.T) {
+	for _, staleFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("staleFirst=%t", staleFirst), func(t *testing.T) {
+			env, dir, source, target, issue := setupMoveCLIProjects(t)
+			ctx := contextWithBaseURL(t.Context(), env.URL)
+			third, err := env.DB.CreateProject(ctx, "third-project")
+			require.NoError(t, err)
+			ref := source.Name + "#" + issue.ShortID
+			_, _, err = executeRootCapture(t, ctx, "--workspace", dir, "move", ref, third.Name)
+			require.NoError(t, err)
+			a, b := ref+"\t"+target.Name, issue.UID+"\t"+source.Name
+			if !staleFirst {
+				a, b = b, a
+			}
+			path := filepath.Join(t.TempDir(), "refs")
+			require.NoError(t, os.WriteFile(path, []byte(a+"\n"+b), 0600))
+			out, _, err := executeRootCapture(t, ctx, "--workspace", dir, "move", "--refs-from", path, "--if-in-source", "--agent")
+			require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
+			stored, err := env.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+			require.NoError(t, err)
+			require.Equal(t, third.ID, stored.ProjectID, out)
+			require.Equal(t, 2, strings.Count(out, "code=duplicate_ref"), out)
+		})
+	}
 }
