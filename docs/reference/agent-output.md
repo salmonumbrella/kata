@@ -102,7 +102,9 @@ Hint: run "kata init --project <name>" in the workspace root, or pass --project 
   the hint gives the remaining count and a `kata show` command for all child
   links. Scoped credentials receive only the general refusal.
 - If a top-level parse error happens before any subcommand runs, the command
-  token is `kata`, as in `ERR kata usage: unknown command "cretae"`.
+  token is `kata`, as in
+  `ERR kata usage: unknown command "cretae" for "kata" (try "create")`.
+  The `(try ...)` suffix appears only when exactly one command is a close match.
 - In `--format json`, errors include daemon-provided details in `error.data`
   and next-step guidance in `error.hint` when present, omitting an absent or
   empty hint. Human errors print that guidance on a second `hint:` line, while
