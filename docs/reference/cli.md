@@ -1024,12 +1024,14 @@ the same fields under `.recurrence` (`id`, `uid`, `rrule`, `dtstart`,
 `next_occurrence_key` is `null`. For an issue with no recurrence, the
 `.recurrence` key is absent.
 
-If the issue is open and another occurrence is due, a `next occurrence:` line
-names any fields that differ from the saved template. In `--agent` output,
-`Repeat-Differs` lists those names separated by commas. To read the saved
-values, use `template_title`, `template_body`, `template_priority`, and
-`template_labels` under `.recurrence` in `show --json` output;
-`schedule --repeat --json` returns them when it starts or changes a repeat.
+Kata builds later occurrences from the repeat template, not from the current
+issue. If an open issue's title, body, priority, or labels differ from the
+template, `kata show` names those fields on a `differs from repeat template:`
+line. In `--agent` output, `Repeat-Differs` lists the same names separated by
+commas. To read the template's values, use `template_title`, `template_body`,
+`template_priority`, and `template_labels` under `.recurrence` in
+`show --json` output; `schedule --repeat --json` returns them when it starts or
+changes a repeat.
 
 On daemon API `0.28.0` or newer, comments include copyable handles, typed reply
 lines, backlinks, and edit markers in human, `--agent`, and `--json` output.
