@@ -65,9 +65,6 @@ type View struct {
 // HasNextAfter walks from the issue like close does. The series cursor
 // can be past a reopened occurrence after a rule change.
 func (r *View) HasNextAfter(key string) bool {
-	if r == nil {
-		return false
-	}
 	next, err := recurrence.Walk(r.RRule, r.DTStart, r.Timezone, key)
 	return err == nil && next != nil
 }
@@ -276,10 +273,8 @@ func List(ctx context.Context, api *generated.Client, projectID int64) ([]View, 
 	rows := make([]View, 0, len(response.JSON200.Recurrences))
 	for _, rec := range response.JSON200.Recurrences {
 		rows = append(rows, View{
-			Template: Template{
-				Title: rec.TemplateTitle, Body: rec.TemplateBody,
-				Priority: rec.TemplatePriority, Labels: rec.TemplateLabels,
-			},
+			Title: rec.TemplateTitle, Body: rec.TemplateBody,
+			Priority: rec.TemplatePriority, Labels: rec.TemplateLabels,
 			ID: rec.ID, UID: rec.UID, RRule: rec.Rrule, DTStart: rec.Dtstart,
 			Timezone: rec.Timezone, NextOccurrenceKey: rec.NextOccurrenceKey, Revision: rec.Revision,
 		})

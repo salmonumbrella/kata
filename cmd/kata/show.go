@@ -247,7 +247,7 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		}
 	}
 	b.Recurrence = recurrence
-	if b.Issue.Status == "open" && recurrence.HasNextAfter(b.Issue.OccurrenceKey) {
+	if recurrence != nil && b.Issue.Status == "open" && recurrence.HasNextAfter(b.Issue.OccurrenceKey) {
 		tpl := recurrenceclient.Template{Title: b.Issue.Title, Body: b.Issue.Body, Priority: b.Issue.Priority}
 		for _, l := range b.Labels {
 			tpl.Labels = append(tpl.Labels, l.Label)
