@@ -1078,6 +1078,7 @@ func TestGitHubSyncAuthor(t *testing.T) {
 	assert.Contains(t, enable(http.StatusConflict), "issue_sync_author_has_imports")
 	config["author"] = "ALICE[bot]"
 	enable(http.StatusOK)
+	assert.NotNil(t, binding().LastCursorAt)
 	resp, body = postJSON(t, h.server, githubSyncEndpoint(h.project.ID, "once"), map[string]any{})
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 	require.NotNil(t, binding().LastCursorAt)
@@ -1085,4 +1086,6 @@ func TestGitHubSyncAuthor(t *testing.T) {
 	enable(http.StatusOK)
 	assert.Nil(t, binding().LastCursorAt)
 	assert.NotContains(t, string(binding().Config), `"author"`)
+	config["author"] = strings.Repeat("a", 40)
+	enable(http.StatusBadRequest)
 }

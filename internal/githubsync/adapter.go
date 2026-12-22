@@ -68,6 +68,18 @@ func (r *adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, sync
 		if err != nil {
 			return issuesync.Prepared{Binding: binding}, err
 		}
+		if byAuthor {
+			// The author scan includes every issue by this login, even those without parents.
+			ids := make(map[int64]bool, len(parentData.ScannedChildIDs))
+			for _, id := range parentData.ScannedChildIDs {
+				ids[id] = true
+			}
+			for child, parent := range parentData.ParentByChild {
+				if !ids[parent] {
+					delete(parentData.ParentByChild, child)
+				}
+			}
+		}
 	}
 	parentLinkBackfill := ghConfig.NeedsParentLinkBackfill() && parentData.Scan == ParentScanComplete
 
@@ -413,10 +425,9 @@ func (r *adapter) appendScannedParentReconcileItems(ctx context.Context, batch d
 		item := issuesync.LocalReconcileItem(issue, childExternalID)
 		item.LinkTypesAuthoritative = map[string]bool{"parent": parentData.ChildScanned(number)}
 		if parentID, ok := parentData.ParentID(number); ok {
-			target := fmt.Sprintf("issue-id:%d", parentID)
 			item.Links = append(item.Links, db.ImportLink{
 				Type:             "parent",
-				TargetExternalID: target,
+				TargetExternalID: fmt.Sprintf("issue-id:%d", parentID),
 			})
 		}
 		items = append(items, item)
@@ -451,9 +462,6 @@ func (r *adapter) filterUnresolvableParentLinks(ctx context.Context, batch db.Im
 			parent, err := r.config.Store.ImportMappingBySource(ctx, batch.ProjectID, batch.Source, "issue", link.TargetExternalID)
 			if err != nil {
 				if errors.Is(err, db.ErrNotFound) {
-					if byAuthor {
-						continue
-					}
 					if !hasCutoff {
 						r.config.Logger.Warn("github sync skipped unresolved parent link",
 							"source", batch.Source,

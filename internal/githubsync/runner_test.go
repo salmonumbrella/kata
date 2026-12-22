@@ -2207,10 +2207,11 @@ func setRunnerAuthor(t *testing.T, h *runnerHarness) {
 
 func TestRunnerAuthorParents(t *testing.T) {
 	for _, tc := range []struct {
-		name, deleted  string
-		changed, moved bool
+		name, deleted              string
+		changed, moved, moveParent bool
 	}{
 		{name: "parent only"},
+		{name: "moved parent", moveParent: true},
 		{name: "deleted child", deleted: "issue-id:101"},
 		{name: "deleted parent", deleted: "issue-id:102"},
 		{name: "changed child", deleted: "issue-id:102", changed: true},
@@ -2262,6 +2263,28 @@ func TestRunnerAuthorParents(t *testing.T) {
 				return
 			}
 			assertSourceParent(t, h, "issue-id:101", "issue-id:102")
+			if tc.moveParent {
+				dest, err := h.db.CreateProject(h.ctx, "hub-project")
+				require.NoError(t, err)
+				mapping, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", "issue-id:102")
+				require.NoError(t, err)
+				parent, err := h.db.IssueByID(h.ctx, *mapping.IssueID)
+				require.NoError(t, err)
+				_, err = h.db.MoveIssueProject(h.ctx, db.MoveIssueProjectIn{
+					IssueID: parent.ID, FromProjectID: h.project.ID, ToProjectID: dest.ID,
+					IfMatchRev: parent.Revision, Actor: "worker", Single: true,
+				})
+				require.NoError(t, err)
+				h.advance(5 * time.Minute)
+				_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+				require.NoError(t, err)
+				child, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", "issue-id:101")
+				require.NoError(t, err)
+				relationships, err := h.db.RelationshipsByIssues(h.ctx, []int64{*child.IssueID})
+				require.NoError(t, err)
+				assert.Equal(t, &parent.ID, relationships[*child.IssueID].ParentIssueID)
+				return
+			}
 			h.fetcher.parentData.ParentByChild[1] = 103
 			h.advance(5 * time.Minute)
 			_, err = h.runner.RunOnce(h.ctx, h.binding.ID)

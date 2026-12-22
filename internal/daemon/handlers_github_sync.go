@@ -413,32 +413,19 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 	if err != nil {
 		return db.UpsertIssueSyncBindingParams{}, err
 	}
-	savedAuthor := ""
+	var savedAuthor, savedSince string
 	if previous != nil {
 		savedAuthor = previous.Author
+		savedSince = previous.Since
 	}
-	author := savedAuthor
-	if value, ok := in.Body.Config["author"]; ok {
-		switch v := value.(type) {
-		case nil:
-			author = ""
-		case string:
-			author = v
-		default:
-			return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", "GitHub sync author must be a string", "", nil)
-		}
+	author, err := githubSyncOptionalString(in.Body.Config, "author", savedAuthor)
+	if err != nil {
+		return db.UpsertIssueSyncBindingParams{}, err
 	}
-	since := ""
-	if value, ok := in.Body.Config["since"]; ok {
-		switch v := value.(type) {
-		case nil:
-		case string:
-			since = v
-		default:
-			return db.UpsertIssueSyncBindingParams{}, api.NewError(http.StatusBadRequest, "validation", "GitHub sync since must be a string", "", nil)
-		}
-	} else if previous != nil {
-		since = previous.Since
+	author = strings.ToLower(author)
+	since, err := githubSyncOptionalString(in.Body.Config, "since", savedSince)
+	if err != nil {
+		return db.UpsertIssueSyncBindingParams{}, err
 	}
 	cutoff, err := githubsync.ParseSince(since)
 	if err != nil {
@@ -485,7 +472,7 @@ func githubSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.Enabl
 		RemoteID:                fetched.NodeID,
 		DisplayName:             ghConfig.DisplayName(),
 		ExpectedBinding:         expected,
-		RequireNoImportedIssues: author != "" && !strings.EqualFold(author, savedAuthor),
+		RequireNoImportedIssues: author != "" && author != savedAuthor,
 		Config:                  configJSON,
 		IntervalSeconds:         intervalSeconds,
 	}, nil
@@ -501,6 +488,21 @@ func issueSyncConfigString(config map[string]any, key string) string {
 	default:
 		return ""
 	}
+}
+
+func githubSyncOptionalString(config map[string]any, key, saved string) (string, error) {
+	value, ok := config[key]
+	if !ok {
+		return saved, nil
+	}
+	if value == nil {
+		return "", nil
+	}
+	v, ok := value.(string)
+	if !ok {
+		return "", api.NewError(http.StatusBadRequest, "validation", "GitHub sync "+key+" must be a string", "", nil)
+	}
+	return v, nil
 }
 
 func issueSyncConfigBool(config map[string]any, key string, defaultValue bool) (bool, error) {

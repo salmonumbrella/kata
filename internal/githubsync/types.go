@@ -121,7 +121,7 @@ func (c Config) WithParentLinksBackfilled() Config {
 	return c
 }
 
-var authorLogin = lazyre.New(`^[A-Za-z0-9_-]+(\[bot\])?$`)
+var authorLogin = lazyre.New(`^[A-Za-z0-9_-]{1,39}(\[bot\])?$`)
 
 // Validate reports whether the config has the GitHub repository identity needed
 // for fetch operations.
