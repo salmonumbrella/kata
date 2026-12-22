@@ -74,13 +74,14 @@ func FederationEnrollmentMatchesCreate(
 ) bool {
 	return enrollment.RelayProtocolVersion == 0 && enrollment.RevokedAt == nil &&
 		enrollment.SpokeInstanceUID == input.SpokeInstanceUID &&
-		sameOptionalInt64(enrollment.ProjectID, input.ProjectID) &&
+		SameOptionalInt64(enrollment.ProjectID, input.ProjectID) &&
 		enrollment.Capabilities == input.Capabilities &&
 		enrollment.Actor == input.Actor &&
 		enrollment.AllowAdoptionSnapshotAuthors == input.AllowAdoptionSnapshotAuthors
 }
 
-func sameOptionalInt64(left, right *int64) bool {
+// SameOptionalInt64 reports whether both values are absent or both are present and equal.
+func SameOptionalInt64(left, right *int64) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
 	}

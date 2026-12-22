@@ -96,3 +96,22 @@ func TestResolveZoneDaemonDefault(t *testing.T) {
 		})
 	}
 }
+
+func TestTemplateDiff(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		a, b Template
+		want []string
+	}{
+		{"equal", Template{Priority: new(int64(3))}, Template{Priority: new(int64(3))}, nil},
+		{"title", Template{Title: "a"}, Template{}, []string{"title"}},
+		{"body", Template{}, Template{Body: "b"}, []string{"body"}},
+		{"set", Template{Priority: new(int64(3))}, Template{}, []string{"priority"}},
+		{"zero", Template{}, Template{Priority: new(int64(0))}, []string{"priority"}},
+		{"labels", Template{Labels: []string{"a"}}, Template{}, []string{"labels"}},
+		{"saved labels", Template{Labels: []string{"a"}}, Template{Labels: []string{" A ", "a"}}, nil},
+		{"order", Template{Labels: []string{"ab", "a-c"}}, Template{Labels: []string{"a-c", "ab"}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) { assert.Equal(t, tc.want, tc.a.Diff(tc.b)) })
+	}
+}

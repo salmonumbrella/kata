@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,6 +51,7 @@ func ParentsCronJob[V any](metadata map[string]V) bool {
 // `kata show --json` adds under "recurrence". NextOccurrenceKey is the date
 // after the issue's own occurrence; it is null once the rule is exhausted.
 type View struct {
+	Template
 	ID                int64   `json:"id"`
 	UID               string  `json:"uid"`
 	RRule             string  `json:"rrule"`
@@ -75,10 +77,29 @@ type Terms struct {
 // Template is the issue a recurrence is built from: its title, body,
 // priority and labels. Owner and metadata are left out on purpose.
 type Template struct {
-	Title    string
-	Body     string
-	Priority *int64
-	Labels   []string
+	Title    string   `json:"template_title"`
+	Body     string   `json:"template_body"`
+	Priority *int64   `json:"template_priority"`
+	Labels   []string `json:"template_labels"`
+}
+
+// Diff compares the current issue with the saved template as materialized.
+func (t Template) Diff(other Template) []string {
+	var fields []string
+	if t.Title != other.Title {
+		fields = append(fields, "title")
+	}
+	if t.Body != other.Body {
+		fields = append(fields, "body")
+	}
+	if !db.SameOptionalInt64(t.Priority, other.Priority) {
+		fields = append(fields, "priority")
+	}
+	labels, err := db.NormalizeRecurrenceLabels(other.Labels)
+	if err != nil || !slices.Equal(slices.Sorted(slices.Values(t.Labels)), labels) {
+		fields = append(fields, "labels")
+	}
+	return fields
 }
 
 // TemplateFromShow builds the template from a `show` response body: the
@@ -244,6 +265,8 @@ func List(ctx context.Context, api *generated.Client, projectID int64) ([]View, 
 	rows := make([]View, 0, len(response.JSON200.Recurrences))
 	for _, rec := range response.JSON200.Recurrences {
 		rows = append(rows, View{
+			Title: rec.TemplateTitle, Body: rec.TemplateBody,
+			Priority: rec.TemplatePriority, Labels: rec.TemplateLabels,
 			ID: rec.ID, UID: rec.UID, RRule: rec.Rrule, DTStart: rec.Dtstart,
 			Timezone: rec.Timezone, NextOccurrenceKey: rec.NextOccurrenceKey, Revision: rec.Revision,
 		})

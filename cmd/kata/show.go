@@ -23,6 +23,7 @@ import (
 	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/recurrence/recurrenceclient"
 	"go.kenn.io/kata/internal/shortid"
 	"go.kenn.io/kata/internal/textsafe"
 	kataclient "go.kenn.io/kata/pkg/client"
@@ -246,6 +247,13 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		}
 	}
 	b.Recurrence = recurrence
+	if recurrence != nil && b.Issue.Status == "open" {
+		tpl := recurrenceclient.Template{Title: b.Issue.Title, Body: b.Issue.Body, Priority: b.Issue.Priority}
+		for _, l := range b.Labels {
+			tpl.Labels = append(tpl.Labels, l.Label)
+		}
+		b.RepeatDiffers = tpl.Diff(recurrence.Template)
+	}
 	view := showView{comments: opts.Comments, oneComment: opts.Comment != ""}
 	if view.oneComment {
 		c, err := pickShowComment(b, ref.ProjectName, opts.Comment)
@@ -425,6 +433,11 @@ func printShowHuman(
 	if b.Recurrence != nil {
 		if _, err := fmt.Fprintln(out, recurrenceLine(b.Recurrence)); err != nil {
 			return err
+		}
+		if len(b.RepeatDiffers) > 0 {
+			if _, err := fmt.Fprintf(out, "differs from repeat template: %s\n", strings.Join(b.RepeatDiffers, ", ")); err != nil {
+				return err
+			}
 		}
 	}
 	if b.Verification != nil {
@@ -615,6 +628,7 @@ type showResponseForCLI struct {
 	PendingLeases   []pendingClaimForCLI   `json:"pending_leases"`
 	LeaseHubNow     *time.Time             `json:"lease_hub_now"`
 	LeaseViolations []claimViolationForCLI `json:"lease_violations"`
+	RepeatDiffers   []string               `json:"-"`
 	Recurrence      *recurrenceView        `json:"-"`
 }
 
@@ -827,6 +841,11 @@ func printShowAgent(out io.Writer, b showResponseForCLI, subjectProject, operati
 	if b.Recurrence != nil {
 		if err := writeAgentField(w, "Repeat", agentValue(recurrenceLine(b.Recurrence))); err != nil {
 			return err
+		}
+		if len(b.RepeatDiffers) > 0 {
+			if err := writeAgentField(w, "Repeat-Differs", strings.Join(b.RepeatDiffers, ",")); err != nil {
+				return err
+			}
 		}
 	}
 	if attribution := showCreationAttribution(b.Issue.AttributionView, b.Issue.Author); attribution != "" {
