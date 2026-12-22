@@ -251,7 +251,6 @@ func TestEmitError_AgentMode_ParseErrorSingleLine(t *testing.T) {
 	} {
 		t.Run(tc.typo, func(t *testing.T) {
 			resetRunEEntered(t)
-			resetFlags(t)
 			_, stderr, err := executeRootCapture(t, t.Context(), tc.typo, "list", "--agent")
 			require.Error(t, err)
 			assert.Equal(t, ExitUsage, exitCodeFor(err, runEEntered))
