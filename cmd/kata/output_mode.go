@@ -374,6 +374,14 @@ func emitAgentError(w io.Writer, command string, err error) {
 		command = "kata"
 	}
 	message := firstLine(cli.Message)
+	if cli.Kind == kindUsage && strings.HasPrefix(message, "unknown command ") {
+		// Cobra appends one tab-indented line per suggested command.
+		if suggestions, ok := strings.CutPrefix(cli.Message, message+"\n\nDid you mean this?\n"); ok {
+			if names := strings.Fields(suggestions); len(names) == 1 {
+				message += fmt.Sprintf(" (try %q)", names[0])
+			}
+		}
+	}
 	switch cli.Code {
 	case "idempotency_mismatch", "idempotency_deleted", "duplicate_candidates":
 		message = appendCreateConflictRefs(message, cli)
