@@ -19,6 +19,7 @@ import (
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/pkg/client/generated"
 )
 
 type recurrenceRow struct {
@@ -43,11 +44,7 @@ func TestScheduleRepeatPriorityLabelRecovery(t *testing.T) {
 	assert.Equal(t, []string{"p2", "routine"}, labels)
 	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", issue.ShortID), "Repeat-Differs: labels")
 	runCLI(t, env, dir, "close", issue.ShortID, "--done", "--message", "Completed the review and checked the new report contents.", "--test", "true")
-	var listed struct {
-		Issues []struct {
-			Labels []string `json:"labels"`
-		} `json:"issues"`
-	}
+	var listed generated.ListIssuesResponseBody
 	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "list")), &listed))
 	require.Len(t, listed.Issues, 1)
 	assert.Equal(t, []string{"routine"}, listed.Issues[0].Labels)
@@ -234,8 +231,9 @@ func setIssueTimezoneMeta(t *testing.T, env *testenv.Env, dir, ref, zone string)
 
 func TestScheduleRepeatJSONOutput(t *testing.T) {
 	isolateCallerZone(t)
-	env, dir, pid := setupCLIWorkspace(t)
-	ref := createIssue(t, env, pid, "json output")
+	env, dir, _ := setupCLIWorkspace(t)
+	raw := runCLI(t, env, dir, "--json", "create", "Review", "--body", "Read the report.", "--priority", "3", "--label", "routine")
+	ref := extractShortID(t, raw)
 
 	started := runCLI(t, env, dir, "--json", "schedule", ref, "2026-11-02", "--repeat", "FREQ=WEEKLY", "--timezone", "Europe/Paris")
 	var start map[string]jsontext.Value
@@ -246,6 +244,14 @@ func TestScheduleRepeatJSONOutput(t *testing.T) {
 	var startedRec recurrenceView
 	require.NoError(t, json.Unmarshal(start["recurrence"], &startedRec))
 	assert.Equal(t, "FREQ=WEEKLY", startedRec.RRule)
+	assert.Equal(t, "Review", startedRec.Title)
+	assert.Equal(t, "Read the report.", startedRec.Body)
+	require.NotNil(t, startedRec.Priority)
+	assert.EqualValues(t, 3, *startedRec.Priority)
+	assert.Equal(t, []string{"routine"}, startedRec.Labels)
+
+	runCLI(t, env, dir, "edit", ref, "--title", "Revised", "--body", "Read the update.", "--priority", "0")
+	runCLI(t, env, dir, "label", "add", ref, "revised")
 
 	changed := runCLI(t, env, dir, "--json", "schedule", ref, "2026-11-09", "--repeat", "FREQ=DAILY", "--timezone", "Asia/Tokyo")
 	var change map[string]jsontext.Value
@@ -258,6 +264,7 @@ func TestScheduleRepeatJSONOutput(t *testing.T) {
 	assert.Equal(t, "FREQ=DAILY", changedRec.RRule)
 	assert.Equal(t, "2026-11-09", changedRec.DTStart)
 	assert.Equal(t, "Asia/Tokyo", changedRec.Timezone)
+	assert.Equal(t, startedRec.Template, changedRec.Template)
 }
 
 func TestScheduleRepeatNeverSendsLocal(t *testing.T) {
@@ -647,14 +654,7 @@ func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	assert.EqualValues(t, 3, *rec.Priority)
 	runCLI(t, env, dir, "close", ref, "--done", "--message", "Completed the review and checked the new report contents.", "--test", "true")
 	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "next occurrence:")
-	var listed struct {
-		Issues []struct {
-			Title    string   `json:"title"`
-			Body     string   `json:"body"`
-			Priority *int64   `json:"priority"`
-			Labels   []string `json:"labels"`
-		} `json:"issues"`
-	}
+	var listed generated.ListIssuesResponseBody
 	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "list")), &listed))
 	require.Len(t, listed.Issues, 1)
 	next := listed.Issues[0]
