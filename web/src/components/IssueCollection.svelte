@@ -1346,6 +1346,7 @@
               <div class={`column-heading column-heading-${column.id}`}>
                 {#if ['id', 'due', 'updated', 'priority', 'owner'].includes(column.id)}
                   <button
+                    data-testid={`kata-sort-${column.id}`}
                     class={`col col-${column.id}`}
                     type="button"
                     aria-label={sortLabel(column.id as KataTaskSortKey, label)}

@@ -80,7 +80,7 @@ test('issue list columns stay in place when clearing a search makes the list scr
 
   await expectNoShiftWhenScrollbarAppears(
     page.getByTestId('kata-issue-scroll'),
-    page.getByRole('button', { name: /^Sort by Updated/ }),
+    page.getByTestId('kata-sort-updated'),
     async () => {
       await search.fill('')
       await expect(filler).toBeVisible()
@@ -190,7 +190,7 @@ test('move picker counts stay in place when clearing its search makes the list s
     options,
     options
       .getByTestId('kata-move-project')
-      .filter({ hasText: 'example-extra-39' })
+      .filter({ has: page.getByText('example-extra-39', { exact: true }) })
       .locator('.move-project-count'),
     async () => {
       await search.fill('')

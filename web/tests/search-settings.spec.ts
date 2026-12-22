@@ -68,7 +68,7 @@ test('Settings keeps status colors, spacing, and title alignment consistent', as
       if (await secondary.count()) {
         // The row names its status under the section title; details sit
         // the same distance below that name in every state.
-        const nameBox = (await row.getByText('Status', { exact: true }).boundingBox())!
+        const nameBox = (await row.locator('.kit-search-by-meaning__name').boundingBox())!
         const secondaryBox = (await secondary.boundingBox())!
         gaps.push(secondaryBox.y - nameBox.y - nameBox.height)
       }

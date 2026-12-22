@@ -33,7 +33,10 @@ test('a polled open list serves Delegated and Inbox without a request until focu
     const url = new URL(request.url())
     return url.pathname.endsWith('/ui/snapshot') && url.searchParams.get('view') === 'all-open'
   })
-  await page.getByTestId('kata-nav-project').filter({ hasText: 'example-remote-project' }).click()
+  await page
+    .getByTestId('kata-nav-project')
+    .filter({ has: page.getByText('example-remote-project', { exact: true }) })
+    .click()
   await refresh
   await expect(page.getByRole('heading', { name: 'example-remote-project' })).toBeVisible()
 })
