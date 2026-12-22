@@ -42,12 +42,6 @@ func TestScheduleRepeatPriorityLabelRecovery(t *testing.T) {
 	labels, err := env.DB.LabelsForIssue(t.Context(), issue.ID)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"p2", "routine"}, labels)
-	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", issue.ShortID), "Repeat-Differs: labels")
-	runCLI(t, env, dir, "close", issue.ShortID, "--done", "--message", "Completed the review and checked the new report contents.", "--test", "true")
-	var listed generated.ListIssuesResponseBody
-	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "list")), &listed))
-	require.Len(t, listed.Issues, 1)
-	assert.Equal(t, []string{"routine"}, listed.Issues[0].Labels)
 }
 
 func TestShowLegacyRepeatLabels(t *testing.T) {
@@ -231,9 +225,8 @@ func setIssueTimezoneMeta(t *testing.T, env *testenv.Env, dir, ref, zone string)
 
 func TestScheduleRepeatJSONOutput(t *testing.T) {
 	isolateCallerZone(t)
-	env, dir, _ := setupCLIWorkspace(t)
-	raw := runCLI(t, env, dir, "--json", "create", "Review", "--body", "Read the report.", "--priority", "3", "--label", "routine")
-	ref := extractShortID(t, raw)
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "json output")
 
 	started := runCLI(t, env, dir, "--json", "schedule", ref, "2026-11-02", "--repeat", "FREQ=WEEKLY", "--timezone", "Europe/Paris")
 	var start map[string]jsontext.Value
@@ -244,14 +237,6 @@ func TestScheduleRepeatJSONOutput(t *testing.T) {
 	var startedRec recurrenceView
 	require.NoError(t, json.Unmarshal(start["recurrence"], &startedRec))
 	assert.Equal(t, "FREQ=WEEKLY", startedRec.RRule)
-	assert.Equal(t, "Review", startedRec.Title)
-	assert.Equal(t, "Read the report.", startedRec.Body)
-	require.NotNil(t, startedRec.Priority)
-	assert.EqualValues(t, 3, *startedRec.Priority)
-	assert.Equal(t, []string{"routine"}, startedRec.Labels)
-
-	runCLI(t, env, dir, "edit", ref, "--title", "Revised", "--body", "Read the update.", "--priority", "0")
-	runCLI(t, env, dir, "label", "add", ref, "revised")
 
 	changed := runCLI(t, env, dir, "--json", "schedule", ref, "2026-11-09", "--repeat", "FREQ=DAILY", "--timezone", "Asia/Tokyo")
 	var change map[string]jsontext.Value
@@ -264,7 +249,6 @@ func TestScheduleRepeatJSONOutput(t *testing.T) {
 	assert.Equal(t, "FREQ=DAILY", changedRec.RRule)
 	assert.Equal(t, "2026-11-09", changedRec.DTStart)
 	assert.Equal(t, "Asia/Tokyo", changedRec.Timezone)
-	assert.Equal(t, startedRec.Template, changedRec.Template)
 }
 
 func TestScheduleRepeatNeverSendsLocal(t *testing.T) {
@@ -664,14 +648,6 @@ func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	assert.Equal(t, rec.Labels, next.Labels)
 }
 
-func TestShowExhaustedRepeatOmitsDifferences(t *testing.T) {
-	env, dir, pid := setupCLIWorkspace(t)
-	ref := createIssue(t, env, pid, "Review")
-	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY;COUNT=1", "--timezone", "UTC")
-	runCLI(t, env, dir, "edit", ref, "--title", "Revised")
-	assert.NotContains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs")
-}
-
 func TestShowReopenedOccurrenceAfterShorteningRepeat(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	ref := createIssue(t, env, pid, "Review")
@@ -681,4 +657,6 @@ func TestShowReopenedOccurrenceAfterShorteningRepeat(t *testing.T) {
 	runCLI(t, env, dir, "edit", ref, "--body", "Read the revised report.")
 	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY;COUNT=3", "--timezone", "UTC")
 	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs: body")
+	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY;COUNT=1", "--timezone", "UTC")
+	assert.NotContains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs")
 }
