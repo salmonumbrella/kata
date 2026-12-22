@@ -8,7 +8,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 0.5.0; earlier entries are a retroactive project history grouped by ISO week.
 
 ## Unreleased
-- `kata show` names the fields that will differ on the next occurrence.
+- `kata show` shows which of the title, body, priority, and labels will
+  differ on the next occurrence.
   Use `kata show --json` to preview the saved values.
 - Preview a close, move, or agent hook or instruction change with `--dry-run`.
   Existing scripts can keep using `--dry`. Conflicting values stop the command

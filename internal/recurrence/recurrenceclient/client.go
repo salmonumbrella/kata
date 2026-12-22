@@ -83,7 +83,7 @@ type Template struct {
 	Labels   []string `json:"template_labels"`
 }
 
-// Diff names the fields that differ, ignoring label order.
+// Diff compares the current issue with the saved template as materialized.
 func (t Template) Diff(other Template) []string {
 	var fields []string
 	if t.Title != other.Title {
@@ -95,7 +95,8 @@ func (t Template) Diff(other Template) []string {
 	if !db.SameOptionalInt64(t.Priority, other.Priority) {
 		fields = append(fields, "priority")
 	}
-	if !slices.Equal(slices.Sorted(slices.Values(t.Labels)), slices.Sorted(slices.Values(other.Labels))) {
+	labels, err := db.NormalizeRecurrenceLabels(other.Labels)
+	if err != nil || !slices.Equal(slices.Sorted(slices.Values(t.Labels)), labels) {
 		fields = append(fields, "labels")
 	}
 	return fields

@@ -109,6 +109,7 @@ func TestTemplateDiff(t *testing.T) {
 		{"set", Template{Priority: new(int64(3))}, Template{}, []string{"priority"}},
 		{"zero", Template{}, Template{Priority: new(int64(0))}, []string{"priority"}},
 		{"labels", Template{Labels: []string{"a"}}, Template{}, []string{"labels"}},
+		{"saved labels", Template{Labels: []string{"a"}}, Template{Labels: []string{" A ", "a"}}, nil},
 		{"order", Template{Labels: []string{"b", "a"}}, Template{Labels: []string{"a", "b"}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) { assert.Equal(t, tc.want, tc.a.Diff(tc.b)) })

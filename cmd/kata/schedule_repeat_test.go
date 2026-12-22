@@ -23,11 +23,8 @@ import (
 
 type recurrenceRow struct {
 	recurrenceView
-	TemplateTitle    string   `json:"template_title"`
-	TemplateBody     string   `json:"template_body"`
-	TemplateOwner    *string  `json:"template_owner"`
-	TemplatePriority *int64   `json:"template_priority"`
-	TemplateLabels   []string `json:"template_labels"`
+
+	TemplateOwner *string `json:"template_owner"`
 }
 
 func TestScheduleRepeatPriorityLabelRecovery(t *testing.T) {
@@ -38,12 +35,39 @@ func TestScheduleRepeatPriorityLabelRecovery(t *testing.T) {
 	runCLI(t, env, dir, "schedule", issue.ShortID, "2026-11-02", "--repeat", "FREQ=WEEKLY", "--timezone", "UTC")
 	recs := listRecurrencesViaHTTP(t, env, pid)
 	require.Len(t, recs, 1)
-	assert.Equal(t, []string{"routine"}, recs[0].TemplateLabels)
-	require.NotNil(t, recs[0].TemplatePriority)
-	assert.Equal(t, priority, *recs[0].TemplatePriority)
+	assert.Equal(t, []string{"routine"}, recs[0].Labels)
+	require.NotNil(t, recs[0].Priority)
+	assert.Equal(t, priority, *recs[0].Priority)
 	labels, err := env.DB.LabelsForIssue(t.Context(), issue.ID)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"p2", "routine"}, labels)
+	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", issue.ShortID), "Repeat-Differs: labels")
+	runCLI(t, env, dir, "close", issue.ShortID, "--done", "--message", "Completed the review and checked the new report contents.", "--test", "true")
+	var listed struct {
+		Issues []struct {
+			Labels []string `json:"labels"`
+		} `json:"issues"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "list")), &listed))
+	require.Len(t, listed.Issues, 1)
+	assert.Equal(t, []string{"routine"}, listed.Issues[0].Labels)
+}
+
+func TestShowLegacyRepeatLabels(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	issue, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: pid, Title: "Review", Author: "tester", Labels: []string{"p2"}})
+	require.NoError(t, err)
+	_, err = env.DB.CreateRecurrenceForIssue(t.Context(), db.CreateRecurrenceForIssueIn{
+		IssueID: issue.ID,
+		Recurrence: db.CreateRecurrenceIn{
+			ProjectID: pid, Actor: "tester", Rule: "FREQ=DAILY", DTStart: "2030-02-12", Timezone: "UTC",
+			Template: db.RecurrenceTemplate{Title: issue.Title, Labels: []string{"p2"}},
+		},
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, runCLI(t, env, dir, "--agent", "show", issue.ShortID), "Repeat-Differs")
+	runCLI(t, env, dir, "label", "remove", issue.ShortID, "p2")
+	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", issue.ShortID), "Repeat-Differs: labels")
 }
 
 func listRecurrencesViaHTTP(t *testing.T, env *testenv.Env, pid int64) []recurrenceRow {
@@ -87,11 +111,11 @@ func TestScheduleRepeatStartsRecurrenceFromTheIssue(t *testing.T) {
 	assert.Equal(t, "FREQ=WEEKLY", recs[0].RRule)
 	assert.Equal(t, "2026-11-02", recs[0].DTStart)
 	assert.Equal(t, "Europe/Paris", recs[0].Timezone)
-	assert.Equal(t, "Water the plants", recs[0].TemplateTitle)
-	assert.Equal(t, "front room first", recs[0].TemplateBody)
-	require.NotNil(t, recs[0].TemplatePriority)
-	assert.EqualValues(t, 2, *recs[0].TemplatePriority)
-	assert.Equal(t, []string{"home"}, recs[0].TemplateLabels)
+	assert.Equal(t, "Water the plants", recs[0].Title)
+	assert.Equal(t, "front room first", recs[0].Body)
+	require.NotNil(t, recs[0].Priority)
+	assert.EqualValues(t, 2, *recs[0].Priority)
+	assert.Equal(t, []string{"home"}, recs[0].Labels)
 	assert.Nil(t, recs[0].TemplateOwner, "the owner must not carry to later occurrences")
 
 	issue := fetchMetaIssueViaHTTP(t, env, pid, ref)
@@ -136,7 +160,7 @@ func TestScheduleRepeatKeepsLabelsFromAnOlderShowResponse(t *testing.T) {
 
 	recs := listRecurrencesViaHTTP(t, env, pid)
 	require.Len(t, recs, 1)
-	assert.Equal(t, []string{"home"}, recs[0].TemplateLabels)
+	assert.Equal(t, []string{"home"}, recs[0].Labels)
 }
 
 func TestScheduleRepeatZoneSources(t *testing.T) {
@@ -602,14 +626,8 @@ func TestScheduleRepeatIfMatchOnAnOlderDaemonOnlyBlocksStarting(t *testing.T) {
 
 func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	env, dir, _ := setupCLIWorkspace(t)
-	var created struct {
-		Issue struct {
-			ShortID string `json:"short_id"`
-		} `json:"issue"`
-	}
 	raw := runCLI(t, env, dir, "--json", "create", "Review old feed", "--body", "Read the old report.", "--label", "old", "--priority", "3")
-	require.NoError(t, json.Unmarshal([]byte(raw), &created))
-	ref := created.Issue.ShortID
+	ref := extractShortID(t, raw)
 	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=WEEKLY", "--timezone", "UTC")
 	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "next occurrence:")
 	runCLI(t, env, dir, "edit", ref, "--title", "Review revised feed", "--body", "Read the new report.", "--priority", "0")
@@ -622,11 +640,11 @@ func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "show", ref)), &shown))
 	rec := shown.Recurrence
-	assert.Equal(t, "Review old feed", rec.TemplateTitle)
-	assert.Equal(t, "Read the old report.", rec.TemplateBody)
-	assert.Equal(t, []string{"old"}, rec.TemplateLabels)
-	require.NotNil(t, rec.TemplatePriority)
-	assert.EqualValues(t, 3, *rec.TemplatePriority)
+	assert.Equal(t, "Review old feed", rec.Title)
+	assert.Equal(t, "Read the old report.", rec.Body)
+	assert.Equal(t, []string{"old"}, rec.Labels)
+	require.NotNil(t, rec.Priority)
+	assert.EqualValues(t, 3, *rec.Priority)
 	runCLI(t, env, dir, "close", ref, "--done", "--message", "Completed the review and checked the new report contents.", "--test", "true")
 	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "next occurrence:")
 	var listed struct {
@@ -640,10 +658,10 @@ func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "list")), &listed))
 	require.Len(t, listed.Issues, 1)
 	next := listed.Issues[0]
-	assert.Equal(t, rec.TemplateTitle, next.Title)
-	assert.Equal(t, rec.TemplateBody, next.Body)
-	assert.Equal(t, rec.TemplatePriority, next.Priority)
-	assert.Equal(t, rec.TemplateLabels, next.Labels)
+	assert.Equal(t, rec.Title, next.Title)
+	assert.Equal(t, rec.Body, next.Body)
+	assert.Equal(t, rec.Priority, next.Priority)
+	assert.Equal(t, rec.Labels, next.Labels)
 }
 
 func TestShowExhaustedRepeatOmitsDifferences(t *testing.T) {

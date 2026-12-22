@@ -248,9 +248,9 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 	}
 	b.Recurrence = recurrence
 	if recurrence != nil && recurrence.NextOccurrenceKey != nil && b.Issue.Status == "open" {
-		tpl, err := recurrenceclient.TemplateFromShow(bs)
-		if err != nil {
-			return err
+		tpl := recurrenceclient.Template{Title: b.Issue.Title, Body: b.Issue.Body, Priority: b.Issue.Priority}
+		for _, l := range b.Labels {
+			tpl.Labels = append(tpl.Labels, l.Label)
 		}
 		b.RepeatDiffers = tpl.Diff(recurrence.Template)
 	}
