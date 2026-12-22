@@ -599,3 +599,57 @@ func TestScheduleRepeatIfMatchOnAnOlderDaemonOnlyBlocksStarting(t *testing.T) {
 	require.NoError(t, err, "a change uses the recurrence PATCH guard that older daemons have")
 	assert.Equal(t, "FREQ=WEEKLY", listRecurrencesViaHTTP(t, env, pid)[0].RRule)
 }
+
+func TestShowNamesFieldsTheNextOccurrenceWillNotTake(t *testing.T) {
+	env, dir, _ := setupCLIWorkspace(t)
+	var created struct {
+		Issue struct {
+			ShortID string `json:"short_id"`
+		} `json:"issue"`
+	}
+	raw := runCLI(t, env, dir, "--json", "create", "Review old feed", "--body", "Read the old report.", "--label", "old", "--priority", "3")
+	require.NoError(t, json.Unmarshal([]byte(raw), &created))
+	ref := created.Issue.ShortID
+	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=WEEKLY", "--timezone", "UTC")
+	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "next occurrence:")
+	runCLI(t, env, dir, "edit", ref, "--title", "Review revised feed", "--body", "Read the new report.", "--priority", "0")
+	runCLI(t, env, dir, "label", "add", ref, "revised")
+	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY", "--timezone", "UTC")
+	assert.Contains(t, runCLI(t, env, dir, "show", ref), "next 2030-02-13\nnext occurrence: uses the saved title, body, priority, labels, not this issue's")
+	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs: title,body,priority,labels")
+	var shown struct {
+		Recurrence recurrenceRow `json:"recurrence"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "show", ref)), &shown))
+	rec := shown.Recurrence
+	assert.Equal(t, "Review old feed", rec.TemplateTitle)
+	assert.Equal(t, "Read the old report.", rec.TemplateBody)
+	assert.Equal(t, []string{"old"}, rec.TemplateLabels)
+	require.NotNil(t, rec.TemplatePriority)
+	assert.EqualValues(t, 3, *rec.TemplatePriority)
+	runCLI(t, env, dir, "close", ref, "--done", "--message", "Completed the review and checked the new report contents.", "--test", "true")
+	assert.NotContains(t, runCLI(t, env, dir, "show", ref), "next occurrence:")
+	var listed struct {
+		Issues []struct {
+			Title    string   `json:"title"`
+			Body     string   `json:"body"`
+			Priority *int64   `json:"priority"`
+			Labels   []string `json:"labels"`
+		} `json:"issues"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "--json", "list")), &listed))
+	require.Len(t, listed.Issues, 1)
+	next := listed.Issues[0]
+	assert.Equal(t, rec.TemplateTitle, next.Title)
+	assert.Equal(t, rec.TemplateBody, next.Body)
+	assert.Equal(t, rec.TemplatePriority, next.Priority)
+	assert.Equal(t, rec.TemplateLabels, next.Labels)
+}
+
+func TestShowExhaustedRepeatOmitsDifferences(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "Review")
+	runCLI(t, env, dir, "schedule", ref, "2030-02-12", "--repeat", "FREQ=DAILY;COUNT=1", "--timezone", "UTC")
+	runCLI(t, env, dir, "edit", ref, "--title", "Revised")
+	assert.NotContains(t, runCLI(t, env, dir, "--agent", "show", ref), "Repeat-Differs")
+}

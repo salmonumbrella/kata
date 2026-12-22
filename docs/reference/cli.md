@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1024,6 +1024,13 @@ the same fields under `.recurrence` (`id`, `uid`, `rrule`, `dtstart`,
 `next_occurrence_key` is `null`. For an issue with no recurrence, the
 `.recurrence` key is absent.
 
+If the issue is open and another occurrence is due, a `next occurrence:` line
+names any fields that differ from the saved template. In `--agent` output,
+`Repeat-Differs` lists those names separated by commas. Both formats omit the
+line when the fields match. To preview the saved values, read `template_title`,
+`template_body`, `template_priority`, and `template_labels` under `.recurrence`
+in `show --json` or `schedule --repeat --json` output.
+
 On daemon API `0.28.0` or newer, comments include copyable handles, typed reply
 lines, backlinks, and edit markers in human, `--agent`, and `--json` output.
 Pass `--thread COMMENT` to follow the root comment and all its transitive
@@ -1693,7 +1700,9 @@ Starting a recurrence rewrites the issue's `scheduled_on` to the first
 occurrence, so a future date takes the issue out of `ready` until then. The
 command prints the issue's `scheduled_on` and `timezone` along with the rule as
 it now stands. The recurrence template copies the issue's title, body, priority,
-and labels, and never its owner or metadata. The issue keeps its `work.attention`
+and labels, and never its owner or metadata. Later edits to those four fields
+apply only to that occurrence, even if you change the repeat rule.
+The issue keeps its `work.attention`
 and `work.pr_state` even when Kata no longer accepts those values. New occurrences
 omit unsupported values for these keys, but the template keeps them.
 If the issue already belongs to a
