@@ -65,7 +65,7 @@ type View struct {
 // HasNextAfter walks from the issue like close does. The series cursor
 // can be past a reopened occurrence after a rule change.
 func (r *View) HasNextAfter(key string) bool {
-	if r == nil || key == "" {
+	if r == nil {
 		return false
 	}
 	next, err := recurrence.Walk(r.RRule, r.DTStart, r.Timezone, key)

@@ -1026,10 +1026,10 @@ the same fields under `.recurrence` (`id`, `uid`, `rrule`, `dtstart`,
 
 If the issue is open and another occurrence is due, a `next occurrence:` line
 names any fields that differ from the saved template. In `--agent` output,
-`Repeat-Differs` lists those names separated by commas. Both formats omit the
-line when the fields match. To preview the saved values, read `template_title`,
-`template_body`, `template_priority`, and `template_labels` under `.recurrence`
-in `show --json` or `schedule --repeat --json` output.
+`Repeat-Differs` lists those names separated by commas. To preview the saved
+values, read `template_title`, `template_body`, `template_priority`, and
+`template_labels` under `.recurrence` in `show --json` or
+`schedule --repeat --json` output.
 
 On daemon API `0.28.0` or newer, comments include copyable handles, typed reply
 lines, backlinks, and edit markers in human, `--agent`, and `--json` output.
