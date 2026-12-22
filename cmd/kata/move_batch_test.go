@@ -573,3 +573,86 @@ func TestMoveBatchRefusalOutputModes(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveBatchIfInSourceRetry(t *testing.T) {
+	env, dir, source, target, first := setupMoveCLIProjects(t)
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	third, err := env.DB.CreateProject(ctx, "third-project")
+	require.NoError(t, err)
+	second, _ := createShowFlagsIssue(t, env, source.ID, "")
+	fresh, _ := createShowFlagsIssue(t, env, source.ID, "")
+	path := filepath.Join(t.TempDir(), "refs")
+	refs := source.Name + "#" + first.ShortID + "\n" + source.Name + "#" + second.ShortID
+	require.NoError(t, os.WriteFile(path, []byte(refs), 0600))
+	args := []string{"--workspace", dir, "move", "--refs-from", path, target.Name}
+	_, _, err = executeRootCapture(t, ctx, args...)
+	require.NoError(t, err)
+	_, _, err = executeRootCapture(t, ctx, "--workspace", dir, "--project", target.Name, "move", first.UID, third.Name)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte(refs+"\n"+source.Name+"#"+fresh.ShortID), 0600))
+	out, _, err := executeRootCapture(t, ctx, append(args, "--if-in-source", "--json")...)
+	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
+	var reply struct {
+		Results []moveBatchResult `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &reply))
+	require.Len(t, reply.Results, 3)
+	for i, issue := range []db.Issue{first, second, fresh} {
+		project := []db.Project{third, target, target}[i]
+		stored, err := env.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.Equal(t, project.ID, stored.ProjectID)
+		row := reply.Results[i]
+		require.Equal(t, issue.UID, row.UID)
+		if issue.UID == fresh.UID {
+			require.Equal(t, "moved", row.Result)
+			continue
+		}
+		require.Equal(t, "refused", row.Result)
+		require.Equal(t, "source_mismatch", row.Code)
+		require.Equal(t, project.Name+"#"+stored.ShortID, row.CurrentRef)
+	}
+}
+
+func setupMovedBatchIssue(t *testing.T) (*testenv.Env, string, db.Project, db.Project, db.Issue) {
+	t.Helper()
+	env, dir, source, target, issue := setupMoveCLIProjects(t)
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	_, _, err := executeRootCapture(t, ctx, "--workspace", dir, "move", source.Name+"#"+issue.ShortID, target.Name)
+	require.NoError(t, err)
+	return env, dir, source, target, issue
+}
+
+func TestMoveBatchIfInSourceBareAndUID(t *testing.T) {
+	env, dir, source, target, issue := setupMovedBatchIssue(t)
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	args := []string{"--workspace", dir, "--project", source.Name, "move", "--if-in-source", "--agent", issue.ShortID}
+	_, _, err := executeRootCapture(t, ctx, append(args, target.Name)...)
+	require.Equal(t, ExitUsage, exitCodeForErr(err, true))
+	require.ErrorContains(t, err, "--if-in-source needs")
+	stored, err := env.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	out, _, err := executeRootCapture(t, ctx, append(args, issue.UID, source.Name)...)
+	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
+	require.Contains(t, out, "current_ref="+target.Name+"#"+stored.ShortID)
+	require.Contains(t, out, "code=source_mismatch")
+	require.Contains(t, out, "code=duplicate_ref")
+	require.Contains(t, out, "moved=0")
+	out, _, err = executeRootCapture(t, ctx, "--workspace", dir, "--project", source.Name, "move", "--if-in-source", "--agent", issue.UID, issue.ShortID, source.Name)
+	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
+	require.Contains(t, out, "result=moved")
+}
+
+func TestMoveBatchIfInSourceConflictingTargets(t *testing.T) {
+	env, dir, source, target, issue := setupMovedBatchIssue(t)
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	path := filepath.Join(t.TempDir(), "refs")
+	refs := source.Name + "#" + issue.ShortID + "\t" + target.Name + "\n" + issue.UID + "\t" + source.Name
+	require.NoError(t, os.WriteFile(path, []byte(refs), 0600))
+	out, _, err := executeRootCapture(t, ctx, "--workspace", dir, "move", "--refs-from", path, "--if-in-source", "--agent")
+	require.Equal(t, ExitConflict, exitCodeForErr(err, true), out)
+	require.Equal(t, 2, strings.Count(out, "code=duplicate_ref"), out)
+	stored, err := env.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	require.Equal(t, target.ID, stored.ProjectID, out)
+}

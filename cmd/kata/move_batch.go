@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,16 +39,17 @@ type moveBatchSummary struct {
 	Unattempted int `json:"unattempted"`
 }
 type moveBatchResult struct {
-	Ref      string `json:"ref"`
-	UID      string `json:"uid,omitempty"`
-	Target   string `json:"target,omitempty"`
-	Result   string `json:"result"`
-	Code     string `json:"code,omitempty"`
-	Message  string `json:"message,omitempty"`
-	Hint     string `json:"hint,omitempty"`
-	To       string `json:"to,omitempty"`
-	EventID  int64  `json:"event_id,omitempty,omitzero"`
-	targetID int64
+	Ref        string `json:"ref"`
+	UID        string `json:"uid,omitempty"`
+	Target     string `json:"target,omitempty"`
+	Result     string `json:"result"`
+	Code       string `json:"code,omitempty"`
+	Message    string `json:"message,omitempty"`
+	Hint       string `json:"hint,omitempty"`
+	To         string `json:"to,omitempty"`
+	CurrentRef string `json:"current_ref,omitempty"`
+	EventID    int64  `json:"event_id,omitempty,omitzero"`
+	targetID   int64
 }
 
 func moveBatchUsage(format string, args ...any) error {
@@ -113,7 +115,7 @@ func validateMoveBatchRows(rows []moveBatchRow) ([]moveBatchRow, error) {
 	return rows, nil
 }
 
-func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string) error {
+func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string, ifInSource bool) error {
 	rows, err := readMoveBatchRows(args, refsFrom)
 	if err != nil {
 		return err
@@ -176,6 +178,20 @@ func runMoveBatch(cmd *cobra.Command, args []string, refsFrom string) error {
 		prepared[i] = resolveMoveBatchOne(a, client, projects, bareProject, bareErr, rows[i], &results[i], &halt)
 	})
 	refuseDuplicateMoveBatchRows(prepared, results)
+	if ifInSource {
+		for i, entry := range prepared {
+			if entry == nil || entry.issue.ProjectID == entry.pid {
+				continue
+			}
+			issue := entry.issue
+			if current, err := resolveProjectSelectorFromRefs(strconv.FormatInt(issue.ProjectID, 10), projects); err == nil {
+				results[i].CurrentRef = moveQualifiedID(current.Name, issue.ShortID)
+			}
+			results[i].Result, results[i].Code, results[i].Hint = "refused", "source_mismatch", ""
+			results[i].Message = "issue is no longer in the project its ref names"
+			prepared[i] = nil
+		}
+	}
 	runMoveBatchJobs(a, &halt, len(rows), func(i int) {
 		if prepared[i] != nil {
 			moveBatchOne(a, client, prepared[i], &results[i], actor, subtreeSupported, &halt)
@@ -481,7 +497,7 @@ func printMoveBatch(cmd *cobra.Command, results []moveBatchResult) error {
 		}
 		_ = writeAgentKVRow(&rows, agentRowField("ref", r.Ref), agentRowField("result", r.Result),
 			agentOptionalRowField("uid", &r.UID), agentOptionalRowField("target", &r.Target), agentOptionalRowField("to", &r.To),
-			agentOptionalRowField("code", &r.Code), agentOptionalRowField("message", &r.Message), agentOptionalRowField("hint", &r.Hint))
+			agentOptionalRowField("current_ref", &r.CurrentRef), agentOptionalRowField("code", &r.Code), agentOptionalRowField("message", &r.Message), agentOptionalRowField("hint", &r.Hint))
 	}
 	if quiet && rows.Len() == 0 {
 		return nil
