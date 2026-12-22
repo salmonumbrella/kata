@@ -1305,9 +1305,8 @@ Bare IDs use the project selected by `--project` or the workspace. UID rows
 name no source project and move without this check.
 
 A mismatch returns `refused` with `code=source_mismatch`, even if the issue
-is already in the target. Other rows can still move. Refusals give exit code 5
-when there are no other errors. When available, `current_ref` shows where the
-issue was when checked, before this batch moved anything.
+is already in the target. When available, `current_ref` shows where the issue
+was when checked, before this batch moved anything.
 
 Up to six issues move concurrently. Agent and JSON output include
 `includes_descendants=false`. Each input gets a result, in input order:
