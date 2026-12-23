@@ -184,5 +184,5 @@ func TestMergeLexicalCommentOnlyLast(t *testing.T) {
 
 	local[0] = cand(1, 5, "comments")
 	hub = append(hub, cand(1, 9, "title"))
-	require.Equal(t, []db.SearchCandidate{cand(1, 5, "comments", "title"), local[1]}, mergeLexical(local, hub, 2))
+	require.Equal(t, []db.SearchCandidate{local[1], local[0]}, mergeLexical(local, hub, 2))
 }

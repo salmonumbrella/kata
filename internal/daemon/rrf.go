@@ -121,9 +121,10 @@ func rankFieldMatches(hits []db.SearchCandidate, limit int) []db.SearchCandidate
 	return truncate(hits, limit)
 }
 
-// mergeLexical orders each issue by its best rank and preserves that source's score.
+// mergeLexical keeps each issue's best-ranked copy, preferring local on ties,
+// then puts title and body matches ahead of comment-only hits before limiting.
 func mergeLexical(local, hub []db.SearchCandidate, limit int) []db.SearchCandidate {
-	seen := make(map[string]int, len(local)+len(hub))
+	seen := make(map[string]bool, len(local)+len(hub))
 	var result []db.SearchCandidate
 	for rank := 0; rank < max(len(local), len(hub)); rank++ {
 		for _, leg := range [][]db.SearchCandidate{local, hub} {
@@ -131,13 +132,10 @@ func mergeLexical(local, hub []db.SearchCandidate, limit int) []db.SearchCandida
 				continue
 			}
 			hit := leg[rank]
-			if i, ok := seen[hit.Issue.UID]; ok {
-				fields := slices.Concat(result[i].MatchedIn, hit.MatchedIn)
-				slices.Sort(fields)
-				result[i].MatchedIn = slices.Compact(fields)
+			if seen[hit.Issue.UID] {
 				continue
 			}
-			seen[hit.Issue.UID] = len(result)
+			seen[hit.Issue.UID] = true
 			result = append(result, hit)
 		}
 	}
