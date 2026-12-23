@@ -1608,8 +1608,7 @@ may still be syncing.
 A project with a retained winner cannot join another hub through
 `--adopt-existing`, even if the job was deleted. Host the project as the hub.
 
-Recording a run alone provides no coordination. The reservation launches
-nothing and cannot guarantee exactly-once external effects.
+The reservation launches nothing and cannot guarantee exactly-once external effects.
 
 ## Adapter responsibilities
 

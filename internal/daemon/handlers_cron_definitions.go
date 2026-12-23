@@ -167,7 +167,7 @@ func cronJobWriteContext(ctx context.Context, cfg ServerConfig, projectID int64,
 	}
 	ctx = attachCronRootAttribution(ctx, cfg, principal)
 	if operationID == "getCronReservation" {
-		return cronCredentialFence(ctx), "", principal.Enrollment, nil
+		return ctx, "", principal.Enrollment, nil
 	}
 	ctx, actor, err = cronWriteContext(ctx, actor)
 	return ctx, actor, principal.Enrollment, err
