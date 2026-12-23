@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-16
+last_edited: 2026-12-22
 ---
 
 # Semantic search technical notes
@@ -446,6 +446,16 @@ Fusion is reciprocal rank fusion with k=60 and equal leg weights:
 `score(d) = Σ_legs 1/(60 + rank_leg(d))`. Ties break deterministically
 (`updated_at` desc, then id). `matched_in` keeps its FTS column values and
 gains `"semantic"` when the vector leg contributed the document.
+
+Within a project, the lexical leg ranks title and body matches ahead of
+comment-only matches before it applies its depth limit. Fusion can still lift a
+comment-only match above them, so Kata restores that order before cutting the
+results to the requested limit. This reordering does not change scores, and
+meaning-only matches keep their fused positions. When the lexical leg returns
+its full fetch depth, Kata runs it again over the issues only the vector leg
+returned and adds the fields it finds to `matched_in` without giving them a
+lexical rank. Hub hits skip this rerun and keep the hub's `matched_in` values,
+plus any from the local lexical leg.
 
 There is no BM25-probe shortcut (qmd's optimization): the probe exists to
 dodge expensive LLM query-expansion stages this design does not have, and

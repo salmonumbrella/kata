@@ -224,6 +224,9 @@ func (d *Store) searchFTS(ctx context.Context, r searchFTSReq) ([]db.SearchCandi
 	if r.params.StableOrder {
 		order = creationKeySQL("i") + " ASC, i.id ASC"
 		pageOrder = "(SELECT " + creationKeySQL("i") + " FROM issues i WHERE i.id = candidates.doc_key) ASC, doc_key ASC"
+	} else if r.mode != searchAny {
+		order = "candidates.comment_only ASC, " + order
+		pageOrder = "comment_only ASC, " + pageOrder
 	}
 	var candidates string
 	var args []any
@@ -297,10 +300,10 @@ func (d *Store) searchFTS(ctx context.Context, r searchFTSReq) ([]db.SearchCandi
    SELECT 1 FROM issues i WHERE i.id = c.issue_id AND i.project_id = ? %s
   )
  ), word_hits AS (
-  SELECT issue_id, word, max(score) AS score, max(in_comments) AS in_comments
+  SELECT issue_id, word, max(score) AS score, max(in_comments) AS in_comments, min(in_comments) AS comment_only
   FROM hits GROUP BY issue_id, word
  ), candidates AS (
-  SELECT issue_id AS doc_key, count(*) AS matched_words, sum(score) AS score, max(in_comments) AS in_comments
+  SELECT issue_id AS doc_key, count(*) AS matched_words, sum(score) AS score, max(in_comments) AS in_comments, min(comment_only) AS comment_only
   FROM word_hits GROUP BY issue_id HAVING count(*) >= ?`, anchorCTE, issueIn, rowFilter, commentIn, rowFilter)
 	}
 	query := candidates + fmt.Sprintf(`

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -1538,4 +1539,69 @@ func TestHydrateVectorHitsStopsAfterLabeledBatch(t *testing.T) {
 	require.Len(t, got, 1)
 	require.Equal(t, target.UID, got[0].Issue.UID)
 	require.Equal(t, []int{1}, store.batchSizes)
+}
+
+func commentOutsideLexicalWindow(t *testing.T) (db.Storage, db.Issue) {
+	t.Helper()
+	ctx := t.Context()
+	store := newReconcilerTestStore(t)
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	create := func(title, comment string) db.Issue {
+		t.Helper()
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
+			ProjectID: project.ID, Title: title, Author: "tester",
+		})
+		require.NoError(t, err)
+		if comment != "" {
+			_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: comment, Author: "tester"})
+			require.NoError(t, err)
+		}
+		return issue
+	}
+	// Keep the first vector hit below the 50-row lexical cutoff.
+	comment := create("aircraft", "plane "+strings.Repeat("details ", 200))
+	for i := range 50 {
+		create(fmt.Sprintf("notes %d", i), "plane plane plane")
+	}
+
+	return store, comment
+}
+
+func TestHybridSearchHubOutsideLexicalWindow(t *testing.T) {
+	store, hub := commentOutsideLexicalWindow(t)
+	hub.Title = "plane inventory"
+	hub.UpdatedAt = hub.UpdatedAt.Add(time.Second)
+	fields := []string{"title", "semantic"}
+	res, err := hybridSearch(t.Context(), store, nil, nil, hybridParams{
+		ProjectID: hub.ProjectID, Query: "plane", Limit: 6, Requested: "hybrid",
+		Hub: func(context.Context, hybridParams, int) ([]api.FederationSearchHit, bool, error) {
+			return []api.FederationSearchHit{{Issue: hub, MatchedIn: fields}}, false, nil
+		},
+	})
+	require.NoError(t, err)
+	hit := res.Hits[0]
+	require.Equal(t, hub.Title, hit.Issue.Title)
+	require.ElementsMatch(t, fields, hit.MatchedIn)
+	require.True(t, hit.Remote)
+}
+
+func TestHybridSearchCommentOutsideLexicalWindow(t *testing.T) {
+	ctx := t.Context()
+	store, comment := commentOutsideLexicalWindow(t)
+	idx := openTestVectorIndex(t)
+	emb := mappedVectorEmbedClient(t, "m", 4, func(text string) []float32 {
+		if text == "plane" || strings.Contains(text, "aircraft") {
+			return []float32{1, 0, 0, 0}
+		}
+		return []float32{0, 1, 0, 0}
+	})
+	fillGeneration(ctx, t, store, idx, emb)
+	res, err := hybridSearch(ctx, store, idx, emb, hybridParams{
+		ProjectID: comment.ProjectID, Query: "plane", Limit: 6, Requested: "hybrid",
+	})
+	require.NoError(t, err)
+	pos := slices.IndexFunc(res.Hits, func(hit db.SearchCandidate) bool { return hit.Issue.ID == comment.ID })
+	require.NotEqual(t, -1, pos)
+	require.Contains(t, res.Hits[pos].MatchedIn, "comments")
 }

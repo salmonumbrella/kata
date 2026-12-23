@@ -153,3 +153,34 @@ func TestMergeRRFKeepsSurvivingRowSource(t *testing.T) {
 	}
 	require.Equal(t, map[int64]bool{1: false, 2: true}, got, "the lexical leg's local row wins a shared UID")
 }
+
+func TestMergeRRFCommentOnlyLast(t *testing.T) {
+	lex := []db.SearchCandidate{cand(1, 5, "comments"), cand(2, 4, "title")}
+	vec := []db.SearchCandidate{cand(1, .9, "semantic"), cand(2, .8, "semantic")}
+	got, err := mergeRRF(lex, vec, 1)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, int64(2), got[0].Issue.ID)
+
+	lex = append(lex, cand(3, 3, "body"))
+	vec = append(vec, cand(4, .7, "semantic"))
+	vec[2].Issue.UpdatedAt = time.Unix(1, 0).UTC()
+	got, err = mergeRRF(lex, vec, 4)
+	require.NoError(t, err)
+	require.Equal(t, []db.SearchCandidate{
+		cand(2, 2.0/62, "semantic", "title"),
+		cand(3, 1.0/63, "body"),
+		{Issue: vec[2].Issue, Score: 1.0 / 63, MatchedIn: []string{"semantic"}},
+		cand(1, 2.0/61, "comments", "semantic"),
+	}, got)
+}
+
+func TestMergeLexicalCommentOnlyLast(t *testing.T) {
+	local := []db.SearchCandidate{cand(1, 5, "title"), cand(2, 4, "title")}
+	hub := []db.SearchCandidate{cand(3, 8, "comments")}
+	require.Equal(t, local, mergeLexical(local, hub, 2))
+
+	local[0] = cand(1, 5, "comments")
+	hub = append(hub, cand(1, 9, "title"))
+	require.Equal(t, []db.SearchCandidate{local[1], local[0]}, mergeLexical(local, hub, 2))
+}

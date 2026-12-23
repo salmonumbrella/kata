@@ -29,12 +29,16 @@ and body and stores the resulting vectors in backend-native derived storage.
 Long text is chunked instead of truncated, so long issues get full coverage. A
 search then runs two legs and merges their results:
 
-- **Lexical leg.** The existing full-text search, unchanged.
+- **Lexical leg.** The existing full-text search.
 - **Vector leg.** Embeds your query and finds issues whose vectors are closest
   to it.
 
 Kata merges both lists with reciprocal rank fusion, so an issue that ranks high
 in either leg surfaces, and an issue that ranks high in both rises to the top.
+
+Within a project, Kata then moves title and body matches ahead of matches found
+only in comments, so a result with a lower score can appear first. Matches found
+only by meaning keep their merged positions.
 
 Kata can run a shared local embeddings server, use an OpenAI-compatible
 `/embeddings` endpoint, or connect to [Vertex AI](../reference/configuration.md#semantic-search).

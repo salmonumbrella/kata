@@ -115,3 +115,51 @@ func RewrittenBodyFixture(title string, count int) (body, originalBody string, d
 		}
 	}
 }
+
+func checkSearchRanking(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	create := func(title, comment, bodyWord string) db.Issue {
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
+			ProjectID: project.ID, Title: title, Body: bodyWord + " " + strings.Repeat("details ", 200), Author: "tester",
+		})
+		require.NoError(t, err)
+		if comment != "" {
+			_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: comment, Author: "tester"})
+			require.NoError(t, err)
+		}
+		return issue
+	}
+	search := func(query string, limit int) []db.SearchCandidate {
+		got, err := store.SearchFTS(ctx, db.SearchFTSParams{ProjectID: project.ID, Query: query, Limit: limit})
+		require.NoError(t, err)
+		return got
+	}
+	title := create("plane inventory", "", "")
+	// Keep query words rare enough for SQLite to give short comments weight.
+	for range 8 {
+		_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: title.ID, Body: "unrelated", Author: "tester"})
+		require.NoError(t, err)
+	}
+	comment := create("other", "plane plane plane", "")
+	first := search("plane", 1)
+	require.Len(t, first, 1)
+	require.Equal(t, title.ID, first[0].Issue.ID)
+	got := search("plane", 20)
+	require.Len(t, got, 2)
+	require.Equal(t, comment.ID, got[1].Issue.ID)
+
+	split := create("inventory", "runway", "airport")
+	comments := create("notes", "airport runway", "")
+	got = search("airport runway", 20)
+	require.Len(t, got, 2)
+	require.Equal(t, split.ID, got[0].Issue.ID)
+	require.Equal(t, comments.ID, got[1].Issue.ID)
+
+	create("comparison", "plane", "plane")
+	got = search("plane", 20)
+	require.Len(t, got, 3)
+	require.Equal(t, comment.ID, got[2].Issue.ID)
+	return nil
+}
