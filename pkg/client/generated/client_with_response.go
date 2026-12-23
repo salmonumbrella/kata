@@ -6115,6 +6115,47 @@ func (c *Client) GetProjectFederationWithResponse(ctx context.Context, options *
 	}
 }
 
+func (c *Client) BackfillFederationHistoryWithResponse(ctx context.Context, options *BackfillFederationHistoryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*BackfillFederationHistoryResp, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/federation/backfill",
+		Method:     "POST",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/federation/backfill")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+
+	out := &BackfillFederationHistoryResp{
+		HTTPResponse: resp.Raw,
+		Body:         resp.Content,
+		StatusCode:   resp.StatusCode,
+	}
+
+	switch resp.StatusCode {
+	case 204:
+		return out, nil
+	default:
+		if len(resp.Content) > 0 {
+			body := new(BackfillFederationHistoryErrorResponse)
+			if json.Unmarshal(resp.Content, body) == nil {
+				out.JSONDefault = body
+				if errTarget, ok := any(*body).(error); ok {
+					return out, runtime.NewClientAPIError(errTarget, runtime.WithStatusCode(resp.StatusCode))
+				}
+			}
+		}
+		return out, runtime.NewClientAPIError(fmt.Errorf("unexpected status code: %d", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+	}
+}
+
 func (c *Client) FederatedDocbankCapabilitiesWithResponse(ctx context.Context, options *FederatedDocbankCapabilitiesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*FederatedDocbankCapabilitiesResp, error) {
 	var err error
 	reqParams := runtime.RequestOptionsParameters{

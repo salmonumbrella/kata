@@ -132,17 +132,17 @@ type CronRunPage struct {
 	filtered bool
 }
 
-// cronAPIVersion returns the daemon's API version, asking /health once per
+// cachedAPIVersion returns the daemon's API version, asking /health once per
 // connection. A failed probe is not cached and fails the read, so the run list
 // never flips between filtered and unfiltered across refreshes.
-func (c *Client) cronAPIVersion(ctx context.Context, client *generated.Client) (string, error) {
+func (c *Client) cachedAPIVersion(ctx context.Context, client *generated.Client, feature string) (string, error) {
 	c.mu.RLock()
 	version := c.apiVersion
 	c.mu.RUnlock()
 	if version != "" {
 		return version, nil
 	}
-	version, err := daemonAPIVersion(ctx, client, "reading cron runs")
+	version, err := daemonAPIVersion(ctx, client, feature)
 	if err != nil {
 		return "", err
 	}
@@ -160,7 +160,7 @@ func (c *Client) ListCronRuns(ctx context.Context, projectID int64) (CronRunPage
 		return CronRunPage{}, err
 	}
 	query := &generated.ListCronRunsQuery{Limit: new(int64(100))}
-	version, err := c.cronAPIVersion(ctx, client)
+	version, err := c.cachedAPIVersion(ctx, client, "reading cron runs")
 	if err != nil {
 		return CronRunPage{}, err
 	}

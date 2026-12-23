@@ -1235,6 +1235,15 @@ func (c *Client) ListEvents(ctx context.Context, projectID int64, ref string) ([
 // returns the UID of the close event the daemon folds as effective, "" while
 // the issue is open.
 func (c *Client) listIssueEvents(ctx context.Context, projectID int64, ref string, effectiveClose bool) ([]EventLogEntry, string, error) {
+	client, err := c.generatedClient()
+	if err != nil {
+		return nil, "", err
+	}
+	version, err := c.cachedAPIVersion(ctx, client, "reading issue history")
+	if err != nil {
+		return nil, "", err
+	}
+	backfilled := semver.Compare(version, "v"+api.FederationHistoryAPIVersion) >= 0
 	subjectUID := ""
 	if parsed, err := shortid.Parse(ref); err == nil {
 		subjectUID = parsed.ULID
@@ -1243,7 +1252,7 @@ func (c *Client) listIssueEvents(ctx context.Context, projectID int64, ref strin
 	closeUID := ""
 	afterID := int64(0)
 	for {
-		resp, err := c.listEventsPage(ctx, projectID, afterID, ref, effectiveClose && afterID == 0)
+		resp, err := c.listEventsPage(ctx, projectID, afterID, ref, effectiveClose && afterID == 0, backfilled)
 		if err != nil {
 			return nil, "", err
 		}
@@ -1270,6 +1279,11 @@ func (c *Client) listIssueEvents(ctx context.Context, projectID int64, ref strin
 			}
 		}
 		if len(resp.Events) == 0 || resp.NextAfterID <= afterID {
+			if backfilled {
+				backfilled = false
+				afterID = 0
+				continue
+			}
 			return out, closeUID, nil
 		}
 		afterID = resp.NextAfterID
@@ -1285,13 +1299,16 @@ type eventsPageResp struct {
 	ResetAfterID           int64           `json:"reset_after_id,omitzero"`
 }
 
-func (c *Client) listEventsPage(ctx context.Context, projectID, afterID int64, ref string, effectiveClose bool) (eventsPageResp, error) {
+func (c *Client) listEventsPage(ctx context.Context, projectID, afterID int64, ref string, effectiveClose, backfilled bool) (eventsPageResp, error) {
 	var resp eventsPageResp
 	apiClient, err := c.generatedClient()
 	if err != nil {
 		return resp, err
 	}
 	params := &generated.PollProjectEventsQuery{Limit: new(int64(1000)), Issue: &ref}
+	if backfilled {
+		params.Backfilled = new(true)
+	}
 	if afterID > 0 {
 		params.AfterID = &afterID
 	}

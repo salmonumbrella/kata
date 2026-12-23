@@ -1791,3 +1791,19 @@ accepts `interval` or `interval_seconds`. Tokens and the API origin are
 daemon-owned and rejected in request config. Enable reads the project to
 validate its kind, archive state, and permission before a guarded upsert. See
 [TickTick sync](../operations/ticktick-sync.md).
+
+## Federation history backfill
+
+Daemon owners can send an empty `POST /api/v1/projects/{project_id}/federation/backfill`
+to request background history retrieval. Repeating the request keeps the
+saved cursor. Hubs, relay bindings and disabled spokes return 409.
+
+Direct spoke status includes `history.state` (`partial`, `backfilling` or
+`complete`), `after_id` and `through_id` in hub event numbers, and optional
+`starts` and `last_error` fields. The federation project event poll accepts
+`history=true` to read retained events across a purge gap.
+
+With API 0.153.0 or later, read
+`GET /api/v1/projects/{project_id}/events?issue=<uid>&backfilled=true`
+before the ordinary issue history. Page each source independently with
+`after_id`, starting at zero. Only the backfilled pages use hub event numbers.

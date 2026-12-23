@@ -929,3 +929,31 @@ CREATE TABLE mcp_event_subscriptions (
 CREATE INDEX idx_mcp_event_subscriptions_due ON mcp_event_subscriptions(state, next_attempt_at);
 CREATE INDEX idx_mcp_event_subscriptions_principal_callback ON mcp_event_subscriptions(principal_key, callback_url);
 CREATE INDEX idx_mcp_event_subscriptions_ended ON mcp_event_subscriptions(state, ended_at);
+
+CREATE TABLE federation_history_events (
+  id                  INTEGER NOT NULL,
+  uid                 TEXT NOT NULL UNIQUE,
+  origin_instance_uid TEXT NOT NULL,
+  project_id          INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  project_name    TEXT NOT NULL,
+  issue_id            INTEGER,
+  issue_uid           TEXT,
+  related_issue_id    INTEGER,
+  related_issue_uid   TEXT,
+  type                TEXT NOT NULL,
+  actor               TEXT NOT NULL,
+  payload             TEXT NOT NULL DEFAULT '{}',
+  hlc_physical_ms     INTEGER NOT NULL,
+  hlc_counter         INTEGER NOT NULL,
+  content_hash        TEXT NOT NULL,
+  created_at          DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (project_id, id)
+);
+CREATE INDEX idx_history_issue ON federation_history_events(issue_uid, id);
+CREATE INDEX idx_history_related ON federation_history_events(related_issue_uid, id);
+
+CREATE TABLE federation_history_backfills (
+  project_id INTEGER PRIMARY KEY REFERENCES federation_bindings(project_id) ON DELETE CASCADE,
+  after_id INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT ''
+);

@@ -435,6 +435,8 @@ type GetProjectFederationResponse = ProjectFederationBody
 
 type GetProjectFederationErrorResponse = ErrorEnvelope
 
+type BackfillFederationHistoryErrorResponse = ErrorEnvelope
+
 type FederatedDocbankCapabilitiesResponse = DocbankServiceCapabilities
 
 type FederatedDocbankCapabilitiesErrorResponse = ErrorEnvelope
@@ -1642,6 +1644,13 @@ type GetProjectFederationResp struct {
 	JSON200      *GetProjectFederationResponse
 	Headers200   *GetProjectFederationResp200Headers
 	JSONDefault  *GetProjectFederationErrorResponse
+}
+
+type BackfillFederationHistoryResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSONDefault  *BackfillFederationHistoryErrorResponse
 }
 
 type FederatedDocbankCapabilitiesResp struct {

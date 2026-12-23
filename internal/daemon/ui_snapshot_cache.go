@@ -98,6 +98,7 @@ func uiSnapshotAuthorityKey(intent normalizedUISnapshotIntent) (string, error) {
 	intent.SelectedIssueUID = ""
 	intent.IncludeGraph = false
 	intent.IncludeHistory = false
+	intent.HistoryCount = 0
 	return uiSnapshotKey(intent)
 }
 

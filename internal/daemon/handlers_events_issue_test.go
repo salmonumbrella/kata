@@ -913,3 +913,75 @@ func TestUISnapshotFormerTranscriptURL(t *testing.T) {
 	}
 	require.True(t, found)
 }
+
+func TestBackfilledHistoryRefreshesSnapshot(t *testing.T) {
+	ctx := t.Context()
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"), testenv.WithRequireTokenIdentity())
+	p, err := env.DB.CreateProject(ctx, "history-project")
+	require.NoError(t, err)
+	issue := createScopedHTTPTestIssue(t, env, p.ID, "Root", nil)
+	hidden := createScopedHTTPTestIssue(t, env, p.ID, "Hidden", nil)
+	b, err := env.DB.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: p.ID, HubURL: "https://hub.example", Role: db.FederationRoleSpoke, HubProjectID: p.ID, HubProjectUID: p.UID, Enabled: true, ReplayHorizonEventID: 10, PullCursorEventID: 10})
+	require.NoError(t, err)
+	headers := map[string]string{"Authorization": "Bearer bootstrap-token"}
+	path := "/api/v1/ui/snapshot?view=all-open&include_history=true&selected_issue_uid=" + issue.UID
+	first, body := envDoRaw(t, env, http.MethodGet, path, nil, headers)
+	require.Equal(t, 200, first.StatusCode, string(body))
+	require.NoError(t, env.DB.RequestFederationHistory(ctx, p.ID))
+	makeEvent := func(id int64, uid, eventUID, actor string) db.HistoryEvent {
+		return db.HistoryEvent{ID: id, RemoteEvent: db.RemoteEvent{EventUID: eventUID, OriginInstanceUID: env.DB.InstanceUID(), ProjectUID: p.UID, ProjectName: p.Name, IssueUID: &uid, Type: "issue.created", Actor: actor, Payload: []byte("{}"), CreatedAt: issue.CreatedAt}}
+	}
+	require.NoError(t, env.DB.SaveFederationHistory(ctx, b, 0, 9, []db.HistoryEvent{makeEvent(7, issue.UID, "01JZ0000000000000000000001", "early-author"), makeEvent(8, hidden.UID, "01JZ0000000000000000000002", "hidden-author")}, ""))
+	headers["If-None-Match"] = first.Header.Get("ETag")
+	second, body := envDoRaw(t, env, http.MethodGet, path, nil, headers)
+	require.Equal(t, 200, second.StatusCode, string(body))
+	require.NotEqual(t, first.Header.Get("ETag"), second.Header.Get("ETag"))
+	require.Contains(t, string(body), "early-author")
+	_, err = env.DB.LeaveFederationReplica(ctx, p.ID)
+	require.NoError(t, err)
+	headers["Authorization"] = "Bearer worker-token"
+	newScopedTokens(t, env, p, issue)
+	delete(headers, "If-None-Match")
+	for _, endpoint := range []string{path, scopedProjectPath(p.ID, "digest") + "?since=" + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)} {
+		response, body := envDoRaw(t, env, http.MethodGet, endpoint, nil, headers)
+		require.Equal(t, 200, response.StatusCode, string(body))
+		require.Contains(t, string(body), "early-author")
+		require.NotContains(t, string(body), "hidden-author")
+	}
+	restricted, err := env.DB.CreateProject(ctx, "restricted-project")
+	require.NoError(t, err)
+	team, _, err := env.DB.CreateTeam(ctx, "history-team", db.BootstrapActor)
+	require.NoError(t, err)
+	_, _, err = env.DB.SetProjectAccessPolicy(ctx, db.ProjectAccessPolicy{
+		ProjectUID: restricted.UID, Visibility: "teams", TeamUIDs: []string{team.UID},
+	}, db.BootstrapActor)
+	require.NoError(t, err)
+	other, err := env.DB.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: restricted.ID, HubURL: "https://hub.example", Role: db.FederationRoleSpoke, HubProjectID: restricted.ID, HubProjectUID: restricted.UID, Enabled: true, ReplayHorizonEventID: 10, PullCursorEventID: 10})
+	require.NoError(t, err)
+	require.NoError(t, env.DB.RequestFederationHistory(ctx, restricted.ID))
+	old := makeEvent(6, issue.UID, "01JZ0000000000000000000003", "restricted-author")
+	old.ProjectUID, old.ProjectName = restricted.UID, restricted.Name
+	require.NoError(t, env.DB.SaveFederationHistory(ctx, other, 0, 9, []db.HistoryEvent{old}, ""))
+	for _, endpoint := range []string{path, "/api/v1/digest?since=" + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), scopedProjectPath(p.ID, "events") + "?backfilled=true&issue=" + issue.UID} {
+		response, body := envDoRaw(t, env, http.MethodGet, endpoint, nil, map[string]string{"Authorization": "Bearer coordinator-token"})
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		require.Contains(t, string(body), "early-author")
+		require.NotContains(t, string(body), "restricted-author")
+	}
+	path = scopedProjectPath(p.ID, "events") + "?backfilled=true&issue="
+	response, body := envDoRaw(t, env, http.MethodGet, path+issue.UID, nil, headers)
+	require.Equal(t, 200, response.StatusCode, string(body))
+	require.Contains(t, string(body), "early-author")
+	response, body = envDoRaw(t, env, http.MethodGet, path+hidden.UID, nil, headers)
+	require.Equal(t, 404, response.StatusCode, string(body))
+}
+
+func TestBackfillRejectsHub(t *testing.T) {
+	env := testenv.New(t)
+	p, err := env.DB.CreateProject(t.Context(), "hub-project")
+	require.NoError(t, err)
+	_, err = env.DB.EnableProjectFederation(t.Context(), p.ID, "worker")
+	require.NoError(t, err)
+	resp, body := envDoRaw(t, env, http.MethodPost, scopedProjectPath(p.ID, "federation/backfill"), nil, nil)
+	require.Equal(t, http.StatusConflict, resp.StatusCode, string(body))
+}

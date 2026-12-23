@@ -74,6 +74,9 @@ func (d *Store) EventsAfter(ctx context.Context, p db.EventsAfterParams) ([]db.E
 		q = eventSelect + " WHERE " + where + " ORDER BY e.id ASC LIMIT ?"
 	}
 	args = append(args, p.Limit)
+	if p.Backfilled {
+		q = db.HistoryQuery(q, false)
+	}
 	rows, err := d.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("events after: %w", err)
@@ -270,6 +273,9 @@ func (d *Store) EventsInWindow(ctx context.Context, p db.EventsInWindowParams) (
 	      LEFT JOIN issues i ON i.id = e.issue_id OR (e.issue_id IS NULL AND e.issue_uid IS NOT NULL AND i.uid = e.issue_uid)
 	      LEFT JOIN issues ri ON ri.id = e.related_issue_id OR (e.related_issue_id IS NULL AND e.related_issue_uid IS NOT NULL AND ri.uid = e.related_issue_uid)
 	      WHERE ` + strings.Join(conds, " AND ") + ` ORDER BY e.id ASC`
+	if p.IncludeHistory {
+		q = db.HistoryQuery(q, true)
+	}
 	rows, err := d.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("events in window: %w", err)

@@ -587,7 +587,7 @@ func watchRefusal(err error) (routeRefused, leadDenied bool) {
 // takes no watches.
 func (p *hubLongPolls) heldPollResult(ctx context.Context, client *Client, hubProjectID, cursor int64, wait time.Duration) heldResult {
 	started := time.Now()
-	body, advertised, err := client.pollProjectEvents(ctx, hubProjectID, "", cursor, 1, wait)
+	body, advertised, err := client.pollProjectEvents(ctx, hubProjectID, "", cursor, 1, wait, false)
 	if err != nil {
 		return heldResult{err: err}
 	}

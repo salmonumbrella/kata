@@ -4172,6 +4172,50 @@ func (o *GetProjectFederationRequestOptions) GetHeader() (map[string]string, err
 	return nil, nil
 }
 
+// BackfillFederationHistoryRequestOptions is the options needed to make a request to BackfillFederationHistory.
+type BackfillFederationHistoryRequestOptions struct {
+	PathParams *BackfillFederationHistoryPath
+}
+
+// Validate validates all the fields in the options.
+// Use it if fields validation was not run.
+func (o *BackfillFederationHistoryRequestOptions) Validate() error {
+	var errors runtime.ValidationErrors
+
+	if o.PathParams != nil {
+		if v, ok := any(o.PathParams).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("PathParams", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+
+	return errors
+}
+
+// GetPathParams returns the path params as a map.
+func (o *BackfillFederationHistoryRequestOptions) GetPathParams() (map[string]any, error) {
+	return runtime.AsMap[any](o.PathParams)
+}
+
+// GetQuery returns the query params as a map.
+func (o *BackfillFederationHistoryRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *BackfillFederationHistoryRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *BackfillFederationHistoryRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // FederatedDocbankCapabilitiesRequestOptions is the options needed to make a request to FederatedDocbankCapabilities.
 type FederatedDocbankCapabilitiesRequestOptions struct {
 	PathParams *FederatedDocbankCapabilitiesPath

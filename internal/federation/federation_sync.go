@@ -936,7 +936,7 @@ func pullDirectSpoke(
 	// still sent this one.
 	slog.DebugContext(ctx, "federation pass polls the hub",
 		"project_id", binding.ProjectID, "cursor", binding.PullCursorEventID, "reason", pollReason)
-	body, advertised, err := client.pollProjectEvents(ctx, hubProjectID, "", binding.PullCursorEventID, federationPollLimit, 0)
+	body, advertised, err := client.pollProjectEvents(ctx, hubProjectID, "", binding.PullCursorEventID, federationPollLimit, 0, false)
 	if err != nil {
 		return recordPullError(err)
 	}
@@ -3350,6 +3350,20 @@ func (r *Runner) run(ctx context.Context, validateLease func(context.Context) er
 	if credentials == nil {
 		credentials = config.DefaultFederationCredentialStore()
 	}
+	historyCtx, stopHistory := context.WithCancel(ctx)
+	var retryHistory time.Time
+	waitHistory := startSyncRetryCopier(historyCtx, func(ctx context.Context) {
+		if time.Now().Before(retryHistory) {
+			return
+		}
+		if err := r.backfillHistory(ctx, credentials, validateLease); err != nil {
+			retryHistory = time.Now().Add(interval)
+			if r.OnError != nil && ctx.Err() == nil {
+				r.OnError(err)
+			}
+		}
+	})
+	defer func() { stopHistory(); waitHistory() }()
 	polls := newHubLongPolls(ctx, r.DB, credentials, r.clientOpts(), interval, r.DrainAdmission, r.OnError, retries, r.refusalNow)
 	r.longPolls = polls
 	defer func() {

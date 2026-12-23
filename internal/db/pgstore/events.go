@@ -82,6 +82,9 @@ func (s *Store) EventsAfter(ctx context.Context, params db.EventsAfterParams) ([
 	args = append(args, params.Limit)
 	query := eventSelect + ` WHERE ` + strings.Join(conditions, " AND ") +
 		fmt.Sprintf(` ORDER BY e.id ASC LIMIT $%d`, len(args))
+	if params.Backfilled {
+		query = db.HistoryQuery(query, false)
+	}
 	rows, err := s.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapSQLError(err, nil)
@@ -237,8 +240,11 @@ func (s *Store) EventsInWindow(ctx context.Context, params db.EventsInWindowPara
 		}
 		conditions = append(conditions, "e.actor IN ("+strings.Join(positions, ",")+")")
 	}
-	rows, err := s.QueryContext(ctx,
-		eventSelect+` WHERE `+strings.Join(conditions, " AND ")+` ORDER BY e.id ASC`, args...)
+	query := eventSelect + ` WHERE ` + strings.Join(conditions, " AND ") + ` ORDER BY e.id ASC`
+	if params.IncludeHistory {
+		query = db.HistoryQuery(query, true)
+	}
+	rows, err := s.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, mapSQLError(err, nil)
 	}

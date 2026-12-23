@@ -451,6 +451,9 @@ type ClientInterface interface {
 	GetProjectFederation(ctx context.Context, options *GetProjectFederationRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetProjectFederationResponse, error)
 	GetProjectFederationWithResponse(ctx context.Context, options *GetProjectFederationRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetProjectFederationResp, error)
 
+	BackfillFederationHistory(ctx context.Context, options *BackfillFederationHistoryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*struct{}, error)
+	BackfillFederationHistoryWithResponse(ctx context.Context, options *BackfillFederationHistoryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*BackfillFederationHistoryResp, error)
+
 	FederatedDocbankCapabilities(ctx context.Context, options *FederatedDocbankCapabilitiesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*FederatedDocbankCapabilitiesResponse, error)
 	FederatedDocbankCapabilitiesWithResponse(ctx context.Context, options *FederatedDocbankCapabilitiesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*FederatedDocbankCapabilitiesResp, error)
 
@@ -6757,6 +6760,7 @@ func (c *Client) PollProjectEvents(ctx context.Context, options *PollProjectEven
 	queryEncoding := map[string]runtime.QueryEncoding{
 		"actor":                             {Style: "form", Explode: &[]bool{false}[0]},
 		"after_id":                          {Style: "form", Explode: &[]bool{false}[0]},
+		"backfilled":                        {Style: "form", Explode: &[]bool{false}[0]},
 		"include_effective_close_event_uid": {Style: "form", Explode: &[]bool{false}[0]},
 		"issue":                             {Style: "form", Explode: &[]bool{false}[0]},
 		"limit":                             {Style: "form", Explode: &[]bool{false}[0]},
@@ -6883,6 +6887,53 @@ func (c *Client) GetProjectFederation(ctx context.Context, options *GetProjectFe
 	}
 
 	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/federation")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	return responseParser(ctx, resp)
+}
+
+func (c *Client) BackfillFederationHistory(ctx context.Context, options *BackfillFederationHistoryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*struct{}, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/federation/backfill",
+		Method:     "POST",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(ctx context.Context, resp *runtime.Response) (*struct{}, error) {
+		bodyBytes := resp.Content
+		if resp.StatusCode != 204 {
+			target := new(BackfillFederationHistoryErrorResponse)
+			// Handle empty error response body gracefully - skip unmarshal if no content
+			if len(bodyBytes) > 0 {
+				if err = json.Unmarshal(bodyBytes, target); err != nil {
+					return nil, &runtime.ResponseDecodeError{
+						StatusCode:    resp.StatusCode,
+						ContentType:   resp.Headers.Get("Content-Type"),
+						ContentLength: len(bodyBytes),
+						TargetType:    "BackfillFederationHistoryErrorResponse",
+						Body:          bodyBytes,
+						Err:           err,
+					}
+				}
+			}
+			// Return error with (possibly empty) target
+			if errTarget, ok := any(*target).(error); ok {
+				return nil, runtime.NewClientAPIError(errTarget, runtime.WithStatusCode(resp.StatusCode))
+			}
+			return nil, runtime.NewClientAPIError(fmt.Errorf("API error (status %d): %v", resp.StatusCode, *target),
+				runtime.WithStatusCode(resp.StatusCode))
+		}
+		return nil, nil
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/federation/backfill")
 	if err != nil {
 		return nil, fmt.Errorf("error executing request: %w", err)
 	}
@@ -7237,6 +7288,7 @@ func (c *Client) PollFederationProjectEvents(ctx context.Context, options *PollF
 
 	queryEncoding := map[string]runtime.QueryEncoding{
 		"after_id":  {Style: "form", Explode: &[]bool{false}[0]},
+		"history":   {Style: "form", Explode: &[]bool{false}[0]},
 		"issue_uid": {Style: "form", Explode: &[]bool{false}[0]},
 		"limit":     {Style: "form", Explode: &[]bool{false}[0]},
 		"wait":      {Style: "form", Explode: &[]bool{false}[0]},

@@ -3164,3 +3164,23 @@ meaning through its hub and removes earlier shared-project vectors from its
 local index. If the hub is older or unavailable, automatic search returns word
 matches with a reason, and explicit semantic or hybrid search returns 503.
 Relay spokes keep their existing behavior.
+
+## Backfill project history
+
+A direct spoke normally starts with a snapshot. If older edits are missing
+from an issue or a monthly digest, run these commands on the spoke.
+
+```sh
+kata federation backfill --project spoke-project
+kata federation status --project spoke-project
+```
+
+A partial history shows the baseline date when available. While backfilling,
+status shows progress in hub event numbers and the last error, if any. The
+daemon retries failed pages and resumes after a restart. Live sync continues.
+If a purge causes an older hub to request a reset, upgrade the hub.
+
+Complete means the spoke has fetched the history the hub still serves for
+that project. Purged events are gone. For an issue that moved, backfill each
+project that held it. Backups and upgrades that rebuild the database omit
+these rows and their progress. Run the command again after a rebuild.

@@ -68,10 +68,11 @@ func doDigest(
 	}
 
 	rows, err := cfg.DB.EventsInWindow(ctx, db.EventsInWindowParams{
-		Since:     since.UTC().Format("2006-01-02T15:04:05.000Z"),
-		Until:     until.UTC().Format("2006-01-02T15:04:05.000Z"),
-		ProjectID: projectID,
-		Actors:    actors,
+		IncludeHistory: true,
+		Since:          since.UTC().Format("2006-01-02T15:04:05.000Z"),
+		Until:          until.UTC().Format("2006-01-02T15:04:05.000Z"),
+		ProjectID:      projectID,
+		Actors:         actors,
 	})
 	if err != nil {
 		return nil, internalAPIError(err)

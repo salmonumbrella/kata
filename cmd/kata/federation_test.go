@@ -3852,3 +3852,17 @@ func TestFederationEnableCLIWaitsPastDefaultHTTPTimeout(t *testing.T) {
 	assert.True(t, enabled.Load(), "enable mutation must reach the daemon")
 	assert.Contains(t, out, "hub-project")
 }
+
+func TestFederationHistoryBackfill(t *testing.T) {
+	env, p := setupFederationStatusCLIState(t)
+	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "history: partial")
+	for range 2 {
+		require.Contains(t, requireCmdOutput(t, env, "federation", "backfill", "--project", p.Name), "history: backfilling, hub event 0 of 8")
+	}
+	b, err := env.DB.FederationBindingByProject(t.Context(), p.ID)
+	require.NoError(t, err)
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 0, 0, nil, "offline"))
+	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "last error: offline")
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 0, 8, nil, ""))
+	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "history: complete")
+}

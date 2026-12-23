@@ -386,6 +386,9 @@ func purgeCascade(
 	// the relationship rows (comments, links, labels) all reference issues, so
 	// they must go before the issues row in step 7. Mutual ordering between
 	// the four below is otherwise free.
+	if _, err := c.ExecContext(ctx, `DELETE FROM federation_history_events WHERE issue_uid=$1 OR related_issue_uid=$1`, issue.UID); err != nil {
+		return 0, err
+	}
 	if _, err := c.ExecContext(ctx,
 		`DELETE FROM events WHERE id IN (SELECT e.id FROM events e WHERE `+eventsWhere+")", eventsArgs...); err != nil {
 		return 0, fmt.Errorf("delete events: %w", err)

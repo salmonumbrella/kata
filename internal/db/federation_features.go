@@ -461,6 +461,7 @@ func nativeProjectionRequired(ctx context.Context, q interface {
 // unsupported readers fail and roll back that write before returning any reset/cursor.
 // Features is protocol support, independent of enrollment permissions.
 type FederationReadParams struct {
+	History   bool
 	ProjectID int64
 	Features  string
 	Metadata  bool
@@ -583,7 +584,7 @@ func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationRea
 	// A retained issue's explicit history is independent of purge gaps for
 	// other issues in the destination stream. Ownership was checked above in
 	// this same read transaction; a purged subject cannot pass that check.
-	if reset.Int64 > 0 && in.IssueUID == "" {
+	if reset.Int64 > 0 && in.IssueUID == "" && !in.History {
 		out.ResetAfterID = reset.Int64
 		out.NextAfterID = reset.Int64
 		return out, nil

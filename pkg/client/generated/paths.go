@@ -416,6 +416,10 @@ type GetProjectFederationPath struct {
 	ProjectID int64 `json:"project_id"`
 }
 
+type BackfillFederationHistoryPath struct {
+	ProjectID int64 `json:"project_id"`
+}
+
 type FederatedDocbankCapabilitiesPath struct {
 	ProjectID int64 `json:"project_id"`
 }

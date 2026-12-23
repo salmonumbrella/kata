@@ -36,6 +36,7 @@ func TestClientIssueHistoryRequiresAcknowledgementOnEveryPage(t *testing.T) {
 				}
 				respondJSON(t, w, map[string]any{"events": events, "next_after_id": 1, "reset_required": false})
 			})
+			c.apiVersion = "v0.152.0"
 			got, err := c.ListEvents(t.Context(), 7, tc.ref)
 			require.ErrorContains(t, err, "upgrade")
 			require.Nil(t, got)
@@ -53,6 +54,7 @@ func TestClientIssueHistoryQualifiedAndLowercaseRefs(t *testing.T) {
 				w.Header().Set("X-Kata-Events-Issue-UID", uid)
 				respondJSON(t, w, map[string]any{"events": []map[string]any{{"event_id": 1, "issue_uid": uid, "issue_short_id": "abc4", "type": "issue.created", "actor": "reader"}}, "next_after_id": 0, "reset_required": false})
 			})
+			c.apiVersion = "v0.152.0"
 			got, err := c.ListEvents(t.Context(), 7, ref)
 			require.NoError(t, err)
 			require.Len(t, got, 1)
@@ -68,8 +70,31 @@ func TestClientIssueHistoryRejectsReset(t *testing.T) {
 		w.Header().Set("X-Kata-Events-Issue-UID", uid)
 		respondJSON(t, w, map[string]any{"events": []map[string]any{}, "next_after_id": 9, "reset_required": true, "reset_after_id": 9})
 	})
+	c.apiVersion = "v0.152.0"
 	got, err := c.ListEvents(t.Context(), 7, "abc4")
 	require.ErrorContains(t, err, "history changed")
 	require.Nil(t, got)
 	require.Equal(t, 1, calls)
+}
+
+func TestClientIssueHistoryBackfilledBeforeLive(t *testing.T) {
+	const uid = "01JZ0000000000000000000001"
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Kata-Events-Issue-UID", uid)
+		id := 1
+		if r.URL.Query().Get("backfilled") == "true" {
+			id = 99
+		}
+		events := []map[string]any{}
+		if r.URL.Query().Get("after_id") == "" {
+			events = append(events, map[string]any{"event_id": id, "issue_uid": uid, "actor": "worker", "type": "issue.created"})
+		}
+		respondJSON(t, w, map[string]any{"events": events, "next_after_id": id, "reset_required": false})
+	})
+	c.apiVersion = "v0.153.0"
+	got, err := c.ListEvents(t.Context(), 7, uid)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	require.EqualValues(t, 99, got[0].ID)
+	require.EqualValues(t, 1, got[1].ID)
 }

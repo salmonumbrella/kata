@@ -1,0 +1,118 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+)
+
+type HistoryEvent struct {
+	ID int64
+	RemoteEvent
+}
+
+type HistoryStatus struct {
+	State     string `json:"state"`
+	Starts    string `json:"starts,omitempty"`
+	AfterID   int64  `json:"after_id"`
+	ThroughID int64  `json:"through_id"`
+	LastError string `json:"last_error,omitempty"`
+}
+
+var ErrNotDirectSpoke = errors.New("history backfill requires an enabled direct spoke")
+
+func RequestFederationHistory(ctx context.Context, d *sql.DB, id int64) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var enabled bool
+	if err := tx.QueryRowContext(ctx, `SELECT enabled FROM federation_bindings WHERE project_id=$1 AND role='spoke' AND relay_config IS NULL`, id).Scan(&enabled); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if !enabled {
+		return ErrNotDirectSpoke
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO federation_history_backfills(project_id) VALUES($1) ON CONFLICT DO NOTHING`, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n > 0 {
+		if _, err = tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE project_id=$1`, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func FederationHistory(ctx context.Context, d *sql.DB, id int64) (HistoryStatus, error) {
+	var h HistoryStatus
+	var requested bool
+	err := d.QueryRowContext(ctx, `SELECT b.replay_horizon_event_id, h.project_id IS NOT NULL,COALESCE(h.after_id,0),COALESCE(h.last_error,''),
+ COALESCE((SELECT substr(CAST(created_at AS TEXT),1,10) FROM events WHERE project_id=b.project_id AND type='project.federation_enabled' ORDER BY id DESC LIMIT 1),'')
+ FROM federation_bindings b LEFT JOIN federation_history_backfills h ON h.project_id=b.project_id WHERE b.project_id=$1`, id).Scan(&h.ThroughID, &requested, &h.AfterID, &h.LastError, &h.Starts)
+	h.ThroughID = max(0, h.ThroughID-1)
+	switch {
+	case h.AfterID >= h.ThroughID:
+		h.State = "complete"
+	case requested:
+		h.State = "backfilling"
+	default:
+		h.State = "partial"
+	}
+	return h, err
+}
+
+// SaveFederationHistory advances only the page we polled. A reset or another
+// worker winning the race invalidates both its rows and its error.
+func SaveFederationHistory(ctx context.Context, d *sql.DB, b FederationBinding, after, next int64, page []HistoryEvent, msg string) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if next < after || next >= b.ReplayHorizonEventID {
+		return errors.New("invalid history cursor")
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE federation_history_backfills SET after_id=$1,last_error=$2 WHERE project_id=$3 AND after_id=$4 AND EXISTS(SELECT 1 FROM federation_bindings WHERE project_id=$3 AND replay_horizon_event_id=$5 AND hub_project_uid=$6 AND role='spoke' AND relay_config IS NULL AND enabled=1)`, next, msg, b.ProjectID, after, b.ReplayHorizonEventID, b.HubProjectUID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
+		return errors.New("stale history page")
+	}
+	for _, e := range page {
+		if e.ID <= after || e.ID > next || e.ProjectUID != b.HubProjectUID {
+			return errors.New("invalid history event")
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO federation_history_events(id,uid,origin_instance_uid,project_id,project_name,issue_uid,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(uid) DO NOTHING`, e.ID, e.EventUID, e.OriginInstanceUID, b.ProjectID, e.ProjectName, e.IssueUID, e.RelatedIssueUID, e.Type, e.Actor, string(e.Payload), e.HLCPhysicalMS, e.HLCCounter, e.ContentHash, e.CreatedAt.UTC().Format(EventTimestampFormat))
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// HistoryQuery keeps the caller's authorization predicates and joins intact.
+// Sort the two ID spaces separately, with live events last in ascending order.
+func HistoryQuery(query string, includeLive bool) string {
+	const old = `SELECT h.id,h.uid,h.origin_instance_uid,h.project_id,h.project_name,
+ (SELECT id FROM issues WHERE uid=h.issue_uid) AS issue_id,h.issue_uid,
+ (SELECT id FROM issues WHERE uid=h.related_issue_uid) AS related_issue_id,h.related_issue_uid,
+ h.type,h.actor,h.payload,h.hlc_physical_ms,h.hlc_counter,h.content_hash,h.created_at
+ FROM federation_history_events h WHERE NOT EXISTS (SELECT 1 FROM events l WHERE l.uid=h.uid)`
+	source := old
+	if includeLive {
+		source = `SELECT 1 AS live, l.* FROM events l UNION ALL SELECT 0 AS live, a.* FROM (` + old + `) a`
+		query = strings.Replace(query, "ORDER BY e.id DESC", "ORDER BY e.live DESC, e.id DESC", 1)
+		query = strings.Replace(query, "ORDER BY e.id ASC", "ORDER BY e.live ASC, e.id ASC", 1)
+	}
+	return strings.ReplaceAll(query, "FROM events e", "FROM ("+source+") e")
+}

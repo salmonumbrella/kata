@@ -169,3 +169,71 @@ func checkImportedCommentPurgeAdvancesSnapshotCursor(t *testing.T, store db.Stor
 	require.NotContains(t, uiIssueUIDs(after.Issues), issueUID)
 	return nil
 }
+
+func checkFederationHistory(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	var ids []int64
+	for _, name := range []string{"first", "second"} {
+		p, err := store.CreateProject(ctx, name)
+		require.NoError(t, err)
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: p.ID, Title: "History", Author: "tester"})
+		require.NoError(t, err)
+		b, err := store.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: p.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: p.ID, HubProjectUID: p.UID, Enabled: true, ReplayHorizonEventID: 10001, PullCursorEventID: 10001})
+		require.NoError(t, err)
+		require.NoError(t, store.RequestFederationHistory(ctx, p.ID))
+		eventUID, err := uid.New()
+		require.NoError(t, err)
+		page := []db.HistoryEvent{{ID: 10000, RemoteEvent: db.RemoteEvent{EventUID: eventUID, OriginInstanceUID: store.InstanceUID(), ProjectUID: p.UID, ProjectName: name, IssueUID: &issue.UID, Type: "issue.created", Actor: "tester", Payload: []byte("{}"), CreatedAt: issue.CreatedAt}}}
+		stale := b
+		stale.ReplayHorizonEventID++
+		require.Error(t, store.SaveFederationHistory(ctx, stale, 0, 10000, page, ""))
+		require.NoError(t, store.SaveFederationHistory(ctx, b, 0, 10000, page, ""))
+		require.Error(t, store.SaveFederationHistory(ctx, b, 0, 10000, page, ""))
+		require.NoError(t, store.RequestFederationHistory(ctx, p.ID))
+		h, err := store.FederationHistory(ctx, p.ID)
+		require.NoError(t, err)
+		require.EqualValues(t, 10000, h.AfterID)
+		q := db.EventsAfterParams{IssueUID: issue.UID, Backfilled: true, Limit: 10}
+		rows, err := store.EventsAfter(ctx, q)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.EqualValues(t, 10000, rows[0].ID)
+		ids = append(ids, p.ID)
+		count, err := store.FederationHistoryCount(ctx, issue.UID)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, count)
+		window := db.EventsInWindowParams{ProjectID: p.ID, Since: "2000-01-01T00:00:00.000Z", Until: "3000-01-01T00:00:00.000Z"}
+		live, err := store.EventsInWindow(ctx, window)
+		require.NoError(t, err)
+		window.IncludeHistory = true
+		all, err := store.EventsInWindow(ctx, window)
+		require.NoError(t, err)
+		require.Len(t, all, len(live)+1)
+		require.Equal(t, eventUID, all[0].UID)
+		require.Equal(t, live, all[1:])
+		ui, err := store.(db.UIStore).ReadUISnapshot(ctx, db.UISnapshotQuery{ProjectUID: p.UID, SelectedIssueUID: issue.UID, View: "all-open", IncludeHistory: true})
+		require.NoError(t, err)
+		require.Greater(t, len(ui.History), 1)
+		require.Equal(t, eventUID, ui.History[len(ui.History)-1].UID)
+		pending, err := store.PendingFederationPushEvents(ctx, p.ID, store.InstanceUID(), 0, 10)
+		require.NoError(t, err)
+		for _, event := range pending {
+			require.NotEqual(t, eventUID, event.UID)
+		}
+		if name == "first" {
+			continue
+		}
+		_, err = store.LeaveFederationReplica(ctx, p.ID)
+		require.NoError(t, err)
+		_, err = store.PurgeIssue(ctx, issue.ID, "tester", nil)
+		require.NoError(t, err)
+		rows, err = store.EventsAfter(ctx, q)
+		require.NoError(t, err)
+		require.Empty(t, rows)
+	}
+	require.NoError(t, store.ResetFederatedProject(ctx, ids[0], 0, 0))
+	h, err := store.FederationHistory(ctx, ids[0])
+	require.NoError(t, err)
+	require.Zero(t, h.AfterID)
+	return nil
+}

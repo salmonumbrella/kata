@@ -36,6 +36,10 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 // stamp. Every fixture that downgrades a schema stamps through here. The
 // api_tokens and cron_runs steps are skipped when the table is gone.
 func stampSchemaVersion(ctx context.Context, t *testing.T, admin *sql.DB, schema, version string) {
+	if n, err := strconv.Atoi(version); err != nil || n < 66 {
+		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %[1]s.federation_history_events, %[1]s.federation_history_backfills`, schema))
+		require.NoError(t, err)
+	}
 	t.Helper()
 	if n, err := strconv.Atoi(version); err != nil || n < 65 {
 		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %[1]s.idx_issue_claims_issue, %[1]s.idx_pending_claim_requests_issue`, schema)) // #nosec G201 -- schema is a fixed test identifier.
