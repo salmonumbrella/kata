@@ -274,6 +274,14 @@ type ShowCronJobQuery struct {
 	Include *string `json:"include,omitempty"`
 }
 
+type GetCronReservationQuery struct {
+	OccurrenceKey string `json:"occurrence_key" validate:"required"`
+}
+
+func (g GetCronReservationQuery) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
+}
+
 type ListCronJobVersionsQuery struct {
 	Limit          *int64  `json:"limit,omitempty" validate:"omitempty,gte=0,lte=100"`
 	BeforeEventUID *string `json:"before_event_uid,omitempty"`

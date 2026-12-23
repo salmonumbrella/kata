@@ -54,11 +54,18 @@ func checkCronExecution(ctx context.Context, cfg ServerConfig, project db.Projec
 	if !errors.Is(err, db.ErrNotFound) {
 		return err
 	}
+	return checkCronExecutionDefinitions(ctx, cfg, project, policy, in, false)
+}
+
+func checkCronExecutionDefinitions(ctx context.Context, cfg ServerConfig, project db.Project, policy api.CronExecutionPolicy, in *api.ObserveCronRunRequest, reserve bool) error {
 	var workflows []string
 	if in.Body.JobUID != nil {
 		id := *in.Body.JobUID
 		job, readErr := cfg.DB.CronJob(ctx, project.ID, id)
 		if errors.Is(readErr, db.ErrNotFound) {
+			if reserve {
+				return reservationPending()
+			}
 			return cronExecutionMissingDefinition(policy, "job", id)
 		}
 		if readErr != nil {
@@ -68,7 +75,7 @@ func checkCronExecution(ctx context.Context, cfg ServerConfig, project db.Projec
 		// Adapters refresh current definitions before launch; an outdated
 		// reference cannot prove whether it is a notify action or invokes
 		// another member's workflow.
-		current := in.Body.DefinitionEventUID != nil &&
+		current := reserve || in.Body.DefinitionEventUID != nil &&
 			strings.EqualFold(*in.Body.DefinitionEventUID, job.DefinitionEventUID)
 		notify := current && job.Definition.Action.Kind == "notify"
 		if !notify {

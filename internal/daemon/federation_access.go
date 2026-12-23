@@ -32,6 +32,8 @@ var federationTransportOperations = map[string]HostFederationOperation{
 	"federatedDocbankContent":      {ID: "federatedDocbankContent"},
 	"createCronJob":                {ID: "createCronJob", Mutation: true},
 	"replaceCronJob":               {ID: "replaceCronJob", Mutation: true},
+	"reserveCronOccurrence":        {ID: "reserveCronOccurrence", Mutation: true},
+	"getCronReservation":           {ID: "getCronReservation"},
 	"archiveCronJob":               {ID: "archiveCronJob", Mutation: true},
 	"restoreCronJob":               {ID: "restoreCronJob", Mutation: true},
 	"pauseCronJob":                 {ID: "pauseCronJob", Mutation: true},

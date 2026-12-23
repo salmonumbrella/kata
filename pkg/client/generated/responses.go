@@ -319,6 +319,14 @@ type RequestCronJobRunResponse = CronRequestResponseBody
 
 type RequestCronJobRunErrorResponse = ErrorEnvelope
 
+type GetCronReservationResponse = CronReservationResult
+
+type GetCronReservationErrorResponse = ErrorEnvelope
+
+type ReserveCronOccurrenceResponse = CronReservationResult
+
+type ReserveCronOccurrenceErrorResponse = ErrorEnvelope
+
 type RestoreCronJobResponse = CronJobResponseBody
 
 type RestoreCronJobErrorResponse = ErrorEnvelope
@@ -1409,6 +1417,22 @@ type RequestCronJobRunResp struct {
 	StatusCode   int
 	JSON200      *RequestCronJobRunResponse
 	JSONDefault  *RequestCronJobRunErrorResponse
+}
+
+type GetCronReservationResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetCronReservationResponse
+	JSONDefault  *GetCronReservationErrorResponse
+}
+
+type ReserveCronOccurrenceResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ReserveCronOccurrenceResponse
+	JSONDefault  *ReserveCronOccurrenceErrorResponse
 }
 
 type RestoreCronJobResp struct {

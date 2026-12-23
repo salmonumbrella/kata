@@ -22,6 +22,8 @@ var signingCapabilities = map[string][]string{
 	"resumeCronJob":                 {"push"},
 	"createCronJob":                 {"push"},
 	"replaceCronJob":                {"push"},
+	"reserveCronOccurrence":         {"push"},
+	"getCronReservation":            {"push"},
 	"archiveCronJob":                {"push"},
 	"restoreCronJob":                {"push"},
 	"getFederationProjectMetadata":  {"pull", "push"},
@@ -48,7 +50,7 @@ var signingCapabilities = map[string][]string{
 
 func isCronJobWriteOperation(operation string) bool {
 	switch operation {
-	case "createCronJob", "replaceCronJob", "archiveCronJob", "restoreCronJob", "pauseCronJob", "resumeCronJob":
+	case "reserveCronOccurrence", "getCronReservation", "createCronJob", "replaceCronJob", "archiveCronJob", "restoreCronJob", "pauseCronJob", "resumeCronJob":
 		return true
 	default:
 		return false

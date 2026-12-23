@@ -176,6 +176,7 @@ func PrepareProjectMergeRecords(
 		var err error
 		switch payload := cloned.(type) {
 		case *CronJobExport:
+			out = append(out, &MetaKV{Key: CronReservationCopyPrefix + payload.UID, Value: "1"})
 			if err = requireMergeProjectID(payload.ProjectID, projectID, payload.ImportKind()); err == nil {
 				payload.ProjectID = offsets.TargetProjectID
 				payload.ID, err = addMergeOffset(payload.ID, offsets.CronJob, payload.ImportKind())

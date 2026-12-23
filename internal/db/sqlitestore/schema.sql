@@ -557,6 +557,8 @@ CREATE TABLE meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE INDEX idx_meta_attribution_ui_reset ON meta(value) WHERE substr(key,1,length('attribution_ui_reset.'))='attribution_ui_reset.';
+CREATE INDEX idx_meta_project_stream_reset ON meta(value) WHERE substr(key,1,length('project_stream_reset.'))='project_stream_reset.';
 INSERT INTO meta(key, value) VALUES ('created_by_version', '0.1.0');
 
 -- Index each issue and comment independently so writes only touch their document.

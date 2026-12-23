@@ -724,3 +724,14 @@ indexes reads both tables once and blocks writes to them. Existing runtime
 grants remain sufficient; runtime credentials cannot migrate. Start the
 matching schema 65 binary after migration. Older binaries cannot open schema
 65; rollback requires the pre-upgrade backup and matching older binary.
+
+## Schema 66: web UI reset cursors
+
+Migration `000066_ui_cursor_indexes.up.sql` builds two partial indexes on
+`meta` so web UI cursor reads skip unrelated rows, including cron reservations.
+Allow time for two scans of `meta` during the upgrade.
+
+Back up the database and stop daemons and imports. Run
+`kata storage postgres migrate` as the schema owner. Runtime grants stay the
+same. Restart with the schema 66 binary. Older binaries cannot open schema 66.
+To roll back, restore the backup and run the matching older binary.

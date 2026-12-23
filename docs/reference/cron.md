@@ -1138,7 +1138,7 @@ The HTTP operation is `PUT /api/v1/projects/{project_id}/cron/runs/{run_uid}`, w
 {
   "job_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAA",
   "definition_event_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAB",
-  "occurrence_key": "daily:2026-10-06",
+  "occurrence_key": "2026-10-06T09:00:00Z",
   "actor": "worker",
   "teammate": "adapter",
   "executor_label": "local-worker",
@@ -1150,7 +1150,7 @@ The HTTP operation is `PUT /api/v1/projects/{project_id}/cron/runs/{run_uid}`, w
 
 You must supply at least one paired job and event reference or workflow and event reference, and you can supply both pairs. References identify historical definitions, including earlier versions and tombstones, within the project. An optional issue UID identifies an ordinary existing issue in that project. Distinct run UIDs can share the same occurrence key and issue, and logging a run reserves no occurrence.
 
-UID, project, definition references, occurrence key, issue UID, attributed actor, teammate, executor label, and server-created time are immutable, while status, summary, start time, and end time are mutable evidence. Supported statuses are `running`, `succeeded`, `failed`, `cancelled`, `skipped`, and `unknown`; storage imposes no transition protocol, except that `skipped` is final. `skipped` marks an occurrence that was due and deliberately not run. A skipped run is created fresh, with a new run UID and `expected_revision` `0`; an existing run never changes to `skipped`, and a skipped run never changes to another status. An identical retry replays. Like any run, a skipped run's summary and `ended_at` can still be revised at the current revision; a stale write or a status change conflicts. Give it no `issue_uid`, no `started_at`, and `ended_at` set to the time of the decision; put the reason in the first summary line as `reason: <code>` like other reasons. A skipped run is neither a failure nor a cancellation, so failure alerts do not treat it as one. Recording one reserves nothing: Kata keeps no occurrence reservation, and an adapter that skips an occurrence must itself avoid running it later. Native recurring catch-up is unchanged. Filter run lists with `status` (API 0.92.0 and later), which you can repeat to match any of several statuses, as in `?status=succeeded&status=failed`; this lets a client list everything except `skipped`. An empty filter returns all statuses. `kata cron run list --status` accepts repeated flags or a comma list, and the MCP tool's `status` accepts an array. Adapters must follow the [launch admission contract](#adapter-responsibilities). Summary version 1 permits a message, nonnegative integer input and output token counts, and the optional structured fields below, and is bounded to 64 KiB. The whole observation and its event are bounded to 96 KiB, and Kata rejects unknown fields. Times are RFC3339 instants, and an end cannot precede a start. An occurrence key is at most 1024 characters, and actor and optional executor label are at most 256 bytes. Teammates use Kata's existing 1 to 64 character ASCII names.
+UID, project, definition references, occurrence key, issue UID, attributed actor, teammate, executor label, and server-created time are immutable, while status, summary, start time, and end time are mutable evidence. Supported statuses are `running`, `succeeded`, `failed`, `cancelled`, `skipped`, and `unknown`; storage imposes no transition protocol, except that `skipped` is final. `skipped` marks an occurrence that was due and deliberately not run. A skipped run is created fresh, with a new run UID and `expected_revision` `0`; an existing run never changes to `skipped`, and a skipped run never changes to another status. An identical retry replays. Like any run, a skipped run's summary and `ended_at` can still be revised at the current revision; a stale write or a status change conflicts. Give it no `issue_uid`, no `started_at`, and `ended_at` set to the time of the decision; put the reason in the first summary line as `reason: <code>` like other reasons. A skipped run is neither a failure nor a cancellation, so failure alerts do not treat it as one. Recording a skipped run does not reserve the occurrence. The adapter must avoid running it later. Native recurring catch-up is unchanged. Filter run lists with `status` (API 0.92.0 and later), which you can repeat to match any of several statuses, as in `?status=succeeded&status=failed`; this lets a client list everything except `skipped`. An empty filter returns all statuses. `kata cron run list --status` accepts repeated flags or a comma list, and the MCP tool's `status` accepts an array. Adapters must follow the [launch admission contract](#adapter-responsibilities). Summary version 1 permits a message, nonnegative integer input and output token counts, and the optional structured fields below, and is bounded to 64 KiB. The whole observation and its event are bounded to 96 KiB, and Kata rejects unknown fields. Times are RFC3339 instants, and an end cannot precede a start. An occurrence key is at most 1024 characters, and actor and optional executor label are at most 256 bytes. Teammates use Kata's existing 1 to 64 character ASCII names.
 
 A new observation uses expected revision 0, while a changed observation requires its current revision. An identical retry of the same UID and canonical evidence returns `replayed: true`, emits no event, and changes no revision even when its expected revision is stale. A different immutable identity always conflicts. Authenticated actor attribution overrides an untrusted request actor, and Kata rechecks revocation in the write transaction. Logging does not change an issue's owner, dates, lease, status, or readiness.
 
@@ -1566,6 +1566,50 @@ An adapter can start date-driven work from the event stream instead of polling. 
 - `deadline_on` records no event; deadlines remain notification-only.
 
 `kata events --tail` and hooks subscribed to the event type, `issue.*`, or `*` receive it.
+
+## Reserve an occurrence
+
+When several adapters can launch the same job, have **every launcher** check
+for `reserve_occurrence` in the project's cron controls and reserve before
+launching. This capability means the daemon supports reservations. The
+project may still lack authority to grant one. Both lookup and reserve
+require the observe grant. A replica also checks its local
+execution policy for a new launch. Lookup remains available after opting out.
+
+1. Agree on the due instant. Use UTC RFC3339 with up to nine fractional digits.
+   Kata converts offsets to UTC, so `2026-12-23T10:00:00+01:00` and
+   `2026-12-23T09:00:00Z` compete for one slot. For a shared run request,
+   use `request:<uid>` with the request's uppercase ULID. Keep triggers without
+   a shared instant or request on one runtime.
+2. Generate a fresh run UID with `kata cron new-uid` and save it durably with
+   the project, job and key before calling the daemon. Each competitor needs
+   its own UID. Never reuse one for another occurrence.
+3. Run `kata cron job reserve <job-uid> --occurrence-key <key> --run-uid <run-uid>`.
+   Launch only if `winner.run_uid` matches your saved UID and you know you
+   have never launched that run. Keep durable launch evidence.
+4. After a lost response, use `kata cron job reservation <job-uid> --occurrence-key <key>`
+   or retry the original reserve unchanged. An absent reservation grants
+   nothing. If the authority is offline, unsupported or uncertain, leave
+   the occurrence pending. Never fall back to a local grant.
+5. When you launch, record the run with the winning run UID and the same
+   occurrence key you reserved.
+
+A job edit, executor change, job deletion or run pruning cannot replace the
+winner. An archived or disabled job accepts no new grants. A project pause
+also blocks new grants, as do discarded missed occurrences, at or before the
+discard cutoff. You can still look up or replay an existing winner.
+The root also returns a stored winner after a merge or restore, even when
+it cannot grant a new reservation. There is no expiry or takeover. See
+[Restoring cron reservations](../operations/backup-restore.md#restoring-cron-reservations).
+
+The root reports a missing job to its own callers. Check the project and job
+UID. A spoke treats the same response as pending because the job definition
+may still be syncing.
+
+A project with a retained winner cannot join another hub through
+`--adopt-existing`, even if the job was deleted. Host the project as the hub.
+
+The reservation launches nothing and cannot guarantee exactly-once external effects.
 
 ## Adapter responsibilities
 

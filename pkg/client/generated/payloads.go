@@ -62,6 +62,8 @@ type PauseCronJobBody = CronJobEnabledActionBody
 
 type RequestCronJobRunBody = CronRequestBody
 
+type ReserveCronOccurrenceBody = CronReservationBody
+
 type RestoreCronJobBody = CronDefinitionActionBody
 
 type ResumeCronJobBody = CronJobResumeBody

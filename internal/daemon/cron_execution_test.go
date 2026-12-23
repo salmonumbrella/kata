@@ -210,6 +210,12 @@ func TestCronExecutionNewRunPolicy(t *testing.T) {
 				}
 				require.Equal(t, mode, problem.Error.Data["mode"])
 				require.Equal(t, "company-member", problem.Error.Data["member_actor"])
+				if tc.name == "none" {
+					reservation := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", project.ID, body["job_uid"])
+					res, raw := envDoRaw(t, env, http.MethodPut, reservation, map[string]string{"actor": "observer", "run_uid": runUID, "occurrence_key": "request:" + runUID}, nil)
+					require.Equal(t, 403, res.StatusCode, string(raw))
+					require.Contains(t, string(raw), "cron_execution_not_enabled")
+				}
 				after, err := env.DB.MaxEventID(t.Context())
 				require.NoError(t, err)
 				require.Equal(t, before, after)

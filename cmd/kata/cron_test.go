@@ -251,6 +251,10 @@ func TestCronCLIJobMutationWaitsForForwardingBudget(t *testing.T) {
 	var mutation atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/health" {
+			_, _ = io.WriteString(w, `{"api_schema_version":"0.154.0"}`)
+			return
+		}
 		if r.URL.Path == "/api/v1/projects" {
 			_, _ = io.WriteString(w, `{"projects":[{"id":7,"name":"spoke-project"}]}`)
 			return
@@ -279,6 +283,10 @@ func TestCronCLIJobMutationWaitsForForwardingBudget(t *testing.T) {
 	_, _, err := executeCronCLI(t, server.URL, nil, "job", "create", "--uid", strings.ToLower(cronCLIUID(t)), "--file", file)
 	require.NoError(t, err)
 	require.True(t, mutation.Load(), "job mutation must reach the daemon")
+	mutation.Store(false)
+	_, _, err = executeCronCLI(t, server.URL, nil, "job", "reserve", cronCLIUID(t), "--run-uid", cronCLIUID(t), "--occurrence-key", "request:"+cronCLIUID(t))
+	require.NoError(t, err)
+	require.True(t, mutation.Load())
 }
 
 func TestCronCLICapabilitiesEmptyProject(t *testing.T) {

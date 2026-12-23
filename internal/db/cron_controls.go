@@ -84,6 +84,15 @@ func cronControlKey(key string) bool {
 // so the hub never admits occurrences discarded here.
 // Null controls are absent under metadata semantics.
 func PrepareCronControlAdoption(ctx context.Context, tx *sql.Tx, project Project) (Project, error) {
+	var reserved bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM cron_jobs j JOIN meta m ON substr(m.key,1,length($2)+27)=$2 || j.uid || '.'
+ WHERE j.project_id=$1)`, project.ID, reservationPrefix).Scan(&reserved); err != nil {
+		return project, err
+	}
+	if reserved {
+		return project, fmt.Errorf("%w: retained cron reservations prevent adoption; host this project as the hub", ErrFederatedSpokeUnsupported)
+	}
 	var values map[string]jsontext.Value
 	if len(project.Metadata) == 0 || json.Unmarshal([]byte(project.Metadata), &values) != nil {
 		return project, nil // Existing adoption validation reports corrupt metadata.

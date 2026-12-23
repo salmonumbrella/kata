@@ -584,3 +584,41 @@ prevent duplicates after a rollback that erased a publication or its mapping.
 
 A live unresolved attempt also blocks destructive in-place JSONL replay.
 Resolve that attempt before replay; do not discard the journal to bypass it.
+
+## Restoring cron reservations
+
+A full owner backup includes permanent winners. Stop the original authority
+before starting its replacement. Two daemons running the same full backup
+share an identity and can independently grant the same occurrence. Reconcile
+launches since the backup before restarting adapters.
+
+The root answers lookups and retries from stored winners even when it
+cannot grant new reservations. A full restore with `--new-instance` retains
+winners but cannot grant new reservations. A standalone copy drops winners.
+
+Project exports omit winners. Restoring a project or importing it with
+`--merge` marks the imported jobs as copies. New reservations for those
+jobs stay pending. Jobs created locally can still reserve when the project
+has authority. Merging projects preserves the copy marks in either direction.
+
+A project imported with `kata import --merge` cannot grant new reservations,
+even for jobs you create there later. To reserve for new jobs, run
+`kata projects merge <imported-project> <local-project>` with a target
+created on this instance. The local project survives. Create the new jobs
+there. Imported jobs stay pending.
+
+Before this release, restoring a project into a fresh database or merging
+copied jobs into a native project left no copy mark. Kata cannot distinguish
+those copies from originals, so both may grant reservations. Keep launchers
+on the copies disabled.
+
+A replica that leaves its hub cannot grant new reservations, even for
+native jobs merged into it. Jobs from the replica stay pending when merged
+into a native project.
+
+Exports from unreleased schema versions 31 and 32 do not distinguish full
+backups from project copies. Reservations stay pending after either kind of
+restore and after automatic SQLite upgrades from those versions.
+
+A replica that left before 0.24 without a hub root
+key may still grant reservations. Keep its launchers disabled.

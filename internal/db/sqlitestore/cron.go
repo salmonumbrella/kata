@@ -181,3 +181,15 @@ func recurringChildQuery(ctx context.Context, parentID int64, jobUID string) (st
 	query := `SELECT i.id, i.uid, json_extract(i.metadata,'$."cron.occurrence"') FROM links l JOIN issues i ON i.id=l.from_issue_id JOIN projects p ON p.id=i.project_id WHERE l.to_issue_id=? AND l.type='parent' AND i.deleted_at IS NULL AND p.deleted_at IS NULL AND json_extract(i.metadata,'$."cron.occurrence".job_uid')=? AND ` + authorizedLinkPredicate(ctx, "l.", &args) + ` ORDER BY i.id DESC`
 	return query, args
 }
+
+// ReserveCronOccurrence grants an occurrence to one run or returns its existing
+// holder. Losing to another run sets Conflict and returns no error.
+func (d *Store) ReserveCronOccurrence(ctx context.Context, in db.CronReservationParams) (db.CronReservationResult, error) {
+	return d.cronSQL().Reservation(ctx, in, true)
+}
+
+// CronReservation reads an occurrence's holder without reserving it, or returns
+// db.ErrCronReservationAbsent when this store can confirm there is none.
+func (d *Store) CronReservation(ctx context.Context, in db.CronReservationParams) (db.CronReservationResult, error) {
+	return d.cronSQL().Reservation(ctx, in, false)
+}

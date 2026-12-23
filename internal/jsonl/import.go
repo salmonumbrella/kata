@@ -119,6 +119,7 @@ func ImportWithOptions(ctx context.Context, r io.Reader, store db.Storage, opts 
 
 func convertEnvelopes(envs []Envelope, exportVersion int, localInstanceUID string, projectUIDByID map[int64]string, asStandalone bool) ([]db.ImportRecord, error) {
 	recs := make([]db.ImportRecord, 0, len(envs))
+	full := false
 	for i, env := range envs {
 		rec, err := toImportRecord(env, exportVersion, localInstanceUID, projectUIDByID)
 		if err != nil {
@@ -155,7 +156,17 @@ func convertEnvelopes(envs []Envelope, exportVersion int, localInstanceUID strin
 				}
 			}
 		}
+		if m, ok := rec.(*db.MetaKV); ok && m.Key == "project_access_revision" {
+			full = true
+		}
 		recs = append(recs, rec)
+	}
+	if !full {
+		for _, rec := range recs {
+			if job, ok := rec.(*db.CronJobExport); ok {
+				recs = append(recs, &db.MetaKV{Key: db.CronReservationCopyPrefix + job.UID, Value: "1"})
+			}
+		}
 	}
 	return recs, nil
 }

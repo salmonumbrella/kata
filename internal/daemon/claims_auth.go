@@ -68,8 +68,10 @@ func resolveCapabilityPrincipal(
 			"host principal or scoped federation bearer required", "", nil)
 	}
 	if requestPrincipal, ok := PrincipalFromContext(ctx); ok {
-		if err := ensureAttributedWriteAllowed(ctx); err != nil {
-			return ctx, claimPrincipal{}, err
+		if operation.Mutation {
+			if err := ensureAttributedWriteAllowed(ctx); err != nil {
+				return ctx, claimPrincipal{}, err
+			}
 		}
 		principal := localClaimPrincipalWithHolder(cfg, body, actorFor(ctx, body.Holder))
 		principal.IdentityToken = requestPrincipal.Kind == PrincipalDBToken
@@ -78,7 +80,7 @@ func resolveCapabilityPrincipal(
 		return claimRequestContext(ctx, principal), principal, nil
 	}
 	if cfg.Auth.Token != "" {
-		if principal, ok, err := resolveLocalClaimPrincipal(ctx, cfg, authz, body, false); ok || err != nil {
+		if principal, ok, err := resolveLocalClaimPrincipal(ctx, cfg, authz, body, !operation.Mutation); ok || err != nil {
 			return claimRequestContext(ctx, principal), principal, err
 		}
 		if allowEnrollment && hasBearerHeader(authz) {
@@ -99,7 +101,7 @@ func resolveCapabilityPrincipal(
 		}
 	}
 
-	if cfg.InsecureReadonly {
+	if cfg.InsecureReadonly && operation.Mutation {
 		return ctx, claimPrincipal{}, localAuthError(cfg, authz)
 	}
 	principal := localClaimPrincipal(cfg, body)

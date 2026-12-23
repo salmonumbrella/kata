@@ -35,6 +35,14 @@ type PauseCronJobHeaders struct {
 	Authorization *string `json:"Authorization,omitempty"`
 }
 
+type GetCronReservationHeaders struct {
+	Authorization *string `json:"Authorization,omitempty"`
+}
+
+type ReserveCronOccurrenceHeaders struct {
+	Authorization *string `json:"Authorization,omitempty"`
+}
+
 type RestoreCronJobHeaders struct {
 	Authorization *string `json:"Authorization,omitempty"`
 }

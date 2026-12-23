@@ -93,13 +93,12 @@ func TestFederationRebindHostPolicyIsRestrictedMutation(t *testing.T) {
 	}
 }
 
-func TestGetIssueMetadataHostPolicyIsTaskRead(t *testing.T) {
-	policy, ok := hostOperationPolicy("getIssueMetadata")
-	if !ok {
-		t.Fatal("getIssueMetadata has no host operation policy")
-	}
-	if policy.Mutation || policy.restricted || policy.Kind != hostOperationTaskRead || policy.Capability != hostCapabilityRead {
-		t.Fatalf("unexpected getIssueMetadata host policy: %+v", policy)
+func TestTaskReadHostPolicy(t *testing.T) {
+	for _, op := range []string{"getIssueMetadata", "getCronReservation"} {
+		policy, ok := hostOperationPolicy(op)
+		if !ok || policy.Mutation || policy.restricted || policy.Kind != hostOperationTaskRead || policy.Capability != hostCapabilityRead {
+			t.Errorf("unexpected %s host policy: %+v", op, policy)
+		}
 	}
 }
 

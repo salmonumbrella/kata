@@ -1782,6 +1782,35 @@ components:
         - request
         - replayed
       type: object
+    CronReservationBody:
+      additionalProperties: false
+      properties:
+        actor:
+          type: string
+        occurrence_key:
+          type: string
+        run_uid:
+          type: string
+      required:
+        - occurrence_key
+        - run_uid
+      type: object
+    CronReservationResult:
+      properties:
+        job_uid:
+          type: string
+        occurrence_key:
+          type: string
+        replayed:
+          type: boolean
+        winner:
+          $ref: "#/components/schemas/CronWinner"
+      required:
+        - job_uid
+        - occurrence_key
+        - winner
+        - replayed
+      type: object
     CronResolvedInput:
       properties:
         description:
@@ -2137,6 +2166,20 @@ components:
       required:
         - code
         - message
+      type: object
+    CronWinner:
+      properties:
+        actor:
+          type: string
+        reserved_at:
+          format: date-time
+          type: string
+        run_uid:
+          type: string
+      required:
+        - run_uid
+        - actor
+        - reserved_at
       type: object
     CronWorkflow:
       properties:
@@ -9863,7 +9906,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.153.0
+  version: 0.154.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:
@@ -12028,6 +12071,81 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CronRequestResponseBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/reservation:
+    get:
+      operationId: getCronReservation
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: cron_uid
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: occurrence_key
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CronReservationResult"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+    put:
+      operationId: reserveCronOccurrence
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+        - in: path
+          name: cron_uid
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CronReservationBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CronReservationResult"
           description: OK
         default:
           content:

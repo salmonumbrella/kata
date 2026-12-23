@@ -21,3 +21,6 @@ func ApplyPassover(p RecurringProgress, cutoff time.Time) (RecurringProgress, er
 // APIVersionControls is the first daemon API with job and project pause,
 // discard, and runtime request routes.
 const APIVersionControls = "0.91.0"
+
+// APIVersionReservations is the first daemon API with occurrence reservations.
+const APIVersionReservations = "0.154.0"

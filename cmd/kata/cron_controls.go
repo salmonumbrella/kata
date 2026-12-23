@@ -15,7 +15,7 @@ import (
 
 // runCronProjectCommand resolves the selected project, sends one request, and
 // prints the daemon's raw response. honorQuiet lets --quiet suppress it.
-func runCronProjectCommand(cmd *cobra.Command, honorQuiet, write bool, call func(context.Context, *kataclient.Client, int64, string) ([]byte, error)) error {
+func runCronProjectCommand(cmd *cobra.Command, minimum string, honorQuiet, write bool, call func(context.Context, *kataclient.Client, int64, string) ([]byte, error)) error {
 	daemon, err := dialDaemon(cmd.Context())
 	if err != nil {
 		return err
@@ -24,11 +24,15 @@ func runCronProjectCommand(cmd *cobra.Command, honorQuiet, write bool, call func
 	if err != nil {
 		return err
 	}
-	if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, cron.APIVersionControls, "cron pause, discard, and runtime requests"); err != nil {
+	if err := requireDaemonAPIVersion(cmd.Context(), daemon.client, daemon.baseURL, minimum, cmd.CommandPath()); err != nil {
 		return err
 	}
 	actor, _ := resolveActor(cmd.Context(), flags.As, nil)
-	client, err := kataclient.NewWithHTTPClient(daemon.baseURL, daemon.client)
+	httpClient, err := longRunningClientForResolved(cmd.Context(), daemon.resolved)
+	if err != nil {
+		return err
+	}
+	client, err := kataclient.NewWithHTTPClient(daemon.baseURL, httpClient)
 	if err != nil {
 		return err
 	}
@@ -65,7 +69,7 @@ func newCronProjectPauseCmd(paused bool) *cobra.Command {
 		cmd.Flags().BoolVar(&discard, "discard-missed", false, "discard all undelivered scheduled occurrences through the resume cutoff (root only)")
 	}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		return runCronProjectCommand(cmd, true, true, func(ctx context.Context, c *kataclient.Client, projectID int64, actor string) ([]byte, error) {
+		return runCronProjectCommand(cmd, cron.APIVersionControls, true, true, func(ctx context.Context, c *kataclient.Client, projectID int64, actor string) ([]byte, error) {
 			if paused {
 				wire, err := c.PauseCronProjectWithResponse(ctx, &generated.PauseCronProjectRequestOptions{PathParams: &generated.PauseCronProjectPath{ProjectID: projectID}, Body: &generated.PauseCronProjectBody{Actor: &actor, Reason: &reason}})
 				if wire == nil {

@@ -117,6 +117,11 @@ Check that every installed adapter version honors it; older versions may ignore
 it and still run the job. The key does not select an installation. Activate
 scheduling only on the installations meant to execute that job.
 
+If several installations must compete, configure every launcher to
+[reserve each occurrence](../reference/cron.md#reserve-an-occurrence) at the
+root. Keep a single executor until all launchers use the same key rules.
+A spoke or relay needs a working push route for reservation and recovery.
+
 Shared `enabled` does not activate an installation. Two active runtimes can
 independently execute one occurrence, each with its own run UID. Recording a run
 does not reserve the occurrence. Keep an explicit runtime assignment in your
