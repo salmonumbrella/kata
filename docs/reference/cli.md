@@ -872,11 +872,11 @@ drops before the response arrives, or the response is cut off before it
 completes, the CLI reports `create_outcome_unknown`. What to do next depends on
 whether you passed `--idempotency-key`:
 
-- With a key, rerun the same command unchanged, in the same project with the
-  same key, once the daemon responds. A rerun within seven days returns the
-  original issue instead of creating another.
-- Without a key, check whether the issue exists before you retry, and pass
-  `--force-new` only after you confirm that no issue was created.
+- With a key, once the daemon responds, rerun the full original command
+  unchanged, in the same project with the same key. Within seven days, a rerun
+  returns the original issue instead of creating another.
+- Without a key, check whether the issue was created before you retry. Pass
+  `--force-new` only after you confirm that no issue exists.
 
 Create conflicts identify the existing issues. With `--json`, `error.data` holds
 the prior issue's `uid`, `short_id`, and `qualified_id` for an idempotency
@@ -2823,24 +2823,37 @@ experiments, and explicit tokenless private-network writes, see
 
 When a create, comment, or close loses its reply, the error says what to do
 next. For a comment or close, the hint (`error.hint` with `--json`) also names
-the issue and the write to check. After any other mutation, inspect the current
-state before retrying.
+the issue. After any other mutation, inspect the current state before retrying.
 
 | Uncertain write | With `--idempotency-key` | Without a key |
 | --- | --- | --- |
-| Create | Rerun the full command unchanged. | Check whether the issue exists before retrying. |
-| Comment | Rerun the full command unchanged. | Run `kata show <ref> --json` and look in `comments`. If missing, rerun the original comment command, including any `--reply`, `--confirm`, `--refute`, or `--supersede` flag. |
-| Close | Rerun the full command unchanged. | Run `kata show <ref> --json`. If open, check `kata audit closes` in the issue’s project. Retry only if your close is absent. If listed, report the reopen and leave the issue open. If closed, compare `issue.closed_reason` and `close_evidence` with yours. Report the close as unconfirmed if they differ or you cannot check. |
-| Document link from `close --docbank` | Not available. | The attempt did not close the issue. Rerunning links the current version and reuses the previous link only if the document is unchanged. |
+| Create | Rerun the full original command unchanged. | Check whether the issue was created before retrying. |
+| Comment | Rerun the full original command unchanged. | Run `kata show <ref> --json` and look in `comments`. Only if the comment is missing, rerun the same comment command, including any `--reply`, `--confirm`, `--refute`, or `--supersede` flag. |
+| Close | Rerun the full original command unchanged. | Run `kata show <ref> --json`, then follow the steps below. |
+| Document link from `close --docbank` | Not available. | The issue was not closed and `--comment` was not sent. Rerun the same command. It links the current version of the document and reuses an earlier link only if the document is unchanged. |
 
-A keyed rerun must use the same project and key within seven days. Adding a key
-after an unkeyed attempt cannot match that attempt. If you cannot check an
-unkeyed write, report it as unconfirmed.
+After an unkeyed close, act on `issue.status`:
 
-`close --comment` sends the close first and the comment second. If the close
-reply is lost, the comment was not sent. If the comment reply is lost, the close
-was saved, and the message starts with
-`issue mutation succeeded but appending --comment failed:`.
+- **Open:** run `kata audit closes` in the issue's project. If your close is
+  listed, the issue was reopened: report that and leave it open. Rerun the same
+  close only if yours is not listed.
+- **Closed:** compare `issue.closed_reason` and `close_evidence` with yours. If
+  they differ, report the close as unconfirmed.
+
+Once the daemon responds, rerun a keyed command in the same project with the
+same key. A rerun within seven days does not write twice. A new key cannot match
+an earlier attempt. If you cannot check an unkeyed write, report it as
+unconfirmed.
+
+`close --comment` sends the close first and the comment second:
+
+- If the close reply is lost, the comment was not sent. A keyed rerun sends
+  both. Without a key, once the recorded close matches yours, post only the
+  comment with `kata comment`.
+- If the comment reply is lost, the close was saved, and the message starts with
+  `issue mutation succeeded but appending --comment failed:`. With a key, rerun
+  the full close command. Without a key, check `comments` and, only if the
+  comment is missing, post only the comment with `kata comment`.
 
 ### Terminal UI
 

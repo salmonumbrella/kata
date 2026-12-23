@@ -90,7 +90,7 @@ func retryCommandArgs(cmd *cobra.Command, command string, set, keep, args []stri
 	return agenthook.BuildCommand("kata", parts...)
 }
 
-const keyedRetryHint = "Once the daemon responds, rerun the full command you ran, unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
+const keyedRetryHint = "Once the daemon responds, rerun your full original command unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
 
 func mutationRecoveryError(err error, prefix, hint string) error {
 	cli, unknown := transportCLIError(err)
@@ -123,7 +123,7 @@ func commentRecoveryHint(ref string, keyed, followup bool) string {
 	if followup {
 		retry = "post only the comment with `kata comment`"
 	}
-	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for it in comments. Only if missing, " + retry + ". A new key can't match this attempt. If you can't check, report the comment as unconfirmed."
+	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for it in comments. Only if it is missing, " + retry + ". A new --idempotency-key can't match this attempt. If you can't check, report the comment as unconfirmed."
 }
 
 func closeRecoveryHint(ref string, keyed, withComment bool) string {
@@ -138,7 +138,7 @@ func closeRecoveryHint(ref string, keyed, withComment bool) string {
 	if qualified, _, ok := strings.Cut(ref, "#"); ok {
 		project = qualified
 	}
-	hint += "Run `" + recoveryShowCommand(ref) + "`. If open, check `kata audit closes" + recoveryFlags(project) + "`. If your close is listed, report that the issue was reopened and leave it open. Rerun the same close only if yours is absent. If closed, compare issue.closed_reason and close_evidence with yours. "
+	hint += "Run `" + recoveryShowCommand(ref) + "`. If the issue is open, run `kata audit closes" + recoveryFlags(project) + "`. If your close is listed, the issue was reopened: report that and leave it open. Rerun the same close only if yours is not listed. If the issue is closed, compare issue.closed_reason and close_evidence with yours. "
 	if withComment {
 		hint += "If they match, post only the comment with `kata comment`. "
 	}
