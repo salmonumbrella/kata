@@ -162,3 +162,26 @@ func TestSelfManagedShift(t *testing.T) {
 	_, err = c.Issues(t.Context(), "100", false, nil)
 	require.ErrorContains(t, err, "Jira search page shifted")
 }
+
+func TestSelfManagedInsertion(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ StartAt int }
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		ids := []int{2, 3, 4}
+		if body.StartAt > 0 {
+			ids = []int{1, 2, 3, 4}
+		}
+		start := body.StartAt
+		_, _ = fmt.Fprintf(w, `{"issues":[{"id":"%d","fields":{"project":{"id":"100"}}},{"id":"%d","fields":{"project":{"id":"100"}}}],"startAt":%d,"maxResults":2,"total":%d}`, ids[start], ids[start+1], start, len(ids))
+	}))
+	defer server.Close()
+	c, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(string) (string, bool) { return "dummy", true })
+	require.NoError(t, err)
+	rows, err := c.Issues(t.Context(), "100", false, nil)
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	require.Equal(t, "4", rows[2].ID)
+}

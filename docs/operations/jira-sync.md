@@ -60,7 +60,11 @@ and resume with `kata sync jira enable`. The site and project stay fixed.
 
 To limit the initial import, set `--since` on the first enable. It takes a UTC
 date or whole-second RFC3339 timestamp. Later polls overlap the previous
-cursor by two minutes to allow for search indexing. Clear the cutoff with
+cursor by two minutes to allow for search indexing. An issue that first
+appears in search more than two minutes after its last update, for example
+after slow indexing or newly granted access, is not imported until it changes
+in Jira. To import it sooner, toggle `--title-prefix` and back to rescan the
+project. Clear the cutoff with
 `--since=`. Changing or clearing the cutoff, or changing the title prefix,
 resets the cursor, and the next run rescans the project from the cutoff, if
 any. Changing the interval, issue type, resolution or status settings keeps the
@@ -119,8 +123,9 @@ Each run checks at most 100 imported issues and sends at most 100 pending closes
 and reopens. A project with 1,000 imported issues needs ten runs for a full
 sweep, or about 50 minutes at the default interval.
 
-A required field other than the resolution also blocks delivery unless it has a
-default. Check the pending count and last error in `kata sync jira status`. Fix
+A required field without a default blocks delivery unless it is the resolution
+on close. A required resolution without a default blocks a reopen.
+Check the pending count and last error in `kata sync jira status`. Fix
 permissions, choose a reachable target or allowed resolution, or complete the
 transition in Jira and run sync again. A retry reads the current state before
 sending anything. Issues moved outside the bound project block delivery.

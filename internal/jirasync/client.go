@@ -219,7 +219,7 @@ func (c *Client) Issues(ctx context.Context, projectID string, cloud bool, since
 			return nil, errors.New("the Jira collection exceeds size limit")
 		}
 		// Offset searches can shift when earlier matches disappear.
-		if !cloud && len(issues) > 0 && (len(*page.Issues) < 2 || (*page.Issues)[0].ID != issues[len(issues)-1].ID) {
+		if !cloud && len(issues) > 0 && (len(*page.Issues) < 2 || !seen[(*page.Issues)[0].ID]) {
 			return nil, errors.New("the Jira search page shifted or made no progress")
 		}
 		for _, item := range *page.Issues {

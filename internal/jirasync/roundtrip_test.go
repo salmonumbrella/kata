@@ -18,6 +18,7 @@ import (
 )
 
 type fakeJira struct {
+	requireOnReopen                        bool
 	denied                                 bool
 	resolutions                            string
 	mu                                     sync.Mutex
@@ -41,7 +42,7 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(403)
 			return
 		}
-		_, _ = fmt.Fprint(w, `{"id":"100","key":"ABC"}`)
+		_, _ = fmt.Fprint(w, `{"id":"100","key":"ABC","name":"Renamed"}`)
 	case "/rest/api/2/project/100/statuses":
 		_, _ = fmt.Fprint(w, `[{"id":"10","statuses":[{"id":"38","name":"42","statusCategory":{"key":"done"}},{"id":"37","name":"42","statusCategory":{"key":"done"}},{"id":"42","name":"Done","statusCategory":{"key":"done"}}]}]`)
 	case "/rest/api/2/search", "/rest/api/2/search/jql":
@@ -92,8 +93,8 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			_, _ = fmt.Fprintf(w, `{"transitions":[
  {"id":"7","to":{"id":"3","statusCategory":{"key":"indeterminate"}}},
- {"id":"8","to":{"id":"1","statusCategory":{"key":"new"}}},
- {"id":"9","to":{"id":"2","statusCategory":{"key":"done"}},"fields":{"optional":{"allowedValues":["x"]},"resolution":{"required":true,"allowedValues":%s}}}]}`, choices)
+ {"id":"8","to":{"id":"1","statusCategory":{"key":"new"}},"fields":{"resolution":{"required":%t,"allowedValues":[{"id":"42"}]}}},
+ {"id":"9","to":{"id":"2","statusCategory":{"key":"done"}},"fields":{"optional":{"allowedValues":["x"]},"resolution":{"required":true,"allowedValues":%s}}}]}`, f.requireOnReopen, choices)
 			return
 		}
 		f.writes++
@@ -170,6 +171,9 @@ func TestJiraStatusRoundTrip(t *testing.T) {
 			}
 			run := func() { _, err := runner.RunOnce(ctx, b.ID); require.NoError(t, err) }
 			run()
+			saved, err := store.IssueSyncBindingByID(ctx, b.ID)
+			require.NoError(t, err)
+			require.Equal(t, "Renamed", saved.DisplayName)
 			require.Contains(t, f.jql, "updated >=")
 			m, err := store.ImportMappingBySource(ctx, b.ProjectID, b.SourceKey, "issue", "issue:101")
 			require.NoError(t, err)
@@ -303,4 +307,17 @@ func TestJiraResolution(t *testing.T) {
 	s.cfg.Resolution = ""
 	require.NoError(t, write())
 	require.Equal(t, 2, f.writes)
+}
+
+func TestJiraReopenRequiredResolution(t *testing.T) {
+	f, _, b, c := fixture(t, "Cloud")
+	f.category, f.requireOnReopen = "done", true
+	s, err := (&Adapter{Client: c}).session(b)
+	require.NoError(t, err)
+	s.cfg.OpenStatusID = "1"
+	m := db.IssueStatusMapping{Mapping: db.ImportMapping{ExternalID: "issue:101"}}
+	_, err = s.WriteStatus(t.Context(), m, "open", func() error { return nil })
+	require.ErrorContains(t, err, "additional required fields")
+	require.NotContains(t, err.Error(), "--resolution")
+	require.Zero(t, f.writes)
 }

@@ -132,7 +132,7 @@ func (s *session) WriteStatus(ctx context.Context, m db.IssueStatusMapping, desi
 			continue
 		}
 		var choices []option
-		if key != "resolution" || json.Unmarshal(f.Values, &choices) != nil {
+		if key != "resolution" || desired != "closed" || json.Unmarshal(f.Values, &choices) != nil {
 			return issuesync.StatusObservation{}, blocked("Jira transition needs additional required fields")
 		}
 		id := ""
