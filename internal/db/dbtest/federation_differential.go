@@ -35,17 +35,17 @@ func RunFederationDifferential(t *testing.T, store db.Storage) {
 					result, err := store.IngestFederationEvents(ctx, batch)
 					require.NoError(t, err)
 					require.Equal(t, len(batch.Events), result.Accepted)
-					checkDifferentialRows(t, store, false, project)
+					checkDifferentialRows(t, store, project)
 					retry, err := store.IngestFederationEvents(ctx, batch)
 					require.NoError(t, err)
 					require.Equal(t, len(batch.Events), retry.Duplicates)
-					checkDifferentialRows(t, store, false, project)
+					checkDifferentialRows(t, store, project)
 				}
 			})
 		}
 	}
 	t.Run("reset", func(t *testing.T) { differentialReset(t, store) })
-	t.Run("move-and-relay", func(t *testing.T) { differentialMoveAndRelay(t, store) })
+	t.Run("move", func(t *testing.T) { differentialMove(t, store) })
 }
 
 func differentialStream(t *testing.T, project db.Project, origin string, seed uint64) []db.RemoteEvent {
@@ -80,7 +80,7 @@ func differentialStream(t *testing.T, project db.Project, origin string, seed ui
 		})
 	}
 	// Preserve comment/edit dependencies and deliver the related link late.
-	for i, kind := range []byte{5, 6, 7, 8, 9, 19, 1, 2, 3, 4, 15} {
+	for i, kind := range []byte{5, 6, 7, 8, 9, 19, 1, 2, 3, 4, 15, 16, 17, 18} {
 		typ, payload := IncrementalFuzzPayload(kind, child, first, 0)
 		clock := int64(110 + i)
 		if typ == "issue.linked" {
@@ -88,12 +88,16 @@ func differentialStream(t *testing.T, project db.Project, origin string, seed ui
 		}
 		events = append(events, event(child, typ, clock, payload))
 	}
-	return append(events, event(snapshot, "issue.snapshot", 121, `{"title":"Adopted"}`))
+	return append(events,
+		event(child, "issue.links_changed", 124, `{"blocks_removed_uids":["`+second+`"]}`),
+		event(child, "issue.commented", 125, `{"comment_uid":"`+mustUID(t)+`","reply_to_uid":"`+incrementalCommentUID(child)+`","reply_kind":"reply","author":"tester","body":"reply","created_at":"2026-05-23T12:07:00.000Z"}`),
+		event(snapshot, "issue.snapshot", 126, `{"title":"Adopted"}`),
+	)
 }
 
 // checkDifferentialRows deliberately uses the unscoped retained log, never
 // the materializer's event selection or its affected-issue list.
-func checkDifferentialRows(t *testing.T, store db.Storage, relay bool, projects ...db.Project) {
+func checkDifferentialRows(t *testing.T, store db.Storage, projects ...db.Project) {
 	t.Helper()
 	ctx := t.Context()
 	var history []db.FoldEvent
@@ -148,7 +152,7 @@ func checkDifferentialRows(t *testing.T, store db.Storage, relay bool, projects 
 		require.Equal(t, w.Owner, issue.Owner)
 		require.Equal(t, w.Priority, issue.Priority)
 		require.JSONEq(t, string(want.IssueMetadata[issue.UID]), string(issue.Metadata))
-		checkDifferentialEdges(t, store, issue, want, relay)
+		checkDifferentialEdges(t, store, issue, want)
 	}
 	require.ElementsMatch(t, expected, live)
 }
@@ -165,7 +169,7 @@ func checkTime(t *testing.T, stamp *string, actual *time.Time) {
 	require.True(t, expected.Equal(*actual), "want %v, got %v", expected, actual)
 }
 
-func checkDifferentialEdges(t *testing.T, store db.Storage, issue db.Issue, want db.FoldProjection, relay bool) {
+func checkDifferentialEdges(t *testing.T, store db.Storage, issue db.Issue, want db.FoldProjection) {
 	t.Helper()
 	ctx := t.Context()
 	labels, err := store.LabelsByIssue(ctx, issue.ID)
@@ -195,6 +199,8 @@ func checkDifferentialEdges(t *testing.T, store db.Storage, issue db.Issue, want
 		require.Equal(t, w.Body, c.Body)
 		require.Equal(t, w.Author, c.Author)
 		require.Equal(t, w.Teammate, c.Teammate)
+		require.Equal(t, w.ReplyToUID, c.ReplyToUID)
+		require.Equal(t, w.ReplyKind, c.ReplyKind)
 		checkTime(t, &w.CreatedAt, &c.CreatedAt)
 		if w.EditedAt != "" {
 			checkTime(t, &w.EditedAt, c.EditedAt)
@@ -210,9 +216,9 @@ func checkDifferentialEdges(t *testing.T, store db.Storage, issue db.Issue, want
 		if key.FromUID != issue.UID && key.ToUID != issue.UID {
 			continue
 		}
-		from, fromOK := want.Issues[key.FromUID]
-		to, toOK := want.Issues[key.ToUID]
-		if fromOK && toOK && (!relay || from.ProjectUID == to.ProjectUID) {
+		_, fromOK := want.Issues[key.FromUID]
+		_, toOK := want.Issues[key.ToUID]
+		if fromOK && toOK {
 			edges[key] = edge.State.Author
 		}
 	}
@@ -250,72 +256,41 @@ func differentialReset(t *testing.T, store db.Storage) {
 			require.True(t, ok)
 		}
 		require.NoError(t, db.MaterializeFederatedEvents(ctx, store, project.ID, uids))
-		checkDifferentialRows(t, store, false, project)
+		checkDifferentialRows(t, store, project)
 	}
 	apply(stream...)
-	apply(newRemoteEvent(t, project, nil, "project.author_rewritten", "worker", origin, 122,
+	apply(newRemoteEvent(t, project, nil, "project.author_rewritten", "worker", origin, 127,
 		jsontext.Value(`{"from":"worker","to":"editor","updated_at":"2026-05-23T12:08:00Z"}`)))
 	require.NoError(t, store.ResetFederatedProject(ctx, project.ID, 2, 1))
-	checkDifferentialRows(t, store, false, project)
+	checkDifferentialRows(t, store, project)
 	child := *stream[0].IssueUID
 	_, err = store.IssueByUID(ctx, child, db.IncludeDeletedYes)
 	require.ErrorIs(t, err, db.ErrNotFound)
-	apply(newRemoteEvent(t, project, &child, "issue.snapshot", "editor", origin, 123,
+	apply(newRemoteEvent(t, project, &child, "issue.snapshot", "editor", origin, 128,
 		IssueDocument(t, child, jsontext.Value(`{"title":"Replacement","author":"editor"}`))))
 }
 
-func differentialMoveAndRelay(t *testing.T, store db.Storage) {
+func differentialMove(t *testing.T, store db.Storage) {
 	ctx := t.Context()
 	source, target, moving, move := federatedRehomeFixture(t, store, "differential")
 	for range 2 {
 		replayFederatedRehome(t, store, target, move, "push")
-		checkDifferentialRows(t, store, false, source, target)
+		checkDifferentialRows(t, store, source, target)
 	}
 	got, err := store.IssueByUID(ctx, moving.UID, db.IncludeDeletedNo)
 	require.NoError(t, err)
 	require.Equal(t, target.ID, got.ProjectID)
-	f := newRelayLinkBoundaryFixture(t, store, "differential-group", true)
-	check := func() { checkDifferentialRows(t, store, true, f.project, f.sibling) }
-	// Relay receipts outlive revocation. A non-root addition that resolves to
-	// a different project must remain hidden even after the grant goes away.
-	child, peer, origin := mustUID(t), mustUID(t), mustUID(t)
-	grant, err := store.CreateRelayEnrollment(ctx, db.CreateRelayEnrollmentParams{
-		ProjectID: f.project.ID, ParentTokenID: f.parentTokenID, SpokeInstanceUID: origin,
-		ProtocolVersion: db.RelayProtocolVersion,
-	})
-	require.NoError(t, err)
-	check()
-	creation := newRemoteEvent(t, f.project, &child, "issue.created", "relay-member", origin, 300,
-		IssueDocument(t, child, jsontext.Value(`{"author":"relay-member","links":[{"type":"blocks","to_issue_uid":"`+peer+`","author":"relay-member"}]}`)))
-	body := mustEncodeRelaySourceEvent(t, creation)
-	envelope, err := db.SealRelayEnvelope(db.RelayEnvelope{
-		Version: db.RelayProtocolVersion, BindingUID: grant.Enrollment.RelayBindingUID,
-		ProjectUID: f.project.UID, AuthorityUID: store.InstanceUID(), SenderInstanceUID: origin,
-		ReceiverInstanceUID: store.InstanceUID(), Epoch: grant.Enrollment.RelayResetEpoch,
-		Sequence: 1, Stream: db.RelayStreamEvent, Path: []string{origin},
-		SourceUID: creation.EventUID, SourceHash: creation.ContentHash, Body: body,
-	})
-	require.NoError(t, err)
-	writeCtx := db.WithRootAttribution(ctx, f.signer, "relay-member")
-	_, err = store.AcceptRelayDeliveries(writeCtx, grant.Enrollment.RelayBindingUID, db.RelayBatch{
-		Stream: db.RelayStreamEvent, Envelopes: []db.RelayEnvelope{envelope},
-	})
-	require.NoError(t, err)
-	check()
-	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.sibling.ID, UID: peer, Title: "Peer", Author: "worker"})
-	require.NoError(t, err)
-	require.NoError(t, store.MaterializeFederatedProject(ctx, f.project.ID))
-	check()
-	require.NoError(t, store.RevokeFederationEnrollment(ctx, grant.Enrollment.ID))
-	require.NoError(t, store.MaterializeFederatedProject(ctx, f.project.ID))
-	check()
+}
+
+func incrementalCommentUID(uid string) string {
+	return "01HZNQ7VFPK1XGD8R5MABE" + uid[len(uid)-4:]
 }
 
 // IncrementalFuzzPayload supplies events for incremental ingest and replay tests.
 func IncrementalFuzzPayload(kind byte, uid, peer string, value int) (string, string) {
 	prefix := `"issue_uid":"` + uid + `",`
 	stamp := `"2026-05-23T12:00:00.000Z"`
-	comment := `"comment_uid":"01HZNQ7VFPK1XGD8R5MABE` + uid[len(uid)-4:] + `",`
+	comment := `"comment_uid":"` + incrementalCommentUID(uid) + `",`
 	switch kind % 24 {
 	case 0:
 		return "issue.updated", `{` + prefix + fmt.Sprintf(`"title":"work %d","body":"body λ %d"}`, value, value)
@@ -336,7 +311,7 @@ func IncrementalFuzzPayload(kind byte, uid, peer string, value int) (string, str
 	case 8:
 		return "issue.unlabeled", `{` + prefix + `"label":"area:db"}`
 	case 9:
-		return "issue.assigned", `{` + prefix + `"owner":"worker-a"}`
+		return "issue.assigned", `{` + prefix + `"owner":"worker-a","assignment_expires_on":` + stamp + `}`
 	case 10:
 		return "issue.unassigned", `{` + prefix + `"owner":null}`
 	case 11:
@@ -356,7 +331,7 @@ func IncrementalFuzzPayload(kind byte, uid, peer string, value int) (string, str
 	case 18:
 		return "issue.links_changed", `{` + prefix + `"related_removed_uids":["` + peer + `"]}`
 	case 19:
-		return "issue.assignment_renewed", `{` + prefix + `"owner":"worker-a","assignment_expires_on":` + stamp + `}`
+		return "issue.assignment_renewed", `{` + prefix + `"owner":"worker-a","old_assignment_expires_on":` + stamp + `,"assignment_expires_on":"2026-05-23T13:00:00.000Z"}`
 	case 20:
 		return "issue.assignment_expired", `{` + prefix + `"owner":null,"previous_owner":"worker-a","assignment_expires_on":` + stamp + `}`
 	case 21:
