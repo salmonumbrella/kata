@@ -143,7 +143,9 @@ Evidence: commit:3a401a8
 When `kata close --done` creates a recurring issue, the response includes
 a line such as `Created occurrence: "example#def5 on 2027-01-05"` after
 the `Reminder:` line. Use that ref to hand off the new issue. A replay with
-the same idempotency key omits the occurrence.
+the same idempotency key omits the occurrence. If posting `--comment` fails
+after such a close and no parent became ready, the `Hint:` line of the error
+names the new issue the same way.
 
 ```text
 OK delete abc4

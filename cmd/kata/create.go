@@ -709,7 +709,7 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 	b.Issue.ShortID = displayRef
 	var occurrence string
 	if b.CreatedOccurrence != nil {
-		occurrence = b.CreatedOccurrence.QualifiedID + " on " + b.CreatedOccurrence.OccurrenceKey
+		occurrence = createdOccurrenceText(b.CreatedOccurrence)
 	}
 	if mode == outputAgent {
 		var m agentIssueMutation
@@ -736,7 +736,7 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 					}
 				}
 				if occurrence != "" {
-					return writeAgentField(w, "Created occurrence", agentValue(occurrence))
+					return writeAgentField(w, createdOccurrenceLabel, agentValue(occurrence))
 				}
 			}
 			if verb == "edit" && m.Changed {
@@ -798,10 +798,16 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 		}
 	}
 	if occurrence != "" {
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Created occurrence: %s\n", textsafe.Line(occurrence))
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", createdOccurrenceLabel, textsafe.Line(occurrence))
 		return err
 	}
 	return nil
+}
+
+const createdOccurrenceLabel = "Created occurrence"
+
+func createdOccurrenceText(o *generated.CreatedOccurrence) string {
+	return o.QualifiedID + " on " + o.OccurrenceKey
 }
 
 // mutationChanges mirrors the wire `changes` block produced by `kata edit`

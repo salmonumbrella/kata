@@ -342,7 +342,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		out.Body.Issue = updated
 		out.Body.Event = evt
 		out.Body.Changed = changed
-		if changed && evt != nil {
+		if changed {
 			for _, event := range events {
 				if event.Type != "issue.created" {
 					continue

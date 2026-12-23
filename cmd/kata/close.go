@@ -14,6 +14,7 @@ import (
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/textsafe"
 )
 
 func newCloseCmd() *cobra.Command {
@@ -363,6 +364,7 @@ func runActionWithHeaders(
 	}
 	var bs []byte
 	var parentRef string
+	var created *generated.CreatedOccurrence
 	switch action {
 	case "close":
 		var payload generated.CloseIssueBody
@@ -390,8 +392,11 @@ func runActionWithHeaders(
 			return err
 		}
 		bs = response.Body
-		if response.JSON200 != nil && response.JSON200.ParentReady != nil {
-			parentRef = response.JSON200.ParentReady.QualifiedID
+		if response.JSON200 != nil {
+			created = response.JSON200.CreatedOccurrence
+			if response.JSON200.ParentReady != nil {
+				parentRef = response.JSON200.ParentReady.QualifiedID
+			}
 		}
 	case "reopen":
 		var payload generated.ReopenIssueBody
@@ -445,7 +450,7 @@ func runActionWithHeaders(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
 	if commentErr != nil && parentRef == "" {
-		return commentErr
+		return hintCreatedOccurrence(commentErr, created)
 	}
 	if parentRef != "" {
 		bs, err = reportHint(cmd, bs, parentReadyHint(parentRef))
@@ -457,6 +462,19 @@ func runActionWithHeaders(
 		return errors.Join(commentErr, err)
 	}
 	return commentErr
+}
+
+// hintCreatedOccurrence adds the occurrence a close created to the hint of a
+// later failure, which is then all the command prints.
+func hintCreatedOccurrence(err error, created *generated.CreatedOccurrence) error {
+	if created == nil {
+		return err
+	}
+	// Renderers unwrap to the inner *cliError, so the hint must be set there.
+	cli := *cliErrorForErr(err, true)
+	line := createdOccurrenceLabel + ": " + textsafe.Line(createdOccurrenceText(created))
+	cli.Hint = strings.TrimPrefix(cli.Hint+"; "+line, "; ")
+	return &cli
 }
 
 func parentReadyHint(ref string) cliHint {

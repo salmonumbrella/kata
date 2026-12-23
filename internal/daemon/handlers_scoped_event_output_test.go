@@ -877,3 +877,40 @@ func TestIssueScopedReportsPreserveAuthorizedLinkContext(t *testing.T) {
 	require.Equal(t, root.UID, closedRow.ParentUID)
 	require.Equal(t, []string{"test"}, closedRow.EvidenceTypes)
 }
+
+func TestProjectScopedCloseReturnsCreatedOccurrenceWithHiddenParent(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("owner-token"))
+	project := seedProject(t, env, "example-project")
+	hidden := seedProject(t, env, "hidden-project")
+	parent := createScopedHTTPTestIssue(t, env, hidden.ID, "Parent", nil)
+	child := createScopedHTTPTestIssue(t, env, project.ID, "Child", &parent)
+	_, err := env.DB.CreateRecurrenceForIssue(t.Context(), db.CreateRecurrenceForIssueIn{
+		IssueID: child.ID,
+		Recurrence: db.CreateRecurrenceIn{
+			ProjectID: project.ID, Actor: "tester",
+			Rule: "FREQ=DAILY;COUNT=2", DTStart: "2027-01-04", Timezone: "UTC",
+			Template: db.RecurrenceTemplate{Title: child.Title},
+		},
+	})
+	require.NoError(t, err)
+
+	headers := bearer("owner-token")
+	headers[requestProjectScopeHeader] = requestScopeValue(t, project.UID)
+	resp, body := envDoRaw(t, env, http.MethodPost,
+		scopedProjectPath(project.ID, "issues/"+child.ShortID+"/actions/close"), map[string]any{
+			"actor": "tester", "reason": "done",
+			"message":  "Checked the sample data for the first instance and found all rows.",
+			"evidence": []map[string]any{{"type": "test", "command": "go test ./..."}},
+		}, headers)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var out api.MutationResponse
+	require.NoError(t, json.Unmarshal(body, &out.Body))
+	require.True(t, out.Body.Changed)
+	require.Nil(t, out.Body.Event)
+	open, err := env.DB.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: project.ID, Status: "open"})
+	require.NoError(t, err)
+	require.Len(t, open, 1)
+	require.Equal(t, &api.CreatedOccurrence{
+		QualifiedID: project.Name + "#" + open[0].ShortID, OccurrenceKey: "2027-01-05",
+	}, out.Body.CreatedOccurrence)
+}
