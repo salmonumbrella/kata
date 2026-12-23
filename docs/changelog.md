@@ -81,6 +81,11 @@ All notable changes to kata, grouped by release. Versioned releases start with
   into **Scheduled** (`?view=today` links still work), and connection, folder,
   and sign-in errors now offer a retry button. See
   [Web UI](guide/web-ui.md#navigate-projects-and-collections).
+- **Check and repair a federated project.** When an issue's status, parent, or
+  labels look wrong on a hub or spoke, run `kata federation verify` to see
+  whether the stored data still matches the event log, and add `--repair` to
+  correct it. Requires daemon API `0.153.0`. See
+  [Federation commands](reference/cli.md#federation).
 
 **Bug fixes**
 

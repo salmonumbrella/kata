@@ -16,8 +16,14 @@ func federationVerifyCmd() *cobra.Command {
 	var repair bool
 	cmd := &cobra.Command{
 		Use:   "verify",
-		Short: "Compare stored federation data with retained events",
-		Args:  cobra.NoArgs,
+		Short: "check a federated project's stored data against its event log",
+		Long: "Check whether the issues, comments, labels, links, and project metadata this daemon stores for a " +
+			"federated project still match its event log, the record of every change. Prints what differs and " +
+			"changes nothing unless you pass --repair. The check can also find differences in other federated " +
+			"projects on this daemon; those lines name the project. Requires daemon-owner authority.",
+		Example: "  kata federation verify --project example-project\n" +
+			"  kata federation verify --project example-project --repair",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			a, err := dialDaemon(ctx)
@@ -60,7 +66,7 @@ func federationVerifyCmd() *cobra.Command {
 			return printFederationVerification(cmd, p.Name, result)
 		},
 	}
-	cmd.Flags().BoolVar(&repair, "repair", false, "Apply corrections, including affected linked projects")
+	cmd.Flags().BoolVar(&repair, "repair", false, "correct the stored data from the event log, in every project reported")
 	return cmd
 }
 

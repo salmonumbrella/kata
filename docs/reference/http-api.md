@@ -485,6 +485,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.153.0` | Adds owner-only `POST /api/v1/projects/{project_id}/federation/verify` to compare a federated project's stored data with its event log and optionally repair it. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
@@ -1330,6 +1331,28 @@ through an added link, close parent, or duplicate/superseded evidence and
 either project uses a relay. The error names the event UID and rolls back the
 entire batch. Before retrying or skipping a refused batch, see
 [quarantine recovery](../operations/federation.md#quarantine).
+
+`POST /api/v1/projects/{project_id}/federation/verify` compares the project's
+stored data with its event log. Send `{}` to check without changing anything, or
+`{"repair": true}` to also correct what differs. The response lists each
+difference by kind and project name, which can be another federated project on
+the daemon:
+
+```json
+{"drift": [{"kind": "links", "project": "other-project"}], "repaired": false}
+```
+
+`drift` is empty when everything matches. `repaired` is `true` only when the
+request changed data; open event streams for each changed project then receive
+`sync.reset_required`.
+
+The endpoint requires daemon-owner authority. In an embedded daemon, the host
+must grant federation administration and access to all projects. A write token
+without that authority gets `404 not_found`, and a project that is not federated
+returns `404 federation_not_found`. The endpoint returns `400 validation` and
+repairs nothing if an event fails validation, or if the event log would change
+the text of a comment that an external root owns. For the kinds and what the
+check leaves out, see the [CLI reference](cli.md#federation).
 
 `POST /api/v1/federation/enrollments` accepts an optional `token`. If you omit
 it, the endpoint creates one enrollment and returns a newly generated plaintext
