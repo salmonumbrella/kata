@@ -178,7 +178,7 @@ func (s *Store) editComment(
 		if err != nil {
 			return err
 		}
-		if params.ExpectedVersion != nil && *params.ExpectedVersion != db.CommentVersion(comment.Body) {
+		if params.ExpectedVersion != nil && *params.ExpectedVersion != db.CommentVersion(comment.Body, comment.EditedAt) {
 			return db.ErrCommentVersionConflict
 		}
 		if comment.Body == params.Body {

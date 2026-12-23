@@ -1543,7 +1543,7 @@ func (d *Store) editComment(ctx context.Context, p db.EditCommentParams) (db.Com
 	if err != nil {
 		return db.Comment{}, nil, false, err
 	}
-	if p.ExpectedVersion != nil && *p.ExpectedVersion != db.CommentVersion(comment.Body) {
+	if p.ExpectedVersion != nil && *p.ExpectedVersion != db.CommentVersion(comment.Body, comment.EditedAt) {
 		return db.Comment{}, nil, false, db.ErrCommentVersionConflict
 	}
 	if comment.Body == p.Body {

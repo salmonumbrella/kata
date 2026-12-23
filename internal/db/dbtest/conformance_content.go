@@ -221,7 +221,8 @@ func checkComments(t *testing.T, store db.Storage) error {
 	require.Len(t, snapshot.Comments, 1)
 	assert.Equal(t, "reviewer-7", snapshot.Comments[0].Teammate)
 
-	version := db.CommentVersion(first.Body)
+	originalVersion := db.CommentVersion(first.Body, first.EditedAt)
+	version := originalVersion
 	second, _, err := store.CreateComment(ctx, db.CreateCommentParams{
 		ReplyToUID: first.UID, ReplyKind: "reply",
 		IssueID: primary.Issue.ID,
@@ -290,7 +291,7 @@ func checkComments(t *testing.T, store db.Storage) error {
 	})
 	assert.ErrorIs(t, err, db.ErrNotFound)
 
-	version = db.CommentVersion(updated.Body)
+	version = db.CommentVersion(updated.Body, updated.EditedAt)
 	edit := db.EditCommentParams{
 		IssueID: primary.Issue.ID, CommentUID: first.UID, Actor: "comment-editor",
 		Body: "edited  body", ExpectedVersion: &version,
@@ -299,7 +300,7 @@ func checkComments(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.NotNil(t, event)
-	assert.NotEqual(t, version, db.CommentVersion(spaced.Body))
+	assert.NotEqual(t, version, db.CommentVersion(spaced.Body, spaced.EditedAt))
 	for _, draft := range []string{spaced.Body, "stale draft"} {
 		edit.Body = draft
 		_, rejectedEvent, changed, err := store.EditComment(ctx, edit)
@@ -313,6 +314,14 @@ func checkComments(t *testing.T, store db.Storage) error {
 	body, err = store.CommentBodyByID(ctx, first.ID)
 	require.NoError(t, err)
 	assert.Equal(t, spaced.Body, body)
+
+	edit.Body, edit.ExpectedVersion = first.Body, nil
+	_, _, changed, err = store.EditComment(ctx, edit)
+	require.NoError(t, err)
+	require.True(t, changed)
+	edit.Body, edit.ExpectedVersion = "stale draft", &originalVersion
+	_, _, _, err = store.EditComment(ctx, edit)
+	require.ErrorIs(t, err, db.ErrCommentVersionConflict)
 
 	other, err := createIssueFixture(ctx, store, "other-comment-project", "scoped comment", "original-author", nil)
 	if err != nil {
