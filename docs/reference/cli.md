@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1018,8 +1018,10 @@ successor in an archived project or on a search hit whose row comes from a
 shared server. Older daemons and those callers show the reason alone.
 
 If an issue belongs to a recurrence, `kata show` prints a `repeat:` line with
-the rule, start, timezone, and next occurrence, and `kata show --json` returns
-the same fields under `.recurrence` (`id`, `uid`, `rrule`, `dtstart`,
+the rule, start, timezone, and date of the next occurrence still to generate.
+For example, if closing January 4 created the last issue for January 5,
+`next to generate none` means the rule is exhausted. The January 5 issue
+can still be open. `kata show --json` returns the same fields under `.recurrence` (`id`, `uid`, `rrule`, `dtstart`,
 `timezone`, `next_occurrence_key`, `revision`). Once the rule is exhausted,
 `next_occurrence_key` is `null`. For an issue with no recurrence, the
 `.recurrence` key is absent.
@@ -1485,6 +1487,14 @@ kata close <ref> --done \
 
 External evidence is an attributable account, not independently verified proof,
 and it stays visible as `external` in `kata audit closes` evidence types.
+
+When `kata close --done` creates another occurrence, it prints the new
+issue's qualified ref and date, for example
+`Created occurrence: example#def5 on 2027-01-05`. With `--json`, read
+`.created_occurrence.qualified_id` and `.created_occurrence.occurrence_key`.
+An exact retry omits the new occurrence. In human mode, `--quiet` prints
+only the closed issue's ref. With `--agent`, it hides the `OK` header and
+keeps the occurrence line. With `--json`, it keeps the full response.
 
 Closing the last open child of an open parent prints a hint on stderr naming
 the parent. An exact retry with the same `--idempotency-key` prints no hint.

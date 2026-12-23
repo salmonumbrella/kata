@@ -363,6 +363,7 @@ func runActionWithHeaders(
 	}
 	var bs []byte
 	var parentRef string
+	var createdOccurrence *generated.CreatedOccurrence
 	switch action {
 	case "close":
 		var payload generated.CloseIssueBody
@@ -390,8 +391,11 @@ func runActionWithHeaders(
 			return err
 		}
 		bs = response.Body
-		if response.JSON200 != nil && response.JSON200.ParentReady != nil {
-			parentRef = response.JSON200.ParentReady.QualifiedID
+		if response.JSON200 != nil {
+			createdOccurrence = response.JSON200.CreatedOccurrence
+			if response.JSON200.ParentReady != nil {
+				parentRef = response.JSON200.ParentReady.QualifiedID
+			}
 		}
 	case "reopen":
 		var payload generated.ReopenIssueBody
@@ -444,7 +448,26 @@ func runActionWithHeaders(
 	commentErr := postFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
-	if commentErr != nil && parentRef == "" {
+	if commentErr != nil && createdOccurrence != nil && currentOutputMode() == outputAgent {
+		// A failed command gets one ERR block, even though the close committed.
+		cli := *cliErrorForErr(commentErr, true)
+		if transport, ok := errors.AsType[*daemonTransportError](commentErr); ok && transport.mutationOutcomeUnknown() {
+			cli.Message = "close succeeded but --comment was interrupted: " + cli.Message + ". Check the issue before retrying --comment."
+		} else {
+			cli.Message = commentErr.Error()
+		}
+		cli.cause = commentErr
+		hint := "Created occurrence: " + agentValue(createdOccurrenceText(createdOccurrence))
+		if parentRef != "" && !flags.Quiet {
+			hint += ". " + parentReadyHint(parentRef).Message
+		}
+		if cli.Hint != "" {
+			hint += ". " + cli.Hint
+		}
+		cli.Hint = hint
+		return &cli
+	}
+	if commentErr != nil && parentRef == "" && createdOccurrence == nil {
 		return commentErr
 	}
 	if parentRef != "" {
@@ -457,6 +480,10 @@ func runActionWithHeaders(
 		return errors.Join(commentErr, err)
 	}
 	return commentErr
+}
+
+func createdOccurrenceText(created *generated.CreatedOccurrence) string {
+	return created.QualifiedID + " on " + created.OccurrenceKey
 }
 
 func parentReadyHint(ref string) cliHint {

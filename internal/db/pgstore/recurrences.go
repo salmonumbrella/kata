@@ -668,7 +668,7 @@ next_occurrence_key=$1, last_materialized_uid=$2, revision=revision+1, updated_a
 		return db.MaterializeNextOut{}, err
 	}
 	return db.MaterializeNextOut{
-		NewIssueID: issueID, NewIssueUID: issueUID, OccurrenceKey: occurrenceKey,
+		NewIssueID: issueID, NewIssueUID: issueUID, NewIssueShortID: shortID, OccurrenceKey: occurrenceKey,
 	}, nil
 }
 

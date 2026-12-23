@@ -570,19 +570,26 @@ type CreateInitialLinkBody struct {
 	Incoming     bool   `json:"incoming,omitempty,omitzero"`
 }
 
+// CreatedOccurrence identifies the issue inserted by a recurring close.
+type CreatedOccurrence struct {
+	QualifiedID   string `json:"qualified_id" doc:"Project-qualified ref of the new issue."`
+	OccurrenceKey string `json:"occurrence_key" doc:"Occurrence date in the recurrence timezone (YYYY-MM-DD)."`
+}
+
 // MutationResponse is the standard mutation envelope (§4.5). OriginalEvent is
 // non-nil only on idempotent reuse — the issue.created event row of the prior
 // creation, so clients can correlate the reuse to the original mutation.
 type MutationResponse struct {
 	ProjectNameHeader
 	Body struct {
-		Issue         db.Issue             `json:"issue"`
-		Event         *db.Event            `json:"event"`
-		OriginalEvent *db.Event            `json:"original_event,omitempty"`
-		Changed       bool                 `json:"changed"`
-		Reused        bool                 `json:"reused,omitzero"`
-		ParentReady   *IssueRef            `json:"parent_ready,omitempty" doc:"Open parent with no open children after this close; set only by close."`
-		Lookalikes    []LookalikeCandidate `json:"lookalikes,omitempty" doc:"Look-alike issues found for a create sent with lookalikes=report; set only by create."`
+		Issue             db.Issue             `json:"issue"`
+		Event             *db.Event            `json:"event"`
+		OriginalEvent     *db.Event            `json:"original_event,omitempty"`
+		Changed           bool                 `json:"changed"`
+		Reused            bool                 `json:"reused,omitzero"`
+		CreatedOccurrence *CreatedOccurrence   `json:"created_occurrence,omitempty" doc:"Set only when this close creates a new occurrence."`
+		ParentReady       *IssueRef            `json:"parent_ready,omitempty" doc:"Open parent with no open children after this close; set only by close."`
+		Lookalikes        []LookalikeCandidate `json:"lookalikes,omitempty" doc:"Look-alike issues found for a create sent with lookalikes=report; set only by create."`
 	}
 }
 

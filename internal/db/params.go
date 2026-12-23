@@ -819,6 +819,8 @@ type SoftDeleteRecurrenceIn struct {
 type MaterializeNextOut struct {
 	// NewIssueID is the row id of the newly inserted issue (zero when Skipped).
 	NewIssueID int64
+	// NewIssueShortID is populated only for a new insertion.
+	NewIssueShortID string
 	// NewIssueUID is the UID of the inserted or already-existing issue.
 	NewIssueUID string
 	// OccurrenceKey is the occurrence date that was materialized.
