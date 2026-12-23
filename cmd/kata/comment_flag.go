@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -87,8 +88,11 @@ func postFollowupCommentWithKey(
 		err = externalCLIResponseError(response.StatusCode, response.Body, callErr)
 	}
 	if err != nil {
-		return fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
-			"(%s)", err, retryInstruction)
+		wrapped := fmt.Errorf("issue mutation succeeded but appending --comment failed: %w", err)
+		if transport, ok := errors.AsType[*daemonTransportError](err); ok && transport.mutationOutcomeUnknown() {
+			return wrapped
+		}
+		return fmt.Errorf("%w (%s)", wrapped, retryInstruction)
 	}
 	return nil
 }

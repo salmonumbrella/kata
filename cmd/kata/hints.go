@@ -102,3 +102,34 @@ func mutationRecoveryError(err error, hint string) error {
 	cli.Hint = hint
 	return cli
 }
+
+func recoveryShowCommand(ref string) string {
+	command := "kata show " + shellQuote(ref) + " --json" + moveBatchRecoveryFlags()
+	if flags.Project != "" {
+		command += " --project " + shellQuote(flags.Project)
+	}
+	return command
+}
+
+func commentRecoveryHint(ref string, keyed bool) string {
+	hint := "kata comment on " + ref + " may have been saved. "
+	if keyed {
+		return hint + keyedRetryHint
+	}
+	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for yours in comments. Post it again with `kata comment` only if missing. A new key can't match this attempt. If you can't check, report the comment as unconfirmed."
+}
+
+func closeRecoveryHint(ref string, keyed, withComment bool) string {
+	hint := "kata close on " + ref + " may have been applied. "
+	if withComment {
+		hint += "The --comment was not sent. "
+	}
+	if keyed {
+		return hint + keyedRetryHint
+	}
+	hint += "Run `" + recoveryShowCommand(ref) + "`. If the issue is open, run the same close again. If closed, compare issue.closed_reason and close_evidence with yours. "
+	if withComment {
+		hint += "If already closed as intended, post the comment with `kata comment`. "
+	}
+	return hint + "If you can't check, report the close as unconfirmed."
+}

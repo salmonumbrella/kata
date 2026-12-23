@@ -1,0 +1,213 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
+)
+
+func lostReplyProxy(t *testing.T, base, suffix string, save bool) (string, *atomic.Int32) {
+	t.Helper()
+	target, err := url.Parse(base)
+	require.NoError(t, err)
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, suffix) {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+		attempts.Add(1)
+		if save {
+			proxy.ServeHTTP(httptest.NewRecorder(), r)
+		}
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, &attempts
+}
+
+func TestLostReply(t *testing.T) {
+	for _, tc := range []struct{ name, path string }{
+		{"create", "/issues"}, {"comment", "/comments"}, {"close", "/close"}, {"closeWithComment", "/close"}, {"followup", "/comments"},
+	} {
+		for _, keyed := range []bool{false, true} {
+			for _, save := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/keyed=%t/save=%t", tc.name, keyed, save), func(t *testing.T) {
+					checkLostReply(t, tc.name, tc.path, keyed, save)
+				})
+			}
+		}
+	}
+}
+
+func checkLostReply(t *testing.T, name, path string, keyed, save bool) {
+	t.Helper()
+	env, _, ref := attachmentCLIEnv(t)
+	base, attempts := lostReplyProxy(t, env.URL, path, save)
+	before, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	const body = "private findings"
+	const title = "Prepare the billing report"
+	const key = "private-request-key"
+	comment := []string{"comment", ref, "--body", body}
+	args := []string{"close", ref, "--done", "-m", attachmentCloseMessage, "--test", "document check"}
+	wantEvents := int64(1)
+	switch name {
+	case "create":
+		args = []string{"create", title, "--body", body}
+	case "comment":
+		args = comment
+	case "closeWithComment", "followup":
+		args = append(args, "--comment", body)
+		wantEvents++
+	}
+	if keyed {
+		args = append(args, "--idempotency-key", key)
+	}
+	out, err := executeCloseAttachmentCLI(t, base, append(args, "--agent")...)
+	require.Error(t, err, out)
+	require.Equal(t, 7, exitCodeForErr(err, true), err.Error())
+	cli := cliErrorForErr(err, true)
+	if !keyed {
+		require.EqualValues(t, 1, attempts.Load())
+	}
+	var agent, wire bytes.Buffer
+	emitAgentError(&agent, args[0], cli)
+	emitJSONError(&wire, err, true)
+	for _, secret := range []string{body, title, key, attachmentCloseMessage} {
+		require.NotContains(t, out+agent.String()+wire.String(), secret)
+	}
+	var envelope struct{ Error struct{ Code, Hint string } }
+	require.NoError(t, json.Unmarshal(wire.Bytes(), &envelope))
+	require.Equal(t, cli.Hint, envelope.Error.Hint)
+	if name == "create" {
+		require.Equal(t, "create_outcome_unknown", envelope.Error.Code)
+		if !keyed {
+			require.Contains(t, cli.Message, "check whether the issue was created")
+		}
+	} else {
+		require.Equal(t, "daemon_unavailable", envelope.Error.Code)
+		require.Contains(t, cli.Hint, ref)
+		if path == "/comments" {
+			require.Contains(t, cli.Hint, "may have been saved")
+		} else {
+			require.Contains(t, cli.Hint, "may have been applied")
+		}
+		if name == "closeWithComment" {
+			require.Contains(t, cli.Hint, "The --comment was not sent.")
+		}
+		if name == "followup" {
+			require.NotContains(t, cli.Message, "retry with:")
+			require.Contains(t, cli.Message, "issue mutation succeeded but appending --comment failed:")
+		}
+		if !keyed {
+			require.Contains(t, cli.Hint, "kata show "+ref+" --json --project spoke-project")
+			require.Contains(t, cli.Hint, "unconfirmed")
+		}
+	}
+	if keyed {
+		require.Contains(t, cli.Hint, "same --idempotency-key")
+		require.Contains(t, cli.Hint, "within seven days")
+		require.NotContains(t, agent.String(), "--force-new")
+	}
+	if cli.Hint != "" {
+		require.Contains(t, agent.String(), cli.Hint)
+	}
+	type snapshot struct {
+		Issue         db.Issue
+		Comments      []struct{ Body string }
+		CloseEvidence []db.Evidence `json:"close_evidence"`
+	}
+	readIssue := func() snapshot {
+		t.Helper()
+		out, err := executeCloseAttachmentCLI(t, env.URL, "show", ref, "--json")
+		require.NoError(t, err)
+		var show snapshot
+		require.NoError(t, json.Unmarshal([]byte(out), &show))
+		if show.Issue.Status == "closed" {
+			require.Equal(t, new("done"), show.Issue.ClosedReason)
+			require.Len(t, show.CloseEvidence, 1)
+			require.Equal(t, "document check", show.CloseEvidence[0].Command)
+		}
+		return show
+	}
+	retry := true
+	if !keyed {
+		if name == "create" {
+			cursor, err := env.DB.MaxEventID(t.Context())
+			require.NoError(t, err)
+			retry = cursor == before
+		} else {
+			show := readIssue()
+			if name == "comment" || show.Issue.Status == "closed" {
+				args = comment
+				retry = name != "close" && len(show.Comments) == 0
+			}
+		}
+	}
+	if retry {
+		out, err = executeCloseAttachmentCLI(t, env.URL, args...)
+		require.NoError(t, err, out)
+	}
+	after, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, wantEvents, after-before)
+	if name != "create" {
+		show := readIssue()
+		if name != "comment" {
+			require.Equal(t, "closed", show.Issue.Status)
+		}
+		if name != "close" {
+			require.Len(t, show.Comments, 1)
+			require.Equal(t, body, show.Comments[0].Body)
+		}
+	}
+}
+
+func TestLostReplyCloseAttachment(t *testing.T) {
+	env, f, ref := attachmentCLIEnv(t)
+	seedCLILink(f)
+	base, _ := lostReplyProxy(t, env.URL, "/attachments/links", true)
+	args := []string{"close", ref, "--done", "-m", attachmentCloseMessage, "--docbank", "42"}
+	_, err := executeCloseAttachmentCLI(t, base, args...)
+	require.Error(t, err)
+	cli := cliErrorForErr(err, true)
+	require.Contains(t, cli.Message, "already linked attachment IDs")
+	require.Contains(t, cli.Hint, "stopped while linking")
+	cursor, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	out, err := executeCloseAttachmentCLI(t, env.URL, args...)
+	require.NoError(t, err, out)
+	after, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, cursor+1, after)
+}
+
+func TestLostReplyDryRun(t *testing.T) {
+	env, _, ref := attachmentCLIEnv(t)
+	base, _ := lostReplyProxy(t, env.URL, "/close", false)
+	_, err := executeCloseAttachmentCLI(t, base, "close", ref, "--done", "-m", attachmentCloseMessage, "--test", "check", "--dry-run")
+	require.Error(t, err)
+	cli := cliErrorForErr(err, true)
+	require.Equal(t, "daemon_unavailable", cli.Code)
+	require.Empty(t, cli.Hint)
+}
+
+func TestLostReplyShowFlags(t *testing.T) {
+	resetFlags(t)
+	flags.Daemon = "remote"
+	flags.Project = "spoke-project"
+	flags.Workspace = "/example path"
+	require.Contains(t, commentRecoveryHint("abc4", false), "kata show abc4 --json --daemon remote --workspace '/example path' --project spoke-project")
+}

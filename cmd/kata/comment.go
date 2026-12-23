@@ -128,7 +128,7 @@ work.attention_msg, and add the needs-review label.`,
 			return response.HTTPResponse, response.Body, callErr
 		})
 		if err != nil {
-			return err
+			return mutationRecoveryError(err, commentRecoveryHint(args[0], strings.TrimSpace(idempotencyKey) != ""))
 		}
 		switch currentOutputMode() {
 		case outputJSON:
