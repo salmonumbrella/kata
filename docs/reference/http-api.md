@@ -485,6 +485,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.153.0` | Comments in the issue show response carry `version`, which changes with the comment text. `PATCH /projects/{project_id}/issues/{ref}/comments/{comment_ref}` accepts `expected_version`; a different current version returns 412 `revision_conflict` and writes nothing. Older daemons reject the unknown field. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
@@ -1479,6 +1480,16 @@ Editing a comment overwrites its current body while keeping the original
 author, UID, creation time, and thread position. This is the supported way to
 redact comment text before enrolling a project in federation; it does not purge
 data that has already crossed into another federated event log.
+
+To guard an edit, send the `version` you read from the issue show response as
+`expected_version` in the `PATCH` body. The version depends only on the
+comment's exact text, so replies and edits to other comments leave it valid. If
+the text has changed, the daemon returns HTTP `412` with code
+`revision_conflict` and writes nothing. Omit `expected_version` for an
+unconditional edit. After a lost response, reread the comment before retrying.
+
+The daemon that receives the edit checks its own copy of the comment. Two
+federated daemons can therefore each accept an edit before they sync.
 
 ## Label Endpoints
 

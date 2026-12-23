@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1339,6 +1339,7 @@ kata comment <ref> --confirm COMMENT --body TEXT
 kata comment <ref> --refute COMMENT --body TEXT
 kata comment <ref> --supersede COMMENT --body TEXT
 kata comment edit <ref> <comment-uid-or-handle> \
+  [--expected-version VERSION] \
   [--body TEXT | --body-file PATH | --body-stdin]
 ```
 
@@ -1391,6 +1392,15 @@ UID, author, teammate, creation time, reply edge, and thread position. Read
 views show when a comment was edited and when its target changed after the reply
 was posted. Use `kata comment edit` for pre-federation content redaction; it
 does not rewrite historical events that have already been shared.
+
+To avoid overwriting a newer correction, pass the comment's `version` from
+`kata show <ref> --json` as `--expected-version`. If the comment text has changed
+since you read it, Kata keeps the newer text and returns `revision_conflict`
+(exit 6). Reload the comment and reapply your edit. If you lose the response to
+an edit, reread the comment before retrying, since the edit may have been saved.
+Omitting the flag leaves the edit unconditional. The flag requires daemon API
+`0.153.0` or newer. See [Comment endpoints](http-api.md#comment-endpoints) for
+what the version covers and how the check works with federation.
 
 You can redact a confirmation or refutation. If the edited body has fewer
 than 40 Unicode characters after whitespace normalization, it no longer
