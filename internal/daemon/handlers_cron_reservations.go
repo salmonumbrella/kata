@@ -48,7 +48,7 @@ func handleCronReservation(ctx context.Context, cfg ServerConfig, path api.CronR
 	binding, err := cfg.DB.FederationBindingByProject(ctx, id)
 	if err == nil && binding.Role != db.FederationRoleHub {
 		if err = p.Normalize(write); err != nil {
-			return nil, api.NewError(400, "validation", "invalid job UID, run UID or occurrence key", "Use an RFC3339 instant or request:<uid>.", nil)
+			return nil, cronAPIError(ctx, cfg, err, id, path.UID, true)
 		}
 		if write && !enrolled {
 			policy, e := cronExecutionPolicy(ctx, cfg, project)

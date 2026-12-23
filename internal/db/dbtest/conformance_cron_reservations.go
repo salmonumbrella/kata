@@ -79,6 +79,7 @@ func checkCronReservations(t *testing.T, store db.Storage, backend Backend) erro
 		require.NoError(t, err)
 		require.True(t, replay.Replayed)
 	}
+	require.ErrorContains(t, requireAdoptionRefused(t, store, project.ID, false), "reservations")
 	pruned, err := store.PruneCronRuns(ctx, db.PruneCronRuns{ProjectID: project.ID, Actor: "operator", Before: time.Now().UTC().Add(-24 * time.Hour), Keep: 1})
 	require.NoError(t, err)
 	require.Equal(t, 1, pruned.Pruned)

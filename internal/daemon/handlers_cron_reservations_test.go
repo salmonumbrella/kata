@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon"
@@ -165,5 +166,17 @@ func TestCronReservationReadAccess(t *testing.T) {
 			require.Equal(t, 200, resp.StatusCode, string(raw))
 			require.Contains(t, string(raw), run)
 		})
+	}
+}
+
+func TestCronReservationInvalidKey(t *testing.T) {
+	f := newCronForwardFixture(t, nil)
+	for env, project := range map[*testenv.Env]db.Project{f.target: f.sp, f.hub: f.hp} {
+		path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation?occurrence_key=today", project.ID, cronHTTPUID(t))
+		resp, raw := envDoRaw(t, env, "GET", path, nil, nil)
+		require.Equal(t, 400, resp.StatusCode, string(raw))
+		for _, part := range []string{"invalid occurrence key", "RFC3339", "request:", "uppercase ULID"} {
+			assert.Contains(t, string(raw), part)
+		}
 	}
 }

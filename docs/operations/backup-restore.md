@@ -600,8 +600,17 @@ Project exports omit winners. Restoring a project or importing it with
 `--merge` marks the imported jobs as copies. New reservations for those
 jobs stay pending. Jobs created locally can still reserve when the project
 has authority. Merging projects preserves the copy marks in either direction.
-Jobs copied into a native project by a merge before this release have no
-such mark. Keep their launchers disabled.
+
+A project imported with `kata import --merge` cannot grant new reservations,
+even for jobs you create there later. To reserve for new jobs, run
+`kata projects merge <imported-project> <local-project>` with a target
+created on this instance. The local project survives. Create the new jobs
+there. Imported jobs stay pending.
+
+Before this release, restoring a project into a fresh database or merging
+copied jobs into a native project left no copy mark. Kata cannot distinguish
+those copies from originals, so both may grant reservations. Keep launchers
+on the copies disabled.
 
 A replica that leaves its hub cannot grant new reservations, even for
 native jobs merged into it. Jobs from the replica stay pending when merged

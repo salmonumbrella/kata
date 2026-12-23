@@ -1138,7 +1138,7 @@ The HTTP operation is `PUT /api/v1/projects/{project_id}/cron/runs/{run_uid}`, w
 {
   "job_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAA",
   "definition_event_uid": "01ARZ3NDEKTSV4RRFFQ69G5FAB",
-  "occurrence_key": "daily:2026-10-06",
+  "occurrence_key": "2026-10-06T09:00:00Z",
   "actor": "worker",
   "teammate": "adapter",
   "executor_label": "local-worker",
@@ -1591,6 +1591,8 @@ execution policy for a new launch. Lookup remains available after opting out.
    or retry the original reserve unchanged. An absent reservation grants
    nothing. If the authority is offline, unsupported or uncertain, leave
    the occurrence pending. Never fall back to a local grant.
+5. When you launch, record the run with the winning run UID and the same
+   occurrence key you reserved.
 
 A job edit, executor change, job deletion or run pruning cannot replace the
 winner. An archived or disabled job accepts no new grants. A project pause
@@ -1603,8 +1605,12 @@ The root reports a missing job to its own callers. Check the project and job
 UID. A spoke treats the same response as pending because the job definition
 may still be syncing.
 
-A project with a retained winner for a live job cannot join another hub
-through `--adopt-existing`. Delete that job first or host the project as the hub.
+A project with a retained winner cannot join another hub through
+`--adopt-existing`, even if the job was deleted. Host the project as the hub.
+
+Reservations are kept permanently and slow web UI refreshes as they accumulate:
+in SQLite tests, about 50 ms at 100,000 and 400 ms at 500,000 (one hourly job
+adds about 8,800 a year; PostgreSQL was not timed).
 
 Recording a run alone provides no coordination. The reservation launches
 nothing and cannot guarantee exactly-once external effects.

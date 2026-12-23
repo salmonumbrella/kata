@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -47,6 +48,8 @@ func validReservationAttempt(run, actor string) bool {
 	return cronUID(run) && strings.TrimSpace(actor) != "" && len(actor) <= 256 && utf8.ValidString(actor)
 }
 
+var errInvalidOccurrenceKey = fmt.Errorf("%w: invalid occurrence key, use an RFC3339 instant with at most 9 fractional digits or request:<uppercase ULID>", cron.ErrInvalid)
+
 func canonicalOccurrence(key string) (string, error) {
 	if id, ok := strings.CutPrefix(key, "request:"); ok && cronUID(id) {
 		return key, nil
@@ -55,13 +58,13 @@ func canonicalOccurrence(key string) (string, error) {
 	// Parse accepts truncated fractions and non-RFC offsets. Never alias those to a grant.
 	_, offset := t.Zone()
 	if err != nil || len(key) < 20 || key[13] != ':' || strings.Contains(key, ",") || offset <= -86400 || offset >= 86400 || t.UTC().Year() < 0 || t.UTC().Year() > 9999 {
-		return "", cron.ErrInvalid
+		return "", errInvalidOccurrenceKey
 	}
 	if key[19] == '.' && strings.IndexAny(key[20:], "Z+-") > 9 {
-		return "", cron.ErrInvalid
+		return "", errInvalidOccurrenceKey
 	}
 	if !strings.HasSuffix(key, "Z") && key[len(key)-2] > '5' {
-		return "", cron.ErrInvalid
+		return "", errInvalidOccurrenceKey
 	}
 	return t.UTC().Format(time.RFC3339Nano), nil
 }
