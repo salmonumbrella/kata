@@ -18,12 +18,13 @@ import (
 
 func newCloseCmd() *cobra.Command {
 	var (
-		reason         string
-		message        string
-		evidence       []string
-		dryRun         bool
-		idempotencyKey string
-		ifMatch        string
+		reason                  string
+		message                 string
+		evidence                []string
+		dryRun                  bool
+		idempotencyKey          string
+		ifMatch                 string
+		expectedContentRevision int64
 
 		sugarDone          bool
 		sugarWontfix       bool
@@ -85,6 +86,9 @@ The close message has a minimum length that depends on the reason:
 			}
 			if err := validateMetaIfMatchFlag(cmd, ifMatch); err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("expected-content-revision") && expectedContentRevision < 0 {
+				return &cliError{Message: "--expected-content-revision must be non-negative", Kind: kindValidation, ExitCode: ExitValidation}
 			}
 			// Resolve sugar -> reason (with conflict checks). Multiple sugar
 			// flags are mutually exclusive: a sequential switch would silently
@@ -175,6 +179,9 @@ The close message has a minimum length that depends on the reason:
 				"evidence": parsed,
 				"dry_run":  dryRun,
 			}
+			if cmd.Flags().Changed("expected-content-revision") {
+				extra["expected_content_revision"] = expectedContentRevision
+			}
 			// Route the dry-run banner to stderr only in human mode so
 			// machine-parseable output modes stay unprefixed.
 			if dryRun && currentOutputMode() == outputHuman && !flags.Quiet {
@@ -211,6 +218,7 @@ The close message has a minimum length that depends on the reason:
 		"validate without mutating; reports the would-be close event")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "",
 		"send Idempotency-Key header for safe retry")
+	cmd.Flags().Int64Var(&expectedContentRevision, "expected-content-revision", 0, "require the content revision read before closing (daemon API 0.154.0+)")
 	cmd.Flags().StringVar(&ifMatch, "if-match", "",
 		"expected issue revision (N or rev-N)")
 
@@ -342,6 +350,11 @@ func runActionWithHeaders(
 		return err
 	}
 	if action == "close" {
+		if _, ok := body["expected_content_revision"]; ok {
+			if err := requireDaemonAPIVersion(ctx, client, baseURL, "0.154.0", "--expected-content-revision"); err != nil {
+				return err
+			}
+		}
 		unconfigured := false
 		if evidence, ok := body["evidence"].([]api.Evidence); ok && len(evidence) > 0 {
 			ref, selection, noEntry := prepareCloseTranscript(ctx, cmd, baseURL, pid, issue, headers["Idempotency-Key"] != "")

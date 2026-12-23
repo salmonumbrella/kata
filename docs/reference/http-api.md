@@ -189,7 +189,10 @@ checked against `revision` in the same transaction as the write: `PATCH`
 `.../actions/assign`, `POST` `.../actions/unassign`, `POST` `.../actions/priority`,
 `POST` `.../labels`, `PATCH` `.../labels`, `DELETE` `.../labels/{label}`,
 `POST` `.../links`, and `DELETE` `.../links/{link_id}` (in addition to
-metadata patches, close, and move). Omit `If-Match` for an unconditional write.
+metadata patches, close, and move). Close also accepts an independent
+`expected_content_revision` in the request body. Zero is valid. A stale value
+returns HTTP `412` with code `revision_conflict` on both dry runs and writes.
+Reread the title and body and check the evidence before retrying.
 An empty or malformed `If-Match` header returns HTTP `400` with code
 `validation`. A stale `If-Match` returns HTTP `412` with code
 `revision_conflict` and writes nothing, even when the requested write would be a
@@ -485,6 +488,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.154.0` | Close accepts `expected_content_revision` to guard against title and body edits. |
 | `0.153.0` | `GET /api/v1/ui/snapshot` reports `from_title` and `to_title` on `selected.links`, so a client can name a linked issue that its filters omit. Links elsewhere in the snapshot omit both fields. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |

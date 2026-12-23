@@ -1095,9 +1095,10 @@ type CloseActionRequest struct {
 // fields before they can ignore retry headers or provenance and mutate an issue.
 type CloseActionRequestBody struct {
 	ActionRequestBody
-	RetryProtocol       string                 `json:"retry_protocol,omitempty" enum:"close-v1,"`
-	Transcript          *transcript.Transcript `json:"transcript,omitempty"`
-	TranscriptSelection *TranscriptSelection   `json:"transcript_selection,omitempty"`
+	ExpectedContentRevision *int64                 `json:"expected_content_revision,omitempty" minimum:"0" doc:"Content revision read before verifying the title and body; a mismatch returns 412 revision_conflict."`
+	RetryProtocol           string                 `json:"retry_protocol,omitempty" enum:"close-v1,"`
+	Transcript              *transcript.Transcript `json:"transcript,omitempty"`
+	TranscriptSelection     *TranscriptSelection   `json:"transcript_selection,omitempty"`
 }
 
 // TranscriptSelection binds a candidate session to the chosen project policy.
