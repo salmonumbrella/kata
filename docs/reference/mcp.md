@@ -479,7 +479,10 @@ page with a restart error instead of silently skewing it. `kata_show` returns
 at most 100 comments. Create and comment calls require idempotency keys, while
 `kata_close` accepts an optional `idempotency_key` for safe retries and an
 optional `revision` for a conditional close; an exact retry returns the
-original close event in the mutation output.
+original close event in the mutation output. To guard the title and body,
+pass the `content_revision` from `kata_show` as `expected_content_revision`
+(daemon API 0.154.0 or newer). Zero is valid. You can combine this guard
+with `revision`. On conflict, reread the issue and recheck the evidence.
 
 Call `kata_brief` with `ref` and an optional `comment_limit` (1–100, default
 20) and optional nonnegative `comment_offset` to get the `kata_show` result

@@ -1450,8 +1450,8 @@ conflict. Because the CLI also uses the key for its follow-up `--comment`, an
 exact retry does not post the comment twice; keep the comment text unchanged
 when you retry.
 
-Use `--expected-content-revision` with the `content_revision` read when
-verifying the title and body. Zero is valid. This guard is separate from
+Use `--expected-content-revision` with the `content_revision` from
+`kata show --json` when verifying the title and body. Zero is valid. This guard is separate from
 `--if-match` and also applies to dry runs. It requires daemon API 0.154.0 or
 newer. On conflict, reread the issue and check the evidence against its current
 title and body.
