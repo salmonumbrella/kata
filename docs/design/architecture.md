@@ -196,7 +196,10 @@ changes must preserve these boundaries:
   browser `401` clears tab-local credentials and fences accepted snapshots and
   drafts from further writes. A direct loopback tab attempts one transparent
   local-session renewal; authenticated deployments return to explicit token
-  login, which waits for token exchange before reading authority. Every mutation
+  login, which waits for token exchange before reading authority. An open cron
+  definition draft is the exception: it survives automatic renewal, and an
+  explicit Save writes it under the new session's permissions and the
+  definition's expected version. Every mutation
   path, including project creation, uses that rejection path and keeps controls
   disabled while authority is stale or read-only or while another mutation is
   pending.

@@ -64,7 +64,7 @@ describe('MutationController', () => {
     })
   })
 
-  it('preserves candidate data from a duplicate refusal', async () => {
+  it('preserves candidate data and the hint from a duplicate refusal', async () => {
     const controller = new MutationController({
       authority: () => writableIdentity,
       refresh: vi.fn(async () => true),
@@ -75,11 +75,20 @@ describe('MutationController', () => {
       status: 409,
       headers: new Headers(),
       data: {
-        error: { code: 'duplicate_candidates', detail: 'Matching task.', data: { candidates } },
+        error: {
+          code: 'duplicate_candidates',
+          detail: 'Matching task.',
+          hint: 'Review matches',
+          data: { candidates },
+        },
       },
     }))
 
-    expect(controller.state).toMatchObject({ kind: 'domain-error', data: { candidates } })
+    expect(controller.state).toMatchObject({
+      kind: 'domain-error',
+      hint: 'Review matches',
+      data: { candidates },
+    })
   })
 
   it('invalidates writable authority on a 401 while preserving the draft', async () => {

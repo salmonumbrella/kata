@@ -61,13 +61,13 @@ async function readRawResponseBody(response: Response): Promise<string | Blob | 
 
 export async function orvalFetch<T>(
   url: string,
-  options: RequestInit & { onResponse?: (response: Response) => void } & (
-      | { retry: true; signal: AbortSignal }
-      | { retry?: false }
-    ),
+  options: RequestInit & {
+    onResponse?: (response: Response) => void
+    parseJSON?: (text: string) => unknown
+  } & ({ retry: true; signal: AbortSignal } | { retry?: false }),
   fetcher: typeof fetch = generatedFetch,
 ): Promise<T> {
-  const { retry, onResponse, ...requestOptions } = options
+  const { retry, onResponse, parseJSON = JSON.parse, ...requestOptions } = options
   const read = () => fetcher(applicationURL(url), requestOptions)
   const result = retry
     ? await retryTransientRead(read, options.signal, readRawResponseBody)
@@ -77,7 +77,7 @@ export async function orvalFetch<T>(
   const body = 'body' in result ? result.body : await readRawResponseBody(response)
   const data: unknown =
     typeof body === 'string' && response.headers.get('Content-Type')?.includes('json')
-      ? JSON.parse(body)
+      ? parseJSON(body)
       : body
   return {
     data,

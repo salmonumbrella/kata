@@ -19,6 +19,8 @@ import { requestJSON, requestURL } from '../test/fetch'
 
 type AppRoute = Exclude<KataRoute, { kind: 'route-error' }>
 
+const emptyFilters = () => ({ status: [], owner: [], label: [], relationship: [] })
+
 function projectSyncFetch(
   syncFetch: typeof fetch = async () => Response.json({ statuses: [] }),
 ): typeof fetch {
@@ -925,6 +927,109 @@ describe('AppShell', () => {
     const id = controls[0]!.getAttribute('aria-describedby')!
     expect(controls.every((control) => control.getAttribute('aria-describedby') === id)).toBe(true)
     expect(document.querySelectorAll(`[id="${id}"]`)).toHaveLength(1)
+  })
+
+  test('does not read cron for an issue-scoped credential that opens the Cron route', async () => {
+    const requested: string[] = []
+    setGeneratedFetch(async (input) => {
+      requested.push(requestURL(input))
+      return Response.json({ jobs: [], runs: [], workflows: [], last_runs: {}, statuses: [] })
+    })
+    const current = snapshot()
+    current.capabilities.scope = {
+      kind: 'issue_subtree',
+      project_uid: current.catalog[0]!.project.uid,
+      root_issue_uid: current.collection[0]!.uid,
+    }
+    render(AppShell, {
+      props: {
+        route: { kind: 'kata', view: 'cron', graph: false, filters: emptyFilters() },
+        snapshot: current,
+        loading: false,
+        ...mutationProps(),
+        onNavigate: vi.fn(),
+        onCreateProject: vi.fn(async () => ({ changed: true })),
+      },
+    })
+
+    expect(await screen.findByText("This credential can't read cron")).toBeTruthy()
+    expect(requested.filter((url) => url.includes('/cron'))).toEqual([])
+  })
+
+  test('offers cron Edit only with write authority and exact JSON support', async () => {
+    const job = {
+      uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
+      name: 'Nightly check',
+      project_id: 7,
+      definition: { version: 1, enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+      definition_event_uid: 'event-1',
+    }
+    setGeneratedFetch(async () => Response.json({ jobs: [job], last_runs: {}, projects: [] }))
+    const props = {
+      route: { kind: 'kata', view: 'cron', graph: false, filters: emptyFilters() } as AppRoute,
+      snapshot: snapshot(),
+      loading: false,
+      ...mutationProps(),
+      onNavigate: vi.fn(),
+      onCreateProject: vi.fn(async () => ({ changed: true })),
+    }
+    const view = render(AppShell, { props: { ...props, canMutate: false } })
+    await screen.findByRole('button', { name: 'Nightly check' })
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+
+    await view.rerender({ canMutate: true })
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
+    view.unmount()
+
+    const rawJSON = JSON.rawJSON
+    Reflect.deleteProperty(JSON, 'rawJSON')
+    try {
+      render(AppShell, { props })
+      await screen.findByRole('button', { name: 'Nightly check' })
+      expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    } finally {
+      JSON.rawJSON = rawJSON
+    }
+  })
+
+  test('keeps a cron draft through a session renewal and drops it on a daemon switch', async () => {
+    const job = {
+      uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
+      name: 'Nightly check',
+      project_id: 7,
+      definition: { version: 1, enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+      definition_event_uid: 'event-1',
+    }
+    let listReads = 0
+    setGeneratedFetch(async (input) => {
+      if (requestURL(input).includes(`/cron/jobs/${job.uid}`)) return Response.json({ job })
+      listReads++
+      return Response.json({ jobs: [job], last_runs: {}, projects: [] })
+    })
+    const props = {
+      route: { kind: 'kata', view: 'cron', graph: false, filters: emptyFilters() } as AppRoute,
+      snapshot: snapshot(),
+      loading: false,
+      ...mutationProps(),
+      onNavigate: vi.fn(),
+      onCreateProject: vi.fn(async () => ({ changed: true })),
+    }
+    const view = render(AppShell, { props })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const name = await screen.findByLabelText<HTMLInputElement>('Name')
+    await fireEvent.input(name, { target: { value: 'Draft name' } })
+
+    // A 401 bumps the fence and holds writes until the browser signs in again.
+    const readBeforeRenewal = listReads
+    await view.rerender({ draftFenceGeneration: 1, canMutate: false })
+    await waitFor(() => expect(listReads).toBe(readBeforeRenewal + 1))
+    await view.rerender({ canMutate: true })
+    expect(screen.getByRole('dialog', { name: 'Edit job' })).toBeTruthy()
+    expect(name.isConnected).toBe(true)
+    expect(name.value).toBe('Draft name')
+
+    await view.rerender({ activeDaemonID: 'other-daemon' })
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   test.each(['stale', 'daemonSwitching', 'reconnecting', 'remote', 'expired', 'scoped'])(
@@ -4514,6 +4619,7 @@ function mutationProps(overrides: Record<string, unknown> = {}) {
     onCreateRecurrence: vi.fn(async () => {}),
     onPatchRecurrence: vi.fn(async () => {}),
     onDeleteRecurrence: vi.fn(async () => {}),
+    onSaveCronDefinition: vi.fn(async () => undefined),
     ...overrides,
   }
 }

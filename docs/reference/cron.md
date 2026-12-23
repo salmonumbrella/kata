@@ -1,7 +1,7 @@
 ---
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-18
+last_edited: 2026-12-22
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.
@@ -1547,6 +1547,69 @@ From the CLI, `kata cron job list --all` and `kata cron run list --all` use thes
 Fleet reads use local data as replicated. A personal hub shows its replicas as of their last sync, and selecting a company hub reads that hub's view. These reads do not forward requests or launch execution.
 
 To build each page, a fleet read sorts every run in the selected projects that matches its filters, so a page takes longer as history grows. To keep reads fast on a large history, narrow them with `project_ids`, `since`, `status`, `issue_uid`, `executor_label`, or `teammate`.
+
+## Inspect cron in the web UI
+
+Open **Cron** in the web sidebar to inspect cron on the selected daemon and
+[edit its jobs and workflows](#edit-in-the-web-ui). It shows three tabs:
+
+- **Jobs** lists each job with the status and age of its latest run, or **Never ran**
+  when it has none, plus its project and schedule. A running run the daemon judges stale
+  reads `running · stale`. **Paused** marks a job paused on its own (`kata cron job pause`).
+  A project-wide pause (`kata cron pause`) is not shown here; `kata cron job next` reports it
+  as `project_paused`. On a daemon older than API `0.117.0`, which reports no run history,
+  each job reads **Run history unavailable**. Select a job to open its runs.
+- **Runs** lists recorded runs newest first, with the first line of each summary and a link to
+  the run's issue. Select a run to read its full summary, reason, trigger, executor, and
+  times in a drawer. **Load more** reads older runs.
+- **Workflows** lists each project's workflows with their step counts. If some projects
+  cannot be read, the tab says so and lists the rest. It also says when a project holds
+  [legacy workflows](#held-legacy-workflows) that the list omits. This tab makes one
+  request per project, so it costs more with many projects; narrow it with the project
+  filter.
+
+Filter by one project, and on Jobs and Runs by status. The address keeps the tab and
+filters, so a reload or a shared link returns to the same view. The page is a point-in-time
+read: it updates only when you press **Refresh**, change the tab or a filter, or close an editor.
+
+The page uses the [fleet reads](#read-cron-across-projects), `GET
+/api/v1/projects/{project_id}/cron/workflows`, and `GET` and `PUT` on one job or workflow
+(`.../cron/jobs/{cron_uid}` and `.../cron/workflows/{cron_uid}`). These are the only cron
+routes a local (owner-local) browser session can call; a browser session signed in with a
+token follows that token's grants. Credentials limited to one issue subtree cannot read
+cron, so they do not see the page.
+
+### Edit in the web UI
+
+On **Jobs** or **Workflows**, select **Edit** on a row to change its **Name** and its
+**Definition**, the complete settings as JSON. **Save** replaces the whole definition.
+Large integers and decimals such as `1.10` in `options` keep their exact text. If a JSON
+member is repeated, **Save** keeps the last value, while the CLI and `kata tui` reject it.
+**Edit** is absent when your session cannot make changes, and saving follows the same
+[permissions](#permissions) as the CLI. **Edit** also needs a browser with `JSON.rawJSON`
+(Chrome 114, Firefox 135, Safari 18.4, or later), because older ones would round large numbers.
+
+The dialog keeps your draft when a save does not go through:
+
+- **Invalid:** the dialog shows the JSON or validation error.
+- **Changed by someone else:** the current name and definition appear below your draft.
+  Kata does not merge them. Select **Save over newer version** to replace the version shown;
+  if it has changed again, you get another conflict.
+- **Lost reply:** the dialog says the write result is uncertain. Select **Save** again. If the
+  first save went through, you see it as a conflict instead of overwriting anything.
+- **Deleted:** you cannot save, but you can copy your draft. Restore the definition with
+  `kata cron job restore` or `kata cron workflow restore`, then open it again.
+- **Newer definition version:** if the page does not know the version, **Save** is off and the
+  dialog says to update Kata.
+
+A successful save closes the dialog. On a federated spoke, the list can show the old
+definition until the replica pulls the save. **Cancel**, Escape, or a click outside the dialog
+asks before discarding changes. A draft survives the browser signing in again by itself after a
+daemon restart, but reloading the page, leaving **Cron**, switching daemons, or reaching the
+login page loses it.
+
+Create, delete, and restore definitions in the CLI or `kata tui`. [Pause or
+resume](#pause-and-resume) a job there, or by editing `enabled` in its definition.
 
 ## Native issue planning dates
 

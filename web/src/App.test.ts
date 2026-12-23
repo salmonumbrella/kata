@@ -28,6 +28,46 @@ async function settingsCategory(name: string) {
   return waitFor(() => settingsCategories().getByRole('button', { name }))
 }
 
+/** A signed-in Cron page with one job; `put` answers its saves. */
+function stubDailyJob(put: (request: Request) => Promise<Response>): void {
+  history.replaceState(null, '', '/kata?view=cron')
+  sessionStorage.setItem(
+    'kata.web.session.v1',
+    JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
+  )
+  const job = {
+    uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
+    project_id: 1,
+    name: 'Daily',
+    definition_event_uid: 'base',
+    definition: { version: 1, enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = requestOf(input, init)
+      const path = new URL(request.url).pathname
+      if (path === '/api/v1/ui/telemetry') return telemetryAccepted()
+      if (path === '/api/v1/ui/daemons') return Response.json(daemonRoster())
+      if (path.endsWith('/ui/references'))
+        return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+      if (path.endsWith('/ui/snapshot'))
+        return Response.json(snapshot(), { headers: { ETag: '"snapshot-1"' } })
+      if (path.endsWith('/cron/jobs'))
+        return Response.json({
+          jobs: [job],
+          last_runs: {},
+          projects: [{ id: 1, name: 'Example' }],
+        })
+      if (path.endsWith(`/projects/1/cron/jobs/${job.uid}`)) {
+        if (request.method === 'GET') return Response.json({ job })
+        return put(request)
+      }
+      return new Response(null, { status: 404 })
+    }),
+  )
+}
+
 describe('App', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -336,6 +376,109 @@ describe('App', () => {
     const refresh = new URL(snapshotRequests[1]!.url)
     expect(refresh.searchParams.get('project_uid')).toBeNull()
     expect(snapshotRequests[1]!.headers.get('If-None-Match')).toBe('"snapshot-1"')
+  })
+
+  it('uses the exact Cron conflict reply for save-over and keeps errors in the editor', async () => {
+    const writes: unknown[] = []
+    stubDailyJob(async (request) => {
+      writes.push(await request.json())
+      if (writes.length === 1)
+        return new Response(
+          '{"error":{"code":"cron_conflict","message":"changed","data":{"current":{"name":"Remote","definition_event_uid":"newer","definition":{"version":1,"options":[9007199254740993,1.10]}}}}}',
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        )
+      if (writes.length === 2)
+        return Response.json(
+          { error: { code: 'cron_conflict', message: 'No current version' } },
+          { status: 409 },
+        )
+      return Response.json(
+        {
+          error: {
+            code: 'cron_permission_denied',
+            message: 'cron permission denied',
+            hint: 'ask the daemon owner for the define grant',
+          },
+        },
+        { status: 403 },
+      )
+    })
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: /Edit/ }))
+    await fireEvent.input(await screen.findByDisplayValue('Daily'), { target: { value: 'Draft' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const overwrite = await screen.findByRole('button', { name: 'Save over newer version' })
+    const current = screen.getByLabelText<HTMLTextAreaElement>('Current definition')
+    expect(current.value).toMatch(/9007199254740993,\s*1\.10/)
+    await fireEvent.click(overwrite)
+    await within(screen.getByRole('dialog')).findByText(/No current version/)
+    expect(screen.getAllByText(/No current version/)).toHaveLength(1)
+    expect(writes).toMatchObject([
+      { name: 'Draft', expected_event_uid: 'base' },
+      { name: 'Draft', expected_event_uid: 'newer' },
+    ])
+
+    await fireEvent.click(overwrite)
+    const refusal = await within(screen.getByRole('dialog')).findByText(
+      'cron_permission_denied: cron permission denied; ask the daemon owner for the define grant',
+    )
+    expect(refusal.getAttribute('role')).toBe('alert')
+  })
+
+  it('moves between Cron tabs without reloading the shell snapshot', async () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    history.replaceState(null, '', '/kata?view=all-open')
+    sessionStorage.setItem(
+      'kata.web.session.v1',
+      JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
+    )
+    const shellReads: string[] = []
+    const cronReads: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = new URL(requestOf(input, init).url)
+        if (target.pathname === '/api/v1/ui/telemetry') return telemetryAccepted()
+        if (target.pathname.endsWith('/api/v1/cron/jobs')) {
+          cronReads.push('jobs')
+          return Response.json({ jobs: [], last_runs: {}, projects: [] })
+        }
+        if (target.pathname.endsWith('/api/v1/cron/runs')) {
+          cronReads.push('runs')
+          return Response.json({ runs: [], projects: [] })
+        }
+        shellReads.push(target.pathname)
+        if (target.pathname === '/api/v1/ui/daemons') return Response.json(daemonRoster())
+        if (target.pathname.endsWith('/api/v1/ui/references')) {
+          return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+        }
+        if (target.pathname.endsWith('/api/v1/ui/snapshot')) {
+          return Response.json(snapshot(), { headers: { ETag: '"snapshot-1"' } })
+        }
+        return Response.json({ error: { code: 'not_found' } }, { status: 404 })
+      }),
+    )
+    render(App)
+    await screen.findByRole('button', { name: /Example issue/ })
+    await waitFor(() =>
+      expect(shellReads.some((path) => path.endsWith('/ui/references'))).toBe(true),
+    )
+    // Only snapshot reads count: the roster and other shell reads may land late.
+    const snapshotReads = () =>
+      shellReads.filter((path) => /\/ui\/(snapshot|references)$/.test(path))
+    const loaded = snapshotReads()
+    expect(loaded.some((path) => path.endsWith('/ui/snapshot'))).toBe(true)
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Cron' }))
+    await screen.findByText('No cron jobs in readable projects')
+    await fireEvent.click(screen.getByRole('radio', { name: 'Runs' }))
+    await screen.findByText('No cron runs in readable projects')
+    await fireEvent.click(screen.getByRole('radio', { name: 'Jobs' }))
+    await screen.findByText('No cron jobs in readable projects')
+
+    expect(window.location.search).toBe('?view=cron')
+    expect(cronReads).toEqual(['jobs', 'runs', 'jobs'])
+    expect(snapshotReads()).toEqual(loaded)
   })
 
   it('keeps New task available while a clicked task loads its snapshot', async () => {
@@ -5540,7 +5683,7 @@ describe('App', () => {
     expect(await claims[0]!.json()).toEqual({ ttl_seconds: 3600 })
   })
 
-  it('reuses the comment idempotency key after an uncertain response', async () => {
+  it('reuses the comment idempotency key after an uncertain response and failed refresh', async () => {
     history.replaceState(null, '', '/kata?issue=01J00000000000000000000001#direct=1')
     sessionStorage.setItem(
       'kata.web.session.v1',
@@ -5559,6 +5702,7 @@ describe('App', () => {
         history: [],
       },
     }
+    let recoveryReads = 0
     const commentRequests: Request[] = []
     vi.stubGlobal(
       'fetch',
@@ -5568,6 +5712,14 @@ describe('App', () => {
             ? input
             : new Request(new URL(String(input), window.location.origin), init)
         const target = new URL(request.url)
+        if (target.pathname === '/api/v1/events/stream')
+          return new Response(new ReadableStream(), {
+            headers: { 'Content-Type': 'text/event-stream' },
+          })
+        if (target.pathname.endsWith('/ui/snapshot') && commentRequests.length === 1) {
+          recoveryReads++
+          if (recoveryReads === 1) return new Response(null, { status: 500 })
+        }
         if (target.pathname.endsWith('/comments') && request.method === 'POST') {
           commentRequests.push(request)
           if (commentRequests.length === 1) return new Response('', { status: 502 })
@@ -5595,6 +5747,7 @@ describe('App', () => {
     await fireEvent.input(editor, { target: { value: 'Retry-safe comment' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
     await waitFor(() => expect(commentRequests).toHaveLength(1))
+    await waitFor(() => expect(recoveryReads).toBeGreaterThan(1))
     const addComment = screen.getByRole<HTMLButtonElement>('button', { name: 'Add comment' })
     await waitFor(() => expect(addComment.disabled).toBe(false))
     await fireEvent.click(addComment)

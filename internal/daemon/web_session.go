@@ -492,6 +492,8 @@ func webLocalSPARequestAllowed(r *http.Request) bool {
 		return r.Method == http.MethodGet
 	case "/api/v1/ui/session":
 		return r.Method == http.MethodDelete
+	case "/api/v1/cron/jobs", "/api/v1/cron/runs":
+		return r.Method == http.MethodGet
 	case "/api/v1/projects", "/api/v1/ui/telemetry", "/api/v1/ui/github-import":
 		return r.Method == http.MethodPost
 	}
@@ -517,6 +519,12 @@ func webLocalSPARequestAllowed(r *http.Request) bool {
 		return len(parts) == 3 && parts[2] == "status" && r.Method == http.MethodGet
 	case "metadata", "imports":
 		return len(parts) == 2 && r.Method == http.MethodPost
+	case "cron":
+		if len(parts) == 3 {
+			return parts[2] == "workflows" && r.Method == http.MethodGet
+		}
+		return len(parts) == 4 && (parts[2] == "jobs" || parts[2] == "workflows") && parts[3] != "" &&
+			(r.Method == http.MethodGet || r.Method == http.MethodPut)
 	case "recurrences":
 		return (len(parts) == 2 && (r.Method == http.MethodGet || r.Method == http.MethodPost)) ||
 			(len(parts) == 3 && (r.Method == http.MethodPatch || r.Method == http.MethodDelete))

@@ -457,7 +457,7 @@ func (a CronSQL) put(ctx context.Context, req cronPutRequest) (cronRow, []Event,
 	req.name = strings.TrimSpace(req.name)
 	req.actor = strings.TrimSpace(req.actor)
 	if !validCronName(req.name) || req.actor == "" {
-		return cronRow{}, nil, fmt.Errorf("%w: name and actor required", cron.ErrInvalid)
+		return cronRow{}, nil, fmt.Errorf("%w: name (1 to 256 bytes) and actor required", cron.ErrInvalid)
 	}
 	if err := checkCronUID(req.id); err != nil {
 		return cronRow{}, nil, err

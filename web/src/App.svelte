@@ -51,6 +51,10 @@
     resolveUIIssueReference,
     removeLabel as removeLabelRequest,
     reopenIssue as reopenIssueRequest,
+    replaceCronJob,
+    replaceCronWorkflow,
+    type CronJobDefinition,
+    type CronWorkflowDefinition,
     setIssuePriority,
     unassignIssue,
     type CreateRecurrenceRequestBody,
@@ -65,6 +69,11 @@
     type UIReferencesResponseBody,
     type TokenOut,
   } from './lib/api/generated'
+  import {
+    parseExact,
+    type CronDefinitionCurrent,
+    type SaveCronDefinition,
+  } from './lib/cron/exactJSON'
   import {
     createDaemonFetch,
     fetchWebDaemons,
@@ -1445,6 +1454,41 @@
     return JSON.stringify(value.filters)
   }
 
+  const saveCronDefinition: SaveCronDefinition = async (
+    kind,
+    projectId,
+    cronUid,
+    name,
+    definition,
+    expectedEventUID,
+  ) => {
+    const accepted = await runMutation({}, (context) => {
+      const path = { projectId, cronUid }
+      const body = context.body({ name, expected_event_uid: expectedEventUID }, requestActor)
+      const options = { parseJSON: parseExact }
+      // The daemon validates the edited JSON against the selected definition type.
+      return kind === 'job'
+        ? replaceCronJob(path, { ...body, definition: definition as CronJobDefinition }, options)
+        : replaceCronWorkflow(
+            path,
+            { ...body, definition: definition as CronWorkflowDefinition },
+            options,
+          )
+    })
+    if (accepted) return undefined
+
+    const state = mutationState
+    const message = actionFailure(() => false, '', `Could not save this ${kind}.`)
+    if (state.kind === 'domain-error' && state.code === 'cron_conflict') {
+      // A replica may lag the writer. Use the exact definition the writer returned.
+      const current = state.data?.current as CronDefinitionCurrent | undefined
+      if (current) return current
+    }
+    // The daemon's hint names what to ask for, such as a missing cron grant.
+    const hint = state.kind === 'domain-error' && state.hint
+    throw new Error(hint ? `${message}; ${hint}` : message)
+  }
+
   async function runMutation(
     options: { draft?: unknown; revision?: string; createKey?: string; actionKind?: string },
     mutate: (context: MutationContext) => Promise<MutationResult>,
@@ -1484,6 +1528,10 @@
     // leaves authority withdrawn until the last one finishes.
     do await snapshots.settled()
     while (await invalidations.settled())
+    // The event stream can stay online through a failed post-write refresh.
+    if (!destroyed && authority?.stale && !authority.authenticationRequired) {
+      invalidations.refresh()
+    }
     return accepted && authority?.stale === false && authority.canMutate
   }
 
@@ -2100,6 +2148,7 @@
         onCloseIssue={closeIssue}
         onReopenIssue={reopenIssue}
         {recurrenceRevision}
+        onSaveCronDefinition={saveCronDefinition}
         onCreateRecurrence={createRecurrence}
         onPatchRecurrence={patchRecurrence}
         onDeleteRecurrence={deleteRecurrence}
