@@ -140,6 +140,8 @@ export class MutationController {
 
 function mutationError(error: unknown, status: number): MutationError {
   const source = objectValue(error, 'error') ?? asObject(error)
+  const data = objectValue(source, 'data')
+  const hint = stringValue(source, 'hint')
   return {
     code: stringValue(source, 'code') ?? `http_${status}`,
     detail:
@@ -147,16 +149,9 @@ function mutationError(error: unknown, status: number): MutationError {
       stringValue(source, 'message') ??
       stringValue(source, 'title') ??
       `HTTP ${status}`,
-    ...refusalExtras(source),
+    ...(data ? { data } : {}),
+    ...(hint ? { hint } : {}),
   }
-}
-
-function refusalExtras(
-  source: Record<string, unknown> | undefined,
-): Pick<MutationError, 'data' | 'hint'> {
-  const data = objectValue(source, 'data')
-  const hint = stringValue(source, 'hint')
-  return { ...(data ? { data } : {}), ...(hint ? { hint } : {}) }
 }
 
 function withDraft<T extends object, TDraft>(

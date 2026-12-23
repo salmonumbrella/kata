@@ -59,9 +59,7 @@
   const locked = $derived(deleted || unsupported)
   const dirty = $derived(opened !== undefined && (name !== opened.name || draft !== opened.text))
   // Over a newer version even the opened text is a change.
-  const canSave = $derived(
-    !disabled && !saving && !locked && opened !== undefined && (dirty || newer !== undefined),
-  )
+  const canSave = $derived(!disabled && !saving && !locked && (dirty || newer !== undefined))
   const notice = $derived(
     newer?.deleted
       ? `This ${kind} was deleted since you opened it. Your draft is kept.`

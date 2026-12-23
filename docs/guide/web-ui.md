@@ -415,8 +415,7 @@ select **Edit** on a job or workflow to change its name and JSON definition.
 Your draft stays open if someone else saves first or the reply is lost, and
 Kata replaces a newer version only if you choose to. See
 [Edit in the web UI](../reference/cron.md#edit-in-the-web-ui) for conflicts,
-deleted definitions, and what closes a draft. Create and delete definitions and
-pause jobs in the CLI or `kata tui`.
+deleted definitions, and what closes a draft.
 
 ## Check the current connection
 

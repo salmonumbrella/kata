@@ -1608,9 +1608,8 @@ asks before discarding changes. A draft survives the browser signing in again by
 daemon restart, but reloading the page, leaving **Cron**, switching daemons, or reaching the
 login page loses it.
 
-Create, delete, and restore definitions, and [pause or resume](#pause-and-resume) jobs, in the
-CLI or `kata tui`. The page has no pause button, but saving a job with `"enabled": false` in its
-definition also pauses it.
+Create, delete, and restore definitions in the CLI or `kata tui`. [Pause or
+resume](#pause-and-resume) a job there, or by editing `enabled` in its definition.
 
 ## Native issue planning dates
 
