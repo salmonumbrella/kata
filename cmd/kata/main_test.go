@@ -229,7 +229,7 @@ func TestEmitError_HumanMode_StillPrintsKataPrefix(t *testing.T) {
 }
 
 func TestEmitError_Auth(t *testing.T) {
-	cli := apiErrFromBody(401, []byte(`{"error":{"code":"token_invalid","message":"token invalid"}}`))
+	cli := apiErrFromBody(403, []byte(`{"error":{"code":"token_invalid","message":"token invalid"}}`))
 	var buf bytes.Buffer
 	emitAgentError(&buf, "list", cli)
 	assert.Equal(t, "ERR list auth: token invalid\n", buf.String())
@@ -511,7 +511,6 @@ func TestKindForExit(t *testing.T) {
 		ExitConflict:      kindConflict,
 		ExitConfirm:       kindConfirm,
 		ExitDaemonUnavail: kindDaemonUnavail,
-		ExitAuth:          kindAuth,
 	}
 	for code, want := range cases {
 		assert.Equalf(t, want, kindForExit(code),

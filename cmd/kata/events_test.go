@@ -402,6 +402,19 @@ func TestEvents_NegativeLastEventIDRejected(t *testing.T) {
 	assert.Contains(t, ce.Message, "non-negative")
 }
 
+func TestEvents_TailRejectedToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithTimeout(contextWithBaseURL(t.Context(), server.URL), 5*time.Second)
+	defer cancel()
+	_, _, err := executeRootCapture(t, ctx, "events", "--all", "--tail")
+	cli := requireCLIError(t, err, ExitAuth)
+	require.Equal(t, kindAuth, cli.Kind)
+}
+
 // TestEvents_TailFailsFastOn4xx pins the spec §7.2 rule: HTTP 4xx responses
 // are terminal, not retryable. A bad cursor or unknown project must surface
 // to the caller, not spin in the reconnect loop.

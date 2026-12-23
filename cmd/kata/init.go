@@ -112,8 +112,6 @@ func kindForExit(exit int) errKind {
 		return kindUsage
 	case ExitValidation:
 		return kindValidation
-	case ExitAuth:
-		return kindAuth
 	case ExitNotFound:
 		return kindNotFound
 	case ExitConflict:

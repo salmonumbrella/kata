@@ -93,7 +93,8 @@ Hint: run "kata init --project <name>" in the workspace root, or pass --project 
 - `<kind>` uses the CLI error taxonomy: `usage`, `validation`, `not_found`,
   `conflict`, `confirm`, `daemon_unavailable`, `checks_failed`, `internal`,
   `auth`, `timeout`, or `canceled`.
-  For `auth` (exit code 9), check the token and its permissions before retrying.
+  For `auth` (exit code 9), follow the hint if there is one. Otherwise,
+  check the token and its permissions before retrying.
   A `checks_failed` kind means `kata doctor` finished and found failed checks;
   read its findings for the setup problems and suggested fixes.
 - When present, an optional second line, `Hint: <next step>`, suggests a

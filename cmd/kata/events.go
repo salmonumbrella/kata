@@ -538,7 +538,7 @@ func streamOnce(ctx context.Context, client *kataclient.Client, query *generated
 	if err != nil {
 		var status interface{ StatusCode() int }
 		if errors.As(err, &status) && status.StatusCode() >= 400 && status.StatusCode() < 500 {
-			return streamResult{Progress: streamProgress{lastID: cursor}}, fmt.Errorf("%w: %w", errTerminalHTTP, err)
+			return streamResult{Progress: streamProgress{lastID: cursor}}, fmt.Errorf("%w: %w", errTerminalHTTP, externalCLIResponseError(status.StatusCode(), nil, err))
 		}
 		return streamResult{Progress: streamProgress{lastID: cursor}}, err
 	}

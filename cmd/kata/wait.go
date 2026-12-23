@@ -390,18 +390,15 @@ func runWait(cmd *cobra.Command, args []string, opts waitOptions) error {
 	// fails fast); in --any, bad refs still fail fast when the join is not
 	// yet satisfied.
 	if len(badRefs) > 0 && (run.join == joinAll || !waitComplete(targets, run.join)) {
-		if len(badRefs) == 1 {
-			if cli, ok := errors.AsType[*cliError](firstFetchErr); ok && len(targets) > 1 {
-				// All output modes read the daemon error's Message directly.
+		if cli, ok := errors.AsType[*cliError](firstFetchErr); ok && len(targets) > 1 {
+			// All output modes read the daemon error's Message directly.
+			if len(badRefs) == 1 {
 				cli.Message = badRefs[0] + ": " + cli.Message
+			} else {
+				cli.Message = "cannot resolve refs: " + strings.Join(badRefs, ", ")
 			}
-			return firstFetchErr
 		}
-		return &cliError{
-			Message:  "cannot resolve refs: " + strings.Join(badRefs, ", "),
-			Kind:     kindNotFound,
-			ExitCode: ExitNotFound,
-		}
+		return firstFetchErr
 	}
 
 	if err := waitPollLoop(ctx, client, baseURL, run, targets, reporter); err != nil {
