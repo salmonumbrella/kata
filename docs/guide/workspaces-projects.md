@@ -87,10 +87,10 @@ kata projects show product
 kata projects resolve ~/code/product --json
 ```
 
-Use `projects resolve` to check a binding without changing it. Omit the path
-to check the current directory. Compare `project.name` and `source` with
-`kata_toml_present` and `alias_attached` to see whether the daemon already
-knows the alias. An unbound directory returns exit code 4.
+Use `projects resolve` to see which project a directory (default: the current
+one) uses and why, without changing its binding. It starts a stopped local
+daemon. An unbound directory returns exit code 4. For the output fields, see
+the [CLI reference](../reference/cli.md#projects).
 
 Create a project by name without binding the current directory:
 

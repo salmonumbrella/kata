@@ -953,11 +953,11 @@ func findAliasBySelector(projects []projectRef, selector string) (int64, int64, 
 func projectsResolveCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "resolve [path]",
-		Short: "show the workspace project without changing its binding",
+		Short: "show which project a workspace resolves to, read-only",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if flags.Project != "" {
-				return externalCLIValidation("projects resolve does not accept --project")
+				return externalCLIValidation("projects resolve takes a path, not --project")
 			}
 			if len(args) == 1 {
 				flags.Workspace = args[0]

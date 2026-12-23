@@ -2431,14 +2431,15 @@ kata projects detach <alias-identity>
 kata projects rewrite-author [<project>] --from <old-author> --to <new-author>
 ```
 
-`projects resolve` inspects PATH (defaulting to the current directory) without
-attaching aliases or rewriting `.kata.toml`. JSON includes the project's
-`id`, `uid`, and `name` under `project`. An attached alias takes precedence
-over the file and sets `source` to `git` or `local`. Otherwise the file
-selects the project and `source` is `kata_toml`. `kata_toml_present` reports
-whether Kata found the file. `alias_attached` is true for an attached alias,
-false for an unregistered alias, and null if Kata could not derive an alias.
-An unbound workspace exits 4 with error code `project_not_initialized`.
+`projects resolve` shows which project PATH (default: the current directory)
+resolves to, without attaching aliases or rewriting `.kata.toml`. It starts a
+stopped local daemon. An alias is the workspace's normalized Git remote URL or,
+without a remote, its local path. In JSON, `project` holds `id`, `uid`, and
+`name`. `source` is what selected the project: an attached `git` or `local`
+alias, otherwise `kata_toml`. `kata_toml_present` reports whether Kata found
+the file. `alias_attached` is true if the alias is attached, false if not, and
+null if Kata could not derive one. An unbound workspace exits 4 with error code
+`project_not_initialized`.
 
 `projects create` creates or returns an active daemon project by name without
 writing workspace files, attaching aliases, or changing `.kata.toml`. Use it for
