@@ -1203,6 +1203,18 @@ components:
         - token
         - plaintext
       type: object
+    CreatedOccurrence:
+      properties:
+        occurrence_key:
+          description: Occurrence date in the recurrence timezone (YYYY-MM-DD).
+          type: string
+        qualified_id:
+          description: Project-qualified ref of the new issue.
+          type: string
+      required:
+        - qualified_id
+        - occurrence_key
+      type: object
     CronAccess:
       properties:
         define:
@@ -6120,6 +6132,9 @@ components:
       properties:
         changed:
           type: boolean
+        created_occurrence:
+          $ref: "#/components/schemas/CreatedOccurrence"
+          description: Set only when this close creates a new occurrence.
         event:
           $ref: "#/components/schemas/Event"
         issue:
@@ -9863,7 +9878,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.153.0
+  version: 0.154.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:

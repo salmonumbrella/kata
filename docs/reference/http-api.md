@@ -352,6 +352,12 @@ older daemons reject the unknown field before the close can run.
 Choose a unique key for each close request. A receipt that carries
 `actor_subject` replays only for the same host principal subject.
 
+Starting in API `0.154.0`, a `done` close that creates another occurrence
+returns `created_occurrence` with the new issue's `qualified_id` and
+`occurrence_key` (YYYY-MM-DD in the recurrence timezone). Dry runs,
+unchanged closes, retries that replay a receipt, and closes that find an
+existing occurrence omit this field.
+
 Starting in API `0.69.0`, a successful close can include
 `parent_ready`, an issue reference for an open parent with no open children.
 The field is omitted for retries, dry runs, unchanged closes, inaccessible
@@ -485,6 +491,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.154.0` | Close can return the qualified ref and date of a new occurrence in `created_occurrence`. |
 | `0.153.0` | `GET /api/v1/ui/snapshot` reports `from_title` and `to_title` on `selected.links`, so a client can name a linked issue that its filters omit. Links elsewhere in the snapshot omit both fields. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |

@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-19
+last_edited: 2026-12-22
 ---
 
 # Agent output format
@@ -139,6 +139,13 @@ Status: closed
 Reason: done
 Evidence: commit:3a401a8
 ```
+
+When `kata close --done` creates a recurring issue, the response includes
+a line such as `Created occurrence: "example#def5 on 2027-01-05"` after
+the `Reminder:` line. Use that ref to hand off the new issue. A replay with
+the same idempotency key omits the occurrence. If posting `--comment` fails
+after such a close and no parent became ready, the `Hint:` line of the error
+names the new issue the same way.
 
 ```text
 OK delete abc4

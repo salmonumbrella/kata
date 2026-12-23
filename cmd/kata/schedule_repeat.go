@@ -34,7 +34,7 @@ func recurrenceLine(r *recurrenceView) string {
 	if r.NextOccurrenceKey != nil {
 		next = textsafe.Line(*r.NextOccurrenceKey)
 	}
-	return fmt.Sprintf("repeat: %s, start %s, timezone %s, next %s",
+	return fmt.Sprintf("repeat: %s, start %s, timezone %s, next to generate %s",
 		textsafe.Line(r.RRule), textsafe.Line(r.DTStart), textsafe.Line(r.Timezone), next)
 }
 

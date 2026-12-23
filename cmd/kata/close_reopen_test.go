@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/pkg/client/generated"
 )
 
 func TestCloseReopen_RoundTrip(t *testing.T) {
@@ -687,14 +689,18 @@ type failingHintWriter struct{}
 func (failingHintWriter) Write([]byte) (int, error) { return 0, errors.New("stderr unavailable") }
 
 func TestClose_CommentAndHintFailures(t *testing.T) {
-	for _, failure := range []string{"none", "stderr", "comment"} {
+	for _, failure := range []string{"none", "stderr", "comment", "occurrence"} {
 		t.Run(failure, func(t *testing.T) {
 			env, dir, pid := setupCLIWorkspace(t)
 			parent := createIssue(t, env, pid, "Parent")
 			child := createIssue(t, env, pid, "Child")
-			runCLI(t, env, dir, "edit", child, "--parent", parent)
+			if failure == "occurrence" {
+				runCLI(t, env, dir, "schedule", child, "2027-01-04", "--repeat", "FREQ=DAILY", "--timezone", "UTC")
+			} else {
+				runCLI(t, env, dir, "edit", child, "--parent", parent)
+			}
 			baseURL := env.URL
-			if failure == "comment" {
+			if failure == "comment" || failure == "occurrence" {
 				target, err := url.Parse(env.URL)
 				require.NoError(t, err)
 				proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
@@ -710,8 +716,8 @@ func TestClose_CommentAndHintFailures(t *testing.T) {
 			}
 			resetFlags(t)
 			cmd := newRootCmd()
-			cmd.SetOut(io.Discard)
-			var stderr bytes.Buffer
+			var stdout, stderr bytes.Buffer
+			cmd.SetOut(&stdout)
 			if failure == "stderr" {
 				cmd.SetErr(failingHintWriter{})
 			} else {
@@ -733,6 +739,16 @@ func TestClose_CommentAndHintFailures(t *testing.T) {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "comment")
 				assert.Contains(t, stderr.String(), "Hint: parent kata#"+parent)
+			case "occurrence":
+				require.Error(t, err)
+				assert.Empty(t, stdout.String())
+				var rendered bytes.Buffer
+				emitErrorForMode(&rendered, err, outputAgent, true)
+				var open generated.ListIssuesResponse
+				require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "list", "--status", "open", "--json")), &open))
+				next := slices.IndexFunc(open.Issues, func(i generated.IssueOut) bool { return i.OccurrenceKey != nil })
+				require.GreaterOrEqual(t, next, 0)
+				assert.Contains(t, rendered.String(), "\nHint: Created occurrence: kata#"+open.Issues[next].ShortID+" on 2027-01-05\n")
 			}
 		})
 	}

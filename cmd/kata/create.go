@@ -685,9 +685,10 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 			Title   string `json:"title"`
 			Status  string `json:"status"`
 		} `json:"issue"`
-		Changed    bool              `json:"changed"`
-		Changes    *mutationChanges  `json:"changes,omitempty"`
-		Lookalikes []lookalikeForCLI `json:"lookalikes,omitempty"`
+		Changed           bool                         `json:"changed"`
+		Changes           *mutationChanges             `json:"changes,omitempty"`
+		CreatedOccurrence *generated.CreatedOccurrence `json:"created_occurrence,omitempty"`
+		Lookalikes        []lookalikeForCLI            `json:"lookalikes,omitempty"`
 	}
 	if err := json.Unmarshal(bs, &b); err != nil {
 		return err
@@ -706,6 +707,10 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 		return err
 	}
 	b.Issue.ShortID = displayRef
+	var occurrence string
+	if b.CreatedOccurrence != nil {
+		occurrence = createdOccurrenceText(b.CreatedOccurrence)
+	}
 	if mode == outputAgent {
 		var m agentIssueMutation
 		if err := json.Unmarshal(bs, &m); err != nil {
@@ -729,6 +734,9 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 					if err := writeAgentField(w, "Reminder", agentValue(closeReminderText)); err != nil {
 						return err
 					}
+				}
+				if occurrence != "" {
+					return writeAgentField(w, createdOccurrenceLabel, agentValue(occurrence))
 				}
 			}
 			if verb == "edit" && m.Changed {
@@ -785,10 +793,21 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 		}
 	}
 	if shouldPrintCloseReminder(verb, changed) {
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Reminder: %s\n", closeReminderText)
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Reminder: %s\n", closeReminderText); err != nil {
+			return err
+		}
+	}
+	if occurrence != "" {
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", createdOccurrenceLabel, textsafe.Line(occurrence))
 		return err
 	}
 	return nil
+}
+
+const createdOccurrenceLabel = "Created occurrence"
+
+func createdOccurrenceText(o *generated.CreatedOccurrence) string {
+	return o.QualifiedID + " on " + o.OccurrenceKey
 }
 
 // mutationChanges mirrors the wire `changes` block produced by `kata edit`

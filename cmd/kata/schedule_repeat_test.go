@@ -19,6 +19,7 @@ import (
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/pkg/client/generated"
 )
 
 type recurrenceRow struct {
@@ -470,6 +471,50 @@ func TestScheduleRepeatUsageErrors(t *testing.T) {
 	assert.Empty(t, listRecurrencesViaHTTP(t, env, pid))
 }
 
+func TestCloseCreatedOccurrence(t *testing.T) {
+	for _, mode := range []string{"agent", "human", "json"} {
+		t.Run(mode, func(t *testing.T) {
+			env, dir, _, ref := setupWorkspaceWithIssue(t, "Daily review")
+			runCLI(t, env, dir, "schedule", ref, "2027-01-04", "--repeat", "FREQ=DAILY;COUNT=2",
+				"--timezone", "America/Los_Angeles", "--agent")
+			closeArgs := []string{"close", ref, "--done", "--message",
+				"Checked the sample data for the first instance and found all rows.", "--test", "test -d ."}
+			switch mode {
+			case "agent":
+				closeArgs = append(closeArgs, "--agent")
+			case "json":
+				closeArgs = append(closeArgs, "--json", "--idempotency-key", "daily-review")
+			}
+			out := runCLI(t, env, dir, closeArgs...)
+
+			var list generated.ListIssuesResponse
+			raw := runCLI(t, env, dir, "list", "--status", "open", "--json")
+			require.NoError(t, json.Unmarshal([]byte(raw), &list))
+			require.Len(t, list.Issues, 1)
+			require.Equal(t, new("2027-01-05"), list.Issues[0].OccurrenceKey)
+			followUp := list.Issues[0].ShortID
+			if mode == "json" {
+				var result map[string]any
+				require.NoError(t, json.Unmarshal([]byte(out), &result))
+				assert.Equal(t, map[string]any{
+					"qualified_id": "kata#" + followUp, "occurrence_key": "2027-01-05",
+				}, result["created_occurrence"])
+				replay := runCLI(t, env, dir, closeArgs...)
+				assert.Contains(t, replay, `"reused":true`)
+				assert.NotContains(t, replay, `"created_occurrence"`)
+				return
+			}
+			assert.Regexp(t, `(?m)^Reminder: .*\nCreated occurrence: `, out)
+			assert.Contains(t, out, "kata#"+followUp+" on 2027-01-05")
+			if mode == "agent" {
+				runCLI(t, env, dir, "reopen", ref)
+				again := runCLI(t, env, dir, closeArgs...)
+				assert.NotContains(t, again, "Created occurrence:")
+			}
+		})
+	}
+}
+
 func TestShowPrintsTheRecurrenceAndJSONCarriesIt(t *testing.T) {
 	isolateCallerZone(t)
 	env, dir, pid := setupCLIWorkspace(t)
@@ -477,7 +522,7 @@ func TestShowPrintsTheRecurrenceAndJSONCarriesIt(t *testing.T) {
 	runCLI(t, env, dir, "schedule", ref, "2026-11-02", "--repeat", "FREQ=WEEKLY", "--timezone", "Europe/Paris")
 
 	text := runCLI(t, env, dir, "show", ref)
-	assert.Contains(t, text, "repeat: FREQ=WEEKLY, start 2026-11-02, timezone Europe/Paris, next 2026-11-09")
+	assert.Contains(t, text, "repeat: FREQ=WEEKLY, start 2026-11-02, timezone Europe/Paris, next to generate 2026-11-09")
 
 	raw := runCLI(t, env, dir, "--json", "show", ref)
 	var body struct {
