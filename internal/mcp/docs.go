@@ -246,8 +246,8 @@ func splitDocSections(name, text string) []docSection {
 }
 
 // CronGuide returns the embedded cron authoring page without frontmatter.
-// The CLI prints it and the MCP cron guide begins with it, so both match the
-// installed binary.
+// The CLI prints it and the MCP cron guide includes it after its identity
+// preflight. Both match the installed binary.
 func CronGuide() (string, error) {
 	raw, err := katadocs.FS.ReadFile("guide/cron-authoring.md")
 	if err != nil {

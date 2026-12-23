@@ -31,7 +31,7 @@ func TestSkillsLookupOutcomes(t *testing.T) {
 	previousChecks := flag.Lookup("rapid.checks").Value.String()
 	require.NoError(t, flag.Set("rapid.checks", "1000"))
 	defer func() { require.NoError(t, flag.Set("rapid.checks", previousChecks)) }()
-	names := []string{"setup", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
+	names := []string{"setup", "identity", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
 	gen := rapid.OneOf(rapid.String(), rapid.SampledFrom(names), mutatedNameGen(names), rapid.SampledFrom([]string{"", "\t\n\u2003", "/tmp/guide.md", "..", "workflow\x00"}))
 	rapid.Check(t, func(rt *rapid.T) {
 		raw := gen.Draw(rt, "name")
@@ -169,11 +169,22 @@ func TestSkillGuidesStayBounded(t *testing.T) {
 }
 
 func TestSkillCatalogOrder(t *testing.T) {
-	want := []string{"setup", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
+	want := []string{"setup", "identity", "quickstart", "workflow", "issues", "claiming", "closing", "teammates", "scheduling", "events", "cron"}
 	require.Equal(t, want, SkillGuides())
 	returned := SkillGuides()
 	returned[0] = "changed"
 	require.Equal(t, want, SkillGuides(), "callers must not mutate the catalog")
+}
+
+func TestSetupRoutesCronAlertsToOperator(t *testing.T) {
+	setup, ok := SkillMarkdown("setup")
+	require.True(t, ok)
+	require.Contains(t, setup, `kata_skills {"name":"cron"}`)
+	guide, ok := SkillMarkdown("cron")
+	require.True(t, ok)
+	for _, term := range []string{"cron.run.observed", "failed", "unknown", "kata daemon reload", "kata daemon logs --hooks", "cron-failure-alerts/", "never reports"} {
+		require.Contains(t, guide, term)
+	}
 }
 
 // The MCP cron guide serves the embedded authoring page without its
@@ -191,7 +202,9 @@ func TestCronSkillServesTheEmbeddedGuide(t *testing.T) {
 		}
 	}
 	require.Greater(t, pageSections, 1)
-	require.True(t, strings.HasPrefix(md, "# Author cron jobs with an agent\n"), "frontmatter must not reach agents")
+	heading := strings.Index(md, "# Author cron jobs with an agent\n")
+	require.GreaterOrEqual(t, heading, 0)
+	require.NotContains(t, md[:heading], "---", "frontmatter must not reach agents")
 
 	catalog, err := newToolSearchCatalog(discoveryOptions(t))
 	require.NoError(t, err)

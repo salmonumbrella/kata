@@ -130,7 +130,7 @@ func TestDaemonMCPIdentityRequests(t *testing.T) {
 	session, err := newMCPHTTPTestClient().Connect(callCtx, transport, &sdkmcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
 	require.NoError(t, err)
 	defer func() { _ = session.Close() }()
-	require.Contains(t, session.InitializeResult().Instructions, "actor member-one.")
+	require.Contains(t, session.InitializeResult().Instructions, "actor is member-one.")
 	for i, actor := range []string{"member-one", "member-two"} {
 		active := session
 		if i == 1 {
@@ -144,6 +144,13 @@ func TestDaemonMCPIdentityRequests(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { _ = active.Close() }()
 		}
+		loaded, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_load_system", Arguments: map[string]any{}})
+		require.NoError(t, err)
+		require.False(t, loaded.IsError, "%v", loaded.Content)
+		system, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_system", Arguments: map[string]any{}})
+		require.NoError(t, err)
+		require.False(t, system.IsError, "%v", system.Content)
+		require.Equal(t, actor, system.StructuredContent.(map[string]any)["authenticated_actor"])
 		created, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_create", Arguments: map[string]any{
 			"project": project.Name, "title": actor + " issue", "idempotency_key": actor + "-issue",
 		}})
@@ -151,6 +158,10 @@ func TestDaemonMCPIdentityRequests(t *testing.T) {
 		require.False(t, created.IsError, "%v", created.Content)
 		issue := created.StructuredContent.(map[string]any)["issue"].(map[string]any)
 		require.Equal(t, actor, issue["author"])
+		claimed, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_claim", Arguments: map[string]any{"ref": issue["qualified_ref"], "if_unowned": true, "ttl_seconds": 120}})
+		require.NoError(t, err)
+		require.False(t, claimed.IsError, "%v", claimed.Content)
+		require.Equal(t, actor, claimed.StructuredContent.(map[string]any)["issue"].(map[string]any)["owner"])
 		listed, err := active.CallTool(callCtx, &sdkmcp.CallToolParams{Name: "kata_list", Arguments: map[string]any{"project": project.Name}})
 		require.NoError(t, err)
 		require.False(t, listed.IsError, "%v", listed.Content)
@@ -186,7 +197,7 @@ func TestDaemonMCPIdentityRequests(t *testing.T) {
 		require.Equal(t, http.StatusOK, status)
 		require.NotContains(t, discovery, "error", "%v", discovery)
 		result := discovery["result"].(map[string]any)
-		require.Contains(t, result["instructions"], "actor "+grant.actor+".")
+		require.Contains(t, result["instructions"], "actor is "+grant.actor+".")
 	}
 	other := newAuthenticatedMCPHTTPTestTransport(endpoint)
 	other.HTTPClient.Transport = roundTripFunc(func(request *http.Request) (*http.Response, error) {

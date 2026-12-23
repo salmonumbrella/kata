@@ -1,7 +1,7 @@
 ---
 title: Author cron jobs with an agent
 description: Choose cron job settings, verify delivery, and report the schedule and execution owner.
-last_edited: 2026-12-08
+last_edited: 2026-12-19
 ---
 
 # Author cron jobs with an agent
@@ -200,3 +200,24 @@ Paused jobs and paused projects have no times. If the preview is unavailable,
 report that the next time is unavailable; never invent a timestamp or promise
 an adapter will run. See
 [preview saved jobs](https://katatracker.com/docs/reference/cron/#preview-saved-jobs).
+
+## Set up optional failure notifications
+
+For an adapter job, check whether the adapter already alerts the intended
+recipient. If the operator wants an inbox notification, confirm the owning
+daemon, project, effective actor, dedicated open issue and exact recipient.
+A later notification replaces the previous request for that issue and
+recipient. Keep unrelated requests on separate issues.
+
+Have the daemon operator follow the
+[failure alert recipe](https://katatracker.com/docs/guide/cron-failure-alerts/).
+Use one delivery point in a federation. On the daemon host, configure
+`cron.run.observed` in `hooks.toml` and filter for `failed` and `unknown`.
+Reload the selected home with `kata daemon reload` and check the daemon log.
+An MCP session alone cannot install a host hook.
+
+Use an authorized test job and a fresh run UID. Check the local event ID
+in `kata daemon logs --hooks` and look for the run UID in the recipient's
+inbox. A filtered event can exit successfully without sending anything.
+Report delivery as pending until the request arrives. Identical retries
+emit no event. A job that never reports cannot trigger this hook.

@@ -254,7 +254,9 @@ metadata, merge, archive, restore, and purge) requires the `--all` daemon-wide
 scope; a scoped server can read its projects, but cannot alter or destroy the
 catalog it is bound to.
 
-Tool calls cannot change the startup actor or widen the startup scope.
+Tool calls cannot change the startup/request actor or widen the startup scope.
+Backend authentication may assign a different effective actor; verify it in the
+same session using the `identity` guide before writes.
 Historical issue references keep working as long as both the lookup route and
 the issue's current project remain inside the startup scope, and retained
 references also work as relationship and closure evidence targets. Returned
@@ -717,10 +719,11 @@ guide. Call it with no arguments to list the catalog, or pass a guide name:
 
 In Kata 0.23.0 and later, the available guide names are `setup`, `quickstart`,
 `workflow`, `issues`, `claiming`, `closing`, `teammates`, `scheduling`, and
-`events`. Newer servers add `cron`, which returns the embedded
+`events`. Newer servers add `identity`, which checks the destination and effective actor
+before writes, and `cron`, which returns the embedded
 [cron authoring guide](../guide/cron-authoring.md) that `kata cron guide`
 prints; read it before defining a cron job. Read `workflow` at the start of a
-session and before your first write. `quickstart` walks through search,
+session; follow `identity` before your first write. `quickstart` walks through search,
 creation, ownership, findings, and completion using native JSON tool calls.
 The guides describe the connected server's scope, section loaders, required
 idempotency keys, and typed close evidence without requiring shell commands.

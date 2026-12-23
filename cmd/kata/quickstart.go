@@ -77,6 +77,7 @@ Default: full instructions for agents using kata.
 --format contract: the canonical managed contract, exactly what kata agent-hook contract injects.
 
 Run kata agent-hook install --all to load the contract in every session that starts in a kata workspace.
+Refresh existing installed static contracts using the installation guidance.
 Without hooks, run kata quickstart at session start.
 Setup guides cover federation enrollment and optional embeddings.
 The managed contract format stays static.
@@ -89,7 +90,7 @@ The managed contract format stays static.
 				_, err := fmt.Fprint(cmd.OutOrStdout(), agentContractText)
 				return err
 			}
-			full := agentguide.Quickstart() + optionalSetupText
+			full := agentguide.IdentityGuide + "\n" + agentguide.Quickstart() + optionalSetupText
 			switch currentOutputMode() {
 			case outputJSON:
 				var buf bytes.Buffer
@@ -101,7 +102,7 @@ The managed contract format stays static.
 				_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 				return err
 			case outputAgent:
-				_, err := fmt.Fprint(cmd.OutOrStdout(), "OK quickstart\n"+agentQuickstartCompactText+optionalSetupText)
+				_, err := fmt.Fprint(cmd.OutOrStdout(), "OK quickstart\n"+agentguide.IdentityGuide+"\n"+agentQuickstartCompactText+optionalSetupText)
 				return err
 			}
 			_, err := fmt.Fprint(cmd.OutOrStdout(), full)

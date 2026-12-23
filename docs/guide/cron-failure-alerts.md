@@ -1,7 +1,7 @@
 ---
 title: Alert on cron run failures
 description: Notify an inbox recipient when a cron run observation reports a failure.
-last_edited: 2026-11-21
+last_edited: 2026-12-19
 ---
 
 # Alert on cron run failures
@@ -91,7 +91,8 @@ event = "cron.run.observed"
 command = "/opt/kata/bin/cron-alert"
 ```
 
-Restart the daemon to load the new hook configuration. Then verify the exact
+On the daemon host, select its `KATA_HOME`, run `kata daemon reload` and check
+the daemon log for a successful reload. Then verify the exact
 project and open target issue on the selected daemon, and record a synthetic
 failed observation with a test job, issue, and recipient. Use the same daemon,
 project, and exact recipient as in your hook configuration, and replace the
@@ -120,7 +121,9 @@ result on the daemon host, select its `KATA_HOME` and run
 `kata daemon logs --hooks`. Daemon administration uses the current home, not
 `--daemon`. Compare the configured project and recipient values exactly. A
 different project is filtered out, and a different valid recipient has a
-separate inbox.
+separate inbox. The hook log identifies the local event by `event_id` and
+the hook by index. A successful exit can also mean the script filtered out
+the event. Confirm delivery by finding the run UID in the inbox message.
 
 ## Delivery and federation
 
