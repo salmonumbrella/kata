@@ -8,19 +8,14 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"time"
 
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/similarity"
 )
 
-// CommentVersion identifies the exact stored body and its last edit.
-func CommentVersion(body string, editedAt *time.Time) string {
-	stamp := ""
-	if editedAt != nil {
-		stamp = editedAt.UTC().Format(time.RFC3339Nano)
-	}
-	sum := sha256.Sum256([]byte(stamp + "\x00" + body))
+// CommentVersion identifies a comment and its exact stored body.
+func CommentVersion(c Comment) string {
+	sum := sha256.Sum256([]byte(c.UID + "\x00" + c.Body))
 	return hex.EncodeToString(sum[:])
 }
 

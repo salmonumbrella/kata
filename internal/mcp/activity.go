@@ -39,7 +39,6 @@ type NextOutput struct {
 
 // EditCommentInput identifies a comment and its replacement body.
 type EditCommentInput struct {
-	ExpectedVersion *string `json:"expected_version,omitempty" jsonschema:"Version from kata_show to reject stale comment edits"`
 	ContributionInput
 	Ref        string `json:"ref"`
 	CommentRef string `json:"comment_ref"`
@@ -346,14 +345,9 @@ func (h toolHandlers) editComment(ctx context.Context, _ *sdkmcp.CallToolRequest
 	if strings.TrimSpace(input.CommentRef) == "" || strings.TrimSpace(input.Body) == "" {
 		return nil, EditCommentOutput{}, errors.New("comment_ref and body are required")
 	}
-	if input.ExpectedVersion != nil {
-		if err := h.requireDaemonAPI(ctx, "0.154.0", "expected_version"); err != nil {
-			return nil, EditCommentOutput{}, err
-		}
-	}
 	response, err := h.options.Client.EditComment(ctx, &generated.EditCommentRequestOptions{
 		PathParams: &generated.EditCommentPath{ProjectID: project.ID, Ref: ref, CommentRef: input.CommentRef},
-		Body:       &generated.EditCommentBody{Actor: h.options.Actor, Body: input.Body, ExpectedVersion: input.ExpectedVersion},
+		Body:       &generated.EditCommentBody{Actor: h.options.Actor, Body: input.Body},
 	})
 	if err != nil {
 		return nil, EditCommentOutput{}, err

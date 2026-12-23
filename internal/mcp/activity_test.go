@@ -127,19 +127,10 @@ func TestWorkflowToolsRoundTripAgainstDaemon(t *testing.T) {
 		"ref": qualified, "body": "Initial note", "idempotency_key": "workflow-note",
 	})
 	commentUID := commented["comment"].(map[string]any)["uid"].(string)
-	shown := callWorkflowTool(t, session, "kata_show", map[string]any{"ref": qualified})
-	version := shown["issue"].(map[string]any)["comments"].([]any)[0].(map[string]any)["version"]
-	require.NotEmpty(t, version)
 	edited := callWorkflowTool(t, session, "kata_edit_comment", map[string]any{
-		"ref": qualified, "comment_ref": commentUID, "body": "Updated note", "expected_version": version,
+		"ref": qualified, "comment_ref": commentUID, "body": "Updated note",
 	})
 	require.Equal(t, "Updated note", edited["comment"].(map[string]any)["body"])
-	stale, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: "kata_edit_comment", Arguments: map[string]any{
-		"ref": qualified, "comment_ref": commentUID, "body": "Stale note", "expected_version": version,
-	}})
-	require.NoError(t, err)
-	require.True(t, stale.IsError)
-	require.Contains(t, string(mustJSON(t, stale.Content)), "comment version does not match")
 	graph := callWorkflowTool(t, session, "kata_graph", map[string]any{"ref": qualified, "depth": "1"})
 	require.NotEmpty(t, graph["nodes"])
 

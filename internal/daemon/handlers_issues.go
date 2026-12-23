@@ -1196,7 +1196,7 @@ func hydrateShowIssueResponse(ctx context.Context, cfg ServerConfig, issue db.Is
 	out.Body.Comments = selected.Comments
 	for i := range out.Body.Comments {
 		c := &out.Body.Comments[i]
-		c.Version = db.CommentVersion(c.Body, c.EditedAt)
+		c.Version = db.CommentVersion(c.Comment)
 	}
 	out.Body.CommentsTruncated = selected.Truncated
 	out.Body.Links = links

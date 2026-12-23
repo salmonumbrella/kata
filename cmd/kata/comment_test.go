@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.kenn.io/kata/internal/api"
 )
 
 func TestPostFollowupCommentFailureRecommendsSafeKeyedRetry(t *testing.T) {
@@ -210,16 +212,9 @@ func TestComment_EditExpectedVersion(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	short := createIssue(t, env, pid, "x")
 	runCLI(t, env, dir, "comment", short, "--body", "Export format is CSV. Batch size is 10.")
-	type comment struct {
-		UID     string `json:"uid"`
-		Body    string `json:"body"`
-		Version string `json:"version"`
-	}
-	read := func() comment {
+	read := func() api.CommentOut {
 		t.Helper()
-		var show struct {
-			Comments []comment `json:"comments"`
-		}
+		var show api.ShowIssueResponseBody
 		require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "show", short, "--json")), &show))
 		require.Len(t, show.Comments, 1)
 		require.NotEmpty(t, show.Comments[0].Version)

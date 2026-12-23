@@ -1948,7 +1948,6 @@ func (h toolHandlers) requireCommentLinksAPI(ctx context.Context) error {
 
 func commentReadSummary(c generated.CommentOut) CommentSummary {
 	out := CommentSummary{
-		Version:            c.Version,
 		AttributedTeammate: c.AttributedTeammate,
 		AccountableActor:   displayActor(c.AccountableActor),
 		SourceActor:        displayActor(c.SourceActor),
