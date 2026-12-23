@@ -373,6 +373,48 @@ func checkBroadcastHistoryBoundary(t *testing.T, second uint8) {
 	checkBroadcastHistoryBoundaryBackend(t, second, false)
 }
 
+func TestSharedActorReply(t *testing.T) {
+	t.Parallel()
+	store, err := sqlitestore.Open(t.Context(), filepath.Join(t.TempDir(), "example.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	key := notification.MetadataKey("worker")
+	for _, name := range []string{"cli", "page with request"} {
+		t.Run(name, func(t *testing.T) {
+			issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: name, Author: "worker"})
+			require.NoError(t, err)
+			target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Question"})
+			require.NoError(t, err)
+			if name == "page with request" {
+				raw, err := json.Marshal(notification.Value{From: "worker", Message: "Please answer", Re: target.UID})
+				require.NoError(t, err)
+				_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "worker", Patch: map[string]jsontext.Value{key: raw}})
+				require.NoError(t, err)
+			}
+			var events []db.Event
+			write := db.WithCommentMetadataHook(ctx, commentNotificationHook(), &events)
+			if name != "cli" {
+				write = db.WithWebLocal(write)
+			}
+			reply, _, err := store.CreateComment(write, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Answer", ReplyToUID: target.UID, ReplyKind: "reply"})
+			require.NoError(t, err)
+			current, err := store.IssueByID(ctx, issue.ID)
+			require.NoError(t, err)
+			var slots map[string]notification.Value
+			require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
+			if name == "cli" {
+				require.NotContains(t, slots, key)
+				return
+			}
+			require.Equal(t, reply.UID, slots[key].Re)
+			require.Equal(t, "reply", slots[key].Kind)
+		})
+	}
+}
+
 func checkBroadcastHistoryBoundaryBackend(t *testing.T, second uint8, postgres bool) {
 	t.Helper()
 	var store interface {

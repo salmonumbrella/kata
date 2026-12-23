@@ -1447,6 +1447,20 @@ func runDaemonWithConsent(ctx context.Context, listen string, insecureReadonly, 
 	return err
 }
 
+func daemonDefaultActor(ctx context.Context) string {
+	var actor string
+	// An auto-starting CLI may export KATA_AUTHOR for a single agent.
+	if os.Getenv(daemonruntime.AutoStartMarkerEnv) == "1" {
+		actor, _ = resolveUserActor(ctx, nil)
+	} else {
+		actor, _ = resolveActor(ctx, "", nil)
+	}
+	if strings.TrimSpace(actor) == "" {
+		return ""
+	}
+	return actor
+}
+
 func runDaemonProcess(
 	ctx context.Context, listen string, insecureReadonly, noAutoToken, allowDevMigration bool, restart *daemonRestart, diagnostics io.Writer,
 ) (returnErr error) {
@@ -1988,6 +2002,7 @@ func runDaemonProcess(
 	// earlier failure cannot leave it running past the store closing.
 	mcpEvents, mcpEventsReason := startDaemonMCPEvents(ctx, workers, dcfg, ns.DBHash, store, broadcaster, daemonLog)
 	srv := daemon.NewServer(daemon.ServerConfig{
+		DefaultActor:              daemonDefaultActor(ctx),
 		CronExecution:             dcfg.Cron,
 		LocalEmbeddings:           localSetup,
 		EmbeddingsOff:             dcfg.Search.Embeddings.Off,

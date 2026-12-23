@@ -48,10 +48,11 @@ import (
 // through). Hooks is optional and defaults to hooks.NewNoop() when nil so
 // mutation handlers can fan out events unconditionally.
 type ServerConfig struct {
+	DefaultActor string
 	// CronExecution is daemon-local replica execution policy.
-	CronExecution             config.CronConfig
-	EmbeddingProjectAllowed   func(context.Context, string) (bool, error)
-	AgentsView                *agentsview.Service
+	CronExecution           config.CronConfig
+	EmbeddingProjectAllowed func(context.Context, string) (bool, error)
+	AgentsView              *agentsview.Service
 	// CronRuntimes owns ephemeral advertisements for this server lifetime.
 	CronRuntimes              *CronRuntimeRegistry
 	FederationSigning         *federationsigning.Verifier

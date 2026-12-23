@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"go.kenn.io/kata/internal/metadata"
+	"go.kenn.io/kata/internal/notification"
 )
 
 // ScheduledReachedEventType records that an open issue's scheduled_on was
@@ -86,6 +87,9 @@ func scheduledValueSet(history []Event, value string) (string, time.Time) {
 		var payload map[string]jsontext.Value
 		if json.Unmarshal([]byte(event.Payload), &payload) != nil {
 			continue
+		}
+		if string(payload["web_local"]) == "true" {
+			event.Actor = notification.WebActor
 		}
 		switch event.Type {
 		case "issue.created":

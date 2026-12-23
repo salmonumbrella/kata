@@ -396,6 +396,9 @@ type webSessionRevalidationContextKey struct{}
 
 func withWebSession(ctx context.Context, principal Principal) context.Context {
 	ctx = context.WithValue(ctx, webSessionContextKey{}, true)
+	if principal.Kind == PrincipalWebLocal {
+		ctx = db.WithWebLocal(ctx)
+	}
 	if principal.Kind != "" {
 		ctx = WithPrincipal(ctx, principal)
 	}

@@ -14,6 +14,7 @@ export interface UICapabilities {
   auth_kind?: string
   close_requires_evidence?: boolean
   daemon_settings?: boolean
+  default_actor?: string
   expires_at?: string
   scope?: TokenScopeOut
   /** Snapshot text search also lists tasks that match by meaning, from every project on this computer. */

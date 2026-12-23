@@ -137,7 +137,9 @@ grouped by urgency:
   browser has no account and shows requests to anyone. Requests the browser
   sent and comment-reply reports, which tell an agent that someone answered its
   comment, are left out; a request from a teammate who shares your account
-  still shows.
+  still shows. In the owner-local browser, an agent's request under your name to
+  someone else is also left out unless the agent writes under a different name
+  or sets `KATA_TEAMMATE`.
 - **Needs review**: the task carries the `needs-review` label, which the
   default agent contract asks agents to add when they stop before the work is
   done. The agent's `work.attention_msg` appears with the reason when present.
@@ -357,6 +359,15 @@ loading, while you lack write access, or while another change is saving. A
 change that Kata cannot make shows
 `Can't make changes. Refresh or check access.`
 
+Without sign-in, the local web UI records your changes under a name set when the
+daemon starts. If you run `kata daemon start`, it is the name `kata whoami`
+prints in that environment; if an agent runs it with its own `KATA_AUTHOR`, your
+changes carry the agent's name. A daemon Kata starts by itself for a command
+skips `KATA_AUTHOR` and uses `$USER`, then git `user.name`, then `anonymous`, so
+an agent's name never becomes yours. To change the name, run `kata daemon stop`,
+then `kata daemon start` from a shell where `kata whoami` prints your name.
+Existing tasks keep their authors.
+
 ![Kata Web UI issue detail with Markdown, properties, recurrence, links, checklist, and comment](/docs/assets/screenshots/web-ui/issue-detail.png)
 
 ## Explore relationships
@@ -435,7 +446,7 @@ proxy, and anonymous labels:
 
 When a configured target's `[[daemon]]` token belongs to an account, changes
 you make through the switcher are recorded as that account, the same as
-`kata --daemon <name>`.
+`kata --daemon <name>`. Without an account, they are recorded as `kata-web`.
 
 Switching daemons or losing current authority clears the previous account
 while reconnection is pending. Finite credentials show **Credential expired**

@@ -133,6 +133,10 @@ func resolveActor(ctx context.Context, flag string, gitUser gitUserFn) (string, 
 	if v := os.Getenv("KATA_AUTHOR"); v != "" {
 		return v, "env"
 	}
+	return resolveUserActor(ctx, gitUser)
+}
+
+func resolveUserActor(ctx context.Context, gitUser gitUserFn) (string, string) {
 	if v := os.Getenv("USER"); v != "" {
 		return v, "user"
 	}

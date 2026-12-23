@@ -374,7 +374,9 @@
   const mediumScreen = new MediaQuery(MEDIA.medium)
   let linkFilters = $state(createKataLinkFilters('all'))
   let navigationGeneration = $state(0)
-  let viewer = $derived(attentionViewer(snapshot.capabilities.account))
+  let viewer = $derived(
+    attentionViewer(snapshot.capabilities.account, snapshot.capabilities.default_actor),
+  )
   let daemonRoute = $derived(route.view === 'settings')
   let settingsHost = $derived.by(() => {
     const remote = activeConnection && !activeConnection.local ? activeConnection.url : undefined

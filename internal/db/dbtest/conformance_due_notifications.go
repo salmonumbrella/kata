@@ -1,6 +1,7 @@
 package dbtest
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -189,13 +190,15 @@ func checkDueNotifications(t *testing.T, store db.Storage) error {
 	})
 	require.NoError(t, err)
 	for _, step := range []struct {
+		writeCtx    context.Context
 		actor, date string
 		wantRequest bool
 	}{
-		{notification.WebActor, `"2026-09-15"`, false},
-		{"coordinator", `"2026-09-16"`, true},
+		{ctx, notification.WebActor, `"2026-09-14"`, false},
+		{db.WithWebLocal(ctx), "coordinator", `"2026-09-15"`, false},
+		{ctx, "coordinator", `"2026-09-16"`, true},
 	} {
-		_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
+		_, err = store.PatchIssueMetadata(step.writeCtx, db.PatchIssueMetadataIn{
 			IssueID: planned.ID, Actor: step.actor,
 			Patch: map[string]jsontext.Value{"scheduled_on": jsontext.Value(step.date)},
 		})
@@ -454,6 +457,14 @@ func checkScheduledReachedFloor(t *testing.T, store db.Storage) error {
 	out = reconcile(recurrenceIssue.ID, behaviorNow, &floor)
 	require.NotNil(t, out.Reached, "attaching a recurrence records the reached event for its already-past first occurrence")
 	assert.Contains(t, out.Reached.Payload, `"value":"2020-02-04"`)
+	_, events, _, err := store.CloseIssueWithEvents(db.WithWebLocal(ctx), recurrenceIssue.ID, "done", "coordinator", "Completed the scheduled task", nil)
+	require.NoError(t, err)
+	require.Equal(t, []string{"issue.closed", "issue.created", "recurrence.materialized"}, eventTypeNames(events))
+	assert.Contains(t, events[1].Payload, `"web_local":true`)
+	require.NotNil(t, events[1].IssueID)
+	next, err := store.ReconcileDueNotification(ctx, db.ReconcileDueNotificationIn{IssueID: *events[1].IssueID, Now: behaviorNow, DefaultTimezone: "UTC"})
+	require.NoError(t, err)
+	assert.False(t, next.Changed)
 	return nil
 }
 

@@ -1,7 +1,7 @@
 ---
 title: Metadata
 description: Reference Kata's issue and project metadata model, reserved keys, scheduling fields, and update rules.
-last_edited: 2026-12-16
+last_edited: 2026-12-22
 ---
 
 # Metadata
@@ -131,7 +131,7 @@ To keep only issues that are not actively blocked, add `select(.blocked | not)`.
 When a `scheduled_on` or `deadline_on` time is reached, the daemon surfaces it
 through ordinary `notify.*` metadata, addressing the current owner or falling
 back to the author when the issue is unowned. A reached `scheduled_on` last changed
-as `kata-web`, the web UI's actor without sign-in, raises no request, since the
+in the web UI without sign-in raises no request, since the
 date already puts the task in Today. Setting the same date again doesn't restore
 the reminder. Existing manual inbox content
 wins until cleared. Clearing a generated request acknowledges that exact date

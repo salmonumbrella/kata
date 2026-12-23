@@ -9555,6 +9555,8 @@ components:
           type: boolean
         daemon_settings:
           type: boolean
+        default_actor:
+          type: string
         expires_at:
           format: date-time
           type: string
@@ -10195,7 +10197,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.153.0
+  version: 0.154.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:

@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-18
+last_edited: 2026-12-22
 ---
 
 # Agent workflows
@@ -510,8 +510,8 @@ kata meta unset <ref> someday
 
 When a schedule or deadline is reached, the daemon writes the same `notify.*`
 request that `kata notify` uses for the current owner, or for the author when
-the issue is unowned. A `scheduled_on` last changed as `kata-web`, the web UI without
-sign-in, raises none, and setting the same date again doesn't restore the
+the issue is unowned. A `scheduled_on` last changed in the web UI without
+sign-in raises none, and setting the same date again doesn't restore the
 reminder. The recipient clears it with
 `kata notify <ref> --to <recipient> --clear`. An issue with
 `notify_on_unblock` set to `true` gets the same kind of request when its last
@@ -843,8 +843,9 @@ older confirmation; Kata records the edit without claiming to verify content.
 ### How replies reach the inbox
 
 Every linked comment notifies the target's author and teammate, except that
-replies to your own comments do not notify you. Each issue has one
-`notify.<recipient>` slot per exact recipient, and later link notifications
+replies to your own comments do not notify you. A reply written in the local web
+UI without sign-in does, because an agent there may share your name. Each issue
+has one `notify.<recipient>` slot per exact recipient, and later link notifications
 replace earlier ones. The inbox shows the latest kind and comment handle; its
 count, if present, is only a hint. A link replaces only an earlier link
 notification and never replaces a request (with or without a `re` comment

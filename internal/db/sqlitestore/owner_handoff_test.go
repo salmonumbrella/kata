@@ -34,6 +34,10 @@ func TestClaimOwner_HandedOffOwner(t *testing.T) {
 			return edit(id, new("renamed"), nil)
 		}},
 		{name: "permanent claim under the typed name", page: "claude", claimant: "claude", taken: true},
+		{name: "API assignment", page: "claude", claimant: "second", after: func(id int64) error {
+			_, _, _, err := d.UpdateOwner(ctx, id, new("other"), "editor")
+			return err
+		}},
 		{name: "claimed", page: "claude", claimant: "second", after: func(id int64) error {
 			_, err := d.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: id, Actor: "first", HandoffActor: "page"})
 			return err

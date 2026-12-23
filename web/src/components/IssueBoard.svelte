@@ -41,6 +41,7 @@
     attentionBadgeLabels,
     attentionGroupTitles,
     attentionReasons,
+    webActor,
     needsReviewLabel,
     type AttentionViewer,
   } from '../lib/kata/attention'
@@ -464,7 +465,7 @@
     return (
       onAskIssue !== undefined &&
       issue.status === 'open' &&
-      askRecipient(issue) !== (viewer?.actor ?? '')
+      askRecipient(issue) !== (viewer?.inbox ?? webActor)
     )
   }
 

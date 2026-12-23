@@ -543,15 +543,18 @@ describe('IssueBoard moves', () => {
     expect(onAskIssue).not.toHaveBeenCalled()
   })
 
-  it('asks the author when nobody owns the card, and never offers to ask yourself', async () => {
-    renderBoard({ onAskIssue: vi.fn(async () => true), viewer: { actor: 'user-b' } })
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Actions for Triage inbox' }))
-    expect(screen.getByRole('menuitem', { name: 'Ask user-a…' })).toBeTruthy()
-    await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
-    await fireEvent.click(screen.getByRole('button', { name: 'Actions for Write the parser' }))
-    expect(screen.queryByRole('menuitem', { name: /^Ask/ })).toBeNull()
-  })
+  it.each([{ actor: 'user-a' }, { actor: 'user-b', inbox: 'user-b' }])(
+    'asks the author of an unowned card as $actor and skips the signed-in viewer',
+    async (viewer) => {
+      renderBoard({ onAskIssue: vi.fn(async () => true), viewer })
+      await fireEvent.click(screen.getByRole('button', { name: 'Actions for Triage inbox' }))
+      expect(screen.getByRole('menuitem', { name: 'Ask user-a…' })).toBeTruthy()
+      if (!viewer.inbox) return
+      await fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+      await fireEvent.click(screen.getByRole('button', { name: 'Actions for Write the parser' }))
+      expect(screen.queryByRole('menuitem', { name: /^Ask/ })).toBeNull()
+    },
+  )
 
   it('clears attention when a card leaves Needs attention for In progress', async () => {
     const props = renderBoard()

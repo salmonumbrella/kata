@@ -127,7 +127,6 @@
 
   type ShellMode = 'loading' | 'launch' | 'login' | 'route-error' | 'ready'
   type AppRoute = Exclude<KataRoute, { kind: 'route-error' }>
-  const requestActor = webActor
   const routePath = applicationRoutePath()
   const mountedApplication = currentApplicationBaseURL().pathname !== '/'
 
@@ -147,6 +146,7 @@
   let returnPath = $state(launch.returnPath)
   let mode = $state(initialMode(launch, initialRoute, selectedAuthentication))
   let authority = $state.raw<SnapshotState<UISnapshotIntent, UISnapshot> | undefined>()
+  const requestActor = $derived(authority?.snapshot?.capabilities.default_actor ?? webActor)
   // The list route last shown from the snapshot already loaded, without a
   // request of its own.
   let listFromLoadedSnapshot = $state.raw<AppRoute | undefined>()
@@ -1339,8 +1339,9 @@
   // The board's "Ask…": the same request `kata notify <ref> --to <to>` sends.
   // replace:false keeps an unread request the recipient already holds (the
   // daemon answers 409 notification_held), and keeps the browser as the sender
-  // on a push-enabled spoke, so the browser's own request stays out of its
-  // Needs attention. A daemon older than API 0.78.0 rejects the field; sending
+  // on a push-enabled spoke. The browser hides its own requests from Needs
+  // attention unless it asks an agent sharing its local name.
+  // A daemon older than API 0.78.0 rejects the field. Sending
   // without it there would overwrite the unread request, so ask for an upgrade.
   function askBoardIssue(issue: KataTaskSummary, to: string, message: string): Promise<boolean> {
     return runMutation({ draft: message }, async (context) => {
@@ -2033,9 +2034,7 @@
         requestedRoute={route !== acceptedRoute ? route : undefined}
         onSearchEmpty={() => reportOutcome('search_empty')}
         snapshot={shellSnapshot!}
-        selfActor={shellSnapshot!.capabilities.actor_policy === 'identity'
-          ? shellSnapshot!.capabilities.account
-          : requestActor}
+        selfActor={shellSnapshot!.capabilities.account ?? requestActor}
         loading={authority.loading}
         canMutate={authority.canMutate}
         {mutationPending}
