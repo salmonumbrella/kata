@@ -1214,7 +1214,7 @@ kata edit <issue-ref> \
   [--remove-blocks <ref>] \
   [--remove-blocked-by <ref>] \
   [--remove-related <ref>] \
-  [--comment TEXT [--comment-idempotency-key KEY]]
+  [--comment TEXT]
 ```
 
 `--body`, `--body-file`, and `--body-stdin` are mutually exclusive; pass at
@@ -1346,10 +1346,9 @@ kata comment edit <ref> <comment-uid-or-handle> \
 text flag from `kata close` works here too.
 
 `kata edit --comment` and `kata label add --comment` post a new comment on every
-run, even when the edit or label changes nothing. To retry one safely, pass
-`--comment-idempotency-key` and repeat the same key and text within seven days.
-The key covers only the comment. With `--agent`, these commands and
-`kata comment` print the [comment's UID](agent-output.md#mutations).
+run, even when nothing else changes. If a note must be safe to repeat, post it
+with `kata comment --idempotency-key` instead. With `--agent`, all three commands
+print the [comment's UID](agent-output.md#mutations).
 
 When retrying a lost response during comment creation, reuse the same
 `--idempotency-key`. It uses the existing comment API replay contract, including
@@ -1576,7 +1575,7 @@ upgrade message and the issue is not deleted.
 Labels `p0` through `p4` and labels beginning with `priority:` are reserved. Set priority with `kata edit <ref> --priority N` or `kata create --priority N`.
 
 ```sh
-kata label add <ref> <label> [--comment TEXT [--comment-idempotency-key KEY]]
+kata label add <ref> <label> [--comment TEXT]
 kata label rm <ref> <label> [--comment TEXT]
 kata labels
 

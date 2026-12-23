@@ -161,12 +161,12 @@ Comment: appended
 Comment-UID: 01HZNQ7VFPK1XGD8R5MABCD4EA
 ```
 
-- `Comment:` is `appended` for a new comment, or `existing comment reused` when
-  an idempotency key matched an earlier one.
-- `Comment-UID:` is the full UID of that comment. Pass it to
+- `Comment:` is `appended` for a new comment. `kata comment` prints
+  `existing comment reused` when its `--idempotency-key` matched an earlier one.
+- `Comment-UID:` is that comment's full UID. Pass it to
   `kata show <ref> --comment <uid>` or `kata comment <ref> --reply <uid>`.
-- For `edit` and `label`, `changed=` describes only the edit or label. The
-  example added a comment although the issue already had the label.
+- For `edit` and `label`, `changed=` leaves out the comment. In the example,
+  the issue already had the label, but the comment is new.
 
 Kata emits an `Undo:` line only when the follow-up command is factual and
 mechanically correct. Generic `Next:` guidance is intentionally left out of the
