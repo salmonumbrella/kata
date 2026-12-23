@@ -55,7 +55,7 @@ func InstallPublicationUpstream(t *testing.T) *PublicationUpstream {
 	jira := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/rest/api/2/serverInfo":
-			fmt.Fprint(w, `{"baseUrl":"https://jira.example","deploymentType":"Cloud"}`)
+			_, _ = fmt.Fprint(w, `{"baseUrl":"https://jira.example","deploymentType":"Cloud"}`)
 		case "/rest/api/2/issue":
 			if r.Method != "POST" {
 				http.NotFound(w, r)
@@ -65,9 +65,9 @@ func InstallPublicationUpstream(t *testing.T) *PublicationUpstream {
 			f.creates["jira"]++
 			f.mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
-			fmt.Fprint(w, `{"id":"101"}`)
+			_, _ = fmt.Fprint(w, `{"id":"101"}`)
 		case "/rest/api/2/issue/101":
-			fmt.Fprint(w, `{"id":"101","key":"ABC-1","fields":{"project":{"id":"100"},"status":{"id":"1","statusCategory":{"key":"new"}},"updated":"2026-01-01T00:00:00Z"}}`)
+			_, _ = fmt.Fprint(w, `{"id":"101","key":"ABC-1","fields":{"project":{"id":"100"},"status":{"id":"1","statusCategory":{"key":"new"}},"updated":"2026-01-01T00:00:00Z"}}`)
 		default:
 			http.NotFound(w, r)
 		}
