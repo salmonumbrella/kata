@@ -27,6 +27,24 @@ func TestFederationHistoryBackfill(t *testing.T) {
 	require.NoError(t, err)
 	baseline, err := hub.DB.FederationBindingByProject(ctx, p.ID)
 	require.NoError(t, err)
+	t.Run("wrong hub project UID", func(t *testing.T) {
+		wrong := p
+		wrong.UID = "01HZNQ7VFPK1XGD8R5MABCD4EA"
+		spoke := newMoveDeliverySpoke(t, hub, []db.Project{wrong})
+		s := spoke.env.DB
+		id := spoke.projects[0].ID
+		require.NoError(t, s.ResetFederatedProject(ctx, id, baseline.ReplayHorizonEventID, baseline.ReplayHorizonEventID-1))
+		require.NoError(t, s.RequestFederationHistory(ctx, id))
+		runner := Runner{DB: s}
+		err := runner.backfillHistory(ctx, spoke.credentials, nil, make(map[int64]time.Time))
+		require.ErrorContains(t, err, "hub project UID mismatch")
+		h, err := s.FederationHistory(ctx, id)
+		require.NoError(t, err)
+		require.Zero(t, h.AfterID)
+		require.NotEqual(t, "complete", h.State)
+		require.Contains(t, h.LastError, "rejoin")
+		require.Contains(t, h.LastError, p.UID)
+	})
 	spoke := newMoveDeliverySpoke(t, hub, projects)
 	s := spoke.env.DB
 	id := spoke.projects[0].ID

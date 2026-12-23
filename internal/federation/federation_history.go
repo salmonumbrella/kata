@@ -3,6 +3,7 @@ package federation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"go.kenn.io/kata/internal/config"
@@ -83,6 +84,15 @@ func (r *Runner) historyPage(ctx context.Context, credentials config.FederationC
 	client, err := NewClient(ctx, creds.HubURL, creds.Token, clientOptsForCredential(r.clientOpts(), creds))
 	if err != nil {
 		return nil, 0, err
+	}
+	if after == 0 {
+		hub, err := client.ProjectFederation(ctx, creds.HubProjectID)
+		if err != nil {
+			return nil, 0, err
+		}
+		if hub.ProjectUID != b.HubProjectUID {
+			return nil, 0, fmt.Errorf("hub project UID mismatch: binding has %s, hub reports %s; rejoin with --hub-project-uid %s", b.HubProjectUID, hub.ProjectUID, hub.ProjectUID)
+		}
 	}
 	body, _, err := client.pollProjectEvents(ctx, creds.HubProjectID, "", after, federationPollLimit, 0, true)
 	if err != nil {
