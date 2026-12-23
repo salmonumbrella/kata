@@ -20,6 +20,15 @@ type readyIssueForCLI struct {
 	Owner       *string        `json:"owner,omitempty"`
 	Priority    *int64         `json:"priority,omitzero"`
 	Labels      []string       `json:"labels"`
+	Revision    int64          `json:"revision"`
+}
+
+// assignmentExpired reports whether detail still stores an assignment that had
+// expired when this row was selected as unowned. A claim made after selection
+// advances the revision and updates the issue before its expiry.
+func (i *readyIssueForCLI) assignmentExpired(detail metaIssueWire) bool {
+	return i != nil && i.Owner == nil && detail.AssignmentExpiresOn != nil &&
+		(detail.Revision == i.Revision || !detail.AssignmentExpiresOn.After(detail.UpdatedAt))
 }
 
 type readyOptions struct {

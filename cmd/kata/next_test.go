@@ -6,9 +6,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
 )
 
@@ -161,6 +163,7 @@ func TestNext_JSONFullUsesShowEnvelope(t *testing.T) {
 	ref := createFullNextTestIssue(t, env, dir, "json full candidate")
 
 	out := runCLI(t, env, dir, "--json", "next", "--full")
+	assert.Equal(t, runCLI(t, env, dir, "--json", "show", ref), out)
 	var got map[string]jsontext.Value
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 
@@ -185,8 +188,74 @@ func TestNext_AllFullResolvesQualifiedProject(t *testing.T) {
 
 	out := requireCmdOutput(t, env, "next", "--all", "--full")
 
-	assert.Contains(t, out, target+"  global full candidate  [open]  by tester")
+	qualified := project.Name + "#" + target
+	assert.Contains(t, out, qualified+"  global full candidate  [open]  by tester")
 	assert.Contains(t, out, "related: kata#"+peer)
+
+	agent := requireCmdOutput(t, env, "next", "--all", "--full", "--agent")
+	assert.Contains(t, agent, "OK next "+qualified+"\n")
+	assert.Contains(t, agent, "Issue: "+qualified+` "global full candidate"`)
+}
+
+func TestNext_FullUsesEffectiveOwnerBeforeCleanup(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "timed assignment")
+	issue, err := env.DB.IssueByShortID(t.Context(), pid, ref, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	_, err = env.DB.ClaimOwner(t.Context(), db.ClaimOwnerParams{
+		IssueID: issue.ID, Actor: "worker", TTL: time.Hour, Now: time.Now().Add(-2 * time.Hour),
+	})
+	require.NoError(t, err)
+	require.Contains(t, runCLI(t, env, dir, "show", ref), "owner: worker until ")
+
+	for _, out := range []string{
+		runCLI(t, env, dir, "next", "--unowned", "--full", "--json"),
+		requireCmdOutput(t, env, "next", "--all", "--unowned", "--full", "--json"),
+	} {
+		var got struct {
+			Issue map[string]any `json:"issue"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(out), &got))
+		assert.Equal(t, ref, got.Issue["short_id"])
+		assert.NotContains(t, got.Issue, "owner")
+		assert.NotContains(t, got.Issue, "assignment_expires_on")
+	}
+	agent := runCLI(t, env, dir, "next", "--full", "--unowned", "--agent")
+	assert.NotContains(t, agent, "Owner:")
+	assert.NotContains(t, agent, "Assignment-Expires-On:")
+	assert.NotContains(t, runCLI(t, env, dir, "next", "--full"), "owner: worker")
+
+	// Keep the ready selection while an unrelated edit advances the revision.
+	var selected struct {
+		Issue readyIssueForCLI `json:"issue"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "next", "--unowned", "--json")), &selected))
+	runCLI(t, env, dir, "meta", "set", ref, "work.mode", "full")
+	resetFlags(t)
+	cmd := newRootCmd()
+	flags.Workspace = dir
+	cmd.SetContext(contextWithBaseURL(t.Context(), env.URL))
+	var out strings.Builder
+	cmd.SetOut(&out)
+	require.NoError(t, runShow(cmd, ref, "next", showRunOptions{Next: &selected.Issue}))
+	assert.NotContains(t, out.String(), "owner: worker")
+
+	runCLIAs(t, env, dir, "replacement", "claim", ref, "--if-unowned", "--ttl", "1h")
+
+	// A timed claim made after selection is still active.
+	out.Reset()
+	require.NoError(t, runShow(cmd, ref, "next", showRunOptions{Next: &selected.Issue}))
+	assert.Contains(t, out.String(), "owner: replacement")
+
+	active := runCLI(t, env, dir, "next", "--full", "--agent")
+	assert.Contains(t, active, "Owner: replacement\n")
+	assert.Contains(t, active, "Assignment-Expires-On:")
+
+	// A permanent assignment made after selection cannot have expired.
+	runCLI(t, env, dir, "assign", ref, "alice")
+	out.Reset()
+	require.NoError(t, runShow(cmd, ref, "next", showRunOptions{Next: &selected.Issue}))
+	assert.Contains(t, out.String(), "owner: alice")
 }
 
 func TestNext_EmptyFullMatchesCompactOutputs(t *testing.T) {
