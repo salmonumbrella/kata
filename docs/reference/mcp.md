@@ -474,8 +474,13 @@ issue with a huge body, fails at the 8 MiB message limit. List-like results, inc
 `kata_audit_closes` rows, default to 20 and cap at 100. `kata_audit_closes`
 pages with an opaque `cursor` (returning `truncated` and `next_cursor`)
 validated against the close history below it, so shared timestamps cannot skip
-or repeat rows and a project merge or issue purge during pagination fails the
-page with a restart error instead of silently skewing it. `kata_show` returns
+or repeat rows and a project merge, issue purge, or history backfill that
+changes the rows before the cursor fails the page with a restart error instead
+of silently skewing it. Cursors from before API `0.153.0` get the same error, and paging
+past the first page needs a daemon at that version or newer. After a
+[history backfill](../operations/federation.md#backfill-project-history), a
+fetched close carries the hub's event number in `event_id`, so numbers can
+repeat or be out of order; use `event_uid` to identify a close. `kata_show` returns
 at most 100 comments. Create and comment calls require idempotency keys, while
 `kata_close` accepts an optional `idempotency_key` for safe retries and an
 optional `revision` for a conditional close; an exact retry returns the

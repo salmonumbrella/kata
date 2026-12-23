@@ -2406,7 +2406,10 @@ behind a purge or sits past the daemon's current head, the stream emits a reset
 signal with `reset_after_id` and reconnects from that cursor.
 
 `kata digest` groups recent activity by actor. Use `kata audit closes` to review
-close discipline and find lazy or duplicate closes.
+close discipline and find lazy or duplicate closes. After a
+[history backfill](../operations/federation.md#backfill-project-history), fetched
+closes come first. In `--json` output their `event_id` is the hub's event number,
+so numbers can repeat or be out of order; `event_uid` identifies the close.
 
 In `--agent` output, pass an `actor_filter` from an audit row to `--actor`.
 Digest rows contain `actor_filters` as a JSON array encoded as an agent field;

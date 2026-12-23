@@ -850,11 +850,14 @@ Native optional signing and restricted ingress are described in
 An enabled direct spoke can request retained events below its replay horizon.
 The leader polls one page per project per pass, independently of push and pull.
 History polls keep the normal project and feature checks and can cross gaps
-left by purges. A spoke checks content hashes and accepts only events filed
+left by purges. Before the first page, a spoke checks that the hub project's
+UID matches its binding; a mismatch is saved as the backfill's error and the
+cursor stays put. A spoke checks content hashes and accepts only events filed
 under the bound hub project. It commits each page and its hub cursor together.
 
 The audit tables keep hub numbers separate from local event IDs. Readers
 prefer a live event with the same UID. Issue history, effective close evidence,
 digests and close audits can read both sources. Projection, push, hooks and
 streams continue to read the live log. A spoke reset clears the older rows and
-rewinds the requested backfill.
+rewinds the requested backfill. Leaving removes the saved cursor with the
+binding and keeps the rows.

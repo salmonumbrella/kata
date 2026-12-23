@@ -1679,9 +1679,9 @@ type AuditClosesRequest struct {
 // throttle on this issue (sibling-burst or duplicate-message) before
 // the close eventually succeeded. EvidenceTypes lists the typed
 // evidence items from the close event payload (e.g. "commit", "pr").
-// Message is the close message verbatim. EventID is the close event's
-// immutable ID; rows are ordered by it, so it serves as a stable
-// pagination cursor. ParentUID is the close-time frozen parent UID when
+// Message is the close message verbatim. EventUID identifies the close.
+// EventID is the hub's event number on a backfilled row, so it can repeat
+// or be out of order across rows. ParentUID is the close-time frozen parent UID when
 // the event recorded one, giving Parent's display ref immutable
 // provenance.
 type AuditCloseRow struct {

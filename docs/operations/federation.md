@@ -3175,13 +3175,23 @@ kata federation backfill --project spoke-project
 kata federation status --project spoke-project
 ```
 
-Partial and backfilling histories show the baseline date when available. While backfilling,
-status shows progress in hub event numbers and the last error, if any. The
-daemon retries failed pages and resumes after a restart. Live sync continues.
-An open web page shows newly fetched history after its next refresh or live change.
-If a purge causes an older hub to request a reset, upgrade the hub.
+The binding must be enabled. Partial and backfilling histories show the
+baseline date when available. While backfilling, status shows progress in hub
+event numbers and the last error, if any. The daemon retries failed pages and
+resumes after a restart. Live sync continues. An open web page shows newly
+fetched history after its next refresh or live change. If the last error says
+to upgrade the hub, the hub is too old to serve history from before a purge.
+
+A `hub project UID mismatch` error means the project joined with the wrong
+`--hub-project-uid`, and no history is fetched. Leave the project, then join
+again under a new local project name without `--hub-project-uid`, so Kata reads
+the UID from the hub. The old local name still belongs to the wrong UID.
+
+Leaving the federation discards backfill progress but keeps the rows already
+fetched. After rejoining, status can show partial again, so run
+`kata federation backfill` again.
 
 Complete means the spoke has fetched the history the hub still serves for
 that project. Purged events are gone. For an issue that moved, backfill each
-project that held it. Backups and upgrades that rebuild the database omit
-these rows and their progress. Run the command again after a rebuild.
+project that held it. JSONL backups and upgrades that rebuild the database omit
+these rows and their progress. Run the command again after a restore or rebuild.
