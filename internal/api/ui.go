@@ -18,6 +18,7 @@ type UICapabilities struct {
 	DaemonSettings        bool           `json:"daemon_settings,omitempty,omitzero"`
 	Writable              bool           `json:"writable"`
 	Updates               string         `json:"updates" enum:"sse,poll"`
+	DefaultActor          string         `json:"default_actor,omitempty"`
 	ActorPolicy           string         `json:"actor_policy"`
 	Account               string         `json:"account,omitempty"`
 	AuthKind              string         `json:"auth_kind,omitempty" doc:"How this request authenticated; matches the instance auth kind. Never contains credentials."`

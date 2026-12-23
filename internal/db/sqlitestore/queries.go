@@ -2403,20 +2403,21 @@ func ownerEqual(a, b *string) bool {
 	return *a == *b
 }
 
-// ownerHandedOffTx reports whether p.HandoffActor handed the issue to someone
+// ownerHandedOffTx reports whether the local browser handed the issue to someone
 // else, going by the newest event that wrote the issue's owner.
 func ownerHandedOffTx(ctx context.Context, tx *sql.Tx, issue db.Issue, p db.ClaimOwnerParams) (bool, error) {
 	if issue.Owner == nil || p.HandoffActor == "" {
 		return false, nil
 	}
 	var eventType, actor, assignedOwner string
+	var webLocal bool
 	err := tx.QueryRowContext(ctx, `SELECT type, actor,
-		    COALESCE(json_extract(payload, '$.owner'), '')
+		    COALESCE(json_extract(payload, '$.owner'), ''), json_type(payload, '$.web_local') IS 'true'
 		FROM events
 		WHERE issue_id = ?
 		  AND (type IN ('issue.assigned', 'issue.assignment_renewed', 'issue.unassigned')
 		    OR (type = 'issue.updated' AND json_type(payload, '$.owner') IS NOT NULL))
-		ORDER BY id DESC LIMIT 1`, issue.ID).Scan(&eventType, &actor, &assignedOwner)
+		ORDER BY id DESC LIMIT 1`, issue.ID).Scan(&eventType, &actor, &assignedOwner, &webLocal)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -2424,8 +2425,8 @@ func ownerHandedOffTx(ctx context.Context, tx *sql.Tx, issue db.Issue, p db.Clai
 		return false, fmt.Errorf("read last owner event: %w", err)
 	}
 	// The current owner can differ from the recorded one after an author rewrite.
-	return assignedOwner != "" && assignedOwner != p.HandoffActor &&
-		eventType == "issue.assigned" && actor == p.HandoffActor, nil
+	return assignedOwner != "" && assignedOwner != actor &&
+		eventType == "issue.assigned" && (webLocal || actor == p.HandoffActor), nil
 }
 
 // ClaimOwner atomically acquires or renews an assignment. Expired assignments

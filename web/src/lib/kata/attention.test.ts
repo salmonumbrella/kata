@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { attentionReasons, buildAttentionGroups, needsReviewLabel, requestKeys } from './attention'
+import {
+  attentionViewer,
+  attentionReasons,
+  buildAttentionGroups,
+  needsReviewLabel,
+  requestKeys,
+} from './attention'
 import type { KataTaskSummary } from './types'
 
 function task(uid: string, overrides: Partial<KataTaskSummary> = {}): KataTaskSummary {
@@ -127,6 +133,19 @@ describe('attentionReasons', () => {
     // Without an inbox (the owner-local browser) every request counts except the viewer's own.
     expect(requestKeys(issue, { actor: 'coordinator' })).toEqual([coordinatorKey])
     expect(requestKeys(issue, { actor: 'kata-web' })).toEqual([coordinatorKey, reviewerKey])
+  })
+
+  it('shows same-name agent requests to the local viewer', () => {
+    const viewer = attentionViewer(undefined, 'coordinator')
+    const issue = task('local', {
+      metadata: {
+        [coordinatorKey]: { from: 'coordinator', message: 'Review this' },
+        [reviewerKey]: { from: 'coordinator', message: 'Please check' },
+      },
+    })
+    expect(requestKeys(issue, viewer)).toEqual([coordinatorKey])
+    issue.metadata[coordinatorKey] = { from: 'kata-web', message: 'Old request' }
+    expect(requestKeys(issue, viewer)).toEqual([])
   })
 
   it('keeps requests from a teammate who shares the viewer account', () => {

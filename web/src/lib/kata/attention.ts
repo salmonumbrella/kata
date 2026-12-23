@@ -41,8 +41,11 @@ export const webActor = 'kata-web'
  * the owner-local browser has no account and reads every inbox, as the daemon
  * owner supervising the agents on this machine.
  */
-export function attentionViewer(account: string | undefined): AttentionViewer {
-  return account ? { actor: account, inbox: account } : { actor: webActor }
+export function attentionViewer(
+  account: string | undefined,
+  defaultActor?: string,
+): AttentionViewer {
+  return account ? { actor: account, inbox: account } : { actor: defaultActor ?? webActor }
 }
 
 // Most urgent first; groups and reasons follow this order.
@@ -153,9 +156,12 @@ function notifyRequest(
   if (!message) return undefined
   const from = textValue(fields.from)
   const teammate = textValue(fields.teammate)
-  // The browser sends as its actor with no teammate; a teammate sharing the
-  // account is someone else asking.
-  if (viewer && from === viewer.actor && !teammate) return undefined
+  // An agent using the local default can ask its own account for help.
+  if (viewer && !teammate) {
+    if (viewer.inbox === undefined && from === webActor) return undefined
+    if (from === viewer.actor && (viewer.inbox !== undefined || recipient !== from))
+      return undefined
+  }
   const sender = from ? (teammate ? `${from}/${teammate}` : from) : undefined
   return `Request to ${recipient}${sender ? ` from ${sender}` : ''}: ${message}`
 }

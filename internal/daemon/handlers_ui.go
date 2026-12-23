@@ -978,6 +978,9 @@ func effectiveUIPolicy(ctx context.Context, cfg ServerConfig, anyEnabledSpoke bo
 		policy.Capabilities.AccessAdmin = policy.Capabilities.AccessAdmin && cfg.WebSessions.CanAdministerAccess(principal)
 	}
 	if principal, ok := PrincipalFromContext(ctx); ok {
+		if principal.Kind == PrincipalWebLocal && policy.Capabilities.ActorPolicy == "request" {
+			policy.Capabilities.DefaultActor = cfg.DefaultActor
+		}
 		policy.Capabilities.Account = principal.Actor
 		policy.Capabilities.ExpiresAt = principal.ExpiresAt
 		if principal.Scope != nil {

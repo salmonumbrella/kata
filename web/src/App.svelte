@@ -127,7 +127,7 @@
 
   type ShellMode = 'loading' | 'launch' | 'login' | 'route-error' | 'ready'
   type AppRoute = Exclude<KataRoute, { kind: 'route-error' }>
-  const requestActor = webActor
+  const requestActor = $derived(authority?.snapshot?.capabilities.default_actor ?? webActor)
   const routePath = applicationRoutePath()
   const mountedApplication = currentApplicationBaseURL().pathname !== '/'
 
@@ -2033,9 +2033,9 @@
         requestedRoute={route !== acceptedRoute ? route : undefined}
         onSearchEmpty={() => reportOutcome('search_empty')}
         snapshot={shellSnapshot!}
-        selfActor={shellSnapshot!.capabilities.actor_policy === 'identity'
-          ? shellSnapshot!.capabilities.account
-          : requestActor}
+        selfActor={shellSnapshot!.capabilities.account ??
+          shellSnapshot!.capabilities.default_actor ??
+          webActor}
         loading={authority.loading}
         canMutate={authority.canMutate}
         {mutationPending}

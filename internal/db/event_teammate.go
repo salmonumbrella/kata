@@ -16,12 +16,31 @@ func WithoutEventTeammate(ctx context.Context) context.Context {
 	return selection.WithRequest(ctx, "")
 }
 
+type webLocalKey struct{}
+
+// WithWebLocal records that the unsigned local browser initiated the write.
+func WithWebLocal(ctx context.Context) context.Context {
+	return context.WithValue(ctx, webLocalKey{}, true)
+}
+
 // StampEventTeammate appends the display field before native event hashing.
 // Existing payload spelling is retained; imported events never call this helper.
 func StampEventTeammate(ctx context.Context, kind, payload string) (string, error) {
 	handle, _ := selection.FromRequest(ctx)
-	if ctx.Value(recurringWriteKey{}) == true ||
-		!contributorEvent(kind) {
+	if ctx.Value(recurringWriteKey{}) == true {
+		return payload, nil
+	}
+	if ctx.Value(webLocalKey{}) == true {
+		switch kind {
+		case "issue.created", "issue.metadata_updated", "issue.assigned", "recurrence.materialized":
+			var err error
+			payload, err = appendEventField(payload, "web_local", "true")
+			if err != nil {
+				return payload, err
+			}
+		}
+	}
+	if !contributorEvent(kind) {
 		return payload, nil
 	}
 	if handle == "" && DisplayContribution(kind, []byte(payload)) == "" {
@@ -30,6 +49,14 @@ func StampEventTeammate(ctx context.Context, kind, payload string) (string, erro
 	if err := teammate.Validate(handle); err != nil {
 		return payload, err
 	}
+	encoded, err := json.Marshal(handle)
+	if err != nil {
+		return payload, err
+	}
+	return appendEventField(payload, "attributed_teammate", string(encoded))
+}
+
+func appendEventField(payload, key, value string) (string, error) {
 	var fields map[string]jsontext.Value
 	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
 		return payload, err
@@ -37,19 +64,15 @@ func StampEventTeammate(ctx context.Context, kind, payload string) (string, erro
 	if fields == nil {
 		return payload, nil
 	}
-	if _, ok := fields["attributed_teammate"]; ok {
+	if _, ok := fields[key]; ok {
 		return payload, nil
-	}
-	encoded, err := json.Marshal(handle)
-	if err != nil {
-		return payload, err
 	}
 	separator := ""
 	if len(fields) > 0 {
 		separator = ","
 	}
 	end := strings.LastIndexByte(payload, '}')
-	return payload[:end] + separator + `"attributed_teammate":` + string(encoded) + payload[end:], nil
+	return payload[:end] + separator + `"` + key + `":` + value + payload[end:], nil
 }
 
 func contributorEvent(kind string) bool {

@@ -700,11 +700,6 @@ func TestClaim_HonorsLocalBrowserSessionPrincipal(t *testing.T) {
 	d := openTestDB(t)
 	project, err := d.db.CreateProject(t.Context(), "example-workspace")
 	require.NoError(t, err)
-	issue, _, err := d.db.CreateIssue(t.Context(), db.CreateIssueParams{
-		ProjectID: project.ID, Title: "claim through local browser", Author: "setup",
-	})
-	require.NoError(t, err)
-
 	manager, err := daemon.NewWebSessionManager(daemon.WebSessionManagerConfig{
 		Origin: "http://127.0.0.1:27123", InstanceID: "instance_a", Writable: true,
 		Updates: "sse", Auth: config.AuthConfig{}, DB: d.db,
@@ -722,27 +717,50 @@ func TestClaim_HonorsLocalBrowserSessionPrincipal(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
-		"http://127.0.0.1:27123"+issuePathRef(project.ID, issue.ShortID, "actions/claim"),
-		strings.NewReader(`{"actor":"worker","ttl_seconds":300}`))
-	request.Host = "127.0.0.1:27123"
-	request.RemoteAddr = "127.0.0.1:40123"
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Origin", "http://127.0.0.1:27123")
-	request.Header.Set("X-Kata-Web-Session", issued.Session)
-	request.Header.Set("X-Kata-CSRF", issued.CSRF)
-	request.AddCookie(manager.Cookie(issued.Cookie))
-	request = request.WithContext(context.WithValue(request.Context(), http.LocalAddrContextKey,
-		net.Addr(&net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 27123})))
-	response := httptest.NewRecorder()
+	post := func(t *testing.T, ref, action, body string, browser bool, want int) {
+		t.Helper()
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://127.0.0.1:27123"+issuePathRef(project.ID, ref, "actions/"+action), strings.NewReader(body))
+		request.RemoteAddr = "127.0.0.1:40123"
+		request.Header.Set("Content-Type", "application/json")
+		target := server.Handler()
+		if browser {
+			target = handler
+			request.Header.Set("Origin", "http://127.0.0.1:27123")
+			request.Header.Set("X-Kata-Web-Session", issued.Session)
+			request.Header.Set("X-Kata-CSRF", issued.CSRF)
+			request.AddCookie(manager.Cookie(issued.Cookie))
+		}
+		request = request.WithContext(context.WithValue(request.Context(), http.LocalAddrContextKey,
+			net.Addr(&net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 27123})))
+		response := httptest.NewRecorder()
 
-	handler.ServeHTTP(response, request)
-
-	require.Equalf(t, http.StatusOK, response.Code, "response: %s", response.Body.String())
-	stored, err := d.db.IssueByID(t.Context(), issue.ID)
-	require.NoError(t, err)
-	require.NotNil(t, stored.Owner)
-	assert.Equal(t, "worker", *stored.Owner)
+		target.ServeHTTP(response, request)
+		require.Equalf(t, want, response.Code, "response: %s", response.Body.String())
+	}
+	for _, tc := range []struct {
+		name, action, body string
+		browser            bool
+		want               int
+	}{
+		{"page handoff", "assign", `{"actor":"metastack","owner":"claude"}`, true, http.StatusOK},
+		{"API assignment", "assign", `{"actor":"metastack","owner":"claude"}`, false, http.StatusConflict},
+		{"page self claim", "claim", `{"actor":"metastack","ttl_seconds":300}`, true, http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			issue, _, err := d.db.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: project.ID, Title: tc.name, Author: "setup"})
+			require.NoError(t, err)
+			post(t, issue.ShortID, tc.action, tc.body, tc.browser, http.StatusOK)
+			stored, err := d.db.IssueByID(t.Context(), issue.ID)
+			require.NoError(t, err)
+			require.NotNil(t, stored.Owner)
+			if tc.action == "claim" {
+				assert.Equal(t, "metastack", *stored.Owner)
+			} else {
+				assert.Equal(t, "claude", *stored.Owner)
+			}
+			post(t, issue.ShortID, "claim", `{"actor":"claude-code","if_unowned":true}`, false, tc.want)
+		})
+	}
 }
 
 type assignmentHostAccess struct{}

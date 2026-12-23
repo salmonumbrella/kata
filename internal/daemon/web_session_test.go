@@ -435,7 +435,7 @@ func TestBrowserSessionRetainsIdentityAndCapabilities(t *testing.T) {
 
 func TestEffectiveUIPolicyUsesBrowserSessionPrincipal(t *testing.T) {
 	manager := newDeterministicSessionManager(t, "http://127.0.0.1:27123", "instance_a")
-	cfg := ServerConfig{WebSessions: manager}
+	cfg := ServerConfig{WebSessions: manager, DefaultActor: "metastack"}
 
 	bootstrap := effectiveUIPolicy(WithPrincipal(t.Context(), Principal{
 		Kind: PrincipalBootstrap,
@@ -446,6 +446,10 @@ func TestEffectiveUIPolicyUsesBrowserSessionPrincipal(t *testing.T) {
 		Kind: PrincipalWebLocal,
 	}), cfg, false)
 	assert.True(t, local.Capabilities.Writable)
+	assert.Equal(t, "metastack", local.Capabilities.DefaultActor)
+	for _, p := range []Principal{{Kind: PrincipalStaticToken}, {Kind: PrincipalTrustedProxy}, {Kind: PrincipalDBToken, Actor: "member"}, {Kind: PrincipalWebLocal, Actor: "member"}} {
+		assert.Empty(t, effectiveUIPolicy(WithPrincipal(t.Context(), p), cfg, false).Capabilities.DefaultActor)
+	}
 	assert.False(t, local.Capabilities.DaemonSettings)
 	cfg.DaemonSettings = &daemonSettingsFixture{}
 	local = effectiveUIPolicy(WithPrincipal(t.Context(), Principal{Kind: PrincipalWebLocal}), cfg, false)

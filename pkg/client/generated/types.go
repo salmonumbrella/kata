@@ -9982,6 +9982,7 @@ type UICapabilities struct {
 	AuthKind              *string        `json:"auth_kind,omitempty"`
 	CloseRequiresEvidence *bool          `json:"close_requires_evidence,omitempty"`
 	DaemonSettings        *bool          `json:"daemon_settings,omitempty"`
+	DefaultActor          *string        `json:"default_actor,omitempty"`
 	ExpiresAt             *time.Time     `json:"expires_at,omitempty"`
 	Scope                 *TokenScopeOut `json:"scope,omitempty"`
 

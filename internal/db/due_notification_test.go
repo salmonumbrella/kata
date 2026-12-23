@@ -97,6 +97,8 @@ func TestPlanDueNotificationSkipsTheWebUsersScheduledDate(t *testing.T) {
 		history                       []Event
 		want                          map[string]jsontext.Value
 	}{
+		{name: "local page", metadata: scheduled, author: "worker-a", history: []Event{
+			event("issue.created", "worker-a", `{"web_local":true,"metadata":`+scheduled+`}`)}},
 		{name: "web task", metadata: scheduled, author: web, history: []Event{created(web)}},
 		{name: "agent task", metadata: scheduled, author: "worker-a", history: []Event{edited(web)}},
 		{name: "claimed by an agent", metadata: scheduled, owner: "worker-a", author: web,
