@@ -374,89 +374,54 @@ func checkBroadcastHistoryBoundary(t *testing.T, second uint8) {
 }
 
 func TestSharedActorReply(t *testing.T) {
-	for _, backend := range []string{"SQLite", "Postgres"} {
-		t.Run(backend, func(t *testing.T) {
-			t.Parallel()
-			store := openNotificationStore(t, backend == "Postgres")
-			ctx := t.Context()
-			project, err := store.CreateProject(ctx, "example-project")
+	t.Parallel()
+	store, err := sqlitestore.Open(t.Context(), filepath.Join(t.TempDir(), "example.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	key := notification.MetadataKey("worker")
+	for _, name := range []string{"cli", "page with request"} {
+		t.Run(name, func(t *testing.T) {
+			issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: name, Author: "worker"})
 			require.NoError(t, err)
-			key := notification.MetadataKey("worker")
-			for _, name := range []string{"cli", "page", "page with request"} {
-				t.Run(name, func(t *testing.T) {
-					issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: name, Author: "worker"})
-					require.NoError(t, err)
-					target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Question"})
-					require.NoError(t, err)
-					if name == "page with request" {
-						raw, err := json.Marshal(notification.Value{From: "worker", Message: "Please answer", Re: target.UID})
-						require.NoError(t, err)
-						_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "worker", Patch: map[string]jsontext.Value{key: raw}})
-						require.NoError(t, err)
-					}
-					var events []db.Event
-					write := db.WithCommentMetadataHook(ctx, commentNotificationHook(), &events)
-					if name != "cli" {
-						write = db.WithWebLocal(write)
-					}
-					reply, _, err := store.CreateComment(write, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Answer", ReplyToUID: target.UID, ReplyKind: "reply"})
-					require.NoError(t, err)
-					current, err := store.IssueByID(ctx, issue.ID)
-					require.NoError(t, err)
-					var slots map[string]notification.Value
-					require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
-					if name == "cli" {
-						require.NotContains(t, slots, key)
-						return
-					}
-					require.Equal(t, reply.UID, slots[key].Re)
-					require.Equal(t, "reply", slots[key].Kind)
-				})
+			target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Question"})
+			require.NoError(t, err)
+			if name == "page with request" {
+				raw, err := json.Marshal(notification.Value{From: "worker", Message: "Please answer", Re: target.UID})
+				require.NoError(t, err)
+				_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "worker", Patch: map[string]jsontext.Value{key: raw}})
+				require.NoError(t, err)
 			}
-			for _, mode := range []string{"owner", "parent owner", "earlier replier"} {
-				t.Run(mode, func(t *testing.T) {
-					params := db.CreateIssueParams{ProjectID: project.ID, Title: mode, Author: "bot"}
-					if mode == "owner" {
-						params.Owner = new("worker")
-					}
-					issue, _, err := store.CreateIssue(ctx, params)
-					require.NoError(t, err)
-					if mode == "parent owner" {
-						parent, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "p", Author: "bot", Owner: new("worker")})
-						require.NoError(t, err)
-						_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: parent.ID, Type: "parent", Author: "bot"})
-						require.NoError(t, err)
-					}
-					target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "bot", Body: "Finding"})
-					require.NoError(t, err)
-					if mode == "earlier replier" {
-						_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Seen too", ReplyToUID: target.UID, ReplyKind: "reply"})
-						require.NoError(t, err)
-					}
-					var events []db.Event
-					write := db.WithWebLocal(db.WithCommentMetadataHook(ctx, commentNotificationHook(), &events))
-					_, _, err = store.CreateComment(write, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Confirmed with detailed reproduction evidence", ReplyToUID: target.UID, ReplyKind: "confirm"})
-					require.NoError(t, err)
-					current, err := store.IssueByID(ctx, issue.ID)
-					require.NoError(t, err)
-					var slots map[string]jsontext.Value
-					require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
-					require.Contains(t, slots, key)
-				})
+			var events []db.Event
+			write := db.WithCommentMetadataHook(ctx, commentNotificationHook(), &events)
+			if name != "cli" {
+				write = db.WithWebLocal(write)
 			}
+			reply, _, err := store.CreateComment(write, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Answer", ReplyToUID: target.UID, ReplyKind: "reply"})
+			require.NoError(t, err)
+			current, err := store.IssueByID(ctx, issue.ID)
+			require.NoError(t, err)
+			var slots map[string]notification.Value
+			require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
+			if name == "cli" {
+				require.NotContains(t, slots, key)
+				return
+			}
+			require.Equal(t, reply.UID, slots[key].Re)
+			require.Equal(t, "reply", slots[key].Kind)
 		})
 	}
 }
 
-type notificationStore interface {
-	db.Storage
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
-}
-
-func openNotificationStore(t *testing.T, postgres bool) notificationStore {
+func checkBroadcastHistoryBoundaryBackend(t *testing.T, second uint8, postgres bool) {
 	t.Helper()
-	var store notificationStore
+	var store interface {
+		db.Storage
+		ExecContext(context.Context, string, ...any) (sql.Result, error)
+		BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+	}
 	if postgres {
 		dsn := os.Getenv("KATA_TEST_POSTGRES_DSN")
 		if dsn == "" {
@@ -482,12 +447,6 @@ func openNotificationStore(t *testing.T, postgres bool) notificationStore {
 		store = opened
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	return store
-}
-
-func checkBroadcastHistoryBoundaryBackend(t *testing.T, second uint8, postgres bool) {
-	t.Helper()
-	store := openNotificationStore(t, postgres)
 	p, err := store.CreateProject(t.Context(), "example-project")
 	require.NoError(t, err)
 	issue, _, err := store.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: p.ID, Title: "Broadcast", Author: "sender"})

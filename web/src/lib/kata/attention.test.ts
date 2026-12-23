@@ -115,7 +115,7 @@ describe('attentionReasons', () => {
     ])
   })
 
-  it('reads only the viewer inbox when the viewer has one, and never their own requests', () => {
+  it('filters requests by inbox and shows self-addressed requests locally', () => {
     const issue = task('a', {
       metadata: {
         [coordinatorKey]: { from: 'agent-a', message: 'Please decide' },
@@ -130,19 +130,11 @@ describe('attentionReasons', () => {
         text: 'Request to coordinator from agent-a: Please decide',
       },
     ])
-    // Without an inbox (the owner-local browser) every request counts except the viewer's own.
     expect(requestKeys(issue, { actor: 'coordinator' })).toEqual([coordinatorKey])
     expect(requestKeys(issue, { actor: 'kata-web' })).toEqual([coordinatorKey, reviewerKey])
-  })
 
-  it('shows same-name agent requests to the local viewer', () => {
     const viewer = attentionViewer(undefined, 'coordinator')
-    const issue = task('local', {
-      metadata: {
-        [coordinatorKey]: { from: 'coordinator', message: 'Review this' },
-        [reviewerKey]: { from: 'coordinator', message: 'Please check' },
-      },
-    })
+    issue.metadata[coordinatorKey] = { from: 'coordinator', message: 'Review this' }
     expect(requestKeys(issue, viewer)).toEqual([coordinatorKey])
     issue.metadata[coordinatorKey] = { from: 'kata-web', message: 'Old request' }
     expect(requestKeys(issue, viewer)).toEqual([])

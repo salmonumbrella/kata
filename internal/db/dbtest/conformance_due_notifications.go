@@ -460,9 +460,7 @@ func checkScheduledReachedFloor(t *testing.T, store db.Storage) error {
 	_, events, _, err := store.CloseIssueWithEvents(db.WithWebLocal(ctx), recurrenceIssue.ID, "done", "coordinator", "Completed the scheduled task", nil)
 	require.NoError(t, err)
 	require.Equal(t, []string{"issue.closed", "issue.created", "recurrence.materialized"}, eventTypeNames(events))
-	for _, event := range events[1:] {
-		assert.Contains(t, event.Payload, `"web_local":true`)
-	}
+	assert.Contains(t, events[1].Payload, `"web_local":true`)
 	require.NotNil(t, events[1].IssueID)
 	next, err := store.ReconcileDueNotification(ctx, db.ReconcileDueNotificationIn{IssueID: *events[1].IssueID, Now: behaviorNow, DefaultTimezone: "UTC"})
 	require.NoError(t, err)

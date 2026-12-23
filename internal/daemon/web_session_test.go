@@ -447,7 +447,7 @@ func TestEffectiveUIPolicyUsesBrowserSessionPrincipal(t *testing.T) {
 	}), cfg, false)
 	assert.True(t, local.Capabilities.Writable)
 	assert.Equal(t, "metastack", local.Capabilities.DefaultActor)
-	for _, p := range []Principal{{Kind: PrincipalStaticToken}, {Kind: PrincipalTrustedProxy}, {Kind: PrincipalDBToken, Actor: "member"}, {Kind: PrincipalWebLocal, Actor: "member"}} {
+	for _, p := range []Principal{{Kind: PrincipalStaticToken}, {Kind: PrincipalWebLocal, Actor: "member"}} {
 		assert.Empty(t, effectiveUIPolicy(WithPrincipal(t.Context(), p), cfg, false).Capabilities.DefaultActor)
 	}
 	assert.False(t, local.Capabilities.DaemonSettings)

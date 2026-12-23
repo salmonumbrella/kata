@@ -24,6 +24,12 @@ func TestLinkPatchRecipients(t *testing.T) {
 			if kind == "confirm" {
 				require.Contains(t, patch, MetadataKey("owner"))
 				require.Contains(t, patch, MetadataKey("lead"))
+				in.WebLocal = true
+				in.Current = nil
+				in.PriorLinkers = []Identity{in.Sender}
+				patch, err = LinkPatch(in)
+				require.NoError(t, err)
+				require.Contains(t, patch, MetadataKey("worker/builder"))
 			} else {
 				require.NotContains(t, patch, MetadataKey("owner"))
 			}

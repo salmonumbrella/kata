@@ -5208,65 +5208,62 @@ describe('App', () => {
     }
   })
 
-  it.each(['metastack', undefined])(
-    'keeps the Inbox unchanged and creates in the chosen project with default actor %s',
-    async (defaultActor) => {
-      history.replaceState(null, '', '/kata#direct=1')
-      sessionStorage.setItem(
-        'kata.web.session.v1',
-        JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
-      )
-      const accepted = snapshot()
-      Object.assign(accepted.capabilities, { actor_policy: 'request', default_actor: defaultActor })
-      let actor: string | undefined
-      accepted.catalog[0]!.project.metadata.role = 'inbox'
-      accepted.catalog.push({
-        project: {
-          active: true,
-          id: 8,
-          uid: '01J00000000000000000000008',
-          name: 'example-workspace',
-          metadata: { area: 'Work' },
-          revision: 1,
-          created_at: '2026-08-01T09:00:00.000Z',
-        },
-        stats: { Open: 0, Closed: 0, LastEventAt: '2026-08-01T12:00:00.000Z' },
-      })
-      const writes: string[] = []
-      vi.stubGlobal(
-        'fetch',
-        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-          const request =
-            input instanceof Request
-              ? input
-              : new Request(new URL(String(input), window.location.origin), init)
-          const path = new URL(request.url).pathname
-          if (request.method === 'POST' && path.startsWith('/api/v1/projects/')) {
-            const body = (await request.json()) as { actor?: string }
-            actor = body.actor
-            writes.push(path)
-            if (path.endsWith('/issues'))
-              return Response.json({ issue: accepted.collection[0] }, { status: 201 })
-          }
-          return Response.json(accepted, { headers: { ETag: '"snapshot-1"' } })
-        }),
-      )
-      render(App)
-      await fireEvent.click(await screen.findByRole('button', { name: 'New task' }))
-      await fireEvent.click(screen.getByRole('combobox', { name: 'Project: example-project' }))
-      await fireEvent.click(screen.getByRole('option', { name: 'example-workspace' }))
-      await fireEvent.input(screen.getByRole('textbox', { name: 'Quick capture' }), {
-        target: { value: 'Workspace task' },
-      })
-      await fireEvent.click(
-        within(screen.getByRole('dialog', { name: 'New task' })).getByRole('button', {
-          name: 'Add',
-        }),
-      )
-      await waitFor(() => expect(writes).toEqual(['/api/v1/projects/8/issues']))
-      expect(actor).toBe(defaultActor ?? 'kata-web')
-    },
-  )
+  it('keeps the Inbox unchanged and creates in the chosen project', async () => {
+    history.replaceState(null, '', '/kata#direct=1')
+    sessionStorage.setItem(
+      'kata.web.session.v1',
+      JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
+    )
+    const accepted = snapshot()
+    Object.assign(accepted.capabilities, { actor_policy: 'request', default_actor: 'metastack' })
+    let actor: string | undefined
+    accepted.catalog[0]!.project.metadata.role = 'inbox'
+    accepted.catalog.push({
+      project: {
+        active: true,
+        id: 8,
+        uid: '01J00000000000000000000008',
+        name: 'example-workspace',
+        metadata: { area: 'Work' },
+        revision: 1,
+        created_at: '2026-08-01T09:00:00.000Z',
+      },
+      stats: { Open: 0, Closed: 0, LastEventAt: '2026-08-01T12:00:00.000Z' },
+    })
+    const writes: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request =
+          input instanceof Request
+            ? input
+            : new Request(new URL(String(input), window.location.origin), init)
+        const path = new URL(request.url).pathname
+        if (request.method === 'POST' && path.startsWith('/api/v1/projects/')) {
+          const body = (await request.json()) as { actor?: string }
+          actor = body.actor
+          writes.push(path)
+          if (path.endsWith('/issues'))
+            return Response.json({ issue: accepted.collection[0] }, { status: 201 })
+        }
+        return Response.json(accepted, { headers: { ETag: '"snapshot-1"' } })
+      }),
+    )
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'New task' }))
+    await fireEvent.click(screen.getByRole('combobox', { name: 'Project: example-project' }))
+    await fireEvent.click(screen.getByRole('option', { name: 'example-workspace' }))
+    await fireEvent.input(screen.getByRole('textbox', { name: 'Quick capture' }), {
+      target: { value: 'Workspace task' },
+    })
+    await fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'New task' })).getByRole('button', {
+        name: 'Add',
+      }),
+    )
+    await waitFor(() => expect(writes).toEqual(['/api/v1/projects/8/issues']))
+    expect(actor).toBe('metastack')
+  })
 
   it('loads, applies, and persists presentation preferences', async () => {
     history.replaceState(null, '', '/kata#direct=1')

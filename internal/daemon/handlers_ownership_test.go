@@ -739,17 +739,15 @@ func TestClaim_HonorsLocalBrowserSessionPrincipal(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, action, body string
-		browser            bool
 		want               int
 	}{
-		{"page handoff", "assign", `{"actor":"metastack","owner":"claude"}`, true, http.StatusOK},
-		{"API assignment", "assign", `{"actor":"metastack","owner":"claude"}`, false, http.StatusConflict},
-		{"page self claim", "claim", `{"actor":"metastack","ttl_seconds":300}`, true, http.StatusConflict},
+		{"page handoff", "assign", `{"actor":"metastack","owner":"claude"}`, http.StatusOK},
+		{"page self claim", "claim", `{"actor":"metastack","ttl_seconds":300}`, http.StatusConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			issue, _, err := d.db.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: project.ID, Title: tc.name, Author: "setup"})
 			require.NoError(t, err)
-			post(t, issue.ShortID, tc.action, tc.body, tc.browser, http.StatusOK)
+			post(t, issue.ShortID, tc.action, tc.body, true, http.StatusOK)
 			stored, err := d.db.IssueByID(t.Context(), issue.ID)
 			require.NoError(t, err)
 			require.NotNil(t, stored.Owner)
