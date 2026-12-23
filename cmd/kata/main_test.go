@@ -241,14 +241,22 @@ func TestEmitError_AgentMode_CommandError(t *testing.T) {
 }
 
 func TestEmitError_AgentMode_ParseErrorSingleLine(t *testing.T) {
-	resetRunEEntered(t)
-	resetFlags(t)
-	_, stderr, err := executeRootCapture(t, t.Context(), "--agent", "cretae")
-	require.Error(t, err)
-	assert.Truef(t, strings.HasPrefix(stderr, "ERR kata usage:"),
-		"stderr should start with agent usage error, got %q", stderr)
-	assert.Equal(t, 1, strings.Count(stderr, "\n"), "agent error must be one physical line: %q", stderr)
-	assert.NotContains(t, stderr, "Did you mean")
+	for _, tc := range []struct {
+		typo string
+		want string
+	}{
+		{"project", `unknown command "project" for "kata" (try "projects")`},
+		{"cl", `unknown command "cl" for "kata"`}, // claim and close
+		{"nonexistent", `unknown command "nonexistent" for "kata"`},
+	} {
+		t.Run(tc.typo, func(t *testing.T) {
+			resetRunEEntered(t)
+			_, stderr, err := executeRootCapture(t, t.Context(), tc.typo, "list", "--agent")
+			require.Error(t, err)
+			assert.Equal(t, ExitUsage, exitCodeFor(err, runEEntered))
+			assert.Equal(t, "ERR kata usage: "+tc.want+"\n", stderr)
+		})
+	}
 }
 
 func TestEmitError_OutputModeErrorPrecedesUnknownCommand(t *testing.T) {
