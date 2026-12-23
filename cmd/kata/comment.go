@@ -170,7 +170,7 @@ func writeCommentReceipt(w io.Writer, receipt *generated.CreateCommentResponse) 
 	if err := writeAgentField(w, "Comment", commentMutationDescription(receipt.Changed)); err != nil {
 		return err
 	}
-	return writeAgentField(w, "Comment UID", agentValue(receipt.Comment.UID))
+	return writeAgentField(w, "Comment-UID", agentValue(receipt.Comment.UID))
 }
 
 func commentMutationDescription(changed bool) string {

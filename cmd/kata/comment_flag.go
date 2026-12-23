@@ -22,7 +22,7 @@ func addCommentFlag(cmd *cobra.Command) {
 
 func addKeyedCommentFlag(cmd *cobra.Command) {
 	addCommentFlag(cmd)
-	cmd.Flags().String("comment-idempotency-key", "", "reuse the follow-up comment on retry (applies only to --comment)")
+	cmd.Flags().String("comment-idempotency-key", "", "make retrying --comment safe: the same key and text post it once")
 }
 
 // commentFromFlag returns the trimmed --comment value, or empty string when

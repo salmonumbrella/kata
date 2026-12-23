@@ -176,7 +176,7 @@ func TestComment_ReplayOutput(t *testing.T) {
 			require.Len(t, loaded.Comments, 1)
 			uid := loaded.Comments[0].UID
 			if mode == "agent" {
-				assert.Contains(t, first, "Comment UID: "+uid)
+				assert.Contains(t, first, "Comment-UID: "+uid)
 			}
 			for _, edited := range []bool{false, true} {
 				if edited {
@@ -186,7 +186,7 @@ func TestComment_ReplayOutput(t *testing.T) {
 				if mode == "agent" {
 					assert.Regexp(t, `(?m)^OK comment \S+ changed=false\n`, out)
 					assert.Contains(t, out, "Comment: existing comment reused")
-					assert.Contains(t, out, "Comment UID: "+uid)
+					assert.Contains(t, out, "Comment-UID: "+uid)
 				} else {
 					assert.Equal(t, "existing comment reused", out)
 				}
@@ -225,7 +225,7 @@ func TestAgentFollowupReceipt(t *testing.T) {
 				notes := fetchIssueViaHTTPWithComments(t, env, pid, ref).Comments
 				require.Len(t, notes, i+1)
 				assert.Contains(t, out, "Comment: appended")
-				assert.Contains(t, out, "Comment UID: "+notes[i].UID)
+				assert.Contains(t, out, "Comment-UID: "+notes[i].UID)
 				if i == 1 {
 					assert.Contains(t, out, "changed=false")
 				}
@@ -235,9 +235,9 @@ func TestAgentFollowupReceipt(t *testing.T) {
 			replay := runCLI(t, env, dir, args...)
 			notes := fetchIssueViaHTTPWithComments(t, env, pid, ref).Comments
 			require.Len(t, notes, 3)
-			assert.Contains(t, first, "Comment UID: "+notes[2].UID)
+			assert.Contains(t, first, "Comment-UID: "+notes[2].UID)
 			assert.Contains(t, replay, "Comment: existing comment reused")
-			assert.Contains(t, replay, "Comment UID: "+notes[2].UID)
+			assert.Contains(t, replay, "Comment-UID: "+notes[2].UID)
 		})
 	}
 }

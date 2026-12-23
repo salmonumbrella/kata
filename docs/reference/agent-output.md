@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-19
+last_edited: 2026-12-22
 ---
 
 # Agent output format
@@ -147,6 +147,26 @@ Status: deleted
 Deleted: true
 Undo: kata restore abc4 --agent
 ```
+
+`kata comment`, `kata edit --comment` and `kata label add --comment` end with
+two lines about the comment:
+
+```text
+OK label abc4 changed=false
+Issue: abc4 "Fix login race"
+Status: open
+Label: triage
+Action: added
+Comment: appended
+Comment-UID: 01HZNQ7VFPK1XGD8R5MABCD4EA
+```
+
+- `Comment:` is `appended` for a new comment, or `existing comment reused` when
+  an idempotency key matched an earlier one.
+- `Comment-UID:` is the full UID of that comment. Pass it to
+  `kata show <ref> --comment <uid>` or `kata comment <ref> --reply <uid>`.
+- For `edit` and `label`, `changed=` describes only the edit or label. The
+  example added a comment although the issue already had the label.
 
 Kata emits an `Undo:` line only when the follow-up command is factual and
 mechanically correct. Generic `Next:` guidance is intentionally left out of the
