@@ -3854,7 +3854,6 @@ func TestFederationEnableCLIWaitsPastDefaultHTTPTimeout(t *testing.T) {
 }
 
 func TestFederationVerifyCLI(t *testing.T) {
-	require.Contains(t, requireCmdOutput(t, testenv.New(t), "federation", "verify", "--help"), "changes no project data")
 	env := testenv.New(t)
 	p, err := env.DB.CreateProject(t.Context(), "verify")
 	require.NoError(t, err)

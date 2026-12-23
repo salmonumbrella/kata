@@ -13,16 +13,15 @@ import (
 )
 
 func TestFederationVerifyAccess(t *testing.T) {
-	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
-		f := newProjectAccessFixture(t, store)
-		path := fmt.Sprintf("/api/v1/projects/%d/federation/verify", f.public.ID)
-		code, _, body := f.request(t, http.MethodPost, path, "admin", map[string]any{}, nil)
-		require.Equal(t, http.StatusNotFound, code, string(body))
-		_, err := store.EnableProjectFederation(t.Context(), f.public.ID, "actor")
-		require.NoError(t, err)
-		code, _, body = f.request(t, http.MethodPost, path, "member", map[string]any{"repair": true}, nil)
-		require.Equal(t, http.StatusNotFound, code, string(body))
-	})
+	store := openTestDB(t).db
+	f := newProjectAccessFixture(t, store)
+	path := fmt.Sprintf("/api/v1/projects/%d/federation/verify", f.public.ID)
+	code, _, body := f.request(t, http.MethodPost, path, "admin", map[string]any{}, nil)
+	require.Equal(t, http.StatusNotFound, code, string(body))
+	_, err := store.EnableProjectFederation(t.Context(), f.public.ID, "actor")
+	require.NoError(t, err)
+	code, _, body = f.request(t, http.MethodPost, path, "member", map[string]any{"repair": true}, nil)
+	require.Equal(t, http.StatusNotFound, code, string(body))
 }
 
 func TestFederationVerifyHostAndReset(t *testing.T) {

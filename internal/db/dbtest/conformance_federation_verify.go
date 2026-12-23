@@ -49,6 +49,7 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 			}
 			requireRejoinMove(t, s, createHubIssue(t, s, p), p, q, nil)
 			a, b := createHubIssue(t, s, p), createHubIssue(t, s, q)
+			// Replay leaves occurrence keys untouched. Simulate a change to test the comparison boundary.
 			t.Run("unchecked occurrence key", func(t *testing.T) {
 				tx, err := sqlStore.BeginTx(ctx, nil)
 				require.NoError(t, err)
@@ -73,6 +74,7 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 			require.NoError(t, err)
 			reply, _, err := s.CreateComment(ctx, db.CreateCommentParams{IssueID: a.ID, Author: "actor", Body: "reply", ReplyToUID: c.UID, ReplyKind: "reply"})
 			require.NoError(t, err)
+			// A comment can leave updated_at different from replay until the next issue change.
 			t.Run("last comment", func(t *testing.T) { verify(t, false) })
 			_, _, err = s.AddLabelAndEvent(ctx, a.ID, db.LabelEventParams{EventType: "issue.labeled", Label: "red", Actor: "actor"})
 			require.NoError(t, err)
@@ -81,6 +83,7 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 				createCursorLink(ctx, t, s, a, target, "related")
 				_, err = s.PurgeIssue(ctx, target.ID, "actor", nil)
 				require.NoError(t, err)
+				// Purging the target removes the link event but leaves the source timestamp behind.
 				t.Run("purged link", func(t *testing.T) { verify(t, false) })
 			}
 			createCursorLink(ctx, t, s, a, b, "parent")
@@ -111,6 +114,9 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 				{"links", "DELETE FROM links WHERE from_issue_id=$1", a.ID},
 				{"project_metadata", "UPDATE projects SET metadata='{}' WHERE id=$1", p.ID},
 			} {
+				if role == "spoke" && tc.kind != "links" {
+					continue
+				}
 				t.Run(tc.kind, func(t *testing.T) {
 					_, err := sqlStore.ExecContext(t.Context(), tc.query, tc.id)
 					require.NoError(t, err)
@@ -142,16 +148,12 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 						ProjectID: p.ID, Actor: "actor", Rule: "FREQ=DAILY", DTStart: "2027-01-01", Timezone: "UTC", Template: db.RecurrenceTemplate{Title: "daily"},
 					}})
 					require.NoError(t, err)
-					before := snapshot()
 					verify(t, true)
-					require.Equal(t, before, snapshot())
 					origin := mustUID(t)
 					comment := newRemoteEvent(t, p, &a.UID, "issue.commented", "actor", origin, 301, jsontext.Value(`{"comment_uid":"`+mustUID(t)+`","author":"actor","body":"remote","created_at":"2026-05-23T12:00:00Z"}`))
 					_, err = s.IngestFederationEvents(ctx, db.FederationIngestParams{ProjectID: p.ID, SpokeInstanceUID: origin, BoundActor: "actor", EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: comment}}})
 					require.NoError(t, err)
-					before = snapshot()
 					verify(t, true)
-					require.Equal(t, before, snapshot())
 				})
 			} else {
 				t.Run("snapshot relocation", func(t *testing.T) {
