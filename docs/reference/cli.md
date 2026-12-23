@@ -3507,7 +3507,7 @@ requires daemon-owner authority.
 project still matches its event log, the record of every change. Use it when an
 issue's status, parent, or labels look wrong on a hub or spoke. It reads only
 the selected daemon's database and changes no project data unless you pass `--repair`.
-It requires daemon-owner authority and daemon API 0.153.0 or later.
+It requires daemon-owner authority and daemon API 0.154.0 or later.
 
 The command prints `No differences`, or the kinds of data that differ: `issues`,
 `comments`, `labels`, `links`, or `project_metadata`. It can also find

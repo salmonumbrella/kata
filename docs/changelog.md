@@ -84,7 +84,7 @@ All notable changes to kata, grouped by release. Versioned releases start with
 - **Check and repair a federated project.** When an issue's status, parent, or
   labels look wrong on a hub or spoke, run `kata federation verify` to see
   whether the stored data still matches the event log, and add `--repair` to
-  correct it. Requires daemon API `0.153.0`. See
+  correct it. Requires daemon API `0.154.0`. See
   [Federation commands](reference/cli.md#federation).
 
 **Bug fixes**
@@ -92,6 +92,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 - **Same-named local repositories no longer share one project.** Running
   `kata init` in two local repositories with the same folder name and no remote
   now gives the second its own project instead of mixing their tasks.
+- **Linked tasks always show their title.** The web UI's **Links** section now
+  names closed tasks and any others that the current filter leaves out of the
+  list.
 - **SQLite reads stay responsive while writes wait.** Local reads and exports
   no longer time out when queued writers fill the write pool.
 - **Federated sync recovers cleanly after restores and migrations.** Relays
