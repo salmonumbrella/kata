@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -869,9 +869,14 @@ Label exclusions apply before both limits.
 Pass `--force-new` to skip the look-alike check; a matching idempotency key
 still wins. If creation times out, the request is canceled or the connection
 drops before the response arrives, or the response is cut off before it
-completes, the CLI reports `create_outcome_unknown`. Check whether the issue
-exists before you retry, and pass `--force-new` only after you confirm that no
-issue was created.
+completes, the CLI reports `create_outcome_unknown`. What to do next depends on
+whether you passed `--idempotency-key`:
+
+- With a key, rerun the same command unchanged, in the same project with the
+  same key, once the daemon responds. A rerun within seven days returns the
+  original issue instead of creating another.
+- Without a key, check whether the issue exists before you retry, and pass
+  `--force-new` only after you confirm that no issue was created.
 
 Create conflicts identify the existing issues. With `--json`, `error.data` holds
 the prior issue's `uid`, `short_id`, and `qualified_id` for an idempotency
@@ -2801,10 +2806,10 @@ instead of treating the daemon as stopped or attempting to start another one.
 Client commands report selected-daemon timeouts, disconnects, and incomplete
 responses as `daemon_unavailable` and exit with code 7. For a mutation whose
 request may already have reached the daemon, the diagnostic also says
-`mutation result may be unknown`. Inspect the current state before retrying.
-Failures known to occur before transmission omit that warning. Other remote
-services, including federation hubs, keep their command-specific error
-classification.
+`mutation result may be unknown`. Failures known to occur before transmission
+omit that warning. Other remote services, including federation hubs, keep their
+command-specific error classification. For what to do next, see
+[Recover from an unknown write result](#recover-from-an-unknown-write-result).
 
 When a server remains busy after retries, commands report `server_busy` and
 exit with code 7. The message identifies the server that refused the request.
@@ -2813,6 +2818,29 @@ exit with code 7. The message identifies the server that refused the request.
 auth modes, including trusted private-network bearer auth, read-only
 experiments, and explicit tokenless private-network writes, see
 [Remote daemon](../operations/remote-daemon.md).
+
+### Recover from an unknown write result
+
+When a create, comment, or close loses its reply, the error says what to do
+next. For a comment or close, the hint (`error.hint` with `--json`) also names
+the issue and the write to check. After any other mutation, inspect the current
+state before retrying.
+
+| Uncertain write | With `--idempotency-key` | Without a key |
+| --- | --- | --- |
+| Create | Rerun the full command unchanged. | Check whether the issue exists before retrying. |
+| Comment | Rerun the full command unchanged. | Run `kata show <ref> --json` and look in `comments`. Post the comment only if it is missing. |
+| Close | Rerun the full command unchanged. | Run `kata show <ref> --json`. If `issue.status` is `open`, run the close again. If it is `closed`, compare `issue.closed_reason` and `close_evidence` with yours. |
+| Document link from `close --docbank` | Not available. | Rerun the same command. That attempt did not close the issue, and the rerun reuses a version that is already linked. |
+
+A keyed rerun must use the same project and key within seven days. Adding a key
+after an unkeyed attempt cannot match that attempt. If you cannot check an
+unkeyed write, report it as unconfirmed.
+
+`close --comment` sends the close first and the comment second. If the close
+reply is lost, the comment was not sent. If the comment reply is lost, the close
+was saved, and the message starts with
+`issue mutation succeeded but appending --comment failed:`.
 
 ### Terminal UI
 

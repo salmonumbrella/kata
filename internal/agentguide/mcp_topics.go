@@ -103,7 +103,7 @@ Close only after verification, with a message of at least 40 characters and
 typed evidence describing actual completed work. The example's external account
 must be replaced with your own evidence. Open children prevent parent closure.
 For work without a PR:
-` + call("kata_close", `{"ref":"spoke-project#abc4","reason":"done","message":"Completed the example task and reviewed the resulting changes.","evidence":[{"type":"external","account":"Checked the fixture issue and its comment through the MCP client."}]}`) + `
+` + call("kata_close", `{"ref":"spoke-project#abc4","reason":"done","message":"Completed the example task and reviewed the resulting changes.","evidence":[{"type":"external","account":"Checked the fixture issue and its comment through the MCP client."}],"idempotency_key":"example-task-close-1"}`) + `
 If unfinished, leave it open, update work.attention, put what remains in
 work.attention_msg and set needs-review with kata_set_label. Never delete or
 purge without the user's explicit authorization for that exact action and issue.

@@ -288,7 +288,7 @@ func createRequestError(err error, forceNew, keyed bool) error {
 		if keyed {
 			return mutationRecoveryError(err, keyedRetryHint)
 		}
-		return mutationRecoveryError(err, "check whether the issue was created before retrying")
+		return mutationRecoveryError(err, "Check whether the issue was created before retrying.")
 	}
 	message := "create outcome unknown: " + reason
 	hint := ""

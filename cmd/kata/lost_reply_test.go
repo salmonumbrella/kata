@@ -105,7 +105,7 @@ func checkLostReply(t *testing.T, name, path string, keyed, save bool) {
 			require.Contains(t, cli.Hint, "may have been applied")
 		}
 		if name == "closeWithComment" {
-			require.Contains(t, cli.Hint, "The --comment was not sent.")
+			require.Contains(t, cli.Hint, "The --comment was not sent; rerunning the close sends it.")
 		}
 		if name == "followup" {
 			require.NotContains(t, cli.Message, "retry with:")

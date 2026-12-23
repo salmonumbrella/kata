@@ -90,7 +90,7 @@ func retryCommandArgs(cmd *cobra.Command, command string, set, keep, args []stri
 	return agenthook.BuildCommand("kata", parts...)
 }
 
-const keyedRetryHint = "Once the daemon responds, rerun the same command unchanged, in the same project, with the same --idempotency-key; within seven days this does not write twice."
+const keyedRetryHint = "Once the daemon responds, rerun the full command you ran, unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
 
 func mutationRecoveryError(err error, hint string) error {
 	transport, ok := errors.AsType[*daemonTransportError](err)
@@ -112,24 +112,24 @@ func recoveryShowCommand(ref string) string {
 }
 
 func commentRecoveryHint(ref string, keyed bool) string {
-	hint := "kata comment on " + ref + " may have been saved. "
+	hint := "The comment on " + ref + " may have been saved. "
 	if keyed {
 		return hint + keyedRetryHint
 	}
-	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for yours in comments. Post it again with `kata comment` only if missing. A new key can't match this attempt. If you can't check, report the comment as unconfirmed."
+	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for it in comments. Only if it is missing, post it with `kata comment`; a new key can't match this attempt. If you can't check, report the comment as unconfirmed."
 }
 
 func closeRecoveryHint(ref string, keyed, withComment bool) string {
-	hint := "kata close on " + ref + " may have been applied. "
+	hint := "The close of " + ref + " may have been applied. "
 	if withComment {
-		hint += "The --comment was not sent. "
+		hint += "The --comment was not sent; rerunning the close sends it. "
 	}
 	if keyed {
 		return hint + keyedRetryHint
 	}
-	hint += "Run `" + recoveryShowCommand(ref) + "`. If the issue is open, run the same close again. If closed, compare issue.closed_reason and close_evidence with yours. "
+	hint += "Run `" + recoveryShowCommand(ref) + "`. If issue.status is open, run the same close again. If it is closed, compare issue.closed_reason and close_evidence with yours. "
 	if withComment {
-		hint += "If already closed as intended, post the comment with `kata comment`. "
+		hint += "If they match, post only the comment with `kata comment`. "
 	}
 	return hint + "If you can't check, report the close as unconfirmed."
 }

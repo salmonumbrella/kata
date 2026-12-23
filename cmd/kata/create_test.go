@@ -944,7 +944,7 @@ func TestCreateRequestErrorMalformedReply(t *testing.T) {
 		if keyed {
 			assert.Contains(t, got.Hint, "within seven days")
 		} else {
-			assert.Contains(t, got.Hint, "check whether the issue was created")
+			assert.Contains(t, got.Hint, "Check whether the issue was created")
 		}
 	}
 }
