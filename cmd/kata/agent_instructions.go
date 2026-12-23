@@ -531,7 +531,7 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			changed := errors.Is(err, atomicfile.ErrPublished) || errors.Is(err, errWrittenInPlace)
 			// A runtime-managed AGENTS.md can be placed by hand after the skill installs.
 			if a.retainEmpty && a.exists && a.State == "installed" && !changed && errors.Is(err, fs.ErrPermission) {
-				refused = fmt.Errorf("%s is unchanged; rerun with --dry-run and put its text in place with your harness's own file tools: %w", a.Path, err)
+				refused = fmt.Errorf("%s is unchanged, but the skill files Kata manages are in place; to finish, rerun with --dry-run --json and use your harness's own file tools to replace the whole file with its content value: %w", a.Path, err)
 				artifacts[i].Changed = false
 				continue
 			}
