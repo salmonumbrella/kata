@@ -195,6 +195,7 @@
       etag: string,
     ) => Promise<void>
     onDeleteRecurrence: (recurrence: import('../lib/kata/types').KataRecurrence) => Promise<void>
+    onSaveCronDefinition: import('../lib/cron/exactJSON').SaveCronDefinition
     onMoveBoardIssue?:
       | ((issue: KataTaskSummary, plan: BoardMovePlan) => Promise<boolean>)
       | undefined
@@ -283,6 +284,7 @@
     onCreateRecurrence,
     onPatchRecurrence,
     onDeleteRecurrence,
+    onSaveCronDefinition,
     onMoveBoardIssue = async () => false,
     onCompleteBoardIssue = async () => false,
     onAskBoardIssue = undefined,
@@ -1434,6 +1436,8 @@
             projects={cronProjects}
             onRoute={navigateCron}
             onOpenIssue={openCronIssue}
+            canEdit={projectWideMutationAllowed}
+            onSave={onSaveCronDefinition}
           />
         {/key}
       {:else if daemonRoute}

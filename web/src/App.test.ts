@@ -338,6 +338,69 @@ describe('App', () => {
     expect(snapshotRequests[1]!.headers.get('If-None-Match')).toBe('"snapshot-1"')
   })
 
+  it('uses the exact Cron conflict reply for save-over and keeps errors in the editor', async () => {
+    history.replaceState(null, '', '/kata?view=cron')
+    sessionStorage.setItem(
+      'kata.web.session.v1',
+      JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
+    )
+    const job = {
+      uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
+      project_id: 1,
+      name: 'Daily',
+      definition_event_uid: 'base',
+      definition: { enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+    }
+    const writes: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = requestOf(input, init)
+        const path = new URL(request.url).pathname
+        if (path === '/api/v1/ui/telemetry') return telemetryAccepted()
+        if (path === '/api/v1/ui/daemons') return Response.json(daemonRoster())
+        if (path.endsWith('/ui/references'))
+          return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+        if (path.endsWith('/ui/snapshot'))
+          return Response.json(snapshot(), { headers: { ETag: '"snapshot-1"' } })
+        if (path.endsWith('/cron/jobs'))
+          return Response.json({
+            jobs: [job],
+            last_runs: {},
+            projects: [{ id: 1, name: 'Example' }],
+          })
+        if (path.endsWith(`/projects/1/cron/jobs/${job.uid}`)) {
+          if (request.method === 'GET') return Response.json({ job })
+          writes.push(await request.json())
+          if (writes.length === 1)
+            return new Response(
+              '{"error":{"code":"cron_conflict","message":"changed","data":{"current":{"name":"Remote","definition_event_uid":"newer","definition":{"options":[9007199254740993,1.10]}}}}}',
+              { status: 409, headers: { 'Content-Type': 'application/json' } },
+            )
+          return Response.json(
+            { error: { code: 'cron_conflict', message: 'No current version' } },
+            { status: 409 },
+          )
+        }
+        return new Response(null, { status: 404 })
+      }),
+    )
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: /Edit/ }))
+    await fireEvent.input(await screen.findByDisplayValue('Daily'), { target: { value: 'Draft' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const overwrite = await screen.findByRole('button', { name: 'Save over newer version' })
+    const current = screen.getByLabelText<HTMLTextAreaElement>('Current definition')
+    expect(current.value).toMatch(/9007199254740993,\s*1\.10/)
+    await fireEvent.click(overwrite)
+    await within(screen.getByRole('dialog')).findByText(/No current version/)
+    expect(screen.getAllByText(/No current version/)).toHaveLength(1)
+    expect(writes).toMatchObject([
+      { name: 'Draft', expected_event_uid: 'base' },
+      { name: 'Draft', expected_event_uid: 'newer' },
+    ])
+  })
+
   it('moves between Cron tabs without reloading the shell snapshot', async () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     history.replaceState(null, '', '/kata?view=all-open')

@@ -51,6 +51,10 @@
     resolveUIIssueReference,
     removeLabel as removeLabelRequest,
     reopenIssue as reopenIssueRequest,
+    replaceCronJob,
+    replaceCronWorkflow,
+    type CronJobDefinition,
+    type CronWorkflowDefinition,
     setIssuePriority,
     unassignIssue,
     type CreateRecurrenceRequestBody,
@@ -65,6 +69,11 @@
     type UIReferencesResponseBody,
     type TokenOut,
   } from './lib/api/generated'
+  import {
+    parseExact,
+    type CronDefinitionCurrent,
+    type SaveCronDefinition,
+  } from './lib/cron/exactJSON'
   import {
     createDaemonFetch,
     fetchWebDaemons,
@@ -1445,6 +1454,47 @@
     return JSON.stringify(value.filters)
   }
 
+  const saveCronDefinition: SaveCronDefinition = async (
+    kind,
+    projectId,
+    cronUid,
+    name,
+    definition,
+    expectedEventUID,
+  ) => {
+    let conflict: Response | undefined
+    const accepted = await runMutation({}, (context) => {
+      const path = { projectId, cronUid }
+      const body = context.body({ name, expected_event_uid: expectedEventUID }, requestActor)
+      const options = {
+        onResponse(response: Response) {
+          if (response.status === 409) conflict = response.clone()
+        },
+      }
+      // The daemon validates the edited JSON against the selected definition type.
+      return kind === 'job'
+        ? replaceCronJob(path, { ...body, definition: definition as CronJobDefinition }, options)
+        : replaceCronWorkflow(
+            path,
+            { ...body, definition: definition as CronWorkflowDefinition },
+            options,
+          )
+    })
+    if (accepted) return undefined
+
+    const state = mutationState
+    const message = actionFailure(() => false, '', `Could not save this ${kind}.`)
+    if (state.kind === 'domain-error' && state.code === 'cron_conflict' && conflict) {
+      // A replica may lag the writer. Use the exact definition the writer returned.
+      const reply = parseExact(await conflict.text()) as {
+        error?: { data?: { current?: CronDefinitionCurrent } }
+      }
+      const current = reply.error?.data?.current
+      if (current) return current
+    }
+    throw new Error(message)
+  }
+
   async function runMutation(
     options: { draft?: unknown; revision?: string; createKey?: string; actionKind?: string },
     mutate: (context: MutationContext) => Promise<MutationResult>,
@@ -2100,6 +2150,7 @@
         onCloseIssue={closeIssue}
         onReopenIssue={reopenIssue}
         {recurrenceRevision}
+        onSaveCronDefinition={saveCronDefinition}
         onCreateRecurrence={createRecurrence}
         onPatchRecurrence={patchRecurrence}
         onDeleteRecurrence={deleteRecurrence}

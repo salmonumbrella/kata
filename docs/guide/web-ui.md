@@ -401,14 +401,21 @@ See [Configuration](../reference/configuration.md#daemon-config) for catalog
 settings and [Remote daemon](../operations/remote-daemon.md) for network,
 authentication, and proxy setup.
 
-## Inspect cron
+## Inspect and edit cron
 
 Open **Cron** in the sidebar to read cron jobs, runs, and workflows from every
-project your session can read on the selected daemon. The page is read-only and a
-point-in-time read: it updates only when you press **Refresh** or change the tab or
-a filter. See [Inspect cron in the web UI](../reference/cron.md#inspect-cron-in-the-web-ui)
+project your session can read on the selected daemon. The page is a
+point-in-time read: it updates only when you press **Refresh**, change the tab or
+a filter, or save an edit. See [Inspect cron in the web UI](../reference/cron.md#inspect-cron-in-the-web-ui)
 for the tabs, filters, and run details. Credentials limited to one issue subtree
 do not see the entry.
+
+With write access, select **Edit** on a job or workflow to change its name and
+JSON definition. Your draft stays open if someone else saves first or the reply
+is lost, and Kata replaces a newer version only if you choose to. See
+[Edit in the web UI](../reference/cron.md#edit-in-the-web-ui) for conflicts,
+deleted definitions, and what closes a draft. Create and delete definitions and
+pause jobs in the CLI or `kata tui`.
 
 ## Check the current connection
 
@@ -506,8 +513,8 @@ adds a Content Security Policy, its `script-src` must permit `'self'` and
 compilation while keeping JavaScript eval, inline scripts, and scripts from
 other origins blocked.
 
-The Web UI supports issue and project workflows and, for authorized
-administrators, token, team, and project access management. It does not expose
+The Web UI supports issue and project workflows, cron definition edits, and, for
+authorized administrators, token, team, and project access management. It does not expose
 federation, integration, purge, or owner-filesystem administration. For the full
 boundary and reverse-proxy requirements, see [Remote daemon](../operations/remote-daemon.md) and the
 [HTTP API browser-session reference](../reference/http-api.md#browser-ui-endpoints).

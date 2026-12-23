@@ -1,7 +1,7 @@
 ---
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-18
+last_edited: 2026-12-22
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.
@@ -1550,8 +1550,8 @@ To build each page, a fleet read sorts every run in the selected projects that m
 
 ## Inspect cron in the web UI
 
-Open **Cron** in the web sidebar to inspect cron on the selected daemon. It
-shows three tabs:
+Open **Cron** in the web sidebar to inspect cron on the selected daemon and
+[edit its jobs and workflows](#edit-in-the-web-ui). It shows three tabs:
 
 - **Jobs** lists each job with the status and age of its latest run, or **Never ran**
   when it has none, plus its project and schedule. A running run the daemon judges stale
@@ -1570,14 +1570,41 @@ shows three tabs:
 
 Filter by one project, and on Jobs and Runs by status. The address keeps the tab and
 filters, so a reload or a shared link returns to the same view. The page is a point-in-time
-read: it updates only when you press **Refresh** or change the tab or a filter.
+read: it updates only when you press **Refresh**, change the tab or a filter, or save an edit.
 
-The page uses the [fleet reads](#read-cron-across-projects) and `GET
-/api/v1/projects/{project_id}/cron/workflows`. These three GETs are the only cron routes a
-local (owner-local) browser session can call; a browser session signed in with a token
-follows that token's grants. Every cron write, dispatch, pause, and per-project job and run
-read stays closed to local browser sessions. Credentials limited to one issue subtree
-cannot read cron, so they do not see the page.
+The page uses the [fleet reads](#read-cron-across-projects), `GET
+/api/v1/projects/{project_id}/cron/workflows`, and `GET` and `PUT` on one job or workflow
+(`.../cron/jobs/{cron_uid}` and `.../cron/workflows/{cron_uid}`). These are the only cron
+routes a local (owner-local) browser session can call; a browser session signed in with a
+token follows that token's grants. Credentials limited to one issue subtree cannot read
+cron, so they do not see the page.
+
+### Edit in the web UI
+
+On **Jobs** or **Workflows**, select **Edit** on a row to change its **Name** and its
+**Definition**, the complete settings as JSON. **Save** replaces the whole definition.
+Large integers and decimals such as `1.10` in `options` keep their exact text. **Edit** is
+absent when your session cannot make changes, and saving follows the same
+[permissions](#permissions) as the CLI.
+
+The dialog keeps your draft when a save does not go through:
+
+- **Invalid:** the dialog shows the JSON or validation error.
+- **Changed by someone else:** the current name and definition appear below your draft.
+  Kata does not merge them. Select **Save over newer version** to replace the version shown;
+  if it has changed again, you get another conflict.
+- **Lost reply:** the dialog says the write result is uncertain. Select **Save** again. If the
+  first save went through, you see it as a conflict instead of overwriting anything.
+- **Deleted:** you cannot save, but you can copy your draft. Restore the definition with
+  `kata cron job restore` or `kata cron workflow restore`, then open it again.
+
+A successful save closes the dialog. **Cancel**, Escape, or a click outside it asks before
+discarding changes. Reloading the page, leaving **Cron**, signing in again, or switching
+daemons loses the draft.
+
+Create, delete, and restore definitions, and [pause or resume](#pause-and-resume) jobs, in the
+CLI or `kata tui`. The page has no pause button, but saving a job with `"enabled": false` in its
+definition also pauses it.
 
 ## Native issue planning dates
 

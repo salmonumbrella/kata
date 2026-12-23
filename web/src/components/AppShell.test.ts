@@ -956,6 +956,50 @@ describe('AppShell', () => {
     expect(requested.filter((url) => url.includes('/cron'))).toEqual([])
   })
 
+  test('offers cron Edit only with write authority and saves through App', async () => {
+    const job = {
+      uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
+      name: 'Nightly check',
+      project_id: 7,
+      definition: { enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+      definition_event_uid: 'event-1',
+    }
+    setGeneratedFetch(async (input) =>
+      requestURL(input).includes(`/cron/jobs/${job.uid}`)
+        ? Response.json({ job })
+        : Response.json({ jobs: [job], last_runs: {}, projects: [] }),
+    )
+    const onSaveCronDefinition = vi.fn(async () => undefined)
+    const view = render(AppShell, {
+      props: {
+        route: { kind: 'kata', view: 'cron', graph: false, filters: emptyFilters() },
+        snapshot: snapshot(),
+        loading: false,
+        ...mutationProps({ canMutate: false, onSaveCronDefinition }),
+        onNavigate: vi.fn(),
+        onCreateProject: vi.fn(async () => ({ changed: true })),
+      },
+    })
+    await screen.findByRole('button', { name: 'Nightly check' })
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+
+    await view.rerender({ canMutate: true })
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    await fireEvent.input(await screen.findByLabelText('Name'), {
+      target: { value: 'Morning check' },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(onSaveCronDefinition).toHaveBeenCalledOnce())
+    expect(onSaveCronDefinition.mock.calls[0]).toEqual([
+      'job',
+      7,
+      job.uid,
+      'Morning check',
+      expect.anything(),
+      'event-1',
+    ])
+  })
+
   test.each(['stale', 'daemonSwitching', 'reconnecting', 'remote', 'expired', 'scoped'])(
     'fences project sync display when authority is %s',
     async (reason) => {
@@ -4543,6 +4587,7 @@ function mutationProps(overrides: Record<string, unknown> = {}) {
     onCreateRecurrence: vi.fn(async () => {}),
     onPatchRecurrence: vi.fn(async () => {}),
     onDeleteRecurrence: vi.fn(async () => {}),
+    onSaveCronDefinition: vi.fn(async () => undefined),
     ...overrides,
   }
 }

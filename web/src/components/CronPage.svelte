@@ -21,6 +21,7 @@
   } from '../lib/api/generated/default/default'
   import type { CronJob, CronRun, CronWorkflow } from '../lib/api/generated'
   import type { ListAllCronRunsStatusItem } from '../lib/api/generated/models'
+  import type { CronDefinitionKind, SaveCronDefinition } from '../lib/cron/exactJSON'
   import { runStatus, scheduleText } from '../lib/cron/format'
   import {
     cronStatusesFor,
@@ -29,6 +30,7 @@
     type CronTab,
   } from '../lib/cron/route'
   import { formatDateTime, relativeTime } from '../lib/kata/dates'
+  import CronDefinitionEditor from './CronDefinitionEditor.svelte'
 
   interface Props {
     route: CronRouteState
@@ -36,9 +38,12 @@
     projects: readonly { id: number; uid: string; name: string }[]
     onRoute: (next: CronRouteState) => void
     onOpenIssue: (projectUID: string, issueUID: string) => void
+    /** Whether this session may write job and workflow definitions. */
+    canEdit: boolean
+    onSave: SaveCronDefinition
   }
 
-  let { route, projects, onRoute, onOpenIssue }: Props = $props()
+  let { route, projects, onRoute, onOpenIssue, canEdit, onSave }: Props = $props()
 
   interface JobRow {
     job: CronJob
@@ -70,6 +75,10 @@
   let failure = $state<Failure | undefined>()
   let reloads = $state(0)
   let selected = $state<CronRun | undefined>()
+  // The reload effect leaves this alone, so a refresh cannot drop a draft.
+  let editing = $state<
+    { kind: CronDefinitionKind; projectID: number; uid: string; projectName: string } | undefined
+  >()
   let generation = 0
 
   const projectIDs = $derived.by(() => {
@@ -319,6 +328,20 @@
     })
   }
 
+  function edit(kind: CronDefinitionKind, row: { project_id: number; uid: string }): void {
+    editing = {
+      kind,
+      projectID: row.project_id,
+      uid: row.uid,
+      projectName: projectName(row.project_id),
+    }
+  }
+
+  function saved(): void {
+    editing = undefined
+    reloads++
+  }
+
   function openJobRuns(job: CronJob): void {
     onRoute({
       tab: 'runs',
@@ -350,6 +373,16 @@
     `No cron ${route.tab} ${filtered ? 'match these filters' : 'in readable projects'}`,
   )
 </script>
+
+{#snippet actionsHeader()}
+  {#if canEdit}<th><span class="kit-sr-only">Actions</span></th>{/if}
+{/snippet}
+
+{#snippet editCell(kind: CronDefinitionKind, row: { project_id: number; uid: string })}
+  {#if canEdit}
+    <td><button type="button" class="link" onclick={() => edit(kind, row)}>Edit</button></td>
+  {/if}
+{/snippet}
 
 <section class="cron-page" aria-label="Cron">
   <header>
@@ -422,7 +455,10 @@
       {#if route.tab === 'jobs'}
         <Table bare unsorted aria-label="Cron jobs">
           <thead>
-            <tr><th>Last run</th><th>Job</th><th>Project</th><th>Schedule</th></tr>
+            <tr
+              ><th>Last run</th><th>Job</th><th>Project</th><th>Schedule</th
+              >{@render actionsHeader()}</tr
+            >
           </thead>
           <tbody>
             {#each jobs as { job, last } (job.uid)}
@@ -449,6 +485,7 @@
                 </td>
                 <td>{projectName(job.project_id)}</td>
                 <td>{scheduleText(job.definition.trigger)}</td>
+                {@render editCell('job', job)}
               </tr>
             {/each}
           </tbody>
@@ -495,7 +532,10 @@
       {:else}
         <Table bare unsorted aria-label="Cron workflows">
           <thead>
-            <tr><th>Name</th><th>Project</th><th>Steps</th><th>Updated</th></tr>
+            <tr
+              ><th>Name</th><th>Project</th><th>Steps</th><th>Updated</th
+              >{@render actionsHeader()}</tr
+            >
           </thead>
           <tbody>
             {#each workflows as workflow (workflow.uid)}
@@ -506,6 +546,7 @@
                 <td class="muted" title={workflow.updated_at}
                   >{relativeTime(workflow.updated_at)}</td
                 >
+                {@render editCell('workflow', workflow)}
               </tr>
             {/each}
           </tbody>
@@ -576,6 +617,16 @@
         {/if}
       </div>
     </DetailDrawer>
+  {/if}
+
+  {#if editing}
+    <CronDefinitionEditor
+      {...editing}
+      disabled={!canEdit}
+      {onSave}
+      onSaved={saved}
+      onClose={() => (editing = undefined)}
+    />
   {/if}
 </section>
 

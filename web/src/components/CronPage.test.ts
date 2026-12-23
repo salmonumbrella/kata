@@ -5,6 +5,8 @@ import {
   listAllCronJobs,
   listAllCronRuns,
   listCronWorkflows,
+  showCronJob,
+  showCronWorkflow,
 } from '../lib/api/generated/default/default'
 import type { CronRouteState } from '../lib/cron/route'
 import CronPage from './CronPage.svelte'
@@ -13,6 +15,8 @@ vi.mock('../lib/api/generated/default/default', () => ({
   listAllCronJobs: vi.fn(),
   listAllCronRuns: vi.fn(),
   listCronWorkflows: vi.fn(),
+  showCronJob: vi.fn(),
+  showCronWorkflow: vi.fn(),
 }))
 
 const alpha = { id: 1, uid: '01HZNQ7VFPK1XGD8R5MABCD4EA', name: 'example-alpha' }
@@ -506,4 +510,114 @@ it('reads at most six projects’ workflows at once and completes them all', asy
   expect(await screen.findByText('No cron workflows in readable projects')).toBeTruthy()
   expect(finished).toBe(7)
   expect(peak).toBe(6)
+})
+
+/** Answers one definition read, including the copy of the reply the editor reads. */
+function show(kind: 'job' | 'workflow', name: string) {
+  return async (...args: unknown[]) => {
+    const body = { [kind]: { name, definition: {}, definition_event_uid: 'event-1' } }
+    const options = args.at(-1) as { onResponse: (response: Response) => void }
+    options.onResponse(Response.json(body))
+    return ok(body)
+  }
+}
+
+it('offers Edit on Jobs and Workflows only when writes are allowed', async () => {
+  vi.mocked(listAllCronJobs).mockResolvedValue(
+    ok({ jobs: [job(jobA, 'Nightly check', 1)], last_runs: {}, projects: [alpha] }),
+  )
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({ runs: [run('run-1', 1, 'failed')], projects: [alpha] }),
+  )
+  vi.mocked(listCronWorkflows).mockImplementation(async ({ projectId }) =>
+    ok({
+      workflows:
+        projectId === 1
+          ? [
+              {
+                uid: 'wf-1',
+                name: 'Release checks',
+                project_id: 1,
+                updated_at: '2026-12-17T08:00:00Z',
+                definition: { version: 1, steps: [] },
+              },
+            ]
+          : [],
+    }),
+  )
+  for (const route of [jobsRoute, workflowsRoute]) {
+    const view = renderPage({ route, canEdit: false })
+    await screen.findByText(route.tab === 'jobs' ? 'Nightly check' : 'Release checks')
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull()
+    await view.rerender({ canEdit: true })
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeTruthy()
+    cleanup()
+  }
+  renderPage({ route: runsRoute, canEdit: true })
+  await screen.findByText('summary of run-1')
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+})
+
+it('edits the row’s job and reloads once it is saved', async () => {
+  vi.mocked(listAllCronJobs).mockResolvedValue(
+    ok({
+      jobs: [job(jobA, 'Nightly check', 1), job(jobB, 'Weekly digest', 2)],
+      last_runs: {},
+      projects: [alpha, beta],
+    }),
+  )
+  vi.mocked(showCronJob).mockImplementation(show('job', 'Weekly digest') as never)
+  const onSave = vi.fn(async () => undefined)
+  renderPage({ canEdit: true, onSave })
+  const row = (await screen.findByRole('button', { name: 'Weekly digest' })).closest('tr')!
+  await fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Edit job' })
+  expect(within(dialog).getByText('example-beta')).toBeTruthy()
+  expect(vi.mocked(showCronJob).mock.calls[0]![0]).toEqual({ projectId: 2, cronUid: jobB })
+
+  await fireEvent.input(await within(dialog).findByLabelText('Name'), {
+    target: { value: 'Weekly report' },
+  })
+  await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(onSave).toHaveBeenCalledWith('job', 2, jobB, 'Weekly report', {}, 'event-1')
+  await waitFor(() => expect(listAllCronJobs).toHaveBeenCalledTimes(2))
+})
+
+it('keeps a draft through a refresh and a lost write access', async () => {
+  vi.mocked(listCronWorkflows).mockImplementation(async ({ projectId }) =>
+    ok({
+      workflows:
+        projectId === 1
+          ? [
+              {
+                uid: 'wf-1',
+                name: 'Release checks',
+                project_id: 1,
+                updated_at: '2026-12-17T08:00:00Z',
+                definition: { version: 1, steps: [] },
+              },
+            ]
+          : [],
+    }),
+  )
+  vi.mocked(showCronWorkflow).mockImplementation(show('workflow', 'Release checks') as never)
+  const view = renderPage({ route: workflowsRoute, canEdit: true })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  const name = await screen.findByLabelText<HTMLInputElement>('Name')
+  await fireEvent.input(name, { target: { value: 'Draft name' } })
+
+  // A grown catalog rereads Workflows, replacing the table behind the dialog.
+  await view.rerender({
+    canEdit: false,
+    projects: [...projects, { id: 3, uid: 'u3', name: 'example-gamma' }],
+  })
+  await waitFor(() => expect(listCronWorkflows).toHaveBeenCalledTimes(5))
+  expect(screen.getByRole('dialog', { name: 'Edit workflow' })).toBeTruthy()
+  expect(name.isConnected).toBe(true)
+  expect(name.value).toBe('Draft name')
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true)
+  expect(showCronWorkflow).toHaveBeenCalledTimes(1)
 })
