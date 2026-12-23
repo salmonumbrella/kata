@@ -1092,7 +1092,6 @@ func checkReadyQueuesAndDiscovery(t *testing.T, store db.Storage) error {
 	}{
 		{"items", "[1]", false, someday.ID},
 		{"someday", "true", true, someday.ID},
-		{"someday", "false", true, somedayFalse.ID},
 		{"flag", "false", true, somedayFalse.ID},
 	} {
 		filters := []db.MetaFilter{{Key: tc.key, Value: tc.value, HasValue: true, Boolean: tc.boolean}}

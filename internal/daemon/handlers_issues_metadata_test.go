@@ -281,23 +281,23 @@ func TestListIssues_CompactOversizedRowKeepsOnlyIdentity(t *testing.T) {
 	}
 }
 
-// TestListIssues_MetaEmptyKeyRejected pins that a meta param with an empty key
-// is a validation error.
-func TestListIssues_MetaEmptyKeyRejected(t *testing.T) {
-	env := testenv.New(t)
-	projectID := mkProject(t, env, "github.com/test/a", "a")
-
-	resp, bs := envGetRaw(t, env, projectPath(projectID)+"/issues?meta==value")
-	assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
-}
-
-func TestListIssues_MetaBoolInvalid(t *testing.T) {
+func TestListIssues_InvalidMetadataFilters(t *testing.T) {
 	env := testenv.New(t)
 	projectID := mkProject(t, env, "github.com/test/a", "a")
 	for _, path := range []string{projectPath(projectID) + "/issues?", "/api/v1/issues?"} {
-		for _, value := range []string{"someday%ZZ=true", "flag", "flag=True", "flag=1", "=true", "", "&meta_bool=flag=true", "flag=true&meta_bool="} {
-			t.Run(path+value, func(t *testing.T) {
-				resp, bs := envGetRaw(t, env, path+"meta_bool="+value)
+		for _, query := range []string{
+			"meta==value",
+			"meta_bool=someday%ZZ=true",
+			"meta_bool=flag",
+			"meta_bool=flag=True",
+			"meta_bool=flag=1",
+			"meta_bool==true",
+			"meta_bool=",
+			"meta_bool=&meta_bool=flag=true",
+			"meta_bool=flag=true&meta_bool=",
+		} {
+			t.Run(path+query, func(t *testing.T) {
+				resp, bs := envGetRaw(t, env, path+query)
 				assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
 			})
 		}
