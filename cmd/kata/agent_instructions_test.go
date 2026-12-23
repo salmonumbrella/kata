@@ -709,6 +709,7 @@ func TestAgentInstructionsFallbackOpenFailureKeepsRenameError(t *testing.T) {
 	require.ErrorContains(t, err, "rename")
 	require.ErrorContains(t, err, "open ")
 	require.ErrorContains(t, err, "staging cleanup failed")
+	require.ErrorContains(t, err, instructions+" is unchanged, but the skill files Kata manages are in place; to finish, rerun with --dry-run --json instead of --agent and use your harness's own file tools to replace the whole file with its content value: ")
 	require.NotContains(t, err.Error(), "\n")
 }
 
@@ -747,6 +748,7 @@ func TestAgentInstructionsRollbackAfterRefusedAgentsFile(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "injected poll failure; ")
 	require.ErrorContains(t, err, "AGENTS.md is unchanged")
+	require.NotContains(t, err.Error(), "in place; to finish")
 	require.Equal(t, 1, attempts)
 	require.NoFileExists(t, filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
 }
@@ -778,6 +780,10 @@ func TestAgentInstructionsInPlaceFallbackIsNarrow(t *testing.T) {
 			}
 			err = applyInstructionArtifactsWithWriter(artifacts, newInstructionWriter(replace))
 			require.ErrorIs(t, err, tc.err)
+			require.NotContains(t, err.Error(), "is unchanged")
+			for _, name := range []string{"SKILL.md", "POLL.md", "skill.yaml"} {
+				require.NoFileExists(t, filepath.Join(home, "workspace", "custom-skills", "kata", name))
+			}
 			data, readErr := os.ReadFile(instructions) //nolint:gosec // G304: fixture under TempDir.
 			if tc.existed {
 				require.NoError(t, readErr)
@@ -1065,18 +1071,28 @@ func TestAgentInstructionsReadOnlyLegacyStillInstalls(t *testing.T) {
 		t.Skip("requires Unix permission checks")
 	}
 	resetFlags(t)
-	home := realTempHome(t)
-	skill, _ := installLegacyBundle(t, home)
-	dir := filepath.Dir(skill)
-	require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // G302: reproduce a read-only fixture directory.
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: restore the fixture for cleanup.
-	_, stderr, err := executeAgentHook(t, unreadableHookInput{}, "agent-hook", "instructions", "install", "muse", "--home", home, "--actor", "example-agent")
-	require.NoError(t, err, stderr)
-	require.Contains(t, stderr, skill)
-	_, err = os.Stat(skill)
-	require.NoError(t, err)
-	_, err = os.Stat(filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
-	require.NoError(t, err)
+	for _, refused := range []bool{false, true} {
+		home := realTempHome(t)
+		skill, _ := installLegacyBundle(t, home)
+		dir := filepath.Dir(skill)
+		require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // G302: reproduce a read-only fixture directory.
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: restore the fixture for cleanup.
+		if refused {
+			require.NoError(t, os.Chmod(home, 0o500))       //nolint:gosec // G302: refuse staging in the fixture home.
+			t.Cleanup(func() { _ = os.Chmod(home, 0o700) }) //nolint:gosec // G302: restore for cleanup.
+		}
+		_, stderr, err := executeAgentHook(t, unreadableHookInput{}, "agent-hook", "instructions", "install", "muse", "--home", home, "--actor", "example-agent")
+		if refused {
+			require.ErrorContains(t, err, "AGENTS.md is unchanged")
+		} else {
+			require.NoError(t, err, stderr)
+		}
+		require.Contains(t, stderr, skill)
+		_, err = os.Stat(skill)
+		require.NoError(t, err)
+		_, err = os.Stat(filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
+		require.NoError(t, err)
+	}
 }
 
 func TestAgentInstructionsLegacyAccessibleWithSymlinkedDestination(t *testing.T) {

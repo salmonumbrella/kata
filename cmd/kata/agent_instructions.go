@@ -105,7 +105,7 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 			}
 			if verb != "status" && !dryRun {
 				if err := applyInstructionArtifacts(artifacts); err != nil {
-					return errors.Join(err, reportInstructionNotes(cmd, artifacts, dryRun))
+					return errors.Join(err, reportInstructionNotes(cmd, artifacts, true)) // warnings only: no "moved" note after a failed apply
 				}
 			}
 			if err := reportInstructionNotes(cmd, artifacts, dryRun); err != nil {
@@ -133,9 +133,7 @@ func reportInstructionNotes(cmd *cobra.Command, artifacts []instructionArtifact,
 				return err
 			}
 		} else if a.cleanup && a.Changed && !dryRun {
-			if _, err := os.Lstat(a.Path); errors.Is(err, fs.ErrNotExist) {
-				moved = true
-			}
+			moved = true
 		}
 	}
 	if moved && !flags.Quiet {
@@ -518,6 +516,7 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 		}
 	}
 	var refused error
+	var refusedPath string
 	for i, a := range artifacts {
 		if !a.Changed {
 			continue
@@ -529,13 +528,13 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			}
 			changed := errors.Is(err, atomicfile.ErrPublished) || errors.Is(err, errWrittenInPlace)
 			// A runtime-managed AGENTS.md can be placed by hand after the skill installs.
-			if a.retainEmpty && a.State == "installed" && !changed && errors.Is(err, fs.ErrPermission) {
-				refused = fmt.Errorf("%s is unchanged: %w", a.Path, err)
+			if a.exists && a.retainEmpty && a.State == "installed" && !changed && errors.Is(err, fs.ErrPermission) {
+				refusedPath, refused = a.Path, err
 				artifacts[i].Changed = false
 				continue
 			}
 			if refused != nil {
-				err = fmt.Errorf("%w; %w", err, refused)
+				err = fmt.Errorf("%w; %s is unchanged: %w", err, refusedPath, refused)
 			}
 			rollbackEnd := i
 			if changed {
@@ -549,7 +548,10 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			return err
 		}
 	}
-	return refused
+	if refused != nil {
+		return fmt.Errorf("%s is unchanged, but the skill files Kata manages are in place; to finish, rerun with --dry-run --json instead of --agent and use your harness's own file tools to replace the whole file with its content value: %w", refusedPath, refused)
+	}
+	return nil
 }
 
 // errWrittenInPlace marks an in-place write that failed after truncating the
