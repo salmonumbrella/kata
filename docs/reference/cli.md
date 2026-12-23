@@ -2828,15 +2828,13 @@ the issue. After any other mutation, inspect the current state before retrying.
 | Uncertain write | With `--idempotency-key` | Without a key |
 | --- | --- | --- |
 | Create | Rerun the full original command unchanged. | Check whether the issue was created before retrying. |
-| Comment | Rerun the full original command unchanged. | Run `kata show <ref> --json` and look in `comments`. Only if the comment is missing, rerun the same comment command, including any `--reply`, `--confirm`, `--refute`, or `--supersede` flag. |
+| Comment | Rerun the full original command unchanged. | Run `kata show <ref> --json` and look in `comments`. A missing comment doesn't prove the write failed. If the original request lands later, a retry can post the comment twice. Only if the comment is missing, rerun the same comment command, including any `--reply`, `--confirm`, `--refute`, or `--supersede` flag. |
 | Close | Rerun the full original command unchanged. | Run `kata show <ref> --json`, then follow the steps below. |
 | Document link from `close --docbank` | Not available. | The issue was not closed and `--comment` was not sent. Rerun the same command. It links the current version of the document and reuses an earlier link only if the document is unchanged. |
 
 After an unkeyed close, act on `issue.status`:
 
-- **Open:** run `kata audit closes` in the issue's project. If your close is
-  listed, the issue was reopened: report that and leave it open. Rerun the same
-  close only if yours is not listed.
+- **Open:** rerun the same close.
 - **Closed:** compare `issue.closed_reason` and `close_evidence` with yours. If
   they differ, report the close as unconfirmed.
 

@@ -449,7 +449,7 @@ func runActionWithHeaders(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
 	if commentErr != nil {
-		commentErr = mutationRecoveryError(commentErr, followupFailure, commentRecoveryHint(raw, commentKey != "", true))
+		commentErr = mutationRecoveryError(commentErr, followupFailure, commentRecoveryHint(raw, flags.Project, commentKey != "", true))
 		if parentRef == "" {
 			return commentErr
 		}

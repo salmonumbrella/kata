@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json/v2"
-
 	"fmt"
 	"slices"
 	"strings"
@@ -110,20 +109,20 @@ func recoveryFlags(project string) string {
 	return args
 }
 
-func recoveryShowCommand(ref string) string {
-	return "kata show " + shellQuote(ref) + " --json" + recoveryFlags(flags.Project)
+func recoveryShowCommand(ref, project string) string {
+	return "kata show " + shellQuote(ref) + " --json" + recoveryFlags(project)
 }
 
-func commentRecoveryHint(ref string, keyed, followup bool) string {
+func commentRecoveryHint(ref, project string, keyed, followup bool) string {
 	hint := "The comment on " + ref + " may have been saved. "
 	if keyed {
 		return hint + keyedRetryHint
 	}
 	retry := "rerun the same comment command"
 	if followup {
-		retry = "post only the comment with `kata comment`"
+		retry = "post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(project) + "`"
 	}
-	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for it in comments. Only if it is missing, " + retry + ". A new --idempotency-key can't match this attempt. If you can't check, report the comment as unconfirmed."
+	return hint + "Run `" + recoveryShowCommand(ref, project) + "` and look for it in comments. A missing comment doesn't prove the write failed. If the original request lands later, a retry can post the comment twice. Only if it is missing, " + retry + ". A new --idempotency-key can't match this attempt. If you can't check, report the comment as unconfirmed."
 }
 
 func closeRecoveryHint(ref string, keyed, withComment bool) string {
@@ -134,11 +133,7 @@ func closeRecoveryHint(ref string, keyed, withComment bool) string {
 	if keyed {
 		return hint + keyedRetryHint
 	}
-	project := flags.Project
-	if qualified, _, ok := strings.Cut(ref, "#"); ok {
-		project = qualified
-	}
-	hint += "Run `" + recoveryShowCommand(ref) + "`. If the issue is open, run `kata audit closes" + recoveryFlags(project) + "`. If your close is listed, the issue was reopened: report that and leave it open. Rerun the same close only if yours is not listed. If the issue is closed, compare issue.closed_reason and close_evidence with yours. "
+	hint += "Run `" + recoveryShowCommand(ref, flags.Project) + "`. If the issue is open, rerun the same close. If the issue is closed, compare issue.closed_reason and close_evidence with yours. "
 	if withComment {
 		hint += "If they match, post only the comment with `kata comment`. "
 	}

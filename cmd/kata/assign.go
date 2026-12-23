@@ -100,7 +100,7 @@ func runAssign(cmd *cobra.Command, raw, owner string, unassign bool, expectedOwn
 		}
 		bs = response.Body
 	}
-	if err := postFollowupComment(ctx, client, baseURL, pid, issue.RefForAPI, actor, comment, handle); err != nil {
+	if err := postFollowupComment(ctx, client, baseURL, pid, issue.RefForAPI, issue.ProjectName, actor, comment, handle); err != nil {
 		return err
 	}
 	return printAssignMutation(cmd, bs, unassign, issue.ProjectName)

@@ -270,8 +270,8 @@ func createRequestError(err error, forceNew, keyed bool) error {
 	if err == nil {
 		return err
 	}
-	transportErr, selectedDaemon := errors.AsType[*daemonTransportError](err)
-	if selectedDaemon && !transportErr.mutationOutcomeUnknown() {
+	cli, unknown := transportCLIError(err)
+	if cli != nil && !unknown {
 		return err
 	}
 	reason := ""
@@ -285,10 +285,14 @@ func createRequestError(err error, forceNew, keyed bool) error {
 	case connectionDroppedBeforeResponse(err):
 		reason = "the connection dropped before the response arrived"
 	default:
-		if keyed {
-			return mutationRecoveryError(err, "", keyedRetryHint)
+		if cli == nil {
+			return err
 		}
-		return mutationRecoveryError(err, "", "Check whether the issue was created before retrying.")
+		cli.Hint = "Check whether the issue was created before retrying."
+		if keyed {
+			cli.Hint = keyedRetryHint
+		}
+		return cli
 	}
 	message := "create outcome unknown: " + reason
 	hint := ""
@@ -300,19 +304,11 @@ func createRequestError(err error, forceNew, keyed bool) error {
 			message += "; use --force-new only after confirming no issue exists"
 		}
 	}
-	kind := kindInternal
-	exitCode := ExitInternal
-	if selectedDaemon {
-		kind = kindDaemonUnavail
-		exitCode = ExitDaemonUnavail
+	if cli == nil {
+		cli = &cliError{Kind: kindInternal, ExitCode: ExitInternal}
 	}
-	return &cliError{
-		Message:  message,
-		Kind:     kind,
-		Code:     "create_outcome_unknown",
-		Hint:     hint,
-		ExitCode: exitCode,
-	}
+	cli.Message, cli.Code, cli.Hint = message, "create_outcome_unknown", hint
+	return cli
 }
 
 func requestTimedOut(err error) bool {

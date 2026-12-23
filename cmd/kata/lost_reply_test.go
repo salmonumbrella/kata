@@ -6,31 +6,34 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/testenv"
 )
 
-func lostReplyProxy(t *testing.T, base, suffix string, save bool) (string, *atomic.Int32) {
+func lostReplyProxy(t *testing.T, env *testenv.Env, suffix string, save bool) (string, *atomic.Int32) {
 	t.Helper()
-	proxy := daemonTestProxy(t, base)
+	target, err := url.Parse(env.URL)
+	require.NoError(t, err)
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 	var attempts atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	base := interceptingProxy(t, env, func(_ http.ResponseWriter, r *http.Request) bool {
 		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, suffix) {
-			proxy.ServeHTTP(w, r)
-			return
+			return false
 		}
 		attempts.Add(1)
 		if save {
 			proxy.ServeHTTP(httptest.NewRecorder(), r)
 		}
 		panic(http.ErrAbortHandler)
-	}))
-	t.Cleanup(server.Close)
-	return server.URL, &attempts
+	})
+	return base, &attempts
 }
 
 const lostReplyMessage = "selected daemon connection closed before response headers arrived; mutation result may be unknown"
@@ -52,7 +55,7 @@ func TestLostReply(t *testing.T) {
 func checkLostReply(t *testing.T, name, path string, keyed, save bool) {
 	t.Helper()
 	env, _, ref := attachmentCLIEnv(t)
-	base, attempts := lostReplyProxy(t, env.URL, path, save)
+	base, attempts := lostReplyProxy(t, env, path, save)
 	before, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
 	const body = "private findings"
@@ -177,7 +180,7 @@ func checkLostReply(t *testing.T, name, path string, keyed, save bool) {
 func TestLostReplyCloseAttachment(t *testing.T) {
 	env, f, ref := attachmentCLIEnv(t)
 	seedCLILink(f)
-	base, _ := lostReplyProxy(t, env.URL, "/attachments/links", true)
+	base, _ := lostReplyProxy(t, env, "/attachments/links", true)
 	args := []string{"close", ref, "--done", "-m", attachmentCloseMessage, "--docbank", "42"}
 	_, err := executeCloseAttachmentCLI(t, base, args...)
 	require.Error(t, err)
@@ -196,7 +199,7 @@ func TestLostReplyCloseAttachment(t *testing.T) {
 
 func TestLostReplyDryRun(t *testing.T) {
 	env, _, ref := attachmentCLIEnv(t)
-	base, _ := lostReplyProxy(t, env.URL, "/close", false)
+	base, _ := lostReplyProxy(t, env, "/close", false)
 	_, err := executeCloseAttachmentCLI(t, base, "close", ref, "--done", "-m", attachmentCloseMessage, "--test", "check", "--dry-run")
 	require.Error(t, err)
 	cli := cliErrorForErr(err, true)
@@ -209,22 +212,21 @@ func TestLostReplyShowFlags(t *testing.T) {
 	flags.Daemon = "remote"
 	flags.Project = "spoke-project"
 	flags.Workspace = "/example path"
-	require.Contains(t, commentRecoveryHint("abc4", false, false), "kata show abc4 --json --daemon remote --workspace '/example path' --project spoke-project")
-	require.Contains(t, commentRecoveryHint("abc4", false, false), "rerun the same comment command")
+	require.Contains(t, commentRecoveryHint("abc4", flags.Project, false, false), "kata show abc4 --json --daemon remote --workspace '/example path' --project spoke-project")
+	require.Contains(t, commentRecoveryHint("abc4", flags.Project, false, false), "rerun the same comment command")
 	hint := closeRecoveryHint("other#abc4", false, true)
-	require.Contains(t, hint, "kata audit closes --daemon remote --workspace '/example path' --project other")
-	require.Contains(t, hint, "If your close is listed, the issue was reopened: report that and leave it open.")
-	require.Contains(t, hint, "only if yours is not listed")
+	require.Contains(t, hint, "If the issue is open, rerun the same close.")
+	require.NotContains(t, hint, "audit closes")
 	require.Contains(t, hint, "differ")
 }
 
 func TestLostReplyClaimComment(t *testing.T) {
 	env, _, ref := attachmentCLIEnv(t)
-	base, _ := lostReplyProxy(t, env.URL, "/comments", true)
-	_, err := executeCloseAttachmentCLI(t, base, "claim", ref, "--comment", "starting work")
+	base, _ := lostReplyProxy(t, env, "/comments", true)
+	_, err := executeCloseAttachmentCLI(t, base, "claim", "spoke-project#"+ref, "--project", "hub-project", "--comment", "starting work")
 	require.Error(t, err)
 	cli := cliErrorForErr(err, true)
 	require.Contains(t, cli.Message, "issue mutation succeeded")
-	require.Contains(t, cli.Hint, "kata show "+ref)
-	require.Contains(t, cli.Hint, "post only the comment")
+	require.Contains(t, cli.Hint, "kata show "+ref+" --json --project spoke-project")
+	require.Contains(t, cli.Hint, "kata comment "+ref+" --project spoke-project")
 }

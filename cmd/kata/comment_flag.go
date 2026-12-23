@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-
 	"fmt"
 	"net/http"
 	"strings"
@@ -50,13 +49,13 @@ func postFollowupComment(
 	client *http.Client,
 	baseURL string,
 	projectID int64,
-	issueRef, actor, body, teammate string,
+	issueRef, project, actor, body, teammate string,
 ) error {
 	err := postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
 	if err == nil {
 		return nil
 	}
-	return mutationRecoveryError(err, followupFailure, commentRecoveryHint(issueRef, false, true))
+	return mutationRecoveryError(err, followupFailure, commentRecoveryHint(issueRef, project, false, true))
 }
 
 func postFollowupCommentWithKey(
