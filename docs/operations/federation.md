@@ -3169,7 +3169,9 @@ Relay spokes keep their existing behavior.
 ## Backfill project history
 
 A direct spoke normally starts with a snapshot. If older edits are missing
-from an issue or a monthly digest, run these commands on the spoke.
+from an issue or a monthly digest, upgrade the hub to API `0.154.0` or later,
+then run these commands on the spoke. An older hub can leave out an issue's
+history from before it moved into the project, and status still shows complete.
 
 ```sh
 kata federation backfill --project spoke-project
@@ -3194,5 +3196,6 @@ fetched. After rejoining, status can show partial again, so run
 
 Complete means the spoke has fetched the history the hub still serves for
 that project, including earlier events the hub serves for issues that moved
-in. Purged events are gone. JSONL backups and upgrades that rebuild the database omit
-these rows and their progress. Run the command again after a restore or rebuild.
+in. Purged events are gone. JSONL backups and upgrades that rebuild the
+database omit these rows and their progress. Run the command again after a
+restore or rebuild.
