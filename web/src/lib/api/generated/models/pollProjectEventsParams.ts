@@ -3,6 +3,7 @@
  */
 
 export type PollProjectEventsParams = {
+  backfilled?: boolean
   /**
    * Filter subject history by issue short ID, qualified ref, or UID.
    */

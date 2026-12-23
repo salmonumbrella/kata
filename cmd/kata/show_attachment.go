@@ -120,7 +120,7 @@ func effectiveCloseEvidence(events []generated.EventEnvelope, effectiveCloseEven
 	return nil, errors.New("close history is incomplete")
 }
 
-func printShowAttachmentEvidence(out io.Writer, b showResponseForCLI) error {
+func printShowCloseEvidence(out io.Writer, b showResponseForCLI) error {
 	fileIndex := 0
 	for _, e := range b.CloseEvidence {
 		if e.Type == "file" && e.File != nil {
@@ -136,7 +136,16 @@ func printShowAttachmentEvidence(out io.Writer, b showResponseForCLI) error {
 			}
 			continue
 		}
+		// Verdicts are already displayed with verification.
+		if e.Type == "confirmed" || e.Type == "refuted" {
+			continue
+		}
 		if e.Type != "attachment" {
+			if label := evidenceSummary(e); label != "" {
+				if _, err := fmt.Fprintln(out, "Evidence: "+textsafe.Line(label)); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		current, live := metadata.Valid(b.Issue.Metadata[metadata.AttachmentPrefix+e.AttachmentID])

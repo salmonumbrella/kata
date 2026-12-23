@@ -905,34 +905,41 @@ func agentEvidenceSummaries(m agentIssueMutation) []string {
 	}
 	out := make([]string, 0, len(payload.Evidence))
 	for _, ev := range payload.Evidence {
-		switch ev.Type {
-		case "confirmed", "refuted":
-			if ev.Comment != "" {
-				out = append(out, ev.Type+":"+ev.Comment)
-			}
-		case "file":
-			if ev.File != nil && ev.File.Source != "" && ev.File.Path != "" {
-				out = append(out, "file:"+ev.File.Source+":"+ev.File.Path)
-			}
-		case "attachment":
-			out = append(out, "attachment:"+ev.AttachmentID)
-		case "commit":
-			out = append(out, "commit:"+ev.SHA)
-		case "pr":
-			out = append(out, "pr:"+ev.URL)
-		case "test":
-			out = append(out, "test:"+ev.Command)
-		case "reviewed-paths":
-			out = append(out, "reviewed-paths:"+strings.Join(ev.Paths, ","))
-		case "external":
-			out = append(out, "external:"+ev.Account)
-		case "no-change-audit":
-			out = append(out, "no-change-audit:"+ev.Rationale)
-		case "duplicate-of":
-			out = append(out, "duplicate-of:"+ev.IssueRef)
-		case "superseded-by":
-			out = append(out, "superseded-by:"+ev.IssueRef)
+		if label := evidenceSummary(ev); label != "" {
+			out = append(out, label)
 		}
 	}
 	return out
+}
+
+func evidenceSummary(ev db.Evidence) string {
+	switch ev.Type {
+	case "confirmed", "refuted":
+		if ev.Comment != "" {
+			return ev.Type + ":" + ev.Comment
+		}
+	case "file":
+		if ev.File != nil && ev.File.Source != "" && ev.File.Path != "" {
+			return "file:" + ev.File.Source + ":" + ev.File.Path
+		}
+	case "attachment":
+		return "attachment:" + ev.AttachmentID
+	case "commit":
+		return "commit:" + ev.SHA
+	case "pr":
+		return "pr:" + ev.URL
+	case "test":
+		return "test:" + ev.Command
+	case "reviewed-paths":
+		return "reviewed-paths:" + strings.Join(ev.Paths, ",")
+	case "external":
+		return "external:" + ev.Account
+	case "no-change-audit":
+		return "no-change-audit:" + ev.Rationale
+	case "duplicate-of":
+		return "duplicate-of:" + ev.IssueRef
+	case "superseded-by":
+		return "superseded-by:" + ev.IssueRef
+	}
+	return ""
 }
