@@ -138,7 +138,7 @@ func discoverDaemonResolved(ctx context.Context) (client.ResolvedDaemon, error) 
 		ProbeRemote:    flags.Daemon != "",
 	})
 	if err != nil || !found {
-		if resolved.LocalProfile != nil && !errors.Is(err, client.ErrLocalDaemonUnreachable) {
+		if resolved.LocalProfile != nil && !errors.Is(err, client.ErrLocalDaemonUnreachable) && !errors.Is(err, client.ErrProfileCredentialRejected) {
 			diagnosis, _, _ := diagnoseDaemon(ctx, "")
 			return resolved, diagnosisError(diagnosis)
 		}
@@ -207,6 +207,15 @@ func cliDaemonTargetError(err error) error {
 			Kind:     kindDaemonUnavail,
 			ExitCode: ExitDaemonUnavail,
 		}
+	}
+	return cliCredentialError(err)
+}
+
+// cliCredentialError reports a credential the daemon rejected during target
+// resolution as an auth error. Other errors pass through unchanged.
+func cliCredentialError(err error) error {
+	if errors.Is(err, client.ErrProfileCredentialRejected) {
+		return &cliError{Message: err.Error(), Kind: kindAuth, ExitCode: ExitAuth}
 	}
 	return err
 }

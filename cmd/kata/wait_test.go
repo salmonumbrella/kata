@@ -39,6 +39,11 @@ func TestWaitClassifyFetchErr(t *testing.T) {
 			wantPermanent: true,
 		},
 		{
+			name:          "forbidden-4xx-is-permanent",
+			err:           apiErrFromBody(http.StatusForbidden, []byte("forbidden")),
+			wantPermanent: true,
+		},
+		{
 			name:          "server-5xx-is-transient",
 			err:           apiErrFromBody(http.StatusInternalServerError, []byte(`{"error":{"code":"internal","message":"boom"}}`)),
 			wantPermanent: false,
@@ -109,7 +114,6 @@ func TestWaitTargetStateAccessors(t *testing.T) {
 		wantResults   []string
 		wantAbandoned []string
 		wantAllAband  bool
-		wantFirstErr  string
 	}{
 		{
 			name:   "all pending under all",
@@ -140,21 +144,19 @@ func TestWaitTargetStateAccessors(t *testing.T) {
 			states: []waitTargetState{targetAbandoned, targetPending},
 			join:   joinAny, wantComplete: false,
 			wantPending: []string{"b"}, wantResults: []string{}, wantAbandoned: []string{"a"},
-			wantFirstErr: "a is gone",
 		},
 		{
 			name:   "abandoned plus satisfied leaves nothing pending",
 			states: []waitTargetState{targetAbandoned, targetSatisfied},
 			join:   joinAll, wantComplete: false,
 			wantPending: []string{}, wantResults: []string{"b"}, wantAbandoned: []string{"a"},
-			wantFirstErr: "a is gone",
 		},
 		{
 			name:   "all abandoned can never complete",
 			states: []waitTargetState{targetAbandoned, targetAbandoned},
 			join:   joinAny, wantComplete: false,
 			wantPending: []string{}, wantResults: []string{}, wantAbandoned: []string{"a", "b"},
-			wantAllAband: true, wantFirstErr: "a is gone",
+			wantAllAband: true,
 		},
 	}
 	for _, tc := range cases {
@@ -165,12 +167,6 @@ func TestWaitTargetStateAccessors(t *testing.T) {
 			assert.Equal(t, tc.wantResults, waitResultRefs(collectResults(targets)))
 			assert.Equal(t, tc.wantAbandoned, waitAbandonedRefs(collectAbandoned(targets)))
 			assert.Equal(t, tc.wantAllAband, allAbandoned(targets))
-			if tc.wantFirstErr == "" {
-				assert.NoError(t, firstAbandonErr(targets))
-			} else {
-				require.Error(t, firstAbandonErr(targets))
-				assert.Equal(t, tc.wantFirstErr, firstAbandonErr(targets).Error())
-			}
 		})
 	}
 }
@@ -673,7 +669,7 @@ func TestWaitBatchIdentifiesBadRefs(t *testing.T) {
 	assert.Equal(t, "ERR wait not_found: cannot resolve refs: \"kata\\n#zzzz\", zzzy\n", run("kata\n#zzzz", "zzzy", "--agent"))
 	assert.JSONEq(t, `{"error":{"kind":"not_found","code":"issue_not_found","message":"kata\r#zzzz: issue not found","exit_code":4}}`,
 		run("kata\r#zzzz", "--json"))
-	assert.JSONEq(t, `{"error":{"kind":"not_found","message":"cannot resolve refs: kata\r#zzzz, zzzy","exit_code":4}}`,
+	assert.JSONEq(t, `{"error":{"kind":"not_found","code":"issue_not_found","message":"cannot resolve refs: kata\r#zzzz, zzzy","exit_code":4}}`,
 		run("kata\r#zzzz", "zzzy", "--json"))
 }
 
@@ -870,10 +866,10 @@ func TestWaitAnyJSONSuccessLeavesPendingEmpty(t *testing.T) {
 		"a successful --any wait must not list the un-needed ref as pending")
 }
 
-// TestWaitAnyAllRefsDeletedReturnsFirstError: when every ref is deleted
-// mid-wait in --any mode, the wait returns the first permanent error rather
+// TestWaitAnyAllRefsDeletedReturnsLastError: when every ref is deleted
+// mid-wait in --any mode, the wait returns the last permanent error rather
 // than spinning forever.
-func TestWaitAnyAllRefsDeletedReturnsFirstError(t *testing.T) {
+func TestWaitAnyAllRefsDeletedReturnsLastError(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	ref1 := createIssue(t, env, pid, "both deleted 1")
 	ref2 := createIssue(t, env, pid, "both deleted 2")
@@ -1044,4 +1040,35 @@ func postJSONExpectOK(ctx context.Context, url string, body any, ifMatch string)
 		return fmt.Errorf("POST %s: %d %s", url, resp.StatusCode, respBody)
 	}
 	return nil
+}
+
+func TestWaitRejectedAfterMissing(t *testing.T) {
+	for _, mode := range []string{"--all", "--any"} {
+		t.Run(mode, func(t *testing.T) {
+			var reads atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/projects/resolve" {
+					_, _ = w.Write([]byte(`{"project":{"id":1,"name":"kata"}}`))
+					return
+				}
+				// For --any, let both initial reads succeed before polling.
+				if mode == "--any" && reads.Add(1) <= 2 {
+					_, _ = w.Write([]byte(`{"issue":{"status":"open","metadata":{},"revision":1}}`))
+					return
+				}
+				if strings.HasSuffix(r.URL.Path, "/issues/aaaa") {
+					http.NotFound(w, r)
+					return
+				}
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":{"code":"token_invalid","message":"token invalid"}}`))
+			}))
+			t.Cleanup(srv.Close)
+			resetFlags(t)
+			_, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), srv.URL),
+				"wait", "kata#aaaa", "kata#bbbb", mode, "--poll-interval", waitFastPoll, "--timeout", waitSafetyNet)
+			cli := requireCLIError(t, err, ExitAuth)
+			require.Equal(t, "token_invalid", cli.Code)
+		})
+	}
 }

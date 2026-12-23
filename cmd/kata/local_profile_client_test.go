@@ -191,3 +191,17 @@ func TestManagedExternallyTargetErrorIsStructured(t *testing.T) {
 	assert.Equal(t, ExitDaemonUnavail, target.ExitCode)
 	assert.Equal(t, cause.Error(), target.Message)
 }
+
+func TestLocalProfileRejectedCredential(t *testing.T) {
+	for _, command := range []string{"list", "health"} {
+		t.Run(command, func(t *testing.T) {
+			server := setupDoctorLocalProfileTarget(t, func(_ string, w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusForbidden)
+			})
+			t.Cleanup(server.Close)
+			_, _, err := executeRootCapture(t, t.Context(), "--daemon", "example-local", command)
+			cli := requireCLIError(t, err, ExitAuth)
+			require.Equal(t, kindAuth, cli.Kind)
+		})
+	}
+}

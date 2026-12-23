@@ -39,6 +39,29 @@ import (
 	"go.kenn.io/kata/internal/version"
 )
 
+func TestFederationJoinMetadataRejectedToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"token_invalid","message":"token invalid"}}`))
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := fetchFederationJoinMetadata(t.Context(), federationJoinBundle{HubURL: server.URL, HubProjectID: 1, Token: "token"})
+	cli := requireCLIError(t, err, ExitAuth)
+	require.Equal(t, kindAuth, cli.Kind)
+}
+
+func TestFederationJoinMetadataEmptyForbidden(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := fetchFederationJoinMetadata(t.Context(), federationJoinBundle{HubURL: server.URL, HubProjectID: 1, Token: "token"})
+	cli := requireCLIError(t, err, ExitAuth)
+	require.Contains(t, cli.Message, "403 Forbidden")
+}
+
 func TestFederationJoinMetadataBusy(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, code, message string

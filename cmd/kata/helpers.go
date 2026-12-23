@@ -27,6 +27,7 @@ const (
 	ExitConflict      = 5
 	ExitConfirm       = 6
 	ExitDaemonUnavail = 7
+	ExitAuth          = 9
 )
 
 // BodySources is the parsed --body / --body-file / --body-stdin trio. The

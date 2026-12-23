@@ -54,6 +54,9 @@ var (
 	ErrProfileIdentityMismatch = errors.New("local profile database identity mismatch")
 	// ErrProfileSchemaMismatch prevents startup against unsupported storage.
 	ErrProfileSchemaMismatch = errors.New("local profile schema is incompatible")
+	// ErrProfileCredentialRejected means the running daemon answered 401 or 403
+	// to the profile's client credential.
+	ErrProfileCredentialRejected = errors.New("local profile instance authentication failed")
 )
 
 // LocalProfileIdentityError exposes only validated identity metadata.
@@ -138,7 +141,7 @@ func verifyLocalProfileInstance(ctx context.Context, resolved ResolvedDaemon) er
 	}
 	if resp.StatusCode != 200 {
 		if resp.StatusCode == 401 || resp.StatusCode == 403 {
-			return fmt.Errorf("local profile instance authentication failed (HTTP %d); configure its client credential", resp.StatusCode)
+			return fmt.Errorf("%w (HTTP %d); configure its client credential", ErrProfileCredentialRejected, resp.StatusCode)
 		}
 		return fmt.Errorf("local profile instance identity unavailable (HTTP %d)", resp.StatusCode)
 	}

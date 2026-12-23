@@ -402,6 +402,35 @@ func TestEvents_NegativeLastEventIDRejected(t *testing.T) {
 	assert.Contains(t, ce.Message, "non-negative")
 }
 
+func TestEvents_TailRejectedToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithTimeout(contextWithBaseURL(t.Context(), server.URL), 5*time.Second)
+	defer cancel()
+	_, _, err := executeRootCapture(t, ctx, "events", "--all", "--tail")
+	cli := requireCLIError(t, err, ExitAuth)
+	require.Equal(t, kindAuth, cli.Kind)
+}
+
+func TestEvents_TailRejectedTokenDetails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"code":"token_invalid","message":"token invalid","hint":"renew token"}}`))
+	}))
+	t.Cleanup(server.Close)
+
+	ctx, cancel := context.WithTimeout(contextWithBaseURL(t.Context(), server.URL), 5*time.Second)
+	defer cancel()
+	_, _, err := executeRootCapture(t, ctx, "events", "--all", "--tail")
+	cli := requireCLIError(t, err, ExitAuth)
+	assert.Equal(t, "token_invalid", cli.Code)
+	assert.Equal(t, "token invalid", cli.Message)
+	assert.Equal(t, "renew token", cli.Hint)
+}
+
 // TestEvents_TailFailsFastOn4xx pins the spec §7.2 rule: HTTP 4xx responses
 // are terminal, not retryable. A bad cursor or unknown project must surface
 // to the caller, not spin in the reconnect loop.
@@ -411,8 +440,8 @@ func TestEvents_TailFailsFastOn4xx(t *testing.T) {
 	ctx, cancel := context.WithTimeout(contextWithBaseURL(t.Context(), env.URL), 5*time.Second)
 	defer cancel()
 	_, _, err := executeRootCapture(t, ctx, "events", "--project-id", "99999", "--tail")
-	require.Error(t, err, "tail must surface 404 instead of looping")
-	assert.Contains(t, err.Error(), "404")
+	cli := requireCLIError(t, err, ExitNotFound)
+	assert.Equal(t, http.StatusNotFound, cli.HTTPStatus)
 }
 
 func TestEvents_TailFollowsResetRequired(t *testing.T) {

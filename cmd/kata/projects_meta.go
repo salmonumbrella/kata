@@ -99,7 +99,7 @@ func runProjectMeta(cmd *cobra.Command, selector, key string, patch jsontext.Val
 			return err
 		}
 		if instance.Auth.Scope != nil {
-			return &cliError{Message: "cannot read project metadata with a scoped credential", Kind: kindInternal, ExitCode: ExitInternal}
+			return &cliError{Message: "cannot read project metadata with a scoped credential", Kind: kindAuth, ExitCode: ExitAuth}
 		}
 		response, callErr := apiClient.ShowProjectWithResponse(a.ctx, &generated.ShowProjectRequestOptions{
 			PathParams: &generated.ShowProjectPath{ProjectID: project.ID},

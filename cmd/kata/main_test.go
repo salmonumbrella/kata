@@ -228,6 +228,20 @@ func TestEmitError_HumanMode_StillPrintsKataPrefix(t *testing.T) {
 	assert.Contains(t, buf.String(), "kata: title must not be empty")
 }
 
+func TestEmitError_Auth(t *testing.T) {
+	cli := apiErrFromBody(403, []byte(`{"error":{"code":"token_invalid","message":"token invalid"}}`))
+	var buf bytes.Buffer
+	emitAgentError(&buf, "list", cli)
+	assert.Equal(t, "ERR list auth: token invalid\n", buf.String())
+
+	buf.Reset()
+	emitErrorForMode(&buf, cli, outputJSON, true)
+	got := parseErrorEnvelope(t, buf.Bytes())
+	assert.Equal(t, "auth", got.Error.Kind)
+	assert.Equal(t, "token_invalid", got.Error.Code)
+	assert.Equal(t, 9, got.Error.ExitCode)
+}
+
 func TestEmitError_AgentMode_CommandError(t *testing.T) {
 	cli := &cliError{
 		Message:  "comment body is required",

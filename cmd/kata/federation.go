@@ -1566,8 +1566,11 @@ var fetchFederationJoinMetadata = func(ctx context.Context, bundle federationJoi
 	}
 	configureBusy(client.HTTPClient(), envHTTPTimeout(BusyRetryBudget), false)
 	metadata, err := client.ProjectFederation(ctx, bundle.HubProjectID)
-	if status, ok := errors.AsType[*hubclient.HubStatusError](err); ok && status.StatusCode == http.StatusTooManyRequests {
-		return api.ProjectFederationBody{}, apiErrFromBody(status.StatusCode, []byte(status.Body))
+	if status, ok := errors.AsType[*hubclient.HubStatusError](err); ok {
+		switch status.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+			return api.ProjectFederationBody{}, externalCLIResponseError(status.StatusCode, []byte(status.Body), err)
+		}
 	}
 	return metadata, err
 }
