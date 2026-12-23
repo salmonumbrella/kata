@@ -999,7 +999,7 @@ func projectsResolveCmd() *cobra.Command {
 					result.Attached = new(true)
 				case name == "":
 					return lookupErr
-				case aliasUnregistered(lookupErr):
+				case aliasUnregistered(lookupErr), derivedNamesTaken(lookupErr):
 					result.Attached = new(false)
 				default:
 					if ce, ok := errors.AsType[*cliError](lookupErr); !ok || ce.Code != "scoped_operation_forbidden" {

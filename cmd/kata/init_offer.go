@@ -153,6 +153,12 @@ func aliasUnregistered(err error) bool {
 	return ok && ce.Code == "project_not_initialized" && strings.HasSuffix(ce.Message, "is not registered")
 }
 
+func derivedNamesTaken(err error) bool {
+	ce, ok := errors.AsType[*cliError](err)
+	return ok && ce.HTTPStatus == http.StatusBadRequest && ce.Code == "validation" &&
+		strings.HasPrefix(ce.Message, "every project name derived from ") && strings.HasSuffix(ce.Message, " is taken")
+}
+
 // resolveAlias reports the daemon's answer for the alias alone.
 func resolveAlias(a daemonAPI, alias config.AliasInfo) (*generated.ResolveProjectResponse, error) {
 	apiClient, err := kataclient.NewWithHTTPClient(a.baseURL, a.client)

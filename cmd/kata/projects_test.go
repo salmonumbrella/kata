@@ -528,7 +528,7 @@ func TestProjects_MergeHumanOutputReportsExtensions(t *testing.T) {
 
 func TestProjectsResolveReadOnly(t *testing.T) {
 	env := testenv.New(t)
-	p, err := env.DB.CreateProject(t.Context(), "product")
+	p, err := env.DB.CreateProject(t.Context(), "workspace")
 	require.NoError(t, err)
 	dir := testfix.InitGitRepo(t)
 	t.Chdir(dir)
@@ -550,13 +550,22 @@ func TestProjectsResolveReadOnly(t *testing.T) {
 		assert.Equal(t, present, result["kata_toml_present"])
 		assert.Equal(t, attached, result["alias_attached"])
 	}
-	for range 2 {
-		check("kata_toml", true, false)
+	check("kata_toml", true, false)
+	// These exhaust the names derived from origin.
+	for _, name := range []string{"product", "example-product", "github.com-example-product"} {
+		other, err := env.DB.CreateProject(t.Context(), name)
+		require.NoError(t, err)
+		_, err = env.DB.AttachAlias(t.Context(), other.ID, "github.com/other/"+name, "git")
+		require.NoError(t, err)
 	}
+	check("kata_toml", true, false)
 	aliases, err := env.DB.ProjectAliases(t.Context(), p.ID)
 	require.NoError(t, err)
 	assert.Empty(t, aliases)
 	assert.Equal(t, before, read())
+	require.NoError(t, os.Remove(filepath.Join(dir, ".kata.toml")))
+	_, err = runCmdOutput(t, env, "projects", "resolve", "--json")
+	requireCLIError(t, err, ExitValidation)
 	_, err = env.DB.AttachAlias(t.Context(), p.ID, "github.com/example/product", "git")
 	require.NoError(t, err)
 	testfix.WriteKataToml(t, dir, "old-name")
@@ -569,7 +578,7 @@ func TestProjectsResolveReadOnly(t *testing.T) {
 	runGit(t, dir, "remote", "set-url", "origin", filepath.Join(dir, "other.git"))
 	testfix.WriteKataToml(t, dir, p.Name)
 	out := requireCmdOutput(t, env, "projects", "resolve")
-	assert.Equal(t, "#"+itoa(p.ID)+" product  source=kata_toml  kata_toml_present=true  alias_attached=null\n", out)
+	assert.Equal(t, "#"+itoa(p.ID)+" workspace  source=kata_toml  kata_toml_present=true  alias_attached=null\n", out)
 }
 
 func TestProjectsResolveLocal(t *testing.T) {

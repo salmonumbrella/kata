@@ -868,8 +868,10 @@ func resolveByAliasInput(ctx context.Context, store db.Storage, in *api.AliasInp
 	// project was registered without this alias.
 	name = strings.TrimSpace(name)
 	if name == "" {
-		// The suggested init name is optional. The alias is still unregistered.
-		initName, _ := derivedInitName(ctx, store, info, gitNameCandidates(info))
+		initName, err := derivedInitName(ctx, store, info, gitNameCandidates(info))
+		if err != nil {
+			return nil, err
+		}
 		data := map[string]any{"alias": info.Identity}
 		if initName != "" {
 			data["project"] = initName
