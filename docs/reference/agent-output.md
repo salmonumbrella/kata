@@ -142,9 +142,7 @@ Evidence: commit:3a401a8
 
 When `kata close --done` creates a recurring issue, the response includes
 a line such as `Created occurrence: "example#def5 on 2027-01-05"` after
-the `Reminder:` line. Use that ref to hand off the new issue. If a follow-up
-`--comment` fails, Kata prints the successful close and occurrence on
-stdout before reporting `ERR close` on stderr. A replay with
+the `Reminder:` line. Use that ref to hand off the new issue. A replay with
 the same idempotency key omits the occurrence.
 
 ```text

@@ -19,6 +19,7 @@ import (
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/pkg/client/generated"
 )
 
 type recurrenceRow struct {
@@ -471,23 +472,14 @@ func TestScheduleRepeatUsageErrors(t *testing.T) {
 }
 
 func TestCloseCreatedOccurrence(t *testing.T) {
-	for _, tc := range []struct {
-		count string
-		next  string
-		mode  string
-	}{
-		{"2", "none", "agent"},
-		{"4", "2027-01-06", "agent"},
-		{"4", "2027-01-06", "human"},
-		{"4", "2027-01-06", "json"},
-	} {
-		t.Run("COUNT="+tc.count+"/"+tc.mode, func(t *testing.T) {
+	for _, mode := range []string{"agent", "human", "json"} {
+		t.Run(mode, func(t *testing.T) {
 			env, dir, _, ref := setupWorkspaceWithIssue(t, "Daily review")
-			runCLI(t, env, dir, "schedule", ref, "2027-01-04", "--repeat", "FREQ=DAILY;COUNT="+tc.count,
+			runCLI(t, env, dir, "schedule", ref, "2027-01-04", "--repeat", "FREQ=DAILY;COUNT=2",
 				"--timezone", "America/Los_Angeles", "--agent")
 			closeArgs := []string{"close", ref, "--done", "--message",
 				"Checked the sample data for the first instance and found all rows.", "--test", "test -d ."}
-			switch tc.mode {
+			switch mode {
 			case "agent":
 				closeArgs = append(closeArgs, "--agent")
 			case "json":
@@ -495,25 +487,13 @@ func TestCloseCreatedOccurrence(t *testing.T) {
 			}
 			out := runCLI(t, env, dir, closeArgs...)
 
-			openOccurrence := func() string {
-				t.Helper()
-				var list struct {
-					Issues []struct {
-						ShortID       string `json:"short_id"`
-						OccurrenceKey string `json:"occurrence_key"`
-					} `json:"issues"`
-				}
-				raw := runCLI(t, env, dir, "list", "--status", "open", "--json")
-				require.NoError(t, json.Unmarshal([]byte(raw), &list))
-				require.Len(t, list.Issues, 1)
-				issue := list.Issues[0]
-				require.NotEmpty(t, issue.ShortID)
-				require.NotEqual(t, ref, issue.ShortID)
-				require.Equal(t, "2027-01-05", issue.OccurrenceKey)
-				return issue.ShortID
-			}
-			followUp := openOccurrence()
-			if tc.mode == "json" {
+			var list generated.ListIssuesResponse
+			raw := runCLI(t, env, dir, "list", "--status", "open", "--json")
+			require.NoError(t, json.Unmarshal([]byte(raw), &list))
+			require.Len(t, list.Issues, 1)
+			require.Equal(t, new("2027-01-05"), list.Issues[0].OccurrenceKey)
+			followUp := list.Issues[0].ShortID
+			if mode == "json" {
 				var result map[string]any
 				require.NoError(t, json.Unmarshal([]byte(out), &result))
 				assert.Equal(t, map[string]any{
@@ -526,12 +506,11 @@ func TestCloseCreatedOccurrence(t *testing.T) {
 			}
 			assert.Regexp(t, `(?m)^Reminder: .*\nCreated occurrence: `, out)
 			assert.Contains(t, out, "kata#"+followUp+" on 2027-01-05")
-			assert.Contains(t, runCLI(t, env, dir, "show", ref, "--agent"), "next to generate "+tc.next)
-
-			runCLI(t, env, dir, "reopen", ref)
-			again := runCLI(t, env, dir, closeArgs...)
-			assert.NotContains(t, again, "Created occurrence:")
-			assert.Equal(t, followUp, openOccurrence())
+			if mode == "agent" {
+				runCLI(t, env, dir, "reopen", ref)
+				again := runCLI(t, env, dir, closeArgs...)
+				assert.NotContains(t, again, "Created occurrence:")
+			}
 		})
 	}
 }

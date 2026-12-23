@@ -709,7 +709,7 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 	b.Issue.ShortID = displayRef
 	var occurrence string
 	if b.CreatedOccurrence != nil {
-		occurrence = createdOccurrenceText(b.CreatedOccurrence)
+		occurrence = b.CreatedOccurrence.QualifiedID + " on " + b.CreatedOccurrence.OccurrenceKey
 	}
 	if mode == outputAgent {
 		var m agentIssueMutation
