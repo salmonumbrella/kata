@@ -1126,11 +1126,14 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 	// key (e.g. "work.branch") is compared as a literal key and never
 	// traverses into a nested object like {"work":{"branch":...}}. The key is
 	// a bound parameter, so there is no path syntax and no injection surface.
-	// Equality targets string-valued keys (the common conventions case):
+	// Boolean filters use json_each.type to distinguish false from 0.
 	// json_each.value yields the JSON string's text, matched against the raw
 	// bound value.
 	for _, mf := range p.Meta {
-		if mf.HasValue {
+		if mf.Boolean {
+			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.type = ?)`)
+			args = append(args, mf.Key, mf.Value)
+		} else if mf.HasValue {
 			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
 			args = append(args, mf.Key, mf.Value)
 		} else {
@@ -1256,7 +1259,10 @@ func buildListAllIssuesQuery(ctx context.Context, p db.ListAllIssuesParams, coun
 		args = append(args, strings.ToLower(label))
 	}
 	for _, mf := range p.Meta {
-		if mf.HasValue {
+		if mf.Boolean {
+			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.type = ?)`)
+			args = append(args, mf.Key, mf.Value)
+		} else if mf.HasValue {
 			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
 			args = append(args, mf.Key, mf.Value)
 		} else {

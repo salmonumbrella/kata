@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"encoding/json/jsontext"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -132,4 +133,34 @@ func trimLine(s string) string {
 		s = s[:len(s)-1]
 	}
 	return s
+}
+
+func TestList_MetaBool(t *testing.T) {
+	env, dir, _ := setupCLIWorkspace(t)
+	_, err := env.DB.CreateProject(t.Context(), "spoke-project")
+	require.NoError(t, err)
+	for _, project := range []string{"kata", "spoke-project"} {
+		for _, value := range []string{"true", "false", "unset"} {
+			ref := trimLine(runCLI(t, env, dir, "--project", project, "--quiet", "create", project+" parked "+value, "--force-new"))
+			if value != "unset" {
+				runCLI(t, env, dir, "--project", project, "meta", "set", ref, "someday", value, "--json-value")
+			}
+		}
+	}
+	for _, value := range []string{"true", "false"} {
+		args := []string{"list", "--meta-bool", "someday=" + value}
+		local := runCLI(t, env, dir, args...)
+		all, stderr, err := executeRootCapture(t, contextWithBaseURL(t.Context(), env.URL), append(args, "--all")...)
+		require.NoError(t, err, stderr)
+		for _, candidate := range []string{"true", "false", "unset"} {
+			assert.Equal(t, candidate == value, strings.Contains(local, "kata parked "+candidate))
+			assert.NotContains(t, local, "spoke-project parked "+candidate)
+			for _, project := range []string{"kata", "spoke-project"} {
+				assert.Equal(t, candidate == value, strings.Contains(all, project+" parked "+candidate))
+			}
+		}
+	}
+	runCLI(t, env, dir, "create", "string marker", "--meta", "flag=true")
+	assert.Contains(t, runCLI(t, env, dir, "list", "--meta", "flag=true"), "string marker")
+	assert.NotContains(t, runCLI(t, env, dir, "list", "--meta-bool", "flag=true"), "string marker")
 }

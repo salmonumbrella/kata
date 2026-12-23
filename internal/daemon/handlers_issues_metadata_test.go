@@ -283,3 +283,12 @@ func TestListIssues_MetaEmptyKeyRejected(t *testing.T) {
 	resp, bs := envGetRaw(t, env, projectPath(projectID)+"/issues?meta==value")
 	assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
 }
+
+func TestListIssues_MetaBoolInvalid(t *testing.T) {
+	env := testenv.New(t)
+	projectID := mkProject(t, env, "github.com/test/a", "a")
+	for _, value := range []string{"flag", "flag=True", "flag=1", "=true"} {
+		resp, bs := envGetRaw(t, env, projectPath(projectID)+"/issues?meta_bool="+value)
+		assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
+	}
+}

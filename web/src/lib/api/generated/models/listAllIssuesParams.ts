@@ -41,4 +41,8 @@ export type ListAllIssuesParams = {
   label?: string[]
   exclude_label?: string[]
   meta?: string[]
+  /**
+   * Match a JSON boolean with key=true or key=false. Repeat to require every match.
+   */
+  meta_bool?: string[]
 }

@@ -398,12 +398,16 @@ func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count
 		args = append(args, filter.Key)
 		keyPosition := len(args)
 		if filter.HasValue {
+			valueType := "string"
+			if filter.Boolean {
+				valueType = "boolean"
+			}
 			args = append(args, filter.Value)
 			conditions = append(conditions, fmt.Sprintf(
 				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
-                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = 'string'
+                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = '%s'
                     AND entry.value #>> '{}' = $%d)`,
-				keyPosition, len(args)))
+				keyPosition, valueType, len(args)))
 		} else {
 			conditions = append(conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
 		}
@@ -525,12 +529,16 @@ func buildListAllIssuesQuery(ctx context.Context, params db.ListAllIssuesParams,
 		args = append(args, filter.Key)
 		keyPosition := len(args)
 		if filter.HasValue {
+			valueType := "string"
+			if filter.Boolean {
+				valueType = "boolean"
+			}
 			args = append(args, filter.Value)
 			conditions = append(conditions, fmt.Sprintf(
 				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
-                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = 'string'
+                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = '%s'
                     AND entry.value #>> '{}' = $%d)`,
-				keyPosition, len(args)))
+				keyPosition, valueType, len(args)))
 		} else {
 			conditions = append(conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
 		}

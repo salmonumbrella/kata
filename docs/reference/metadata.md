@@ -1,7 +1,7 @@
 ---
 title: Metadata
 description: Reference Kata's issue and project metadata model, reserved keys, scheduling fields, and update rules.
-last_edited: 2026-12-16
+last_edited: 2026-12-22
 ---
 
 # Metadata
@@ -312,12 +312,17 @@ Filter the selected project's list by metadata:
 kata list --meta work.attention           # issues that have the key at all
 kata list --meta work.attention=needs-human  # issues where it equals this string
 kata list --status closed --meta work.pr_state=open
+kata list --meta-bool someday=true       # parked issues
+kata list --all --meta-bool someday=false  # explicitly false across projects
 ```
 
-You can repeat `--meta`. A bare `key` matches on **presence**, and `key=value`
-matches on **equality against a string value**. Multiple `--meta` filters are
-ANDed together. To apply the same filters across the daemon's active projects
-(API 0.9.0 or newer), run `kata list --all --meta`.
+`--meta key` matches any issue with that key. `--meta key=value` compares
+strings. With API 0.153.0 or newer, `--meta-bool` matches only the JSON
+boolean `true` or `false`. Neither value matches a missing key.
+
+Repeat or combine the flags to require every filter to match. Add `--all`
+to search active projects across the daemon (`--meta` requires API 0.9.0
+or newer with `--all`).
 
 ## Issue creation teammate (`metadata.teammate`)
 
