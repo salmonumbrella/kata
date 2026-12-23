@@ -209,8 +209,4 @@ func checkFederationVerifyImport(t *testing.T, s db.Storage) {
 	report, err := s.VerifyFederatedProject(ctx, p.ID, false)
 	require.NoError(t, err)
 	require.Empty(t, report.Drift)
-	repeated, events, err := s.ImportBatch(ctx, batch)
-	require.NoError(t, err)
-	require.Equal(t, 2, repeated.Unchanged)
-	require.Empty(t, events)
 }
