@@ -114,22 +114,6 @@ func TestIssueScopedSnapshotETagReturns304WithoutProjectionReads(t *testing.T) {
 	other, err := env.DB.CreateProject(t.Context(), "other-project")
 	require.NoError(t, err)
 	otherIssue := createScopedHTTPTestIssue(t, env, other.ID, "Other issue", nil)
-	createScopedHTTPTestIssue(t, env, project.ID, "Outside subtree", nil)
-	resp, body = envDoRaw(t, env, http.MethodGet, query+"&fields=list", nil, headers)
-	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
-	var list struct {
-		Collection []db.UIIssue     `json:"collection"`
-		Rows       []map[string]any `json:"list_collection"`
-	}
-	require.NoError(t, json.Unmarshal(body, &list))
-	require.Equal(t, []db.UIIssue{}, list.Collection)
-	var ids []any
-	for _, row := range list.Rows {
-		require.NotContains(t, row, "body")
-		ids = append(ids, row["uid"])
-	}
-	require.ElementsMatch(t, []any{root.UID, child.UID}, ids)
-
 	otherQuery := "/api/v1/ui/snapshot?view=all-open&selected_issue_uid=" + otherIssue.UID
 	wideResp, wideBody = envDoRaw(t, env, http.MethodGet, otherQuery, nil, map[string]string{"Authorization": "Bearer bootstrap-token"})
 	require.Equalf(t, http.StatusOK, wideResp.StatusCode, "body: %s", wideBody)

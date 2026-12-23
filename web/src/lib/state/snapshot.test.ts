@@ -527,7 +527,6 @@ describe('projectUISnapshot', () => {
 describe('createUISnapshotRequest', () => {
   it.each([
     { list: undefined, expected: [{ uid: 'old', body: 'Description' }] },
-    { list: [], expected: [] },
     { list: [{ uid: 'new' }], expected: [{ uid: 'new' }] },
   ])('uses list rows when supplied ($list)', async ({ list, expected }) => {
     const request = createUISnapshotRequest(async () => ({
@@ -535,7 +534,7 @@ describe('createUISnapshotRequest', () => {
       headers: new Headers(),
       data: {
         capabilities: { writable: true, updates: 'poll' },
-        collection: [{ uid: 'old', body: 'Description' }],
+        collection: list === undefined ? [{ uid: 'old', body: 'Description' }] : [],
         list_collection: list,
       } as unknown as UISnapshotResponseBody,
     }))

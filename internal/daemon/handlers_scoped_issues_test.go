@@ -680,6 +680,21 @@ func TestIssueScopedTokenNarrowsBrowserSnapshotAndReferences(t *testing.T) {
 	require.Equal(t, child.UID, snapshot.Collection[0].UID)
 	require.ElementsMatch(t, []string{root.UID, child.UID}, uiIssueUIDs(snapshot.Graph.Issues))
 
+	resp, body = envDoRaw(t, env, http.MethodGet, "/api/v1/ui/snapshot?view=all-open&fields=list&selected_issue_uid="+child.UID, nil, headers)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+	var list struct {
+		Collection []db.UIIssue     `json:"collection"`
+		Rows       []map[string]any `json:"list_collection"`
+	}
+	require.NoError(t, json.Unmarshal(body, &list))
+	require.Equal(t, []db.UIIssue{}, list.Collection)
+	var ids []any
+	for _, row := range list.Rows {
+		require.NotContains(t, row, "body")
+		ids = append(ids, row["uid"])
+	}
+	require.ElementsMatch(t, []any{root.UID, child.UID}, ids)
+
 	resp, body = envDoRaw(t, env, http.MethodGet,
 		"/api/v1/ui/snapshot?view=all-open&selected_issue_uid="+outside.UID, nil, headers)
 	assertAPIError(t, resp.StatusCode, body, http.StatusNotFound, "issue_not_found")

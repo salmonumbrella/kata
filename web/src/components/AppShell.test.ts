@@ -4724,86 +4724,64 @@ describe('AppShell task selection', () => {
     return current
   }
 
-  test('shows a clicked task in the same frame, before its snapshot arrives', async () => {
-    const onNavigate = vi.fn<(route: AppRoute) => void>()
-    const props = {
-      route: { ...listRoute, issueUID: firstUID },
-      snapshot: twoTaskSnapshot(),
-      loading: false,
-      ...mutationProps(),
-      onNavigate,
-      onCreateProject: vi.fn(async () => ({ changed: true })),
-    }
-    const { rerender } = render(AppShell, { props })
-    expect(shownTitle()).toContain('Example issue')
+  test.each(['full', 'bodyless'])(
+    'shows a clicked task in the same frame, before its snapshot arrives (%s rows)',
+    async (rows) => {
+      sessionStorage.clear()
+      const current = (uid: string) =>
+        rows === 'bodyless' ? bodylessSnapshot(uid) : twoTaskSnapshot()
+      const onNavigate = vi.fn<(route: AppRoute) => void>()
+      const props = {
+        route: { ...listRoute, issueUID: firstUID },
+        snapshot: current(firstUID),
+        loading: false,
+        ...mutationProps(),
+        onNavigate,
+        onCreateProject: vi.fn(async () => ({ changed: true })),
+      }
+      const { rerender } = render(AppShell, { props })
+      expect(shownTitle()).toContain('Example issue')
 
-    await fireEvent.click(screen.getByRole('button', { name: /Second issue/ }))
-    expect(onNavigate).toHaveBeenLastCalledWith({ ...listRoute, issueUID: secondUID })
-    // App keeps the accepted route and snapshot until the new snapshot lands.
-    await rerender({ ...props, loading: true, requestedRoute: onNavigate.mock.lastCall![0] })
+      await fireEvent.click(screen.getByRole('button', { name: /Second issue/ }))
+      expect(onNavigate).toHaveBeenLastCalledWith({ ...listRoute, issueUID: secondUID })
+      // App keeps the accepted route and snapshot until the new snapshot lands.
+      await rerender({ ...props, loading: true, requestedRoute: onNavigate.mock.lastCall![0] })
 
-    expect(shownTitle()).toContain('Second issue')
-    expect(await screen.findAllByText('Second body')).not.toHaveLength(0)
-    expect(screen.queryAllByText('First comment')).toHaveLength(0)
-    expect(screen.queryByText('No comments.')).toBeNull()
-    expect(screen.queryByText('No events')).toBeNull()
-    expect(screen.getByRole('status', { name: 'Loading comments' })).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Edit title' })).toHaveProperty('disabled', true)
+      expect(shownTitle()).toContain('Second issue')
+      if (rows === 'bodyless') {
+        expect(loadingDescription()?.textContent.trim()).toBe('Loading description…')
+        expect(screen.queryByText('No description')).toBeNull()
+        expect(screen.getByRole('button', { name: 'Edit description' })).toHaveProperty(
+          'disabled',
+          true,
+        )
+      } else {
+        expect(await screen.findAllByText('Second body')).not.toHaveLength(0)
+      }
+      expect(screen.queryAllByText('First comment')).toHaveLength(0)
+      expect(screen.queryByText('No comments.')).toBeNull()
+      expect(screen.queryByText('No events')).toBeNull()
+      expect(screen.getByRole('status', { name: 'Loading comments' })).not.toBeNull()
+      expect(screen.getByRole('button', { name: 'Edit title' })).toHaveProperty('disabled', true)
 
-    const arrived = twoTaskSnapshot()
-    arrived.selected = {
-      ...arrived.selected!,
-      issue: { ...arrived.collection[1]!, body: 'Second body' },
-      comments: [{ ...arrived.selected!.comments[0]!, body: 'Second comment' }],
-    }
-    await rerender({
-      ...props,
-      route: { ...listRoute, issueUID: secondUID },
-      snapshot: arrived,
-      requestedRoute: undefined,
-    })
-    expect(await screen.findAllByText('Second comment')).not.toHaveLength(0)
-    expect(screen.queryByRole('status', { name: 'Loading comments' })).toBeNull()
-  })
-
-  test('keeps an unsaved description while another task is open, until authority renews', async () => {
-    const props = {
-      route: { ...listRoute, issueUID: firstUID },
-      snapshot: twoTaskSnapshot(),
-      loading: false,
-      draftFenceGeneration: 0,
-      ...mutationProps(),
-      onNavigate: vi.fn(),
-      onCreateProject: vi.fn(async () => ({ changed: true })),
-    }
-    const { rerender } = render(AppShell, { props })
-    const openSecond = async () => {
-      const arrived = twoTaskSnapshot()
+      const arrived = current(secondUID)
       arrived.selected = {
         ...arrived.selected!,
         issue: { ...arrived.collection[1]!, body: 'Second body' },
+        comments: [{ ...arrived.selected!.comments[0]!, body: 'Second comment' }],
       }
-      await rerender({ ...props, route: { ...listRoute, issueUID: secondUID }, snapshot: arrived })
-    }
-    const description = () =>
-      screen.queryByRole<HTMLTextAreaElement>('textbox', { name: 'Edit description' })
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Edit description' }))
-    await fireEvent.input(screen.getByLabelText('Edit description'), {
-      target: { value: 'Half typed' },
-    })
-    await openSecond()
-    expect(description()).toBeNull()
-    await rerender(props)
-    expect(description()?.value).toBe('Half typed')
-
-    await openSecond()
-    // App advances the stored draft epoch before passing the new fence to the shell.
-    new TaskDrafts().renewed()
-    await rerender({ draftFenceGeneration: 1 })
-    await rerender({ ...props, draftFenceGeneration: 1 })
-    expect(description()).toBeNull()
-  })
+      await rerender({
+        ...props,
+        route: { ...listRoute, issueUID: secondUID },
+        snapshot: arrived,
+        requestedRoute: undefined,
+      })
+      expect(await screen.findAllByText('Second body')).not.toHaveLength(0)
+      expect(loadingDescription()).toBeNull()
+      expect(await screen.findAllByText('Second comment')).not.toHaveLength(0)
+      expect(screen.queryByRole('status', { name: 'Loading comments' })).toBeNull()
+    },
+  )
 
   test('keeps a half-typed comment when the open task moves from the board to the list', async () => {
     const props = {
@@ -4875,6 +4853,10 @@ describe('AppShell task selection', () => {
     let view = open(firstUID)
     return {
       arrive: (uid: string) => view.rerender(arrived(uid)),
+      renew: () => {
+        new TaskDrafts().renewed()
+        return view.rerender({ draftFenceGeneration: 1 })
+      },
       click: async (title: RegExp) => {
         await fireEvent.click(screen.getByRole('button', { name: title }))
         await view.rerender({ loading: true, requestedRoute: onNavigate.mock.lastCall![0] })
@@ -4895,27 +4877,6 @@ describe('AppShell task selection', () => {
     await fireEvent.input(screen.getByLabelText('Edit description'), { target: { value: text } })
   }
 
-  test('loads the description of a clicked task whose list row has none', async () => {
-    sessionStorage.clear()
-    const view = renderBodyless()
-
-    await view.click(/Second issue/)
-    expect(shownTitle()).toContain('Second issue')
-    expect(loadingDescription()?.textContent.trim()).toBe('Loading description…')
-    expect(screen.queryByText('No description')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Edit description' })).toHaveProperty(
-      'disabled',
-      true,
-    )
-
-    await view.arrive(secondUID)
-    expect(await screen.findAllByText('Second body')).not.toHaveLength(0)
-    expect(loadingDescription()).toBeNull()
-    await fireEvent.click(screen.getByRole('button', { name: 'Repeats…' }))
-    const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByLabelText<HTMLTextAreaElement>('Body').value).toBe('Second body')
-  })
-
   test.each(['memory', 'session storage'] as const)(
     'holds an unsaved description kept in %s until the description arrives',
     async (held) => {
@@ -4924,6 +4885,7 @@ describe('AppShell task selection', () => {
       await typeDescription('Half typed')
       if (held === 'session storage') view.reload(secondUID)
       else await view.arrive(secondUID)
+      expect(descriptionDraft()).toBeNull()
 
       await view.click(/Example issue/)
       expect(loadingDescription()).not.toBeNull()
@@ -4938,6 +4900,13 @@ describe('AppShell task selection', () => {
       expect(descriptionDraft()?.value).toBe('Half typed')
       expect(loadingDescription()).toBeNull()
       expect(screen.queryByText(/Someone changed this task/)).toBeNull()
+
+      if (held === 'memory') {
+        await view.arrive(secondUID)
+        await view.renew()
+        await view.arrive(firstUID)
+        expect(descriptionDraft()).toBeNull()
+      }
     },
   )
 

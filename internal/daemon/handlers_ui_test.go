@@ -1037,13 +1037,13 @@ func TestUISnapshotListFields(t *testing.T) {
 	query.Set("fields", "other")
 	invalid, _ := getUISnapshot(t, ts, query, "")
 	require.Equal(t, http.StatusBadRequest, invalid.StatusCode)
-}
 
-func TestUISnapshotEmptyListFields(t *testing.T) {
-	ts := newUISnapshotServer(t, &countingUIStore{}, true)
-	resp, body := getUISnapshot(t, ts, url.Values{"view": {"all-open"}, "fields": {"list"}}, "")
-	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
-	var result map[string]any
-	require.NoError(t, json.Unmarshal(body, &result))
-	require.Equal(t, []any{}, result["list_collection"])
+	t.Run("empty", func(t *testing.T) {
+		ts := newUISnapshotServer(t, &countingUIStore{}, true)
+		resp, body := getUISnapshot(t, ts, url.Values{"view": {"all-open"}, "fields": {"list"}}, "")
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+		var result envelope
+		require.NoError(t, json.Unmarshal(body, &result))
+		require.Equal(t, []map[string]any{}, result.ListCollection)
+	})
 }
