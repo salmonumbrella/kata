@@ -175,6 +175,9 @@ func TestComment_ReplayOutput(t *testing.T) {
 			loaded := fetchIssueViaHTTPWithComments(t, env, pid, issue)
 			require.Len(t, loaded.Comments, 1)
 			uid := loaded.Comments[0].UID
+			if mode == "agent" {
+				assert.Contains(t, first, "Comment UID: "+uid)
+			}
 			for _, edited := range []bool{false, true} {
 				if edited {
 					runCLI(t, env, dir, "comment", "edit", issue, uid, "-m", "Corrected note")
@@ -183,6 +186,7 @@ func TestComment_ReplayOutput(t *testing.T) {
 				if mode == "agent" {
 					assert.Regexp(t, `(?m)^OK comment \S+ changed=false\n`, out)
 					assert.Contains(t, out, "Comment: existing comment reused")
+					assert.Contains(t, out, "Comment UID: "+uid)
 				} else {
 					assert.Equal(t, "existing comment reused", out)
 				}
@@ -202,6 +206,38 @@ func TestComment_ReplayOutput(t *testing.T) {
 			loaded = fetchIssueViaHTTPWithComments(t, env, pid, issue)
 			require.Len(t, loaded.Comments, 1)
 			assert.Equal(t, "Corrected note", loaded.Comments[0].Body)
+		})
+	}
+}
+
+func TestAgentFollowupReceipt(t *testing.T) {
+	for _, verb := range []string{"edit", "label"} {
+		t.Run(verb, func(t *testing.T) {
+			env, dir, pid := setupCLIWorkspace(t)
+			ref := createIssue(t, env, pid, "Review")
+			args := []string{"edit", ref, "--title", "Review"}
+			if verb == "label" {
+				args = []string{"label", "add", ref, "triage"}
+			}
+			args = append(args, "--agent", "--comment", "Checked")
+			for i := range 2 {
+				out := runCLI(t, env, dir, args...)
+				notes := fetchIssueViaHTTPWithComments(t, env, pid, ref).Comments
+				require.Len(t, notes, i+1)
+				assert.Contains(t, out, "Comment: appended")
+				assert.Contains(t, out, "Comment UID: "+notes[i].UID)
+				if i == 1 {
+					assert.Contains(t, out, "changed=false")
+				}
+			}
+			args = append(args, "--comment-idempotency-key", "check-1")
+			first := runCLI(t, env, dir, args...)
+			replay := runCLI(t, env, dir, args...)
+			notes := fetchIssueViaHTTPWithComments(t, env, pid, ref).Comments
+			require.Len(t, notes, 3)
+			assert.Contains(t, first, "Comment UID: "+notes[2].UID)
+			assert.Contains(t, replay, "Comment: existing comment reused")
+			assert.Contains(t, replay, "Comment UID: "+notes[2].UID)
 		})
 	}
 }

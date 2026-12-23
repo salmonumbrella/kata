@@ -1214,7 +1214,7 @@ kata edit <issue-ref> \
   [--remove-blocks <ref>] \
   [--remove-blocked-by <ref>] \
   [--remove-related <ref>] \
-  [--comment TEXT]
+  [--comment TEXT [--comment-idempotency-key KEY]]
 ```
 
 `--body`, `--body-file`, and `--body-stdin` are mutually exclusive; pass at
@@ -1344,6 +1344,12 @@ kata comment edit <ref> <comment-uid-or-handle> \
 
 `-m` and `--message` are aliases of `--body` on both comment commands, so the
 text flag from `kata close` works here too.
+
+With `--agent`, `kata comment`, `kata edit --comment` and `kata label add --comment`
+report whether Kata appended or reused the comment and print its UID.
+For edits and labels, `changed` describes only the edit or label. Even when
+`changed=false`, each call appends a comment unless you reuse the same
+`--comment-idempotency-key` for the same note. The key applies only to the comment.
 
 When retrying a lost response during comment creation, reuse the same
 `--idempotency-key`. It uses the existing comment API replay contract, including
@@ -1570,7 +1576,7 @@ upgrade message and the issue is not deleted.
 Labels `p0` through `p4` and labels beginning with `priority:` are reserved. Set priority with `kata edit <ref> --priority N` or `kata create --priority N`.
 
 ```sh
-kata label add <ref> <label> [--comment TEXT]
+kata label add <ref> <label> [--comment TEXT [--comment-idempotency-key KEY]]
 kata label rm <ref> <label> [--comment TEXT]
 kata labels
 

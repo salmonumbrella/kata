@@ -20,11 +20,22 @@ func addCommentFlag(cmd *cobra.Command) {
 		"append this comment to the issue after the mutation succeeds")
 }
 
+func addKeyedCommentFlag(cmd *cobra.Command) {
+	addCommentFlag(cmd)
+	cmd.Flags().String("comment-idempotency-key", "", "reuse the follow-up comment on retry (applies only to --comment)")
+}
+
 // commentFromFlag returns the trimmed --comment value, or empty string when
 // the flag was not set. An explicit whitespace-only --comment is rejected so
 // "kata close 1 --comment ' '" surfaces as a usage error instead of a silent
 // empty comment.
 func commentFromFlag(cmd *cobra.Command) (string, error) {
+	if cmd.Flags().Changed("comment-idempotency-key") {
+		key, _ := cmd.Flags().GetString("comment-idempotency-key")
+		if strings.TrimSpace(key) == "" || !cmd.Flags().Changed("comment") {
+			return "", &cliError{Message: "--comment-idempotency-key requires a nonblank key and --comment", Kind: kindValidation, ExitCode: ExitValidation}
+		}
+	}
 	if !cmd.Flags().Changed("comment") {
 		return "", nil
 	}
@@ -59,17 +70,23 @@ func postFollowupCommentWithKey(
 	projectID int64,
 	issueRef, actor, body, teammate, idempotencyKey string,
 ) error {
-	if body == "" {
-		return nil
-	}
-
-	retryInstruction := fmt.Sprintf("retry with: kata comment %s --body ...", issueRef)
+	retry := fmt.Sprintf("retry with: kata comment %s --body ...", issueRef)
 	if idempotencyKey != "" {
-		retryInstruction = "rerun the original kata close command with the same --idempotency-key"
+		retry = "rerun the original kata close command with the same --idempotency-key"
+	}
+	_, err := sendFollowupComment(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, idempotencyKey, retry)
+	return err
+}
+
+func sendFollowupComment(ctx context.Context, client *http.Client, baseURL string, projectID int64,
+	issueRef, actor, body, teammate, idempotencyKey, retryInstruction string,
+) (*generated.CreateCommentResponse, error) {
+	if body == "" {
+		return nil, nil
 	}
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	options := &generated.CreateCommentRequestOptions{
 		PathParams: &generated.CreateCommentPath{ProjectID: fmt.Sprint(projectID), Ref: issueRef},
@@ -86,9 +103,9 @@ func postFollowupCommentWithKey(
 	if response != nil {
 		err = externalCLIResponseError(response.StatusCode, response.Body, callErr)
 	}
-	if err != nil {
-		return fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
+	if response == nil || err != nil {
+		return nil, fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
 			"(%s)", err, retryInstruction)
 	}
-	return nil
+	return response.JSON200, nil
 }

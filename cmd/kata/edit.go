@@ -79,7 +79,7 @@ idempotent. Labels use kata label; metadata uses kata meta.`,
 		"remove blocked-by←<ref> (idempotent; repeatable; "+issueRefHelp+")")
 	cmd.Flags().Var(newRefSliceValue(&removeRelated), "remove-related",
 		"remove related↔<ref> (idempotent; repeatable; "+issueRefHelp+")")
-	addCommentFlag(cmd)
+	addKeyedCommentFlag(cmd)
 
 	// RunE is set after flag registration so we can reference cmd.Flags().Changed.
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -219,10 +219,17 @@ idempotent. Labels use kata label; metadata uses kata meta.`,
 		if err != nil {
 			return err
 		}
-		if err := project.comment(bs, actor, comment, handle); err != nil {
+		receipt, err := project.comment(cmd, bs, actor, comment, handle)
+		if err != nil {
 			return err
 		}
-		return printMutationWithApplied(cmd, bs, nil, project.name)
+		if err := printMutationWithApplied(cmd, bs, nil, project.name); err != nil {
+			return err
+		}
+		if currentOutputMode() == outputAgent && comment != "" {
+			return writeCommentReceipt(cmd.OutOrStdout(), receipt)
+		}
+		return nil
 	}
 	return cmd
 }
