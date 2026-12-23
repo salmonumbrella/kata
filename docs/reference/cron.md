@@ -1,7 +1,7 @@
 ---
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-18
+last_edited: 2026-12-19
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.
@@ -45,7 +45,7 @@ Kata has no registry of active adapter installations. `unknown` means no runtime
 assignment is known, not that no runtime exists. Federation enrollment proves
 replication/access, not execution eligibility. Detecting a known empty set of
 eligible runtimes requires a future registration mechanism; see
-[the runtime eligibility design note](https://github.com/kenn-io/kata/issues/824).
+[the runtime eligibility proposal](../design/cron-runtime-eligibility.md).
 
 For a run organized as dependent issues with human approval, see [Gated workflows](../workflows/gated-workflows.md).
 

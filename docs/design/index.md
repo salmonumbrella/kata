@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-10-01
+last_edited: 2026-12-19
 ---
 
 # Design Notes
@@ -15,6 +15,7 @@ constraints that are too detailed for the main documentation.
 
 - [Architecture and design principles](architecture.md)
 - [Auto-start daemon idle shutdown](autostart-idle-shutdown.md)
+- [Cron runtime eligibility proposal](cron-runtime-eligibility.md)
 - [Data model and durability](data-model.md)
 - [Federation technical notes](federation.md)
 - [GitHub sync](github-sync.md)
