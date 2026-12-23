@@ -2824,6 +2824,12 @@ With `--idempotency-key`, wait until the daemon responds, then rerun the full
 original command unchanged, in the same project with the same key. A rerun within
 seven days does not write twice.
 
+If a rerun of `close` returns `idempotency_mismatch`, for example because it ran
+from another agent session with transcript recording on, don't close again. Run
+`kata show <ref> --json` and compare as for a closed issue under **Close** below.
+If the close matches, post only the missing `--comment`; otherwise, report the
+close as unconfirmed.
+
 Without a key, check before you write again; a new key can't match the earlier
 attempt. If you can't check the result, report it as unconfirmed.
 

@@ -126,16 +126,15 @@ func commentRecoveryHint(ref, project string, keyed, followup bool) string {
 }
 
 func closeRecoveryHint(ref string, keyed, withComment bool) string {
-	hint := "The close of " + ref + " may have been applied. "
+	hint, post := "The close of "+ref+" may have been applied. ", ""
 	if withComment {
 		hint += "The --comment was not sent. "
+		post = "; post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`, adding any --as or --teammate you passed originally"
 	}
+	show := "`" + recoveryShowCommand(ref, flags.Project) + "`."
+	check := "Run " + show + " If open, rerun the same close."
 	if keyed {
-		return hint + keyedRetryHint
+		check = keyedRetryHint + " If the rerun returns idempotency_mismatch, don't close again; run " + show
 	}
-	hint += "Run `" + recoveryShowCommand(ref, flags.Project) + "`. If open, rerun the same close. If closed with your issue.closed_reason and close_evidence, the close is in effect, though another caller may have made it"
-	if withComment {
-		hint += "; post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`, adding any --as or --teammate you passed originally"
-	}
-	return hint + ". Else, report it as unconfirmed."
+	return hint + check + " If closed with your issue.closed_reason and close_evidence, the close is in effect, though another caller may have made it" + post + ". Else, report it as unconfirmed."
 }

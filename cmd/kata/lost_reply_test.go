@@ -50,6 +50,7 @@ func TestLostReply(t *testing.T) {
 			}
 		}
 	}
+	t.Run("changedSession", checkChangedSessionReply)
 	t.Run("numericProject", checkNumericProjectReply)
 	t.Run("dryRun", func(t *testing.T) {
 		env, _, ref := attachmentCLIEnv(t)
@@ -61,6 +62,45 @@ func TestLostReply(t *testing.T) {
 		require.Empty(t, cli.Hint)
 	})
 	t.Run("claimComment", checkClaimCommentReply)
+}
+
+func checkChangedSessionReply(t *testing.T) {
+	env, _, ref := attachmentCLIEnv(t)
+	t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", "true")
+	t.Setenv("KATA_TRANSCRIPT_AGENT", "omp")
+	t.Setenv("KATA_TRANSCRIPT_SESSION_ID", transcriptSessionOne)
+	base, _ := lostReplyProxy(t, env, "/close", true)
+	args := []string{"close", ref, "--done", "-m", attachmentCloseMessage, "--test", "document check", "--comment", "findings", "--idempotency-key", "k"}
+	_, err := executeCloseAttachmentCLI(t, base, args...)
+	require.Error(t, err)
+	hint := cliErrorForErr(err, true).Hint
+
+	t.Setenv("KATA_TRANSCRIPT_SESSION_ID", transcriptSessionTwo)
+	_, err = executeCloseAttachmentCLI(t, env.URL, args...)
+	require.Error(t, err)
+	code := cliErrorForErr(err, true).Code
+	require.Equal(t, "idempotency_mismatch", code)
+	_, steps, ok := strings.Cut(hint, code)
+	require.True(t, ok, hint)
+	require.NotContains(t, steps, "rerun the same close")
+	for _, command := range []string{"show", "comment"} {
+		_, rest, ok := strings.Cut(steps, "`kata "+command+" ")
+		require.True(t, ok, hint)
+		line, _, _ := strings.Cut(rest, "`")
+		line = strings.Replace(line, "--body-stdin", "--body findings", 1)
+		out, err := executeCloseAttachmentCLI(t, env.URL, strings.Fields(command+" "+line)...)
+		require.NoError(t, err, out)
+	}
+	out, err := executeCloseAttachmentCLI(t, env.URL, "show", ref, "--json")
+	require.NoError(t, err)
+	var show struct {
+		Issue    db.Issue
+		Comments []struct{ Body string }
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &show))
+	require.Equal(t, "closed", show.Issue.Status)
+	require.Len(t, show.Comments, 1)
+	require.Equal(t, "findings", show.Comments[0].Body)
 }
 
 func checkClaimCommentReply(t *testing.T) {
