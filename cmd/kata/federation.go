@@ -1569,7 +1569,7 @@ var fetchFederationJoinMetadata = func(ctx context.Context, bundle federationJoi
 	if status, ok := errors.AsType[*hubclient.HubStatusError](err); ok {
 		switch status.StatusCode {
 		case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
-			return api.ProjectFederationBody{}, apiErrFromBody(status.StatusCode, []byte(status.Body))
+			return api.ProjectFederationBody{}, externalCLIResponseError(status.StatusCode, []byte(status.Body), err)
 		}
 	}
 	return metadata, err

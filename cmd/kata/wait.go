@@ -350,7 +350,7 @@ func runWait(cmd *cobra.Command, args []string, opts waitOptions) error {
 	// ref: leave the ref pending with its fails counter primed so the poll
 	// loop's tolerance absorbs a startup blip (e.g. a daemon restarting)
 	// instead of misreporting it as an unresolvable not-found.
-	var firstFetchErr error
+	var lastFetchErr error
 	var badRefs []string
 	for _, t := range targets {
 		st, msg, ferr := waitFetchState(ctx, client, baseURL, t)
@@ -359,9 +359,7 @@ func runWait(cmd *cobra.Command, args []string, opts waitOptions) error {
 				return waitCanceledError()
 			}
 			if classifyFetchErr(ferr) {
-				if firstFetchErr == nil {
-					firstFetchErr = ferr
-				}
+				lastFetchErr = ferr
 				ref := t.arg
 				if reporter.mode != outputJSON {
 					ref = agentValue(ref)
@@ -390,7 +388,7 @@ func runWait(cmd *cobra.Command, args []string, opts waitOptions) error {
 	// fails fast); in --any, bad refs still fail fast when the join is not
 	// yet satisfied.
 	if len(badRefs) > 0 && (run.join == joinAll || !waitComplete(targets, run.join)) {
-		if cli, ok := errors.AsType[*cliError](firstFetchErr); ok && len(targets) > 1 {
+		if cli, ok := errors.AsType[*cliError](lastFetchErr); ok && len(targets) > 1 {
 			// All output modes read the daemon error's Message directly.
 			if len(badRefs) == 1 {
 				cli.Message = badRefs[0] + ": " + cli.Message
@@ -398,7 +396,7 @@ func runWait(cmd *cobra.Command, args []string, opts waitOptions) error {
 				cli.Message = "cannot resolve refs: " + strings.Join(badRefs, ", ")
 			}
 		}
-		return firstFetchErr
+		return lastFetchErr
 	}
 
 	if err := waitPollLoop(ctx, client, baseURL, run, targets, reporter); err != nil {
@@ -564,7 +562,7 @@ func waitPollLoop(
 						return rerr
 					}
 					if allAbandoned(targets) {
-						return firstAbandonErr(targets)
+						return err
 					}
 					continue
 				}
@@ -737,7 +735,7 @@ func collectAbandoned(targets []*waitTarget) []waitAbandoned {
 
 // allAbandoned reports whether every target was abandoned (none satisfied the
 // join, none still pending). In --any this means the wait can never fire, so
-// the caller surfaces the first permanent error rather than spinning.
+// the caller surfaces the final permanent error rather than spinning.
 func allAbandoned(targets []*waitTarget) bool {
 	for _, t := range targets {
 		if t.state != targetAbandoned {
@@ -745,17 +743,6 @@ func allAbandoned(targets []*waitTarget) bool {
 		}
 	}
 	return true
-}
-
-// firstAbandonErr returns the first abandoned target's permanent error,
-// preserving its daemon-derived kind/exit code.
-func firstAbandonErr(targets []*waitTarget) error {
-	for _, t := range targets {
-		if t.state == targetAbandoned && t.abandonErr != nil {
-			return t.abandonErr
-		}
-	}
-	return nil
 }
 
 // waitReporter streams per-ref completion lines for the human and agent output
