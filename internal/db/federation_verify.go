@@ -148,9 +148,7 @@ func (before BeforeFederationRebuild) Capture(binding FederationBinding, destina
 	}
 	ids := slices.Clone(destinations)
 	for _, move := range decisions {
-		if move.SourceID != 0 && move.SourceID != binding.ProjectID {
-			ids = append(ids, move.SourceID)
-		}
+		ids = append(ids, move.SourceID)
 	}
 	slices.Sort(ids)
 	return before(binding, slices.Compact(ids))
@@ -170,8 +168,6 @@ func VerifyFederationTx(ctx context.Context, tx *sql.Tx, repair bool, group func
 			return err
 		}
 		scope.links = append(ids, scope.rows...)
-		slices.Sort(scope.links)
-		scope.links = slices.Compact(scope.links)
 		before, projects, err = scope.hashes(ctx, tx)
 		return err
 	})
