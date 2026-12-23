@@ -358,17 +358,17 @@ func appendMetaFiltersPostgres(conditions *[]string, args *[]any, filters []db.M
 	for _, filter := range filters {
 		*args = append(*args, filter.Key)
 		keyPosition := len(*args)
-		if filter.HasValue {
-			valueType := "string"
-			if filter.Boolean {
-				valueType = "boolean"
-			}
+		if filter.Boolean {
+			*args = append(*args, filter.Value)
+			*conditions = append(*conditions, fmt.Sprintf(
+				`i.metadata::jsonb @> jsonb_build_object($%d::text, $%d::jsonb)`, keyPosition, len(*args)))
+		} else if filter.HasValue {
 			*args = append(*args, filter.Value)
 			*conditions = append(*conditions, fmt.Sprintf(
 				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
-                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = '%s'
+                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = 'string'
                     AND entry.value #>> '{}' = $%d)`,
-				keyPosition, valueType, len(*args)))
+				keyPosition, len(*args)))
 		} else {
 			*conditions = append(*conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
 		}
