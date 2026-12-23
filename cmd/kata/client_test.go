@@ -351,7 +351,7 @@ func TestDaemonClientPreTransmissionFailure(t *testing.T) {
 			}
 			assert.Zero(t, requests.Load())
 
-			for _, commandErr := range []error{err, createRequestError(err, false)} {
+			for _, commandErr := range []error{err, createRequestError(err, false, false)} {
 				classified := cliErrorForErr(commandErr, true)
 				assert.Equal(t, "daemon_unavailable", classified.Code)
 				assert.NotContains(t, classified.Message, "mutation result may be unknown")
@@ -569,7 +569,7 @@ func TestDaemonDialTimeoutDoesNotClaimCreateOutcomeUnknown(t *testing.T) {
 	require.NoError(t, err)
 	_, err = hc.Do(req) //nolint:gosec // fixture transport does not make network requests
 	require.Error(t, err)
-	classified := cliErrorForErr(createRequestError(err, false), true)
+	classified := cliErrorForErr(createRequestError(err, false, false), true)
 	assert.Equal(t, "daemon_unavailable", classified.Code)
 	assert.Equal(t, ExitDaemonUnavail, classified.ExitCode)
 	assert.NotContains(t, classified.Message, "outcome unknown")

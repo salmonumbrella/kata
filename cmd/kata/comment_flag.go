@@ -39,6 +39,8 @@ func commentFromFlag(cmd *cobra.Command) (string, error) {
 	return raw, nil
 }
 
+const followupFailure = "issue mutation succeeded but appending --comment failed: "
+
 // postFollowupComment posts a comment after a successful mutation. No-op when
 // body is empty. The mutation already landed on the daemon, so a failure here
 // is surfaced as a separate error pointing the user at the manual retry.
@@ -47,9 +49,10 @@ func postFollowupComment(
 	client *http.Client,
 	baseURL string,
 	projectID int64,
-	issueRef, actor, body, teammate string,
+	issueRef, project, actor, body, teammate string,
 ) error {
-	return postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
+	err := postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
+	return mutationRecoveryError(err, followupFailure, commentRecoveryHint(issueRef, project, false, true))
 }
 
 func postFollowupCommentWithKey(
@@ -87,8 +90,7 @@ func postFollowupCommentWithKey(
 		err = externalCLIResponseError(response.StatusCode, response.Body, callErr)
 	}
 	if err != nil {
-		return fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
-			"(%s)", err, retryInstruction)
+		return fmt.Errorf(followupFailure+"%w (%s)", err, retryInstruction)
 	}
 	return nil
 }

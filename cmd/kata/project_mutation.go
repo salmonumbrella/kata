@@ -162,11 +162,11 @@ func (p *projectMutation) comment(data []byte, actor, body, teammate string) err
 	var response struct {
 		Issue struct {
 			ProjectID int64  `json:"project_id"`
-			UID       string `json:"uid"`
+			ShortID   string `json:"short_id"`
 		} `json:"issue"`
 	}
 	if err := json.Unmarshal(data, &response); err != nil {
 		return fmt.Errorf("issue mutation succeeded but reading its identity for --comment failed: %w", err)
 	}
-	return postFollowupComment(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.UID, actor, body, teammate)
+	return postFollowupComment(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.ShortID, p.name, actor, body, teammate)
 }

@@ -31,7 +31,7 @@ func TestCreateRequestError(t *testing.T) {
 		Err: context.DeadlineExceeded,
 	}
 
-	got := createRequestError(timeoutErr, false)
+	got := createRequestError(timeoutErr, false, false)
 	var cliErr *cliError
 	require.ErrorAs(t, got, &cliErr)
 	assert.Equal(t, kindInternal, cliErr.Kind)
@@ -42,7 +42,7 @@ func TestCreateRequestError(t *testing.T) {
 	assert.Contains(t, cliErr.Message, "--force-new")
 	assert.NotContains(t, cliErr.Message, "daemon.example")
 
-	forceGot := createRequestError(timeoutErr, true)
+	forceGot := createRequestError(timeoutErr, true, false)
 	var forceErr *cliError
 	require.ErrorAs(t, forceGot, &forceErr)
 	assert.Equal(t, "create_outcome_unknown", forceErr.Code)
@@ -55,7 +55,7 @@ func TestCreateRequestError(t *testing.T) {
 		URL: "https://daemon.example/api/v1/projects/7/issues",
 		Err: &net.DNSError{IsTimeout: true},
 	}
-	clientTimeoutGot := createRequestError(clientTimeoutErr, false)
+	clientTimeoutGot := createRequestError(clientTimeoutErr, false, false)
 	var clientTimeoutCLIError *cliError
 	require.ErrorAs(t, clientTimeoutGot, &clientTimeoutCLIError)
 	assert.Equal(t, "create_outcome_unknown", clientTimeoutCLIError.Code)
@@ -70,7 +70,11 @@ func TestCreateRequestError(t *testing.T) {
 		possiblyTransmitted: true,
 		cause:               context.DeadlineExceeded,
 	}
-	selectedGot := createRequestError(selectedTimeout, false)
+	keyed := cliErrorForErr(createRequestError(selectedTimeout, false, true), true)
+	assert.NotContains(t, keyed.Message, "--force-new")
+	assert.Contains(t, keyed.Hint, "same --idempotency-key")
+
+	selectedGot := createRequestError(selectedTimeout, false, false)
 	var selectedCLIError *cliError
 	require.ErrorAs(t, selectedGot, &selectedCLIError)
 	assert.Equal(t, kindDaemonUnavail, selectedCLIError.Kind)
@@ -80,12 +84,12 @@ func TestCreateRequestError(t *testing.T) {
 	assert.NotContains(t, selectedCLIError.Message, "kata.invalid")
 
 	otherErr := errors.New("connection refused")
-	assert.Same(t, otherErr, createRequestError(otherErr, false))
+	assert.Same(t, otherErr, createRequestError(otherErr, false, false))
 }
 
 func TestCreateRequestErrorConnectionDropped(t *testing.T) {
 	dropped := &url.Error{Op: http.MethodPost, URL: "https://daemon.example/issues", Err: io.EOF}
-	got := createRequestError(dropped, false)
+	got := createRequestError(dropped, false, false)
 	var cliErr *cliError
 	require.ErrorAs(t, got, &cliErr)
 	assert.Equal(t, "create_outcome_unknown", cliErr.Code)
@@ -100,7 +104,7 @@ func TestCreateRequestErrorCanceled(t *testing.T) {
 		Err: context.Canceled,
 	}
 
-	got := createRequestError(canceledErr, false)
+	got := createRequestError(canceledErr, false, false)
 	var cliErr *cliError
 	require.ErrorAs(t, got, &cliErr)
 	assert.Equal(t, kindInternal, cliErr.Kind)
@@ -112,7 +116,7 @@ func TestCreateRequestErrorCanceled(t *testing.T) {
 	assert.NotContains(t, cliErr.Message, "timed out")
 	assert.NotContains(t, cliErr.Message, "daemon.example")
 
-	forceGot := createRequestError(canceledErr, true)
+	forceGot := createRequestError(canceledErr, true, false)
 	var forceErr *cliError
 	require.ErrorAs(t, forceGot, &forceErr)
 	assert.Equal(t, "create_outcome_unknown", forceErr.Code)

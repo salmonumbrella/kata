@@ -363,20 +363,24 @@ func emitHumanError(w io.Writer, err error, runEReached bool) {
 	}
 }
 
+func transportCLIError(err error) (*cliError, bool) {
+	transport, ok := errors.AsType[*daemonTransportError](err)
+	if !ok {
+		return nil, false
+	}
+	message := transport.Error()
+	unknown := transport.mutationOutcomeUnknown()
+	if unknown {
+		message += "; mutation result may be unknown"
+	}
+	return &cliError{Message: message, Kind: kindDaemonUnavail, Code: "daemon_unavailable", ExitCode: ExitDaemonUnavail}, unknown
+}
+
 func cliErrorForErr(err error, runEReached bool) *cliError {
 	var cli *cliError
 	if !errors.As(err, &cli) {
-		if transportErr, ok := errors.AsType[*daemonTransportError](err); ok {
-			message := transportErr.Error()
-			if transportErr.mutationOutcomeUnknown() {
-				message += "; mutation result may be unknown"
-			}
-			return &cliError{
-				Message:  message,
-				Kind:     kindDaemonUnavail,
-				Code:     "daemon_unavailable",
-				ExitCode: ExitDaemonUnavail,
-			}
+		if transport, _ := transportCLIError(err); transport != nil {
+			return transport
 		}
 		// Non-cliError: synthesize one so the JSON path has uniform
 		// shape. Kind/code are inferred from exit-code conventions.

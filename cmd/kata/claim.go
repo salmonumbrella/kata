@@ -94,7 +94,7 @@ func runClaim(cmd *cobra.Command, raw string, force, ifUnowned bool, ttlSeconds 
 		return err
 	}
 	bs := response.Body
-	if err := postFollowupComment(ctx, client, baseURL, pid, issue.RefForAPI, actor, comment, handle); err != nil {
+	if err := postFollowupComment(ctx, client, baseURL, pid, issue.RefForAPI, issue.ProjectName, actor, comment, handle); err != nil {
 		return err
 	}
 	return printClaimMutation(cmd, bs, issue.ProjectName)

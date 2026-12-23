@@ -384,7 +384,11 @@ func runActionWithHeaders(
 		}
 		response, callErr := apiClient.CloseIssueWithResponse(ctx, options)
 		if response == nil {
-			return externalCLITransportError(response, callErr)
+			err := externalCLITransportError(response, callErr)
+			if extra["dry_run"] == true {
+				return err
+			}
+			return mutationRecoveryError(err, "", closeRecoveryHint(raw, headers["Idempotency-Key"] != "", comment != ""))
 		}
 		if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
 			return err
@@ -444,6 +448,7 @@ func runActionWithHeaders(
 	commentErr := postFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
+	commentErr = mutationRecoveryError(commentErr, followupFailure, commentRecoveryHint(raw, flags.Project, commentKey != "", true))
 	if commentErr != nil && parentRef == "" {
 		return commentErr
 	}

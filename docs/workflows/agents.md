@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-18
+last_edited: 2026-12-22
 ---
 
 # Agent workflows
@@ -1010,10 +1010,8 @@ Search results include owner, priority, revision, and a short body excerpt when
 present. Run `kata show <ref> --agent` for the full record. Both `list` and
 `show` also report the revision needed for guarded writes.
 
-If creation reports `create_outcome_unknown`, check whether the issue exists
-before retrying, because a timeout or lost response does not tell you whether
-the daemon created it. Keep the original idempotency key, and pass `--force-new`
-only after confirming no issue was created.
+If creation reports `create_outcome_unknown`, the issue may have been created. See
+[Recover from an unknown write result](../reference/cli.md#recover-from-an-unknown-write-result).
 
 Update existing issues rather than opening duplicates:
 
@@ -1142,23 +1140,29 @@ kata close abc4 --done \
   --agent
 ```
 
-If you may need to retry a close, add a unique idempotency key. To reject
-changes made since your last read, also pass the revision from `kata status` or
-`kata show`:
+When you post findings and then close, give each write its own idempotency key:
 
 ```sh
+kata comment abc4 --body-stdin --idempotency-key abc4-findings --agent <<'EOF'
+The old reference omitted two close flags; both are now documented.
+EOF
 kata close abc4 --done \
   --message "Updated the CLI reference and verified docs-check passes." \
   --commit "$SHA" \
-  --idempotency-key close-abc4-docs \
-  --if-match <revision> \
+  --idempotency-key abc4-close \
   --agent
 ```
 
-After a lost response, retry the exact command with the same key and revision.
+Check each result separately: a closed issue does not prove that the findings
+were saved. If either command loses its reply, see
+[Recover from an unknown write result](../reference/cli.md#recover-from-an-unknown-write-result).
+
+To reject changes made since your last read, also pass `--if-match <revision>` to
+the close, using the revision from `kata status` or `kata show`.
+
 For seven days, an exact retry returns the original close result and avoids
-duplicate follow-up comments when you use `--comment`. Keep the request and
-comment text unchanged. If the issue changed before the first close,
+duplicate follow-up comments when you use `--comment`. Keep the request,
+revision, and comment text unchanged. If the issue changed before the first close,
 `--if-match` returns a conflict; inspect the issue again before deciding to
 close. See the [CLI close reference](../reference/cli.md#issue-lifecycle).
 

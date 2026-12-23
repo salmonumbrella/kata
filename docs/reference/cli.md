@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -869,9 +869,8 @@ Label exclusions apply before both limits.
 Pass `--force-new` to skip the look-alike check; a matching idempotency key
 still wins. If creation times out, the request is canceled or the connection
 drops before the response arrives, or the response is cut off before it
-completes, the CLI reports `create_outcome_unknown`. Check whether the issue
-exists before you retry, and pass `--force-new` only after you confirm that no
-issue was created.
+completes, the CLI reports `create_outcome_unknown`. See
+[Recover from an unknown write result](#recover-from-an-unknown-write-result).
 
 Create conflicts identify the existing issues. With `--json`, `error.data` holds
 the prior issue's `uid`, `short_id`, and `qualified_id` for an idempotency
@@ -2801,7 +2800,8 @@ instead of treating the daemon as stopped or attempting to start another one.
 Client commands report selected-daemon timeouts, disconnects, and incomplete
 responses as `daemon_unavailable` and exit with code 7. For a mutation whose
 request may already have reached the daemon, the diagnostic also says
-`mutation result may be unknown`. Inspect the current state before retrying.
+`mutation result may be unknown`; see
+[Recover from an unknown write result](#recover-from-an-unknown-write-result).
 Failures known to occur before transmission omit that warning. Other remote
 services, including federation hubs, keep their command-specific error
 classification.
@@ -2813,6 +2813,48 @@ exit with code 7. The message identifies the server that refused the request.
 auth modes, including trusted private-network bearer auth, read-only
 experiments, and explicit tokenless private-network writes, see
 [Remote daemon](../operations/remote-daemon.md).
+
+### Recover from an unknown write result
+
+When a create, comment, or close loses its reply, the error says what to do
+next. For a comment or close, the hint (`error.hint` with `--json`) also names
+the issue. After any other mutation, inspect the current state before retrying.
+
+With `--idempotency-key`, wait until the daemon responds, then rerun the full
+original command unchanged, in the same project with the same key. A rerun within
+seven days does not write twice.
+
+If a rerun of `close` returns `idempotency_mismatch`, for example because it ran
+from another agent session with transcript recording on, don't close again. Run
+`kata show <ref> --json` and compare as for a closed issue under **Close** below.
+If the close matches, post only the missing `--comment`; otherwise, report the
+close as unconfirmed.
+
+Without a key, check before you write again; a new key can't match the earlier
+attempt. If you can't check the result, report it as unconfirmed.
+
+- **Create:** check whether the issue was created. Pass `--force-new` only after
+  you confirm that no issue exists.
+- **Comment:** run `kata show <ref> --json` and look for it in `comments`. Only
+  if it is missing, rerun the same comment command, including any `--reply`,
+  `--confirm`, `--refute`, or `--supersede` flag. Missing doesn't prove the write
+  failed: if the original request lands later, a retry can post the comment
+  twice.
+- **Close:** run `kata show <ref> --json`. If the issue is open, rerun the same
+  close, which also sends any `--comment`. If it is closed, compare
+  `issue.closed_reason` and `close_evidence` with yours. If they match, the close
+  is in effect, though another caller may have made it; the `--comment` was not
+  sent, so post only the comment. If they differ, report the close as
+  unconfirmed.
+- **Follow-up `--comment`:** when the message starts with
+  `issue mutation succeeded but appending --comment failed:`, the main change was
+  saved. Check as for a comment, but if it is missing, post only the comment.
+- **Document link from `close --docbank`:** the issue was not closed and no
+  `--comment` was sent. Rerun the same command. It links the current version of
+  the document and reuses an earlier link only if the document is unchanged.
+
+To post only the comment, use `kata comment <ref> --body-stdin` and repeat any
+original `--as` or `--teammate` flags, including an explicit `--teammate=''`.
 
 ### Terminal UI
 

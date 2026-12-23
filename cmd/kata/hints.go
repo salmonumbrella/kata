@@ -88,3 +88,53 @@ func retryCommandArgs(cmd *cobra.Command, command string, set, keep, args []stri
 	}
 	return agenthook.BuildCommand("kata", parts...)
 }
+
+const keyedRetryHint = "Once the daemon responds, rerun the full original command unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
+
+func mutationRecoveryError(err error, prefix, hint string) error {
+	cli, unknown := transportCLIError(err)
+	if !unknown {
+		return err
+	}
+	cli.Message = prefix + cli.Message
+	cli.Hint = hint
+	return cli
+}
+
+func recoveryFlags(project string) string {
+	args := moveBatchRecoveryFlags()
+	if project != "" {
+		args += " --project " + shellQuote(project)
+	}
+	return args
+}
+
+func recoveryShowCommand(ref, project string) string {
+	return "kata show " + shellQuote(ref) + " --json" + recoveryFlags(project)
+}
+
+func commentRecoveryHint(ref, project string, keyed, followup bool) string {
+	hint := "The comment on " + ref + " may have been saved. "
+	if keyed {
+		return hint + keyedRetryHint
+	}
+	retry := "rerun the same comment command"
+	if followup {
+		retry = "post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(project) + " --body-stdin`, adding any --as or --teammate you passed originally"
+	}
+	return hint + "Run `" + recoveryShowCommand(ref, project) + "` and look for it in comments. Only if it is missing, " + retry + ". Missing doesn't prove the write failed: if the original request lands later, a retry can post the comment twice. A new --idempotency-key can't match this attempt. If you can't check, report the comment as unconfirmed."
+}
+
+func closeRecoveryHint(ref string, keyed, withComment bool) string {
+	hint, post := "The close of "+ref+" may have been applied. ", ""
+	if withComment {
+		hint += "The --comment was not sent. "
+		post = "; post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`, adding any --as or --teammate you passed originally"
+	}
+	show := "`" + recoveryShowCommand(ref, flags.Project) + "`."
+	check := "Run " + show + " If open, rerun the same close."
+	if keyed {
+		check = keyedRetryHint + " If the rerun returns idempotency_mismatch, don't close again; run " + show
+	}
+	return hint + check + " If closed with your issue.closed_reason and close_evidence, the close is in effect, though another caller may have made it" + post + ". Else, report it as unconfirmed."
+}

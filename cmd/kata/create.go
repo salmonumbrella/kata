@@ -251,7 +251,7 @@ stays unset.
 			return response.HTTPResponse, response.Body, callErr
 		})
 		if err != nil {
-			return createRequestError(err, forceNew)
+			return createRequestError(err, forceNew, strings.TrimSpace(idempotencyKey) != "")
 		}
 		// The /issues create response doesn't carry a `changes` block (it
 		// lives on the PATCH path). Synthesize one from the resolved
@@ -266,12 +266,12 @@ stays unset.
 	return cmd
 }
 
-func createRequestError(err error, forceNew bool) error {
+func createRequestError(err error, forceNew, keyed bool) error {
 	if err == nil {
 		return err
 	}
-	transportErr, selectedDaemon := errors.AsType[*daemonTransportError](err)
-	if selectedDaemon && !transportErr.mutationOutcomeUnknown() {
+	cli, unknown := transportCLIError(err)
+	if cli != nil && !unknown {
 		return err
 	}
 	reason := ""
@@ -287,23 +287,21 @@ func createRequestError(err error, forceNew bool) error {
 	default:
 		return err
 	}
-	message := "create outcome unknown: " + reason +
-		"; check whether the issue was created before retrying"
-	if !forceNew {
-		message += "; use --force-new only after confirming no issue exists"
+	message := "create outcome unknown: " + reason
+	hint := ""
+	if keyed {
+		hint = keyedRetryHint
+	} else {
+		message += "; check whether the issue was created before retrying"
+		if !forceNew {
+			message += "; use --force-new only after confirming no issue exists"
+		}
 	}
-	kind := kindInternal
-	exitCode := ExitInternal
-	if selectedDaemon {
-		kind = kindDaemonUnavail
-		exitCode = ExitDaemonUnavail
+	if cli == nil {
+		cli = &cliError{Kind: kindInternal, ExitCode: ExitInternal}
 	}
-	return &cliError{
-		Message:  message,
-		Kind:     kind,
-		Code:     "create_outcome_unknown",
-		ExitCode: exitCode,
-	}
+	cli.Message, cli.Code, cli.Hint = message, "create_outcome_unknown", hint
+	return cli
 }
 
 func requestTimedOut(err error) bool {
