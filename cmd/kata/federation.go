@@ -45,6 +45,7 @@ func newFederationCmd() *cobra.Command {
 		federationEmbeddingRecipeCmd(),
 		federationBridgeCmd(),
 		federationEnableCmd(),
+		federationVerifyCmd(),
 		federationEnrollCmd(),
 		federationEnrollmentsCmd(),
 		federationJoinCmd(),

@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -3481,6 +3481,7 @@ kata federation rebind <spoke-project> --hub <catalog-name>
 kata federation rebind --all --hub <catalog-name>
 kata federation root-key repin --project <project> [--preflight] [--previous-key-file <path>] [--strand-relays]
 kata federation status [--project <project>]
+kata federation verify [--project <project>] [--repair]
 kata federation enrollments list
 kata federation enrollments name <spoke-instance-uid> <name>
 kata federation enrollments name <spoke-instance-uid> --clear
@@ -3501,6 +3502,40 @@ older daemons. If the project has no federation status, the command prints
 `no federation status for project "<project>"` and exits with not-found code 4.
 Without `--project`, `kata federation status` covers all bound projects and
 requires daemon-owner authority.
+
+`kata federation verify` checks whether the data a daemon stores for a federated
+project still matches its event log, the record of every change. Use it when an
+issue's status, parent, or labels look wrong on a hub or spoke. It reads only
+the selected daemon's database and changes no project data unless you pass `--repair`.
+It requires daemon-owner authority and daemon API 0.154.0 or later.
+
+The command prints `No differences`, or the kinds of data that differ: `issues`,
+`comments`, `labels`, `links`, or `project_metadata`. It can also find
+differences in other federated projects on the daemon, and names them:
+
+```text
+Differs: issues, links
+Differs in other-project: links
+```
+
+Differences still exit 0, so scripts should read `drift` from `--json`. A project
+that is not federated exits with not-found code 4.
+
+With `--repair`, the command corrects the stored data in every project it lists,
+prints `Repaired`, and tells open views to reload. A restored label shows
+`federation` as its author, and a restored link may get a new creation time.
+
+Before you run it:
+
+- Other writes to the daemon can wait until the command finishes, even without
+  `--repair`.
+- It does not check cron data, recurrence rules, recurrence links, or occurrence keys.
+  It does not report differences in issue update times, but a repair can reset them and advance the revision of issues it does not list, so a client holding an older revision may need to reload.
+  It also ignores differences below a millisecond in issue creation and close times; a repair drops those digits.
+- For a comment owned by an active [external root](#external-root-bridges), it
+  ignores a wrong reply target, author, or time. If the comment's text differs
+  from the event log, the command fails with a validation error and repairs
+  nothing.
 
 `kata federation embedding-recipe` exports JSON for the exact document recipe
 configured in the selected local Kata home. It makes no daemon or provider

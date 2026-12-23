@@ -55,14 +55,19 @@ func FoldEvents(events []FoldEvent) FoldProjection {
 			}
 		}
 	}
+	zones := map[string]jsontext.Value{}
 	for _, e := range ordered {
-		p.apply(e)
+		p.applyWithRecurrences(e, zones)
 	}
 	p.parentsByChild = nil
 	return p
 }
 
 func (p *FoldProjection) apply(e FoldEvent) {
+	p.applyWithRecurrences(e, map[string]jsontext.Value{})
+}
+
+func (p *FoldProjection) applyWithRecurrences(e FoldEvent, zones map[string]jsontext.Value) {
 	if e.Type == "cron.run.observed" || e.Type == "cron.run.snapshot" {
 		p.applyCronRun(e)
 		return
@@ -111,6 +116,31 @@ func (p *FoldProjection) apply(e FoldEvent) {
 		p.applyLinksChanged(e, payload)
 	case "issue.moved":
 		p.applyMoved(e, payload)
+	case "recurrence.created", "recurrence.updated", "recurrence.materialized":
+		id, _ := stringValue(payload["recurrence_uid"])
+		if id == "" {
+			return
+		}
+		switch e.Type {
+		case "recurrence.created":
+			zones[id] = payload["timezone"]
+		case "recurrence.updated":
+			diff := PayloadMap(payload["diff"])
+			if zone := PayloadMap(diff["timezone"])["to"]; len(zone) > 0 {
+				zones[id] = zone
+			}
+		case "recurrence.materialized":
+			if e.IssueUID == "" || len(payload["occurrence_key"]) == 0 {
+				return
+			}
+			meta := parseRawObject(p.IssueMetadata[e.IssueUID])
+			meta["scheduled_on"] = payload["occurrence_key"]
+			if zone := zones[id]; len(zone) > 0 {
+				meta["timezone"] = zone
+			}
+			p.IssueMetadata[e.IssueUID] = mustMarshalRawObject(meta)
+			p.touchIssue(e.IssueUID, issueUpdatedAt(e, payload))
+		}
 	case "issue.metadata_updated":
 		uid := e.IssueUID
 		if uid != "" {

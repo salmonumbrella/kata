@@ -3852,3 +3852,21 @@ func TestFederationEnableCLIWaitsPastDefaultHTTPTimeout(t *testing.T) {
 	assert.True(t, enabled.Load(), "enable mutation must reach the daemon")
 	assert.Contains(t, out, "hub-project")
 }
+
+func TestFederationVerifyCLI(t *testing.T) {
+	env := testenv.New(t)
+	p, err := env.DB.CreateProject(t.Context(), "verify")
+	require.NoError(t, err)
+	_, err = env.DB.EnableProjectFederation(t.Context(), p.ID, "actor")
+	require.NoError(t, err)
+	_, err = env.DB.ExecContext(t.Context(), `UPDATE projects SET metadata='{"bad":1}' WHERE id=?`, p.ID)
+	require.NoError(t, err)
+	run := func(args ...string) string {
+		return requireCmdOutput(t, env, append([]string{"federation", "verify", "--project", p.Name}, args...)...)
+	}
+	require.Contains(t, run(), "Differs: project_metadata")
+	require.Contains(t, run("--agent"), "drift=1 repaired=false")
+	require.JSONEq(t, `{"kata_api_version":1,"drift":[{"project":"verify","kind":"project_metadata"}],"repaired":false}`, run("--json"))
+	require.Contains(t, run("--repair"), "Repaired")
+	require.Contains(t, run(), "No differences")
+}

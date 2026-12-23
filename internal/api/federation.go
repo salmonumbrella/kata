@@ -964,3 +964,17 @@ type FederationSpokeNameOut struct {
 
 // SetFederationSpokeNameResponse wraps the updated label.
 type SetFederationSpokeNameResponse struct{ Body FederationSpokeNameOut }
+
+// VerifyFederatedProjectRequest selects the project whose events to replay.
+type VerifyFederatedProjectRequest struct {
+	ProjectID int64 `path:"project_id"`
+	Body      FederationVerifyOptions
+}
+
+// FederationVerifyOptions controls whether to commit corrections.
+type FederationVerifyOptions struct {
+	Repair bool `json:"repair,omitempty"`
+}
+
+// VerifyFederatedProjectResponse reports differences across affected projects.
+type VerifyFederatedProjectResponse struct{ Body db.FederationVerification }

@@ -738,6 +738,7 @@ func (m *federatedMaterialization) foldEvents(
 // federatedMaterializeOptions configures a single scoped or full-project
 // federated materialization pass.
 type federatedMaterializeOptions struct {
+	beforeRebuild db.BeforeFederationRebuild
 	// issueScope limits reconciliation to the listed issue UIDs; empty runs a
 	// full project rebuild.
 	issueScope        []string
@@ -838,6 +839,9 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		if err != nil {
 			return err
 		}
+	}
+	if err := opts.beforeRebuild.Capture(binding, destinations, decisions); err != nil {
+		return err
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
 		if pgHasSharedProjectAccessLock(ctx) {
@@ -1524,11 +1528,8 @@ AND NOT EXISTS (
 	if err := tx.QueryRowContext(ctx, `SELECT id,uid,name FROM projects WHERE id=$1`, m.projectID).Scan(&project.ID, &project.UID, &project.Name); err != nil {
 		return mapSQLError(err, nil)
 	}
-	if err := lockEventSequenceTx(ctx, tx); err != nil {
-		return err
-	}
-	var cursor int64
-	if err := tx.QueryRowContext(ctx, `SELECT nextval(pg_get_serial_sequence('events','id')::regclass)`).Scan(&cursor); err != nil {
+	cursor, err := reserveResetCursor(ctx, tx)
+	if err != nil {
 		return err
 	}
 	return db.RecordFederationProjectUIReset(ctx, tx, project, cursor)

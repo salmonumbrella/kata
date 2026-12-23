@@ -135,6 +135,7 @@ var storageScenarios = []scenario{
 
 	{name: "IssuePublishConfigRecovery", runWithBackend: checkIssuePublishConfigRecovery},
 	{name: "IssuePublishModeChangeDiscardsIntent", runWithBackend: checkIssuePublishModeChangeDiscardsIntent},
+	{name: "FederationVerify", methods: []string{"VerifyFederatedProject"}, run: checkFederationVerify},
 	{name: "IssuePublishFederationAdoption", runWithBackend: checkIssuePublishFederationAdoption},
 	{name: "IssuePublishMoveDestination", runWithBackend: checkIssuePublishMoveDestination},
 	{name: "IssuePublishMovePendingBaseline", runWithBackend: checkIssuePublishMovePendingBaseline},
