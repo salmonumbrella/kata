@@ -293,5 +293,5 @@ func effectiveCloseEventForShow(ctx context.Context, store db.Storage, issue db.
 	if issue.Status != "closed" {
 		return nil, nil
 	}
-	return effectiveIssueCloseEvent(ctx, store, issue)
+	return effectiveIssueCloseEvent(ctx, store, issue, 0)
 }

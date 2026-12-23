@@ -146,7 +146,43 @@ func (s *snapshotHookStore) ReadUISnapshot(ctx context.Context, query db.UISnaps
 	return data, err
 }
 
-func TestUISnapshotDoesNotReuseOmittedCloseAfterConcurrentCursorAdvance(t *testing.T) {
+func TestUISnapshotEffectiveCloseAtCursor(t *testing.T) {
+	for _, change := range []string{"unrelated project", "reopen"} {
+		t.Run(change, func(t *testing.T) {
+			var store *snapshotHookStore
+			env := testenv.New(t, testenv.Option(func(cfg *daemon.ServerConfig) {
+				store = &snapshotHookStore{UIStore: cfg.DB.(db.UIStore)}
+				cfg.UIStore = store
+			}))
+			project, err := env.DB.CreateProject(t.Context(), "example-project")
+			require.NoError(t, err)
+			other, err := env.DB.CreateProject(t.Context(), "other-project")
+			require.NoError(t, err)
+			issue := mkIssue(t, env, project.ID, "Closed task")
+			_, closed, changed, err := env.DB.CloseIssueWithEvents(t.Context(), issue.ID, "done", "tester", "Completed", nil)
+			require.NoError(t, err)
+			require.True(t, changed)
+			store.afterRead = func() {
+				if change == "reopen" {
+					_, _, reopened, err := env.DB.ReopenIssue(t.Context(), issue.ID, "tester")
+					require.NoError(t, err)
+					require.True(t, reopened)
+				} else {
+					mkIssue(t, env, other.ID, "Unrelated")
+				}
+			}
+			resp, body := envGetRaw(t, env, "/api/v1/ui/snapshot?view=all-open&include_history=true&selected_issue_uid="+issue.UID)
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+			var snapshot api.UISnapshotResponse
+			require.NoError(t, json.Unmarshal(body, &snapshot.Body))
+			require.NotNil(t, snapshot.Body.Selected)
+			require.NotNil(t, snapshot.Body.Selected.EffectiveCloseEvent)
+			require.Equal(t, closed[0].UID, snapshot.Body.Selected.EffectiveCloseEvent.UID)
+		})
+	}
+}
+
+func TestUISnapshotCachesEffectiveCloseAcrossConcurrentCursorAdvance(t *testing.T) {
 	var store *delayedCursorStore
 	env := testenv.New(t, testenv.Option(func(cfg *daemon.ServerConfig) {
 		store = &delayedCursorStore{
@@ -189,22 +225,22 @@ func TestUISnapshotDoesNotReuseOmittedCloseAfterConcurrentCursorAdvance(t *testi
 	}
 	resp, body := envGetRaw(t, env, path)
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
-	var snapshot struct {
-		Selected struct {
-			Issue db.UIIssue `json:"issue"`
-		} `json:"selected"`
+	checkClose := func(body []byte) {
+		t.Helper()
+		var snapshot api.UISnapshotResponse
+		require.NoError(t, json.Unmarshal(body, &snapshot.Body))
+		require.NotNil(t, snapshot.Body.Selected)
+		require.Equal(t, issue.UID, snapshot.Body.Selected.Issue.UID)
+		require.NotNil(t, snapshot.Body.Selected.EffectiveCloseEvent)
+		require.Equal(t, closed[0].UID, snapshot.Body.Selected.EffectiveCloseEvent.UID)
 	}
-	require.NoError(t, json.Unmarshal(body, &snapshot))
-	require.Equal(t, issue.UID, snapshot.Selected.Issue.UID)
-	require.NotContains(t, string(body), `"effective_close_event"`)
+	checkClose(body)
 	close(store.release)
 	released = true
 	select {
 	case got := <-result:
 		require.Equal(t, http.StatusOK, got.status, string(got.body))
-		require.NoError(t, json.Unmarshal(got.body, &snapshot))
-		require.Equal(t, issue.UID, snapshot.Selected.Issue.UID)
-		require.Contains(t, string(got.body), `"effective_close_event"`)
+		checkClose(got.body)
 	case <-time.After(5 * time.Second):
 		t.Fatal("delayed request did not finish")
 	}

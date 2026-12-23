@@ -39,25 +39,29 @@ describe('IssueHistory', () => {
   it.each([
     ['pi', '00000000-0000-4000-8000-000000000001'],
     ['opencode', 'ses_0123456789AbCd'],
-  ])('shows the closing session and its optional AgentsView link: %s', async (agent, id) => {
-    const closed = {
-      ...event('close-a', '2026-08-01T12:00:00Z'),
-      type: 'issue.closed',
-      payload: {
-        transcript: {
-          agent,
-          session_id: id,
-          url: `https://agentsview.example/sessions/${agent}/${id}`,
+    ['pi', 'session-1', 'https://agentsview.example/sessions/pi/a session'],
+  ])(
+    'shows the closing session and its optional AgentsView link: %s %s',
+    async (agent, id, url?: string) => {
+      const closed = {
+        ...event('close-a', '2026-08-01T12:00:00Z'),
+        type: 'issue.closed',
+        payload: {
+          transcript: {
+            agent,
+            session_id: id,
+            url: url ?? `https://agentsview.example/sessions/${agent}/${id}`,
+          },
         },
-      },
-    }
-    await renderHistory({ props: { events: [closed] } })
-    const link = screen.getByRole('link', {
-      name: `Session: ${agent} ${id}`,
-    })
-    expect(link.getAttribute('href')).toBe(closed.payload.transcript.url)
-    expect(link.getAttribute('rel')).toContain('noreferrer')
-  })
+      }
+      await renderHistory({ props: { events: [closed] } })
+      const link = screen.getByRole('link', {
+        name: `Session: ${agent} ${id}`,
+      })
+      expect(link.getAttribute('href')).toBe(closed.payload.transcript.url)
+      expect(link.getAttribute('rel')).toContain('noreferrer')
+    },
+  )
 
   it('uses the display link while retaining the recorded session locator', async () => {
     const closed = {

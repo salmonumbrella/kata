@@ -27,7 +27,7 @@ func closeSuccessor(ctx context.Context, store db.Storage, names *projectNames, 
 	if issueScopeFromContext(ctx) != nil {
 		return nil, nil
 	}
-	event, err := effectiveIssueCloseEvent(ctx, store, issue)
+	event, err := effectiveIssueCloseEvent(ctx, store, issue, 0)
 	if err != nil || event == nil {
 		return nil, err
 	}

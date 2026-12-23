@@ -1,5 +1,6 @@
+import { tick } from 'svelte'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 import {
   listAllCronJobs,
@@ -8,6 +9,11 @@ import {
 } from '../lib/api/generated/default/default'
 import type { CronRouteState } from '../lib/cron/route'
 import CronPage from './CronPage.svelte'
+import { readIssueTranscript } from '../lib/cron/transcript'
+
+vi.mock('../lib/cron/transcript', () => ({
+  readIssueTranscript: vi.fn(),
+}))
 
 vi.mock('../lib/api/generated/default/default', () => ({
   listAllCronJobs: vi.fn(),
@@ -23,6 +29,10 @@ const jobB = '01HZNQ7VFPK1XGD8R5MABCD4EK'
 const jobsRoute: CronRouteState = { tab: 'jobs', statuses: [] }
 const runsRoute: CronRouteState = { tab: 'runs', statuses: [] }
 const workflowsRoute: CronRouteState = { tab: 'workflows', statuses: [] }
+
+beforeEach(() => {
+  vi.mocked(readIssueTranscript).mockResolvedValue(undefined)
+})
 
 afterEach(() => {
   cleanup()
@@ -506,4 +516,34 @@ it('reads at most six projects’ workflows at once and completes them all', asy
   expect(await screen.findByText('No cron workflows in readable projects')).toBeTruthy()
   expect(finished).toBe(7)
   expect(peak).toBe(6)
+})
+
+it('ignores the first run’s late transcript after switching runs', async () => {
+  vi.mocked(listAllCronRuns).mockResolvedValue(
+    ok({
+      runs: [
+        run('run-1', 1, 'failed', { issue_uid: alpha.uid }),
+        run('run-2', 1, 'failed', { issue_uid: beta.uid, job_name: 'Second check' }),
+      ],
+      projects: [alpha],
+    }),
+  )
+  const first = Promise.withResolvers<string>()
+  const second = 'https://agentsview.example/sessions/pi/second'
+  vi.mocked(readIssueTranscript).mockReturnValueOnce(first.promise).mockResolvedValueOnce(second)
+  renderPage({ route: runsRoute })
+  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  expect(readIssueTranscript).toHaveBeenNthCalledWith(1, 1, alpha.uid, expect.any(AbortSignal))
+  const signal = vi.mocked(readIssueTranscript).mock.calls[0]![2]
+  await fireEvent.keyDown(document, { key: 'Escape' })
+  expect(signal.aborted).toBe(true)
+  await fireEvent.click(screen.getByRole('button', { name: 'Second check' }))
+  expect(readIssueTranscript).toHaveBeenNthCalledWith(2, 1, beta.uid, expect.any(AbortSignal))
+  const link = { name: 'Open in AgentsView' }
+  expect((await screen.findByRole('link', link)).getAttribute('href')).toBe(second)
+  expect(screen.getByText('Issue transcript')).toBeTruthy()
+  first.resolve('https://agentsview.example/sessions/pi/first')
+  await first.promise
+  await tick()
+  expect(screen.getByRole('link', link).getAttribute('href')).toBe(second)
 })

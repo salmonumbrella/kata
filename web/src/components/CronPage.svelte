@@ -22,6 +22,7 @@
   import type { CronJob, CronRun, CronWorkflow } from '../lib/api/generated'
   import type { ListAllCronRunsStatusItem } from '../lib/api/generated/models'
   import { runStatus, scheduleText } from '../lib/cron/format'
+  import { readIssueTranscript } from '../lib/cron/transcript'
   import {
     cronStatusesFor,
     type CronRouteState,
@@ -70,7 +71,23 @@
   let failure = $state<Failure | undefined>()
   let reloads = $state(0)
   let selected = $state<CronRun | undefined>()
+  let transcriptURL = $state<string | undefined>()
   let generation = 0
+
+  $effect(() => {
+    const run = selected
+    transcriptURL = undefined
+    if (!run?.issue_uid) return
+    const controller = new AbortController()
+    readIssueTranscript(run.project_id, run.issue_uid, controller.signal)
+      .then((url) => {
+        if (!controller.signal.aborted) transcriptURL = url
+      })
+      .catch(() => {
+        // A transcript is optional. Keep the run details available.
+      })
+    return () => controller.abort()
+  })
 
   const projectIDs = $derived.by(() => {
     const project = projects.find((candidate) => candidate.uid === route.projectUID)
@@ -567,6 +584,12 @@
           <dd>{moment(run.ended_at)}</dd>
           <dt>Recorded</dt>
           <dd>{moment(run.created_at)}</dd>
+          {#if transcriptURL}<dt>Issue transcript</dt>
+            <dd>
+              <a href={transcriptURL} target="_blank" rel="noopener noreferrer"
+                >Open in AgentsView</a
+              >
+            </dd>{/if}
         </dl>
         {#if run.issue_uid && projectUID(run.project_id)}
           <Button

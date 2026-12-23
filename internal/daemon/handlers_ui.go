@@ -350,7 +350,7 @@ func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
 			if err != nil {
 				return nil, internalAPIError(err)
 			}
-			out, err := snapshotResponseWithClose(buildCtx, cfg.DB, cfg.UIStore, data, intent, policy, validator)
+			out, err := snapshotResponseWithClose(buildCtx, cfg.DB, data, intent, policy, validator)
 			if err != nil {
 				return nil, err
 			}
@@ -1013,26 +1013,18 @@ func matchesStrongETag(header, current string) bool {
 	return false
 }
 
-func snapshotResponseWithClose(ctx context.Context, store db.Storage, uiStore db.UIStore, data db.UISnapshotData,
+func snapshotResponseWithClose(ctx context.Context, store db.Storage, data db.UISnapshotData,
 	intent normalizedUISnapshotIntent, policy uiPolicy, validator string,
 ) (*api.UISnapshotResponse, error) {
 	out, err := snapshotResponse(ctx, data, intent, policy, validator)
 	if err != nil || out.Body.Selected == nil || data.SelectedIssue == nil || !intent.IncludeHistory || data.SelectedIssue.Status != "closed" {
 		return out, err
 	}
-	event, err := effectiveIssueCloseEvent(ctx, store, data.SelectedIssue.Issue)
+	event, err := effectiveIssueCloseEvent(ctx, store, data.SelectedIssue.Issue, data.Cursor)
 	if err != nil {
 		return nil, internalAPIError(err)
 	}
-	cursor, err := uiStore.UIEventCursor(ctx)
-	if err != nil {
-		return nil, internalAPIError(err)
-	}
-	// The fold reads after the snapshot transaction. A newer cursor means it
-	// may describe a close that the captured snapshot does not contain.
-	if cursor == data.Cursor && event != nil {
-		out.Body.Selected.EffectiveCloseEvent = event
-	}
+	out.Body.Selected.EffectiveCloseEvent = event
 	return out, nil
 }
 

@@ -101,14 +101,14 @@ func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawL
 // native close intent. Scoped history deliberately redacts origin identity and
 // status transitions, so clients cannot safely re-derive this choice.
 func effectiveIssueCloseEventUID(ctx context.Context, store db.Storage, issue db.Issue) (string, error) {
-	event, err := effectiveIssueCloseEvent(ctx, store, issue)
+	event, err := effectiveIssueCloseEvent(ctx, store, issue, 0)
 	if err != nil || event == nil {
 		return "", err
 	}
 	return event.UID, nil
 }
 
-func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Issue) (*db.Event, error) {
+func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Issue, throughID int64) (*db.Event, error) {
 	scope := issueScopeFromContext(ctx)
 	projectUIDs, projectRestricted := db.AuthorizedProjects(ctx)
 	visibleProjects := make(map[string]struct{}, len(projectUIDs))
@@ -139,7 +139,7 @@ func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Is
 	historyCtx := db.WithExposedIssues(db.WithAuthorizedProjects(ctx, nil))
 	for {
 		rows, err := store.EventsAfter(historyCtx, db.EventsAfterParams{
-			AfterID: afterID, IssueUID: issue.UID, Limit: batchLimit,
+			AfterID: afterID, ThroughID: throughID, IssueUID: issue.UID, Limit: batchLimit,
 		})
 		if err != nil {
 			return nil, err
