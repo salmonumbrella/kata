@@ -134,7 +134,7 @@ func (c *Client) request(ctx context.Context, method, path string, body any, out
 	}
 	resp, err := c.http.Do(req.WithContext(ctx))
 	if err != nil {
-		if ctx.Err() != nil && !(write && sent()) {
+		if ctx.Err() != nil && (!write || !sent()) {
 			return ctx.Err()
 		}
 		return &issuesync.StatusError{Message: "Jira request failed", Ambiguous: write && sent()}
@@ -219,8 +219,8 @@ func (c *Client) Issues(ctx context.Context, projectID string, cloud bool, since
 			return nil, errors.New("the Jira collection exceeds size limit")
 		}
 		// Offset searches can shift when earlier matches disappear.
-		if !cloud && offset > 0 && (len(*page.Issues) < 2 || (*page.Issues)[0].ID != issues[len(issues)-1].ID) {
-			return nil, errors.New("Jira search page shifted or made no progress")
+		if !cloud && len(issues) > 0 && (len(*page.Issues) < 2 || (*page.Issues)[0].ID != issues[len(issues)-1].ID) {
+			return nil, errors.New("the Jira search page shifted or made no progress")
 		}
 		for _, item := range *page.Issues {
 			if !numericID.MatchString(item.ID) || item.Fields.Project.ID != projectID {

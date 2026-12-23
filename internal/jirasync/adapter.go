@@ -46,7 +46,7 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, _ ti
 		return prepared, err
 	}
 	if project.ID != s.cfg.ProjectID {
-		return prepared, errors.New("Jira project identity changed")
+		return prepared, errors.New("the Jira project identity changed")
 	}
 	cutoff, err := timeparse.SyncSince("jira", s.cfg.Since)
 	if err != nil {
@@ -97,7 +97,7 @@ type session struct {
 func (a *Adapter) session(b db.IssueSyncBinding) (*session, error) {
 	c, err := DecodeConfig(b.Config)
 	if err != nil || a.Client == nil || b.Provider != "jira" || c.BaseURL != a.Client.config.BaseURL || b.SourceKey != c.SourceKey() || b.RemoteID != c.ProjectID {
-		return nil, errors.New("Jira binding does not match daemon configuration")
+		return nil, errors.New("the Jira binding does not match daemon configuration")
 	}
 	return &session{a.Client.ForRun(), c}, nil
 }

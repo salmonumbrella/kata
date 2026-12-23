@@ -27,6 +27,7 @@ type Status struct {
 
 func (s Status) closed() bool { return s.Category.Key == "done" }
 
+// OpenStatus opens a Jira session for the status sweep.
 func (a *Adapter) OpenStatus(_ context.Context, b db.IssueSyncBinding, _ time.Time) (issuesync.StatusRun, error) {
 	return a.session(b)
 }

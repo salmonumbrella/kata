@@ -9,6 +9,7 @@ import (
 	"go.kenn.io/kata/internal/issuesync"
 )
 
+// OpenPublish validates the binding before publishing to Jira.
 func (a *Adapter) OpenPublish(_ context.Context, b db.IssueSyncBinding) (issuesync.PublishSession, error) {
 	s, err := a.session(b)
 	if err != nil {

@@ -35,18 +35,18 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	issue := fmt.Sprintf(`{"id":"101","key":"ABC-1","fields":{"summary":"Summary","description":"Description","creator":{"accountId":"creator"},"assignee":{"key":"worker"},"project":{"id":%q},"created":"2025-01-01T00:00:00Z","updated":%q,"status":{"id":%q,"statusCategory":{"key":%q}}}}`, f.project, f.updated, map[string]string{"new": "1", "done": "2"}[f.category], f.category)
 	switch r.URL.Path {
 	case "/rest/api/2/serverInfo":
-		fmt.Fprintf(w, `{"deploymentType":%q,"baseUrl":%q,"serverTime":%q}`, f.deployment, f.site, time.Now().Add(f.skew).Format(time.RFC3339Nano))
+		_, _ = fmt.Fprintf(w, `{"deploymentType":%q,"baseUrl":%q,"serverTime":%q}`, f.deployment, f.site, time.Now().Add(f.skew).Format(time.RFC3339Nano))
 	case "/rest/api/2/project/100":
 		if f.denied {
 			w.WriteHeader(403)
 			return
 		}
-		fmt.Fprint(w, `{"id":"100","key":"ABC"}`)
+		_, _ = fmt.Fprint(w, `{"id":"100","key":"ABC"}`)
 	case "/rest/api/2/project/100/statuses":
-		fmt.Fprint(w, `[{"id":"10","statuses":[{"id":"38","name":"42","statusCategory":{"key":"done"}},{"id":"37","name":"42","statusCategory":{"key":"done"}},{"id":"42","name":"Done","statusCategory":{"key":"done"}}]}]`)
+		_, _ = fmt.Fprint(w, `[{"id":"10","statuses":[{"id":"38","name":"42","statusCategory":{"key":"done"}},{"id":"37","name":"42","statusCategory":{"key":"done"}},{"id":"42","name":"Done","statusCategory":{"key":"done"}}]}]`)
 	case "/rest/api/2/search", "/rest/api/2/search/jql":
 		if f.denied {
-			fmt.Fprint(w, `{"issues":[],"isLast":true}`)
+			_, _ = fmt.Fprint(w, `{"issues":[],"isLast":true}`)
 			return
 		}
 		var body struct{ JQL string }
@@ -55,7 +55,7 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.jql = body.JQL
-		fmt.Fprintf(w, `{"issues":[%s],"startAt":0,"maxResults":100,"total":1,"isLast":true}`, issue)
+		_, _ = fmt.Fprintf(w, `{"issues":[%s],"startAt":0,"maxResults":100,"total":1,"isLast":true}`, issue)
 	case "/rest/api/2/issue":
 		f.creates++
 		var body struct {
@@ -73,13 +73,13 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(201)
-		fmt.Fprint(w, `{"id":"101","key":"ABC-1"}`)
+		_, _ = fmt.Fprint(w, `{"id":"101","key":"ABC-1"}`)
 	case "/rest/api/2/issue/101", "/rest/api/2/issue/ABC-1":
-		fmt.Fprint(w, issue)
+		_, _ = fmt.Fprint(w, issue)
 	case "/rest/api/2/issue/101/transitions":
 		if r.Method == "GET" {
 			if f.unavailable {
-				fmt.Fprint(w, `{"transitions":[]}`)
+				_, _ = fmt.Fprint(w, `{"transitions":[]}`)
 				return
 			}
 			if r.URL.Query().Get("expand") != "transitions.fields" {
@@ -90,7 +90,7 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if choices == "" {
 				choices = `[{"id":"43","name":"Duplicate"},{"id":"42","name":"Fixed"}]`
 			}
-			fmt.Fprintf(w, `{"transitions":[
+			_, _ = fmt.Fprintf(w, `{"transitions":[
  {"id":"7","to":{"id":"3","statusCategory":{"key":"indeterminate"}}},
  {"id":"8","to":{"id":"1","statusCategory":{"key":"new"}}},
  {"id":"9","to":{"id":"2","statusCategory":{"key":"done"}},"fields":{"optional":{"allowedValues":["x"]},"resolution":{"required":true,"allowedValues":%s}}}]}`, choices)
