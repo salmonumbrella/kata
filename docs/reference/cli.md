@@ -1102,6 +1102,8 @@ Add `--status all` to include closed children. A qualified parent such as
 `demo#abc4` can belong to another project without changing which projects
 supply the children. To search all accessible projects, use
 `kata list --all --parent demo#abc4` or supply the parent UID.
+The first page hints when more direct children in other projects match the
+same filters. The list and its total stay scoped to the selected project.
 The filter requires daemon API 0.153.0.
 
 When `--sort` is omitted or empty, human `kata list` output groups fetched

@@ -585,7 +585,7 @@ func TestList_EmptyStatusHintRetryKeepsFilters(t *testing.T) {
 	require.Len(t, got.Hints, 1)
 	next := "kata list --status all --project kata --workspace '" + strings.ReplaceAll(workspace, "'", `'\''`) + "' --json --quiet --limit 1 --parent " + parent + " --label bug --label ui --no-label '\"wont,fix\"' --meta 'work.branch=needs review'"
 	if runtime.GOOS == "windows" {
-		next = "& 'kata' 'list' '--status' 'all' '--project' 'kata' '--workspace' '" + strings.ReplaceAll(workspace, "'", "''") + "' '--json' '--quiet' '--limit' '1' '--label' 'bug' '--label' 'ui' '--no-label' '\"wont,fix\"' '--meta' 'work.branch=needs review'"
+		next = "& 'kata' 'list' '--status' 'all' '--project' 'kata' '--workspace' '" + strings.ReplaceAll(workspace, "'", "''") + "' '--json' '--quiet' '--limit' '1' '--parent' '" + parent + "' '--label' 'bug' '--label' 'ui' '--no-label' '\"wont,fix\"' '--meta' 'work.branch=needs review'"
 	}
 	assert.Equal(t, cliHint{Code: "excluded_open", Message: "no closed issues match the filters; 1 open match; see " + next, Next: next}, got.Hints[0])
 
@@ -706,10 +706,21 @@ func TestList_Parent(t *testing.T) {
 		runCLI(t, env, dir, "edit", ref, "--parent", p)
 		return ref
 	}
+	other, err := env.DB.CreateProject(t.Context(), "other-project")
+	require.NoError(t, err)
+	foreign := createIssue(t, env, other.ID, "foreign child")
+	runCLI(t, env, dir, "edit", "other-project#"+foreign, "--parent", "kata#"+parent)
+	out := runCLI(t, env, dir, "list", "--parent", parent, "--json")
+	assert.Contains(t, out, "--all --parent kata#"+parent)
+	assert.NotContains(t, out, "foreign child")
 	open := child(parent)
 	closed := child(parent)
 	runCLI(t, env, dir, "close", closed, "--done", "--message", "completed the work for this closed issue fixture", "--commit", "abc1234")
 	child(open)
+	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "all", "--limit", "1")
+	assert.Contains(t, out, "--all --parent kata#"+parent)
+	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "closed")
+	assert.NotContains(t, out, "other_projects")
 	runCLI(t, env, dir, "create", "child of "+parent+" 0", "--force-new")
 	for _, ref := range []string{parent, "kata#" + parent} {
 		for _, status := range []string{"open", "all"} {
@@ -722,6 +733,7 @@ func TestList_Parent(t *testing.T) {
 				args = append(args, "--limit", "1")
 			}
 			out := runCLI(t, env, dir, args...)
+			assert.Contains(t, out, "--all --parent kata#"+parent)
 			var got struct {
 				Issues []struct {
 					ShortID string `json:"short_id"`

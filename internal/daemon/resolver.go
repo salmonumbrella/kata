@@ -436,7 +436,7 @@ func resolveListParent(ctx context.Context, store db.Storage, projectID int64, r
 	if projectID == 0 {
 		parsed, err := shortid.Parse(ref)
 		if err != nil || (parsed.Project == "" && parsed.ULID == "") {
-			return 0, api.NewError(400, "validation", "parent requires project#short_id or a UID without project_id", "", nil)
+			return 0, api.NewError(400, "validation", "when listing across projects, use project#short_id or a UID for the parent", "", nil)
 		}
 	}
 	issue, err := resolveLinkTargetRef(ctx, store, projectID, ref, db.IncludeDeletedNo)
@@ -446,9 +446,11 @@ func resolveListParent(ctx context.Context, store db.Storage, projectID int64, r
 	if _, err := authorizeHostProjectScope(ctx, []int64{issue.ProjectID}, nil, false); err != nil {
 		return 0, err
 	}
-	parent, err := activeIssueByRef(ctx, store, issue.ProjectID, issue.UID, db.IncludeDeletedNo)
-	if err != nil {
+	if err := authorizeIssueScopedIssue(ctx, store, issue); err != nil {
 		return 0, err
 	}
-	return parent.ID, nil
+	if _, err := activeProjectByID(ctx, store, issue.ProjectID); err != nil {
+		return 0, err
+	}
+	return issue.ID, nil
 }

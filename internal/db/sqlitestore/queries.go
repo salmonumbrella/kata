@@ -1074,6 +1074,13 @@ SELECT candidate.id FROM issues candidate WHERE candidate.project_id = p.id AND 
 	return out, rows.Err()
 }
 
+func appendParentFilter(ctx context.Context, q *strings.Builder, args *[]any, parentID int64) {
+	if parentID != 0 {
+		*args = append(*args, parentID)
+		q.WriteString(" AND i.id IN (SELECT l.from_issue_id FROM links l WHERE l.type = 'parent' AND l.to_issue_id = ? AND " + authorizedLinkPredicate(ctx, "l.", args) + ")")
+	}
+}
+
 func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool) (string, []any) {
 	var q strings.Builder
 	selection := issueSelect
@@ -1083,10 +1090,7 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 	q.WriteString(selection + ` WHERE i.project_id = ? AND i.deleted_at IS NULL`)
 	args := []any{p.ProjectID}
 	appendAllowedIssueIDsSQLite(&q, &args, p.AllowedIssueIDs)
-	if p.ParentIssueID != 0 {
-		args = append(args, p.ParentIssueID)
-		q.WriteString(" AND i.id IN (SELECT l.from_issue_id FROM links l WHERE l.type = 'parent' AND l.to_issue_id = ? AND " + authorizedLinkPredicate(ctx, "l.", &args) + ")")
-	}
+	appendParentFilter(ctx, &q, &args, p.ParentIssueID)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, p.IssueScope)
 	if p.ExactTitle != "" {
@@ -1208,10 +1212,7 @@ func buildListAllIssuesQuery(ctx context.Context, p db.ListAllIssuesParams, coun
 	q.WriteString(selection + ` WHERE i.deleted_at IS NULL AND p.deleted_at IS NULL`)
 	var args []any
 	appendAllowedIssueIDsSQLite(&q, &args, p.AllowedIssueIDs)
-	if p.ParentIssueID != 0 {
-		args = append(args, p.ParentIssueID)
-		q.WriteString(" AND i.id IN (SELECT l.from_issue_id FROM links l WHERE l.type = 'parent' AND l.to_issue_id = ? AND " + authorizedLinkPredicate(ctx, "l.", &args) + ")")
-	}
+	appendParentFilter(ctx, &q, &args, p.ParentIssueID)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, p.IssueScope)
 	if p.AllowedProjectIDs != nil {

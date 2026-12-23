@@ -198,13 +198,18 @@ func TestIssueScopedTokenNarrowsListBeforeLimitAndHidesDirectLookups(t *testing.
 	require.Len(t, listed.Issues, 1)
 	require.Equal(t, child.UID, listed.Issues[0].UID)
 
+	other, err := env.DB.CreateProject(t.Context(), "other-project")
+	require.NoError(t, err)
+	foreign := createScopedHTTPTestIssue(t, env, other.ID, "Foreign", nil)
 	var misses []string
-	for _, ref := range []string{outside.ShortID, "abc4"} {
+	for _, ref := range []string{outside.ShortID, "abc4", foreign.UID, url.QueryEscape(other.Name + "#" + foreign.ShortID)} {
 		resp, body := envDoRaw(t, env, http.MethodGet, "/api/v1/projects/"+strconv.FormatInt(project.ID, 10)+"/issues?parent="+ref, nil, headers)
 		require.Equal(t, http.StatusNotFound, resp.StatusCode, string(body))
 		misses = append(misses, string(body))
 	}
-	require.JSONEq(t, misses[0], misses[1])
+	for _, miss := range misses[1:] {
+		require.JSONEq(t, misses[0], miss)
+	}
 
 	resp, body = envDoRaw(t, env, http.MethodGet,
 		"/api/v1/projects/"+strconv.FormatInt(project.ID, 10)+"/search?q=Outside&mode=lexical&status=open", nil, headers)

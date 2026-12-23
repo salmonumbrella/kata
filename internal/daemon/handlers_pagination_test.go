@@ -294,4 +294,5 @@ func TestHTTPListParentPagination(t *testing.T) {
 	}
 	resp, body := envGetRaw(t, env, "/api/v1/issues?parent="+parent.ShortID)
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
+	require.Contains(t, string(body), "across projects")
 }
