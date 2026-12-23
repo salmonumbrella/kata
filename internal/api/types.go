@@ -518,6 +518,8 @@ func (p *ProjectNameHeader) SetProjectName(name string) { p.ProjectName = name }
 // LookalikeOptionsAPIVersion is the first daemon API whose issue create
 // accepts lookalike_body, lookalike_exclude_labels and lookalikes.
 const LookalikeOptionsAPIVersion = "0.152.0"
+
+// FederationHistoryAPIVersion is the first daemon API supporting history backfill.
 const FederationHistoryAPIVersion = "0.154.0"
 
 // CreateIssueRequest is POST /api/v1/projects/{id}/issues.

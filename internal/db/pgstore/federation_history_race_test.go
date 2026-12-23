@@ -33,7 +33,7 @@ func TestHistoryPageWaitsForReset(t *testing.T) {
 	_, err = tx.ExecContext(ctx, "UPDATE federation_history_backfills SET after_id=0 WHERE project_id=$1", project.ID)
 	require.NoError(t, err)
 	done := make(chan error, 1)
-	page := []db.HistoryEvent{{ID: 1, RemoteEvent: db.RemoteEvent{ProjectUID: project.UID, EventUID: project.UID, OriginInstanceUID: store.InstanceUID(), ProjectName: project.Name, Type: "issue.created", Actor: "tester", Payload: []byte("{}"), CreatedAt: time.Now()}}}
+	page := []db.HistoryEvent{{ID: 1, ProjectUID: project.UID, EventUID: project.UID, OriginInstanceUID: store.InstanceUID(), ProjectName: project.Name, Type: "issue.created", Actor: "tester", Payload: []byte("{}"), CreatedAt: time.Now()}}
 	go func() { done <- store.SaveFederationHistory(ctx, binding, 0, 1, page, "") }()
 	//nolint:kennlint // sleeptest: observe PostgreSQL row lock contention.
 	require.Eventually(t, func() bool {

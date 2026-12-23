@@ -140,7 +140,8 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	require.NoError(t, err)
 	issue, _, err := hub.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: p.ID, Title: "early", Author: "worker"})
 	require.NoError(t, err)
-	for i := range federationPollLimit {
+	const pageSize = 10
+	for i := range pageSize {
 		_, _, err = hub.DB.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: fmt.Sprint(i)})
 		require.NoError(t, err)
 	}
@@ -156,7 +157,7 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	require.NoError(t, s.ResetFederatedProject(ctx, id, last+1, last))
 	require.NoError(t, s.RequestFederationHistory(ctx, id))
 	now := time.Now()
-	r := Runner{DB: s, refusalClock: func() time.Time { return now }, Interval: time.Minute}
+	r := Runner{DB: s, historyPageSize: pageSize, refusalClock: func() time.Time { return now }, Interval: time.Minute}
 	retry := make(map[int64]time.Time)
 	require.Error(t, r.backfillHistory(ctx, spoke.credentials, nil, retry))
 	h, err := s.FederationHistory(ctx, id)
@@ -180,7 +181,7 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	require.ErrorContains(t, r.backfillHistory(ctx, spoke.credentials, nil, retry), "missing federation credential")
 	n, err := s.FederationHistoryCount(ctx, issue.UID)
 	require.NoError(t, err)
-	require.EqualValues(t, federationPollLimit+1, n)
+	require.EqualValues(t, pageSize+1, n)
 	rows, err := s.EventsAfter(ctx, db.EventsAfterParams{Backfilled: true, IssueUID: moved.UID, Limit: 10})
 	require.NoError(t, err)
 	for _, row := range rows {

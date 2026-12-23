@@ -7,11 +7,13 @@ import (
 	"strings"
 )
 
+// HistoryEvent pairs a remote event with its hub cursor position.
 type HistoryEvent struct {
 	ID int64
 	RemoteEvent
 }
 
+// HistoryStatus tracks backfill progress and the last failure for a project.
 type HistoryStatus struct {
 	State     string `json:"state"`
 	Starts    string `json:"starts,omitempty"`
@@ -20,8 +22,10 @@ type HistoryStatus struct {
 	LastError string `json:"last_error,omitempty"`
 }
 
+// ErrNotDirectSpoke indicates that the project lacks an enabled direct spoke binding.
 var ErrNotDirectSpoke = errors.New("history backfill requires an enabled direct spoke")
 
+// RequestFederationHistory queues a backfill without resetting existing progress.
 func RequestFederationHistory(ctx context.Context, d *sql.DB, id int64) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
@@ -42,6 +46,7 @@ func RequestFederationHistory(ctx context.Context, d *sql.DB, id int64) error {
 	return tx.Commit()
 }
 
+// FederationHistory returns the project’s backfill status.
 func FederationHistory(ctx context.Context, d *sql.DB, id int64) (HistoryStatus, error) {
 	var h HistoryStatus
 	var requested bool
@@ -133,6 +138,7 @@ func HistoryQuery(query string, includeLive bool) string {
 	return strings.ReplaceAll(query, "FROM events e", "FROM ("+source+") e")
 }
 
+// FederationHistoryStart returns the date federation was last enabled or an empty string.
 func FederationHistoryStart(ctx context.Context, d *sql.DB, id int64) (string, error) {
 	var start string
 	err := d.QueryRowContext(ctx, `SELECT substr(CAST(created_at AS TEXT),1,10) FROM events WHERE project_id=$1 AND type='project.federation_enabled' ORDER BY id DESC LIMIT 1`, id).Scan(&start)
@@ -142,6 +148,7 @@ func FederationHistoryStart(ctx context.Context, d *sql.DB, id int64) (string, e
 	return start, err
 }
 
+// FederationHistoryCount counts archived events involving the issue in either role.
 func FederationHistoryCount(ctx context.Context, d *sql.DB, uid string) (int64, error) {
 	var count int64
 	err := d.QueryRowContext(ctx, `SELECT count(*) FROM federation_history_events WHERE issue_uid=$1 OR related_issue_uid=$1`, uid).Scan(&count)

@@ -967,6 +967,7 @@ type FederationSpokeNameOut struct {
 // SetFederationSpokeNameResponse wraps the updated label.
 type SetFederationSpokeNameResponse struct{ Body FederationSpokeNameOut }
 
+// BackfillFederationHistoryRequest identifies the spoke project whose history to fetch.
 type BackfillFederationHistoryRequest struct {
 	ProjectID int64 `path:"project_id"`
 }

@@ -684,7 +684,7 @@ func TestBackfilledHistoryRefreshesSnapshot(t *testing.T) {
 	require.Equal(t, 200, first.StatusCode, string(body))
 	require.NoError(t, env.DB.RequestFederationHistory(ctx, p.ID))
 	makeEvent := func(id int64, uid, eventUID, actor string) db.HistoryEvent {
-		return db.HistoryEvent{ID: id, RemoteEvent: db.RemoteEvent{EventUID: eventUID, OriginInstanceUID: env.DB.InstanceUID(), ProjectUID: p.UID, ProjectName: p.Name, IssueUID: &uid, Type: "issue.created", Actor: actor, Payload: []byte("{}"), CreatedAt: issue.CreatedAt}}
+		return db.HistoryEvent{ID: id, EventUID: eventUID, OriginInstanceUID: env.DB.InstanceUID(), ProjectUID: p.UID, ProjectName: p.Name, IssueUID: &uid, Type: "issue.created", Actor: actor, Payload: []byte("{}"), CreatedAt: issue.CreatedAt}
 	}
 	require.NoError(t, env.DB.SaveFederationHistory(ctx, b, 0, 9, []db.HistoryEvent{makeEvent(7, issue.UID, "01JZ0000000000000000000001", "early-author"), makeEvent(8, hidden.UID, "01JZ0000000000000000000002", "hidden-author")}, ""))
 	headers["If-None-Match"] = first.Header.Get("ETag")

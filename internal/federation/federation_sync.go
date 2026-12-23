@@ -2243,7 +2243,8 @@ type Runner struct {
 	Retries *SyncRetries
 	// refusalClock reads the time that schedules sync retries. Nil means
 	// time.Now.
-	refusalClock func() time.Time
+	refusalClock    func() time.Time
+	historyPageSize int
 	// debounceTimer starts the wait between a wake and the pass it causes. Nil
 	// means a real timer.
 	debounceTimer func(time.Duration) Timer
