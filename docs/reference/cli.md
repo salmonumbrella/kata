@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1148,6 +1148,9 @@ mutually exclusive mode flags:
 - `--lexical`: FTS only, in oldest-creation order with continuation (API 0.27.0).
 - `--hybrid`: fuse the lexical and vector legs (reciprocal rank fusion).
 - `--semantic`: vector (embedding) results only.
+
+Within a project's ranked results, title and body matches come before
+comment-only matches, even when the displayed scores suggest otherwise.
 
 For an exhaustive lexical scan, run `kata search` with `--lexical --json` and
 pass each `next_cursor` back with `--cursor` and the same query and filters

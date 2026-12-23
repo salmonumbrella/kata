@@ -115,3 +115,46 @@ func RewrittenBodyFixture(title string, count int) (body, originalBody string, d
 		}
 	}
 }
+
+func checkSearchRanking(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	create := func(title, comment string) db.Issue {
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
+			ProjectID: project.ID, Title: title, Body: strings.Repeat("details ", 200), Author: "tester",
+		})
+		require.NoError(t, err)
+		if comment != "" {
+			_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: comment, Author: "tester"})
+			require.NoError(t, err)
+		}
+		return issue
+	}
+	search := func(limit int) []db.SearchCandidate {
+		got, err := store.SearchFTS(ctx, db.SearchFTSParams{ProjectID: project.ID, Query: "plane", Limit: limit})
+		require.NoError(t, err)
+		return got
+	}
+	title := create("plane inventory", "")
+	comment := create("other", "plane plane plane")
+	first := search(1)
+	require.Len(t, first, 1)
+	require.Equal(t, title.ID, first[0].Issue.ID)
+	got := search(20)
+	require.Len(t, got, 2)
+	require.Equal(t, comment.ID, got[1].Issue.ID)
+
+	both := create("plane comparison", "plane")
+	got = search(20)
+	require.Len(t, got, 3)
+	require.Equal(t, comment.ID, got[2].Issue.ID)
+	for _, hit := range got[:2] {
+		if hit.Issue.ID == both.ID {
+			require.ElementsMatch(t, []string{"title", "comments"}, hit.MatchedIn)
+			return nil
+		}
+	}
+	t.Fatal("missing combined title and comment match")
+	return nil
+}

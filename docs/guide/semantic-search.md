@@ -36,6 +36,10 @@ search then runs two legs and merges their results:
 Kata merges both lists with reciprocal rank fusion, so an issue that ranks high
 in either leg surfaces, and an issue that ranks high in both rises to the top.
 
+Within a project, Kata puts title and body matches ahead of comment-only
+matches and leaves meaning-only matches in their merged positions.
+This final ordering keeps each score, so a lower score can appear first.
+
 Kata can run a shared local embeddings server, use an OpenAI-compatible
 `/embeddings` endpoint, or connect to [Vertex AI](../reference/configuration.md#semantic-search).
 

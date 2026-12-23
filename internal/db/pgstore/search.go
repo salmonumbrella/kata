@@ -88,6 +88,9 @@ func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.S
 	if request.params.StableOrder {
 		order = "i.created_at ASC, i.id ASC"
 		pageOrder = "(SELECT i.created_at FROM issues i WHERE i.id = candidates.doc_key) ASC, doc_key ASC"
+	} else if !request.any {
+		order = "candidates.comment_only ASC, " + order
+		pageOrder = "comment_only ASC, " + pageOrder
 	}
 	// Quote normalized lexemes directly so punctuation and URLs survive without
 	// a second parse through the text-search dictionary.
@@ -101,10 +104,10 @@ func (s *Store) searchFTS(ctx context.Context, request searchFTSRequest) ([]db.S
  FROM terms CROSS JOIN issues_search h JOIN issues i ON i.id = h.issue_id
  WHERE h.tsv @@ terms.q AND %s%s
 ), word_hits AS (
- SELECT issue_id, word, max(score) AS score, bool_or(in_comments) AS in_comments
+ SELECT issue_id, word, max(score) AS score, bool_or(in_comments) AS in_comments, bool_and(in_comments) AS comment_only
  FROM hits GROUP BY issue_id, word
 ), candidates AS (
- SELECT issue_id AS doc_key, count(*) AS matched_words, sum(score) AS score, bool_or(in_comments) AS in_comments
+ SELECT issue_id AS doc_key, count(*) AS matched_words, sum(score) AS score, bool_or(in_comments) AS in_comments, bool_and(comment_only) AS comment_only
  FROM word_hits GROUP BY issue_id HAVING count(*) >= %s
 ), page AS MATERIALIZED (
  SELECT * FROM candidates ORDER BY %s LIMIT %s

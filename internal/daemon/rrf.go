@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"go.kenn.io/kata/internal/db"
@@ -96,15 +97,33 @@ func mergeRRF(lexical, vector []db.SearchCandidate, limit int) ([]db.SearchCandi
 		}
 		return out[i].Issue.ID < out[j].Issue.ID
 	})
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
+	return rankFieldMatches(out, limit), nil
+}
+
+// Refill only lexical slots so semantic-only hits keep their fused positions.
+func rankFieldMatches(hits []db.SearchCandidate, limit int) []db.SearchCandidate {
+	var positions []int
+	var issues, comments []db.SearchCandidate
+	for i, hit := range hits {
+		switch {
+		case slices.Contains(hit.MatchedIn, "title"), slices.Contains(hit.MatchedIn, "body"):
+			issues = append(issues, hit)
+		case slices.Contains(hit.MatchedIn, "comments"):
+			comments = append(comments, hit)
+		default:
+			continue
+		}
+		positions = append(positions, i)
 	}
-	return out, nil
+	for i, hit := range append(issues, comments...) {
+		hits[positions[i]] = hit
+	}
+	return truncate(hits, limit)
 }
 
 // mergeLexical orders each issue by its best rank and preserves that source's score.
 func mergeLexical(local, hub []db.SearchCandidate, limit int) []db.SearchCandidate {
-	seen := make(map[string]bool, len(local)+len(hub))
+	seen := make(map[string]int, len(local)+len(hub))
 	var result []db.SearchCandidate
 	for rank := 0; rank < max(len(local), len(hub)); rank++ {
 		for _, leg := range [][]db.SearchCandidate{local, hub} {
@@ -112,15 +131,15 @@ func mergeLexical(local, hub []db.SearchCandidate, limit int) []db.SearchCandida
 				continue
 			}
 			hit := leg[rank]
-			if seen[hit.Issue.UID] {
+			if i, ok := seen[hit.Issue.UID]; ok {
+				fields := slices.Concat(result[i].MatchedIn, hit.MatchedIn)
+				slices.Sort(fields)
+				result[i].MatchedIn = slices.Compact(fields)
 				continue
 			}
-			seen[hit.Issue.UID] = true
+			seen[hit.Issue.UID] = len(result)
 			result = append(result, hit)
-			if limit > 0 && len(result) == limit {
-				return result
-			}
 		}
 	}
-	return result
+	return rankFieldMatches(result, limit)
 }
