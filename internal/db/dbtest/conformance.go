@@ -1338,6 +1338,19 @@ var storageScenarios = []scenario{
 		run:     checkFederationLinkHistory,
 	},
 	{
+		name:    "event link peers",
+		methods: []string{"CreateProject"},
+		run:     checkEventLinkPeers,
+	},
+	{
+		name: "federation scoped links match full replay",
+		methods: []string{
+			"AcceptRelayDeliveries", "CreateLinkAndEvent", "CreateProject", "EditIssue", "EnableProjectFederation",
+			"IngestFederationEvents", "IssueByUID", "MaterializeFederatedProject", "ParentOf",
+		},
+		run: checkFederationScopedLinksMatchFullReplay,
+	},
+	{
 		name: "federation snapshot link dates",
 		methods: []string{
 			"CreateProject", "CreateIssue", "CreateLink", "EnableProjectFederation",

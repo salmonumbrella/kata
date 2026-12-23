@@ -28,7 +28,7 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 }
 
 // stampSchemaVersion marks schema as at version. Below 66 it drops the link
-// document index, below 65 the claim
+// peer index and the author rewrite index, below 65 the claim
 // issue indexes, below 64 the api_tokens.access column, below 63 the claim
 // violation index, below 62 the close idempotency index, below 61 the cron
 // access tables, below 60 the schema 60 cron summary indexes, and below 59 it
@@ -39,7 +39,10 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 func stampSchemaVersion(ctx context.Context, t *testing.T, admin *sql.DB, schema, version string) {
 	t.Helper()
 	if n, err := strconv.Atoi(version); err != nil || n < 66 {
-		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %s.idx_events_link_documents`, schema)) // #nosec G201 -- fixed test schema.
+		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %[1]s.event_link_peers;
+DROP TRIGGER IF EXISTS trg_event_link_peers_insert ON %[1]s.events; DROP TRIGGER IF EXISTS trg_event_link_peers_update ON %[1]s.events;
+DROP FUNCTION IF EXISTS %[1]s.index_event_link_peers(); DROP FUNCTION IF EXISTS %[1]s.event_link_peer_refs(text,text);
+DROP INDEX IF EXISTS %[1]s.idx_events_project_level`, schema)) // #nosec G201 -- fixed test schema.
 		require.NoError(t, err)
 	}
 	if n, err := strconv.Atoi(version); err != nil || n < 65 {

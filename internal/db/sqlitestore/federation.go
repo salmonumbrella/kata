@@ -1317,6 +1317,9 @@ type federatedMaterializeOptions struct {
 	reconcileCron     bool
 	acceptedEventUIDs []string
 	validator         *db.CronReplayValidator
+	// linkScope narrows link reconciliation to the issues the accepted events
+	// can change. Nil reconciles the whole binding group.
+	linkScope *db.FederationLinkScope
 }
 
 // materializeFederatedIssuesAfter runs an issue-scoped materialization that
@@ -1447,7 +1450,8 @@ func (d *Store) materializeFederatedProjectScopedTx(
 		return err
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
-		opts.reconcileLinks = true
+		// A rehomed issue changes which project every one of its links resolves in.
+		opts.reconcileLinks, opts.linkScope = true, nil
 	}
 	if err := d.rehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, opts.acceptedEventUIDs); err != nil {
 		return err
@@ -1542,7 +1546,13 @@ func (d *Store) materializeFederatedProjectScopedTx(
 		}
 	}
 	if opts.reconcileLinks || len(stale) > 0 {
-		if err := reconcileFederatedLinksScoped(ctx, tx, binding, projectID, issueIDs, opts.issueScope, bumped); err != nil {
+		// A stale issue row is about to go, and with it links the scope cannot name.
+		if opts.linkScope != nil && len(stale) == 0 {
+			err = reconcileFederatedLinkScope(ctx, tx, binding, opts.linkScope, bumped)
+		} else {
+			err = reconcileFederatedLinksScoped(ctx, tx, binding, projectID, issueIDs, opts.issueScope, bumped)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -2258,15 +2268,12 @@ func federationFoldEventsForProjects(
 }
 
 // Keep document clocks and ownership for move baselines and author rewrites.
-// Only link replay can discard the rest of a link-free document.
+// Only link replay can discard the rest of a document that names no issue:
+// event_link_peers holds a row for every link a document carries.
 // Probe one event at a time so unrelated documents never form a global lookup list.
 const linkHistoryPayload = `CASE
-   WHEN e.type IN ('issue.created','issue.snapshot') AND (
-     SELECT d.id FROM events d INDEXED BY idx_events_link_documents
-     WHERE d.id = e.id AND d.type IN ('issue.created','issue.snapshot')
-    AND NOT (COALESCE(json_type(d.payload,'$.links'),'null') = 'null'
-      OR (json_type(d.payload,'$.links') = 'array' AND json_array_length(d.payload,'$.links') = 0))
-   ) IS NULL THEN '{}'
+   WHEN e.type IN ('issue.created','issue.snapshot')
+    AND NOT EXISTS(SELECT 1 FROM event_link_peers r WHERE r.event_id = e.id) THEN '{}'
    ELSE (SELECT payload FROM events WHERE id = e.id)
  END`
 

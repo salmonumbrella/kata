@@ -268,9 +268,18 @@ plain SHA-256 of its plaintext as `token_hash`; a restricted token (currently
 plus the plaintext), so a daemon from before schema 64 cannot authenticate it
 and future token restrictions can share the same two-branch lookup. Schema 65
 adds `idx_issue_claims_issue` and `idx_pending_claim_requests_issue`. Schema 66
-adds `idx_events_link_documents` to both stores and `idx_events_link_history`
-to SQLite. Link replay keeps the identity, project and clock of every creation
-and snapshot, even when it skips the text of a document without links.
+adds `event_link_peers`, its index and its triggers on `events`, and
+`idx_events_project_level` to both stores, and `idx_events_link_history` to
+SQLite. `idx_events_project_level` holds the events of a project itself, such
+as author rewrites and metadata changes, which every federation push replays;
+without it a push read its project's whole event range to find them. `event_link_peers` names the issues each creation, snapshot, move and
+link event refers to. It is derived from `events` alone: the triggers rewrite
+an event's rows whenever the event is inserted, changed or deleted, the schema
+upgrade fills it from the stored events, and JSONL neither exports nor imports
+it. A federation link push uses it to replay only the events filed under, or
+naming, the issues its links touch. A full link replay keeps the identity,
+project and clock of every creation and snapshot, even when it skips the text
+of a document that names no issue.
 
 Changes to existing tables, triggers, or FTS use JSONL cutover. Kata exports the current
 database to JSONL exactly as stored, imports that JSONL

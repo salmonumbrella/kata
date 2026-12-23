@@ -745,6 +745,9 @@ type federatedMaterializeOptions struct {
 	reconcileCron     bool
 	acceptedEventUIDs []string
 	validator         *db.CronReplayValidator
+	// linkScope narrows link reconciliation to the issues the accepted events
+	// can change. Nil reconciles the whole binding group.
+	linkScope *db.FederationLinkScope
 }
 
 // materializeFederatedProjectTx rebuilds the project's projection from its
@@ -843,7 +846,8 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		if pgHasSharedProjectAccessLock(ctx) {
 			return errNeedsExclusiveOwnershipLock
 		}
-		opts.reconcileLinks = true
+		// A rehomed issue changes which project every one of its links resolves in.
+		opts.reconcileLinks, opts.linkScope = true, nil
 		err = db.RehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, func(pid int64, issue db.FoldIssue) (string, error) {
 			return resolveFederatedIssueShortID(ctx, tx, pid, issue, federatedIssueRow{}, false)
 		}, func(id, source, target int64) error {
@@ -1004,7 +1008,13 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		if err != nil {
 			return err
 		}
-		if err := reconcileFederatedLinkGroup(ctx, tx, m, issueIDs); err != nil {
+		// A stale issue row is about to go, and with it links the scope cannot name.
+		if opts.linkScope != nil && !hasStale {
+			err = reconcileFederatedLinkScope(ctx, tx, m, opts.linkScope)
+		} else {
+			err = reconcileFederatedLinkGroup(ctx, tx, m, issueIDs)
+		}
+		if err != nil {
 			return err
 		}
 	}

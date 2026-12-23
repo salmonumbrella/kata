@@ -725,11 +725,16 @@ grants remain sufficient; runtime credentials cannot migrate. Start the
 matching schema 65 binary after migration. Older binaries cannot open schema
 65; rollback requires the pre-upgrade backup and matching older binary.
 
-## Schema 66: link documents
+## Schema 66: link peers
 
-The 65→66 migration adds `idx_events_link_documents` on event IDs. It scans
-creation and snapshot payloads so link replay can skip those without links.
-The migration role must own `events` or have equivalent privileges. Schedule
-the build during a quiet period because writes to `events` wait for it.
-Back up the database first. To roll back, restore that backup with the
+The 65→66 migration adds the `event_link_peers` table, which names the issues
+each link event refers to, so a link push can replay the history of the issues
+it links instead of every shared project's. It also adds the table's index,
+two triggers on `events` with their two functions that keep the table current,
+and the partial index `idx_events_project_level` over project-level events,
+which every push reads. The migration then fills
+the table, reading the payload of every stored creation, snapshot, move and
+link event once. The migration role must own `events` or have equivalent
+privileges. Schedule it during a quiet period because writes to `events` wait
+for it. Back up the database first. To roll back, restore that backup with the
 matching older binary.

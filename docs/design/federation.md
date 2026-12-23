@@ -388,8 +388,13 @@ preparation, as full materialization does.
 For issue-only batches, preparing outside the lock keeps writer time independent
 of unrelated event history and untouched projection rows. Batches with cron
 events also materialize cron definitions and run observations in the write
-phase. Total preparation still reads and folds project history, plus
-link-bearing group history when links can change. Existing full-text search
+phase. Total preparation still reads and folds project history. A batch that
+changes links then replays, in the write phase, the link history of the issues
+it links: the events filed under them or naming them, found through
+`event_link_peers`. It checks parent cycles and depth along the chains through
+the children it reparents. A pushed move or author rewrite, a batch that leaves
+a stale issue row, and binding changes, resets, rebuilds and repair still
+replay the link history of the whole federation group. Existing full-text search
 triggers index each issue and comment separately, and claim auditing can
 expire claims. Custom transaction fences that write may acquire the lock before
 preparation; native enrollment fences only read. Explicit full materialization

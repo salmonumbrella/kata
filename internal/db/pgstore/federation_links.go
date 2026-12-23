@@ -180,6 +180,19 @@ func reconcileFederatedLinkGroup(
 	if err != nil {
 		return err
 	}
+	return reconcileFederatedLinkRows(ctx, tx, m, projection, issueIDs, existing)
+}
+
+// reconcileFederatedLinkRows writes the difference between the folded links
+// whose two ends resolve and the stored rows it is given.
+func reconcileFederatedLinkRows(
+	ctx context.Context,
+	tx *sql.Tx,
+	m *federatedMaterialization,
+	projection db.FoldProjection,
+	issueIDs map[string]int64,
+	existing map[db.FoldLinkKey]federatedLinkRow,
+) error {
 	desired := map[db.FoldLinkKey]federatedLinkRow{}
 	for _, edge := range projection.PresentLinks() {
 		key, state := edge.Key, edge.State
@@ -367,6 +380,11 @@ SELECT e.id,` + columns + source + db.CronRunHistoryPredicateSQL(true) + `) comb
 }
 
 func scanFederationFoldEvents(rows *sql.Rows) ([]db.FoldEvent, error) {
+	output, err := scanFederationFoldEventsWithoutBaseline(rows)
+	return db.FederationMoveBaselineEvents(output), err
+}
+
+func scanFederationFoldEventsWithoutBaseline(rows *sql.Rows) ([]db.FoldEvent, error) {
 	defer func() { _ = rows.Close() }()
 	var output []db.FoldEvent
 	for rows.Next() {
@@ -388,7 +406,7 @@ func scanFederationFoldEvents(rows *sql.Rows) ([]db.FoldEvent, error) {
 		event.CreatedAt = createdAt
 		output = append(output, event)
 	}
-	return db.FederationMoveBaselineEvents(output), mapSQLError(rows.Err(), nil)
+	return output, mapSQLError(rows.Err(), nil)
 }
 
 // federationFoldEventsQuery builds the full-project fold query. PostgreSQL
@@ -479,7 +497,8 @@ ORDER BY id ASC`
 }
 
 // Keep document clocks and ownership for move baselines and author rewrites.
-// Only link replay can discard the rest of a link-free document.
+// Only link replay can discard the rest of a document that names no issue:
+// event_link_peers holds a row for every link a document carries.
 const linkHistoryPayload = `CASE
    WHEN e.type IN ('issue.created','issue.snapshot') AND d.id IS NULL THEN '{}'
    ELSE e.payload
@@ -493,9 +512,7 @@ func federationFoldEventsForProjectsQuery(projectIDs []int64, eventTypes []strin
 	if linksOnly {
 		documentJoin = `
   LEFT JOIN (
-    SELECT id FROM events WHERE type IN ('issue.created','issue.snapshot')
-      AND COALESCE(payload::jsonb->'links','null'::jsonb) NOT IN ('null'::jsonb,'[]'::jsonb)
-    ORDER BY id
+    SELECT event_id AS id FROM event_link_peers GROUP BY event_id ORDER BY event_id
   ) d ON d.id = e.id`
 		payload, order = linkHistoryPayload, "" // FoldEvents sorts by logical clock.
 	}

@@ -41,8 +41,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
   to gather an issue, its parent description, blocker status, reading list, and
   open findings in one read-only view. See
   [Issue lifecycle](reference/cli.md#issue-lifecycle).
-- **Faster federation link pushes.** The hub skips the text of creation and
-  snapshot events without links. Writes wait while schema 66 builds indexes.
+- **Faster federation link pushes.** A link change pushed to a hub replays only
+  the issues it links, not the link history of every shared project. Writes
+  wait while schema 66 builds its indexes.
 - **Better agent output for long issues.** Agent output now indexes comments on
   long issues and wraps long lines automatically in harnesses that truncate
   them, and `kata show` lets you fetch a single comment (`--comment`) or just

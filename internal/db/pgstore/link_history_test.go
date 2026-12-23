@@ -2,7 +2,6 @@ package pgstore
 
 import (
 	"encoding/json/v2"
-	"fmt"
 	"strings"
 	"testing"
 
@@ -32,7 +31,8 @@ func TestLinkHistoryBodyBudget(t *testing.T) {
 			require.NoError(t, err)
 			return i
 		}
-		a, b := issue("first"), issue("second")
+		issue("first")
+		issue("second")
 		const linked = `{"links":[{"type":"related","to_issue_uid":"01HZNQ7VFPK1XGD8R5MABCD4EZ"}]}`
 		// Use independent chunks so TOAST cannot compress the long bodies away.
 		_, err = d.ExecContext(ctx, `INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash)
@@ -44,10 +44,10 @@ func TestLinkHistoryBodyBudget(t *testing.T) {
 		_, err = d.ExecContext(ctx, "ANALYZE events")
 		require.NoError(t, err)
 		recorder := AttachQueryRecorderForTest(t, d, dsn, Config{Schema: "kata"})
-		ev := pgRemoteEvent(t, p, "01HZNQ7VFPK1XGD8R5MABCD4EZ", a.UID, "issue.linked", "tester", fmt.Sprintf(`{"issue_uid":%q,"from_uid":%q,"to_uid":%q,"type":"related"}`, a.UID, a.UID, b.UID), 9000000000000)
-		result, err := d.IngestFederationEvents(recorder.Context(ctx), db.FederationIngestParams{ProjectID: p.ID, SpokeInstanceUID: ev.OriginInstanceUID, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: ev}}})
+		// A link push replays only the issues it touches. Enabling federation
+		// again repairs the group's links from its whole link history.
+		_, err = d.EnableProjectFederation(recorder.Context(ctx), p.ID, "tester")
 		require.NoError(t, err)
-		require.EqualValues(t, 1, result.Accepted)
 		for _, q := range recorder.Queries() {
 			if !strings.Contains(q.SQL, "WITH target_projects AS MATERIALIZED") {
 				continue

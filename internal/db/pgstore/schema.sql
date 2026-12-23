@@ -344,9 +344,7 @@ CREATE TABLE events (
   CHECK (length(content_hash) = 64)
 );
 CREATE INDEX idx_events_project ON events(project_id, id);
-CREATE INDEX idx_events_link_documents ON events(id)
-  WHERE type IN ('issue.created','issue.snapshot')
-    AND COALESCE(payload::jsonb->'links','null'::jsonb) NOT IN ('null'::jsonb,'[]'::jsonb);
+CREATE INDEX idx_events_project_level ON events(project_id, id) WHERE type LIKE 'project.%';
 CREATE INDEX idx_events_issue   ON events(issue_id, id) WHERE issue_id IS NOT NULL;
 CREATE INDEX idx_events_related ON events(related_issue_id, id) WHERE related_issue_id IS NOT NULL;
 CREATE INDEX idx_events_issue_uid ON events(issue_uid) WHERE issue_uid IS NOT NULL;
@@ -369,6 +367,58 @@ CREATE INDEX idx_events_idempotency
 CREATE INDEX idx_events_close_idempotency
   ON events(project_id, left(payload::jsonb ->> 'idempotency_key', 256), created_at)
   WHERE type = 'issue.closed' AND (payload::jsonb ->> 'idempotency_key') IS NOT NULL;
+
+-- event_link_peers lists, for each stored link event, every issue it names.
+-- A link replay scoped to a few issues uses it to find events filed under
+-- another issue: a snapshot that lists its children, a link filed under its
+-- far end, or a link to an issue that has not arrived yet. It is derived from
+-- events alone, so the trigger below is its only writer.
+-- event_link_peer_refs reads every position where the fold or the relay
+-- boundary takes an issue UID from a link event. Naming more than they read is
+-- harmless; naming less would hide an event from a scoped replay.
+CREATE TABLE event_link_peers (
+  issue_uid TEXT NOT NULL,
+  event_id  BIGINT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  PRIMARY KEY (issue_uid, event_id)
+);
+CREATE INDEX idx_event_link_peers_event ON event_link_peers(event_id);
+
+CREATE OR REPLACE FUNCTION event_link_peer_refs(p_related TEXT, p_payload TEXT) RETURNS SETOF TEXT LANGUAGE sql IMMUTABLE AS $$
+  WITH doc AS (SELECT p_payload::jsonb AS j)
+  SELECT p_related
+  UNION ALL
+  SELECT doc.j->>k FROM doc, unnest(ARRAY['from_uid','to_uid','link_from_uid','link_to_uid','from_issue_uid','to_issue_uid','parent_set_uid','parent_removed_uid']) k
+   WHERE jsonb_typeof(doc.j->k) = 'string'
+  UNION ALL
+  SELECT v #>> '{}' FROM doc, unnest(ARRAY['blocks_added_uids','blocks_removed_uids','blocked_by_added_uids','blocked_by_removed_uids','related_added_uids','related_removed_uids']) k,
+         jsonb_array_elements(CASE WHEN jsonb_typeof(doc.j->k) = 'array' THEN doc.j->k ELSE '[]'::jsonb END) v
+   WHERE jsonb_typeof(v) = 'string'
+  UNION ALL
+  SELECT l->>'to_issue_uid' FROM doc, unnest(ARRAY[doc.j->'links', doc.j->'snapshot'->'links']) links,
+         jsonb_array_elements(CASE WHEN jsonb_typeof(links) = 'array' THEN links ELSE '[]'::jsonb END) l
+   WHERE jsonb_typeof(l->'to_issue_uid') = 'string'
+$$;
+
+CREATE OR REPLACE FUNCTION index_event_link_peers() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    DELETE FROM event_link_peers WHERE event_id = OLD.id;
+  END IF;
+  IF NEW.type IN ('issue.created','issue.snapshot','issue.moved','issue.linked','issue.unlinked','issue.links_changed') THEN
+    INSERT INTO event_link_peers(issue_uid, event_id)
+    SELECT DISTINCT ref, NEW.id FROM event_link_peer_refs(NEW.related_issue_uid, NEW.payload) ref
+     WHERE ref IS NOT NULL AND ref <> ''
+    ON CONFLICT DO NOTHING;
+  END IF;
+  RETURN NULL;
+END $$;
+
+CREATE TRIGGER trg_event_link_peers_insert
+  AFTER INSERT ON events
+  FOR EACH ROW EXECUTE FUNCTION index_event_link_peers();
+CREATE TRIGGER trg_event_link_peers_update
+  AFTER UPDATE OF type, related_issue_uid, payload ON events
+  FOR EACH ROW EXECUTE FUNCTION index_event_link_peers();
 
 CREATE TABLE api_tokens (
   id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

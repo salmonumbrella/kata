@@ -278,9 +278,14 @@ func indexOnlySource(t *testing.T, version int) string {
 		{62, []string{"idx_events_close_idempotency"}, nil},
 		{63, []string{"idx_events_claim_violated"}, nil},
 		{65, []string{"idx_issue_claims_issue", "idx_pending_claim_requests_issue"}, nil},
-		{66, []string{"idx_events_link_history", "idx_events_link_documents"}, nil},
+		{66, []string{"idx_events_link_history", "idx_events_project_level"}, nil},
 	} {
 		if step.to > version {
+			if step.to == 66 {
+				// The triggers and the view read the table, so they go first.
+				_, err = source.ExecContext(t.Context(), `DROP TRIGGER trg_event_link_peers_insert; DROP TRIGGER trg_event_link_peers_update; DROP TRIGGER trg_event_link_peers_delete; DROP VIEW event_link_peer_refs; DROP TABLE event_link_peers`)
+				require.NoError(t, err)
+			}
 			for _, name := range step.indexes {
 				_, err = source.ExecContext(t.Context(), `DROP INDEX `+name)
 				require.NoError(t, err)

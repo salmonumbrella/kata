@@ -1601,9 +1601,15 @@ func currentFederatedIssueUIDSet(ctx context.Context, tx *sql.Tx, projectID int6
 	if err != nil {
 		return nil, err
 	}
+	// Two or more scoped issues make SQLite prefer the project's whole event
+	// range to one lookup per issue, so a scoped read names the issue index.
+	source := "events"
+	if len(scope) > 0 {
+		source = "events INDEXED BY idx_events_issue_uid"
+	}
 	query := `
 		SELECT issue_uid
-		  FROM events
+		  FROM ` + source + `
 		 WHERE project_id = ?
 		   AND issue_uid IS NOT NULL
 		   AND type IN ('issue.created', 'issue.snapshot', 'issue.moved')`

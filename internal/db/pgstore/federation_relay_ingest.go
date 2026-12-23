@@ -408,9 +408,11 @@ func (d *Store) materializeRelayAcceptedEventsTx(
 	if len(issueScope) == 0 && cronAffected {
 		return d.materializeCronOnlyTx(ctx, tx, projectID, cronValidator)
 	}
+	linkScope, _ := db.FederationLinkScopeForStored(insertedEvents)
 	return d.materializeFederatedProjectScopedTx(ctx, tx, projectID, federatedMaterializeOptions{
 		issueScope:        issueScope,
 		reconcileLinks:    linksAffected,
+		linkScope:         linkScope,
 		reconcileCron:     cronAffected,
 		acceptedEventUIDs: insertedEventUIDs,
 		validator:         cronValidator,

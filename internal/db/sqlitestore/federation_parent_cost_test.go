@@ -54,7 +54,9 @@ func TestFederationIngestOrdinaryParentAssignmentAvoidsTrackerQuery(t *testing.T
 	result, err := d.IngestFederationEvents(ctx, db.FederationIngestParams{ProjectID: project.ID, SpokeInstanceUID: event.OriginInstanceUID, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: event}}})
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Accepted)
-	require.EqualValues(t, 1, capture.queries.Load(), "ordinary pushes only read links for materialization")
+	// One read of the child's stored links, two up its parent chain (the new
+	// parent, then that parent's missing one) and one for its children.
+	require.EqualValues(t, 4, capture.queries.Load(), "an ordinary push reads the child's links and its parent chain, not the tracker's")
 	link, err := d.ParentOf(ctx, child.ID)
 	require.NoError(t, err)
 	require.Equal(t, parent.UID, link.ToIssueUID)

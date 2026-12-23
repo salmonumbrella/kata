@@ -388,6 +388,7 @@ func (s *Store) IngestFederationEvents(
 				issueScope = append(issueScope, uid)
 			}
 		}
+		var accepted []db.RemoteEvent
 		for _, input := range prepared {
 			if input.duplicate {
 				continue
@@ -406,6 +407,7 @@ func (s *Store) IngestFederationEvents(
 			if db.FederationEventAffectsLinks(input.event.Type) {
 				linksAffected = true
 			}
+			accepted = append(accepted, input.event)
 			addScope(input.event.Type, input.event.IssueUID)
 			result.InsertedEventUIDs = append(result.InsertedEventUIDs, input.event.EventUID)
 			auditEvents, err := s.annotateFederationIngestClaimWorkTx(
@@ -487,9 +489,16 @@ func (s *Store) IngestFederationEvents(
 					return err
 				}
 			default:
+				// A repeated adoption snapshot stores hub-authored changes the
+				// pushed batch does not show, so it reconciles the whole group.
+				var linkScope *db.FederationLinkScope
+				if len(repeatedWinners) == 0 {
+					linkScope, _ = db.FederationLinkScopeForRemote(accepted)
+				}
 				if err := s.materializeFederatedProjectScopedTx(ctx, tx, params.ProjectID, federatedMaterializeOptions{
 					issueScope:        issueScope,
 					reconcileLinks:    linksAffected,
+					linkScope:         linkScope,
 					reconcileCron:     cronAffected,
 					acceptedEventUIDs: result.InsertedEventUIDs,
 					validator:         cronValidator,

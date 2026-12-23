@@ -13,7 +13,8 @@ import (
 
 // inPlaceUpgrades run additive statements, drop retired indexes, rebuild tables
 // whose canonical DDL changed, then add canonical tables and indexes. A table
-// is added only when it starts empty. A rebuilt table keeps every row, its
+// is added only when it starts empty; Tables also names the views and triggers
+// a step adds, in creation order. A rebuilt table keeps every row, its
 // AUTOINCREMENT high-water mark, and each of its indexes that is still
 // canonical. An index that a later step drops is no longer canonical, so an
 // upgrade that runs both steps never creates it.
@@ -49,7 +50,14 @@ var inPlaceUpgrades = []struct {
 	{62, 63, nil, []string{"idx_events_claim_violated"}, nil, nil, nil},
 	{63, 64, nil, nil, nil, []string{`ALTER TABLE api_tokens ADD COLUMN access TEXT NOT NULL DEFAULT 'write'`}, nil},
 	{64, 65, nil, []string{"idx_issue_claims_issue", "idx_pending_claim_requests_issue"}, nil, nil, nil},
-	{65, 66, nil, []string{"idx_events_link_history", "idx_events_link_documents"}, nil, nil, nil},
+	{65, 66, []string{"event_link_peers", "event_link_peer_refs", "trg_event_link_peers_insert", "trg_event_link_peers_update", "trg_event_link_peers_delete"},
+		[]string{"idx_events_link_history", "idx_events_project_level", "idx_event_link_peers_event"}, nil, nil, nil},
+}
+
+// inPlaceBackfills fill a table its step added from rows that already exist.
+// They run after the step's tables and indexes, keyed by the step's To version.
+var inPlaceBackfills = map[int][]string{
+	66: {`INSERT OR IGNORE INTO event_link_peers(issue_uid, event_id) SELECT issue_uid, event_id FROM event_link_peer_refs`},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
@@ -152,6 +160,11 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 				}
 				if _, err := tx.ExecContext(ctx, ddl); err != nil {
 					return fmt.Errorf("add index %s: %w", name, err)
+				}
+			}
+			for _, statement := range inPlaceBackfills[step.To] {
+				if _, err := tx.ExecContext(ctx, statement); err != nil {
+					return fmt.Errorf("backfill schema %d: %w", step.To, err)
 				}
 			}
 		}
@@ -302,7 +315,8 @@ func sameColumns(ctx context.Context, tx *sql.Tx, name, old string) (string, err
 	return strings.Join(quoted, ","), nil
 }
 
-// canonicalSQL reads the canonical schema's table and index DDL by name.
+// canonicalSQL reads the canonical schema's DDL by name: indexes, and tables
+// together with views and triggers.
 func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err error) {
 	canonical, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -313,7 +327,7 @@ func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err e
 	if _, err := canonical.ExecContext(ctx, schemaSQL); err != nil {
 		return nil, nil, fmt.Errorf("create canonical schema: %w", err)
 	}
-	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL`)
+	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND sql IS NOT NULL`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read canonical schema: %w", err)
 	}
@@ -324,10 +338,10 @@ func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err e
 		if err := rows.Scan(&kind, &name, &statement); err != nil {
 			return nil, nil, fmt.Errorf("read canonical schema entry: %w", err)
 		}
-		if kind == "table" {
-			tables[name] = statement
-		} else {
+		if kind == "index" {
 			indexes[name] = statement
+		} else {
+			tables[name] = statement
 		}
 	}
 	return tables, indexes, rows.Err()
