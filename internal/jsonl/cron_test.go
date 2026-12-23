@@ -31,8 +31,7 @@ func buildNativeCronJSONLFixture(t *testing.T) nativeJSONLFixture {
 	require.NoError(t, err)
 	var prior bytes.Buffer
 	require.NoError(t, jsonl.Export(ctx, source, &prior, jsonl.ExportOptions{IncludeDeleted: true}))
-	definition, err := cron.ParseJob([]byte(`{"version":1,"kind":"job","trigger":{"kind":"manual"},"action":{"kind":"execute","prompt":"Review"},"issue":{"kind":"per-run","title":"Review"},"overlap":"forbid","catchup":"skip","secret_refs":{"provider":"review-provider"},"checkout_key":"main"}`))
-	require.NoError(t, err)
+	definition := reviewJobDefinition(t)
 	workflow, _, err := source.PutCronWorkflow(ctx, db.PutCronWorkflow{ProjectID: project.ID, Name: "Review workflow", Actor: "worker", Definition: cron.WorkflowDefinition{Version: 1, Steps: []cron.WorkflowStep{{Key: "inspect", Kind: "command", Command: "git status"}}}})
 	require.NoError(t, err)
 	job, _, err := source.PutCronJob(ctx, db.PutCronJob{ProjectID: project.ID, Name: "Review", Definition: definition, Actor: "worker"})
@@ -115,4 +114,11 @@ func TestNativeCronJSONLRunningEvidenceDoesNotGateRestore(t *testing.T) {
 	runs, err := target.ListCronRuns(t.Context(), db.CronRunList{ProjectID: fixture.projectID})
 	require.NoError(t, err)
 	require.Empty(t, runs)
+}
+
+func reviewJobDefinition(t *testing.T) cron.JobDefinition {
+	t.Helper()
+	definition, err := cron.ParseJob([]byte(`{"version":1,"kind":"job","trigger":{"kind":"manual"},"action":{"kind":"execute","prompt":"Review"},"issue":{"kind":"per-run","title":"Review"},"overlap":"forbid","catchup":"skip","secret_refs":{"provider":"review-provider"},"checkout_key":"main"}`))
+	require.NoError(t, err)
+	return definition
 }

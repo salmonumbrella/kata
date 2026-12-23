@@ -595,6 +595,12 @@ launches since the backup before restarting adapters.
 Project exports omit reservation records. Projects restored from those
 exports, imported with `--merge`, copied with `--new-instance` or
 `--as-standalone`, or detached by leaving federation stay pending permanently.
-Merging jobs from such a project into a native project also blocks reservations
-for the target's own jobs. A replica that left before 0.24 without a hub root
+When merged into a native project, those jobs stay pending. The native
+project keeps its own winners and can still grant reservations for its own jobs.
+
+Exports from unreleased schema versions 31 and 32 do not distinguish full
+backups from project copies. Reservations stay pending after either kind of
+restore and after automatic SQLite upgrades from those versions.
+
+A replica that left before 0.24 without a hub root
 key may have no evidence of the old authority. Keep its launchers disabled.

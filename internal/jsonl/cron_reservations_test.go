@@ -2,10 +2,10 @@ package jsonl_test
 
 import (
 	"bytes"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"go.kenn.io/kata/internal/cron"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/jsonl"
 	"go.kenn.io/kata/internal/uid"
@@ -16,8 +16,8 @@ func TestCronReservationRestore(t *testing.T) {
 	source := openExportTestDB(t)
 	project, err := source.CreateProject(ctx, "example-cron")
 	require.NoError(t, err)
-	definition, err := cron.ParseJob([]byte(`{"version":1,"kind":"job","trigger":{"kind":"manual"},"action":{"kind":"execute","prompt":"Review"},"issue":{"kind":"per-run","title":"Review"},"overlap":"forbid","catchup":"skip","secret_refs":{"provider":"review-provider"},"checkout_key":"main"}`))
-	require.NoError(t, err)
+	definition := reviewJobDefinition(t)
+	definition.Enabled = true
 	job, _, err := source.PutCronJob(ctx, db.PutCronJob{ProjectID: project.ID, Name: "Review", Definition: definition, Actor: "worker"})
 	require.NoError(t, err)
 
@@ -34,6 +34,7 @@ func TestCronReservationRestore(t *testing.T) {
 		{"full", 0, jsonl.ImportOptions{}},
 		{"new", 0, jsonl.ImportOptions{NewInstance: true}},
 		{"standalone", 0, jsonl.ImportOptions{AsStandalone: true}},
+		{"legacy", project.ID, jsonl.ImportOptions{}},
 		{"project", project.ID, jsonl.ImportOptions{}},
 		{"merge", project.ID, jsonl.ImportOptions{MergeProject: true}},
 	} {
@@ -43,8 +44,14 @@ func TestCronReservationRestore(t *testing.T) {
 			if tc.project != 0 {
 				require.NotContains(t, data.String(), "cron_reservation.")
 			}
+			input := data.Bytes()
+			if tc.name == "legacy" {
+				current := fmt.Appendf(nil, `"key":"export_version","value":"%d"`, db.CurrentSchemaVersion())
+				require.Contains(t, data.String(), string(current))
+				input = bytes.Replace(input, current, []byte(`"key":"export_version","value":"31"`), 1)
+			}
 			target := openImportTargetDB(t)
-			require.NoError(t, jsonl.ImportWithOptions(ctx, &data, target, tc.opts))
+			require.NoError(t, jsonl.ImportWithOptions(ctx, bytes.NewReader(input), target, tc.opts))
 			p, err := target.ProjectByName(ctx, project.Name)
 			require.NoError(t, err)
 			params := in
@@ -70,4 +77,33 @@ func TestCronReservationRestore(t *testing.T) {
 	in.ProjectID = restored.ID
 	_, err = source.ReserveCronOccurrence(ctx, in)
 	require.ErrorIs(t, err, db.ErrCronReservationPending)
+}
+
+func TestCronReservationOlderForeignEvents(t *testing.T) {
+	ctx := t.Context()
+	source := openExportTestDB(t)
+	foreign, err := source.CreateProject(ctx, "foreign")
+	require.NoError(t, err)
+	var data bytes.Buffer
+	require.NoError(t, jsonl.Export(ctx, source, &data, jsonl.ExportOptions{ProjectID: foreign.ID, IncludeDeleted: true}))
+	store := openExportTestDB(t)
+	require.NoError(t, jsonl.ImportWithOptions(ctx, &data, store, jsonl.ImportOptions{MergeProject: true}))
+	foreign, err = store.ProjectByName(ctx, foreign.Name)
+	require.NoError(t, err)
+	native, err := store.CreateProject(ctx, "native")
+	require.NoError(t, err)
+	def := reviewJobDefinition(t)
+	def.Enabled = true
+	job, _, err := store.PutCronJob(ctx, db.PutCronJob{ProjectID: native.ID, Actor: "worker", Name: "Live", Definition: def})
+	require.NoError(t, err)
+	run, err := uid.New()
+	require.NoError(t, err)
+	in := db.CronReservationParams{ProjectID: native.ID, JobUID: job.UID, Actor: "worker", RunUID: run, OccurrenceKey: "request:" + run}
+	winner, err := store.ReserveCronOccurrence(ctx, in)
+	require.NoError(t, err)
+	_, err = store.MergeProjects(ctx, db.MergeProjectsParams{SourceProjectID: foreign.ID, TargetProjectID: native.ID, Actor: "owner"})
+	require.NoError(t, err)
+	got, err := store.CronReservation(ctx, in)
+	require.NoError(t, err)
+	require.Equal(t, winner.Winner, got.Winner)
 }

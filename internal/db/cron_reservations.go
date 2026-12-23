@@ -96,7 +96,8 @@ func reservationOwner(ctx context.Context, tx *sql.Tx, p Project) (bool, error) 
 	var owner bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
  SELECT 1 FROM meta m WHERE m.key='instance_uid'
- AND m.value=(SELECT origin_instance_uid FROM events WHERE project_id=$1 ORDER BY id LIMIT 1)
+ AND m.value IN (SELECT origin_instance_uid FROM events WHERE project_id=$1
+     AND (type='project.created' OR id=(SELECT MIN(id) FROM events WHERE project_id=$1)))
  AND NOT EXISTS (SELECT 1 FROM meta WHERE key IN ($2,$3))
  AND NOT EXISTS (SELECT 1 FROM federation_root_keys WHERE project_uid=$4 AND active=1 AND authority_uid<>m.value))`, p.ID, FederationHeldCursorPrefix+p.UID, CronReservationCopyPrefix+p.UID, p.UID).Scan(&owner)
 	return owner, err
@@ -124,13 +125,13 @@ func (a CronSQL) Reservation(ctx context.Context, in CronReservationParams, writ
 		if err = a.checkCronGrant(ctx, tx, p.UID, in.Access, "observe"); err != nil {
 			return err
 		}
-		var live bool
-		err = tx.QueryRowContext(ctx, "SELECT deleted_at IS NULL FROM cron_jobs WHERE project_id=$1 AND uid=$2", p.ID, in.JobUID).Scan(&live)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrCronReservationPending
-		}
+		var copied bool
+		row, err := scanCron(tx.QueryRowContext(ctx, "SELECT "+cronDefinitionColumns+", EXISTS(SELECT 1 FROM meta WHERE key=$3) FROM cron_jobs WHERE project_id=$1 AND uid=$2", p.ID, in.JobUID, CronReservationCopyPrefix+in.JobUID), &copied)
 		if err != nil {
 			return err
+		}
+		if copied {
+			return ErrCronReservationPending
 		}
 		key := reservationPrefix + in.JobUID + "." + in.OccurrenceKey
 		var raw string
@@ -149,7 +150,11 @@ func (a CronSQL) Reservation(ctx context.Context, in CronReservationParams, writ
 		if !write {
 			return ErrCronReservationAbsent
 		}
-		if !live {
+		job, err := jobFromRow(row)
+		if err != nil {
+			return err
+		}
+		if job.DeletedAt != nil || !job.Definition.Enabled || CronProjectPauseFromMetadata(p.Metadata) != nil {
 			return ErrCronReservationPending
 		}
 		out.Winner = CronWinner{in.RunUID, in.Actor, time.Now().UTC()}

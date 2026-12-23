@@ -13,7 +13,9 @@ func TestCronCLIReservation(t *testing.T) {
 	_, err := env.DB.CreateProject(t.Context(), "spoke-project")
 	require.NoError(t, err)
 	job, run := cronCLIUID(t), cronCLIUID(t)
-	_, _, err = executeCronCLI(t, env.URL, nil, "job", "create", "--uid", job, "--file", cronCLIFile(t, cronCLIJob(t)))
+	def := cronCLIJob(t)
+	def.Definition.Enabled = true
+	_, _, err = executeCronCLI(t, env.URL, nil, "job", "create", "--uid", job, "--file", cronCLIFile(t, def))
 	require.NoError(t, err)
 	key := "request:" + cronCLIUID(t)
 	out, _, err := executeCronCLI(t, env.URL, nil, "job", "reserve", job, "--occurrence-key", key, "--run-uid", run)
@@ -24,4 +26,9 @@ func TestCronCLIReservation(t *testing.T) {
 	out, _, err = executeCronCLI(t, env.URL, nil, "job", "reservation", job, "--occurrence-key", key)
 	require.NoError(t, err)
 	require.Contains(t, out, run)
+	missing := cronCLIUID(t)
+	_, _, err = executeCronCLI(t, env.URL, nil, "job", "reserve", missing, "--occurrence-key", key, "--run-uid", run)
+	require.ErrorContains(t, err, "not found")
+	_, _, err = executeCronCLI(t, env.URL, nil, "job", "reservation", missing, "--occurrence-key", key)
+	require.ErrorContains(t, err, "not found")
 }
