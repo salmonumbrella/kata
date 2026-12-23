@@ -993,10 +993,10 @@ func TestUISnapshotClosedTotalSurvivesAuthorityReuse(t *testing.T) {
 }
 
 func TestUISnapshotListFields(t *testing.T) {
-	issue := db.UIIssue{Issue: db.Issue{
+	issue := db.UIIssue{
 		UID: "01J00000000000000000000000", Body: "Description",
 		Metadata: `{"work.attention_msg":"Review","notify.text":"Ready"}`,
-	}}
+	}
 	ts := newUISnapshotServer(t, &countingUIStore{
 		cursor: 5, snapshotCursor: 5,
 		snapshot: db.UISnapshotData{Issues: []db.UIIssue{issue}, SelectedIssue: &issue, SelectedState: "available"},

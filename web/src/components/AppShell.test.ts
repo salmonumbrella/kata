@@ -4941,6 +4941,25 @@ describe('AppShell task selection', () => {
     },
   )
 
+  test('ignores title conflicts while the description is loading', async () => {
+    sessionStorage.clear()
+    let finishSave!: (saved: boolean) => void
+    const view = renderBodyless({
+      onEditIssue: vi.fn(() => new Promise<boolean>((resolve) => (finishSave = resolve))),
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    const title = screen.getByRole('textbox', { name: 'Edit title' })
+    await fireEvent.input(title, { target: { value: 'New title' } })
+    await fireEvent.blur(title)
+    await view.arrive(secondUID)
+    await view.click(/Example issue/)
+
+    finishSave(false)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(loadingDescription()).not.toBeNull()
+    expect(screen.queryByText(/Someone changed this task/)).toBeNull()
+  })
+
   test('holds a failed description save until the description arrives', async () => {
     sessionStorage.clear()
     let finishSave!: (saved: boolean) => void

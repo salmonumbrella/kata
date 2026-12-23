@@ -439,7 +439,7 @@
       } else {
         await tick()
         if (
-          issue.issue.uid === mutationUID &&
+          lastIssueUID === mutationUID &&
           (issue.issue.content_revision !== titleRevision ||
             issue.issue.title !== titleStart ||
             issue.issue.body !== titleBodyStart)
