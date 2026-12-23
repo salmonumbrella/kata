@@ -342,6 +342,21 @@ func TestResolve_ByAliasInput_PathFree(t *testing.T) {
 	assert.Contains(t, string(bs), `"name":"kata"`)
 }
 
+func TestResolve_ByAliasInput_AllNamesTaken(t *testing.T) {
+	ts := newTestServer(t)
+	for _, name := range []string{"product", "example-product", "github.com-example-product"} {
+		resp, bs := postJSON(t, ts, "/api/v1/projects", map[string]any{
+			"actor": "user-a", "name": name,
+			"alias": map[string]any{"identity": "github.com/other/" + name, "kind": "git"},
+		})
+		require.Less(t, resp.StatusCode, 300, string(bs))
+	}
+	resp, bs := postJSON(t, ts, "/api/v1/projects/resolve", map[string]any{
+		"alias": map[string]any{"identity": "github.com/example/product", "kind": "git"},
+	})
+	assertAPIError(t, resp.StatusCode, bs, http.StatusNotFound, "project_not_initialized")
+}
+
 // TestResolve_ByAliasInput_NotRegistered returns 404 when neither
 // the alias nor a name match. The daemon must not derive a project
 // name from the alias and create-by-convention — resolve is strict.
@@ -358,8 +373,10 @@ func TestResolve_ByAliasInput_NotRegistered(t *testing.T) {
 	assert.Equal(t, map[string]any{"alias": "github.com/wesm/never-seen", "project": "never-seen"}, map[string]any(envelope.Error.Data), string(bs))
 	assert.Equal(t, `run "kata init": it attaches this workspace to the active project "never-seen", or creates it if none exists`, envelope.Error.Hint)
 
+	// An empty repository segment leaves no suggested init name.
 	resp, bs = postJSON(t, ts, "/api/v1/projects/resolve", map[string]any{"alias": map[string]any{"identity": "github.com/example/", "kind": "git"}})
-	assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
+	envelope = assertAPIError(t, resp.StatusCode, bs, http.StatusNotFound, "project_not_initialized")
+	assert.NotContains(t, envelope.Error.Data, "project")
 
 	resp, bs = postJSON(t, ts, "/api/v1/projects/resolve", map[string]any{
 		"alias": map[string]any{

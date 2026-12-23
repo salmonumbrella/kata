@@ -960,6 +960,9 @@ func projectsResolveCmd() *cobra.Command {
 				return externalCLIValidation("projects resolve takes a path, not --project")
 			}
 			if len(args) == 1 {
+				if cmd.Flags().Changed("workspace") {
+					return externalCLIValidation("projects resolve accepts either a path or --workspace")
+				}
 				flags.Workspace = args[0]
 			}
 			start, err := resolveStartPath(flags.Workspace)
@@ -987,16 +990,24 @@ func projectsResolveCmd() *cobra.Command {
 			if input, ok := body["alias"].(map[string]any); ok {
 				identity, _ := input["identity"].(string)
 				kind, _ := input["kind"].(string)
-				data, lookupErr := resolveAlias(a, config.AliasInfo{Identity: identity, Kind: kind})
-				if lookupErr == nil {
-					if err := json.Unmarshal(data, &result); err != nil {
-						return err
-					}
+				resolved, lookupErr := resolveAlias(a, config.AliasInfo{Identity: identity, Kind: kind})
+				switch {
+				case lookupErr == nil:
+					p := resolved.Project
+					result.Project = projectRef{ID: p.ID, UID: p.UID, Name: p.Name}
 					result.Source = kind
-				} else if name == "" || !aliasUnregistered(lookupErr) {
+					result.Attached = new(true)
+				case name == "":
 					return lookupErr
+				case aliasUnregistered(lookupErr):
+					result.Attached = new(false)
+				default:
+					if ce, ok := errors.AsType[*cliError](lookupErr); !ok || ce.Code != "scoped_operation_forbidden" {
+						return lookupErr
+					}
 				}
-				result.Attached = new(lookupErr == nil)
+			}
+			if result.Attached != nil {
 				attached = strconv.FormatBool(*result.Attached)
 			}
 			if result.Source == "kata_toml" {

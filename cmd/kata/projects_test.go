@@ -530,9 +530,8 @@ func TestProjectsResolveReadOnly(t *testing.T) {
 	env := testenv.New(t)
 	p, err := env.DB.CreateProject(t.Context(), "product")
 	require.NoError(t, err)
-	dir := t.TempDir()
+	dir := testfix.InitGitRepo(t)
 	t.Chdir(dir)
-	runGit(t, dir, "init", "--quiet")
 	runGit(t, dir, "remote", "add", "origin", "https://github.com/example/product.git")
 	testfix.WriteKataToml(t, dir, p.Name)
 	read := func() []byte {
@@ -580,6 +579,8 @@ func TestProjectsResolveLocal(t *testing.T) {
 	assert.Equal(t, "OK projects count=1\n- project=product id="+itoa(id)+" source=local kata_toml_present=true alias_attached=true\n", out)
 	_, err := runCmdOutput(t, env, "projects", "resolve", dir, "--project", "product")
 	requireCLIError(t, err, ExitValidation)
+	_, err = runCmdOutput(t, env, "projects", "resolve", dir, "--workspace", dir)
+	requireCLIError(t, err, ExitValidation)
 }
 
 func TestProjectsResolveUnbound(t *testing.T) {
@@ -591,7 +592,7 @@ func TestProjectsResolveUnbound(t *testing.T) {
 		assert.Equal(t, "project_not_initialized", requireCLIError(t, err, ExitNotFound).Code)
 	}
 	check()
-	runGit(t, dir, "init", "--quiet")
+	dir = testfix.InitGitRepo(t)
 	runGit(t, dir, "remote", "add", "origin", "https://github.com/example/unknown.git")
 	check()
 	testfix.WriteKataToml(t, dir, "unknown")

@@ -154,7 +154,7 @@ func aliasUnregistered(err error) bool {
 }
 
 // resolveAlias reports the daemon's answer for the alias alone.
-func resolveAlias(a daemonAPI, alias config.AliasInfo) ([]byte, error) {
+func resolveAlias(a daemonAPI, alias config.AliasInfo) (*generated.ResolveProjectResponse, error) {
 	apiClient, err := kataclient.NewWithHTTPClient(a.baseURL, a.client)
 	if err != nil {
 		return nil, err
@@ -164,7 +164,13 @@ func resolveAlias(a daemonAPI, alias config.AliasInfo) ([]byte, error) {
 	if response == nil {
 		return nil, externalCLITransportError(response, callErr)
 	}
-	return response.Body, externalCLIResponseError(response.StatusCode, response.Body, callErr)
+	if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+		return nil, err
+	}
+	if response.JSON200 == nil {
+		return nil, fmt.Errorf("daemon returned no resolved project")
+	}
+	return response.JSON200, nil
 }
 
 // send runs a write once, and once more when the daemon refused it only

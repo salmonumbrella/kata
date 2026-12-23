@@ -401,4 +401,21 @@ func TestProjectsResolveWorkspaceDaemon(t *testing.T) {
 		assert.NotContains(t, req.body, "start_path")
 		assert.NotContains(t, req.body, "name")
 	}
+
+	target, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	scoped := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects/resolve" {
+			http.Error(w, `{"error":{"code":"scoped_operation_forbidden","message":"outside token scope"}}`, http.StatusForbidden)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(scoped.Close)
+	selectProjectResolutionRemote(t, env, workspace, scoped.URL, "workspace")
+	out, _, err := executeRootCapture(t, t.Context(), "projects", "resolve", workspace, "--json")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"source":"kata_toml"`)
+	assert.Contains(t, out, `"alias_attached":null`)
 }

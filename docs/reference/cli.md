@@ -2438,7 +2438,8 @@ without a remote, its local path. In JSON, `project` holds `id`, `uid`, and
 `name`. `source` is what selected the project: an attached `git` or `local`
 alias, otherwise `kata_toml`. `kata_toml_present` reports whether Kata found
 the file. `alias_attached` is true if the alias is attached, false if not, and
-null if Kata could not derive one. An unbound workspace exits 4 with error code
+null if Kata could not derive an alias or your credential cannot look it up.
+An unbound workspace exits 4 with error code
 `project_not_initialized`.
 
 `projects create` creates or returns an active daemon project by name without
