@@ -86,8 +86,7 @@ For what to work on next, use kata ready or kata next instead.`,
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionListSort, "list --sort"); err != nil {
 					return err
 				}
-			}
-			if all && (unowned || owner != "" || len(labels) > 0 || len(noLabels) > 0 || len(meta) > 0) {
+			} else if all && (unowned || owner != "" || len(labels) > 0 || len(noLabels) > 0 || len(meta) > 0) {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL,
 					apiVersionGlobalListFilters, "filtered list --all"); err != nil {
 					return err

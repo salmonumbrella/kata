@@ -1089,7 +1089,7 @@ func appendMetaFiltersSQLite(q *strings.Builder, args *[]any, filters []db.MetaF
 			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.type = ?)`)
 			*args = append(*args, mf.Key, mf.Value)
 		} else if mf.HasValue {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
+			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.type = 'text' AND je.value = ?)`)
 			*args = append(*args, mf.Key, mf.Value)
 		} else {
 			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ?)`)
