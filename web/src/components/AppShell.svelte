@@ -1820,6 +1820,7 @@
         actionsDisabled={!canMutate || mutationPending || projection.selected_pending === true}
         authorityBlocked={stale || projection.selected_pending === true}
         pending={projection.selected_pending === true}
+        bodyLoading={projection.selected_body_pending === true}
         {statusRequest}
         onStatusRequestConsumed={() => {
           statusRequest = null

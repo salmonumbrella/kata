@@ -33,6 +33,8 @@ export interface IssueEditorProps {
   docbankMissing?: Snippet<[() => void]> | undefined
   // True while the task shows the list's copy and its comments load.
   pending?: boolean | undefined
+  // True while the list's copy came without a description.
+  bodyLoading?: boolean | undefined
   navigationActive?: boolean | undefined
   // The latest failed mutation's message, shown where it was attempted.
   mutationError?: string | undefined
