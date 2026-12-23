@@ -207,10 +207,10 @@ func normalizeImportTimes(items []db.ImportItem) []db.ImportItem {
 	normalized := append([]db.ImportItem(nil), items...)
 	for i := range normalized {
 		item := &normalized[i]
-		item.CreatedAt = item.CreatedAt.UTC().Truncate(time.Millisecond)
+		item.CreatedAt = item.CreatedAt.UTC()
 		item.UpdatedAt = item.UpdatedAt.UTC()
 		if item.ClosedAt != nil {
-			closedAt := item.ClosedAt.UTC().Truncate(time.Millisecond)
+			closedAt := item.ClosedAt.UTC()
 			item.ClosedAt = &closedAt
 		}
 		if len(item.Comments) > 0 {
@@ -899,7 +899,7 @@ func (d *Store) addImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBatch
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO links(from_issue_id, to_issue_id, from_issue_uid, to_issue_uid, type, author, created_at)
 			VALUES(?, ?, (SELECT uid FROM issues WHERE id = ?), (SELECT uid FROM issues WHERE id = ?), ?, ?, ?)`,
-			fromID, toID, fromID, toID, importLink.Type, p.Actor, createdAt.Truncate(time.Millisecond))
+			fromID, toID, fromID, toID, importLink.Type, p.Actor, createdAt)
 		if err != nil {
 			classified := classifyLinkInsertError(err)
 			if errors.Is(classified, db.ErrParentAlreadySet) {

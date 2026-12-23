@@ -124,7 +124,13 @@ func hashVerificationRows(rows *sql.Rows, kind string, digests map[FederationDri
 			}
 			values[0].String = string(canonical)
 		}
-		for _, v := range values {
+		for i, v := range values {
+			// Events hold issue times to the millisecond; imported rows may be finer.
+			if kind == "issues" && v.Valid && (cols[i+3] == "created_at" || cols[i+3] == "closed_at") {
+				if at, err := ParseFederatedTimestamp(v.String); err == nil {
+					v.String = at.UTC().Format(EventTimestampFormat)
+				}
+			}
 			if v.Valid {
 				_, _ = fmt.Fprintf(h, "%d:%s", len(v.String), v.String)
 			} else {

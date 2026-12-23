@@ -3531,6 +3531,7 @@ Before you run it:
   `--repair`.
 - It does not check cron data, recurrence rules, recurrence links, or occurrence keys.
   It does not report differences in issue update times, but a repair can reset them and advance the revision of issues it does not list, so a client holding an older revision may need to reload.
+  It also ignores differences below a millisecond in issue creation and close times; a repair drops those digits.
 - For a comment owned by an active [external root](#external-root-bridges), it
   ignores a wrong reply target, author, or time. If the comment's text differs
   from the event log, the command fails with a validation error and repairs
