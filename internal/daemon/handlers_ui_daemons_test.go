@@ -354,6 +354,36 @@ func TestAnonymousReadonlyRosterHidesConfiguredCredentialTargetsBeforeProbing(t 
 	assert.Equal(t, int64(0), calls.Load())
 }
 
+func TestWebDaemonProxySnapshotListFields(t *testing.T) {
+	for name, rows := range map[string]string{
+		"list":   `"collection":[],"list_collection":[{"uid":"example"}]`,
+		"legacy": `"collection":[{"uid":"example","body":"Description"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			payload := fmt.Sprintf(`{"contract_version":%q,"capabilities":{"updates":"sse"},%s}`, api.UISnapshotContractVersion, rows)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "list", r.URL.Query().Get("fields"))
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, payload)
+			}))
+			t.Cleanup(upstream.Close)
+			d := openTestDB(t)
+			server := startTestServer(t, daemon.ServerConfig{DB: d.db, StartedAt: d.now, WebDaemons: []config.CatalogDaemonConfig{{Name: "example-remote", URL: upstream.URL, AllowInsecure: true}}})
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/api/v1/ui/proxy/api/v1/ui/snapshot?view=all-open&fields=list", nil)
+			require.NoError(t, err)
+			req.Header.Set("X-Kata-Web-Daemon", "example-remote")
+			req.Header.Set("X-Kata-Surface", "web")
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = resp.Body.Close() })
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+			require.JSONEq(t, fmt.Sprintf(`{"contract_version":%q,"capabilities":{"updates":"poll","actor_policy":"request","writable":false},%s}`, api.UISnapshotContractVersion, rows), string(body))
+		})
+	}
+}
+
 func TestWebDaemonProxyPinsTargetAndStripsBrowserCredentials(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "web", r.Header.Get("X-Kata-Surface"))

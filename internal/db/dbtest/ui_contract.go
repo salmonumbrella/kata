@@ -853,6 +853,18 @@ func RunUISnapshotViewScopeContract(t *testing.T, open func(*testing.T) db.Stora
 		}
 	})
 
+	t.Run("search matches issue body alone", func(t *testing.T) {
+		store := open(t)
+		ctx := t.Context()
+		project := createCursorProject(ctx, t, store)
+		createCursorIssue(ctx, t, store, project.ID, "Unrelated task")
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Review notes", Body: "Check the glossary", Author: "user-a"})
+		require.NoError(t, err)
+		snapshot, err := store.(db.UIStore).ReadUISnapshot(ctx, db.UISnapshotQuery{View: "all-open", Text: "glossary"})
+		require.NoError(t, err)
+		require.Equal(t, []string{issue.UID}, uiIssueUIDs(snapshot.Issues))
+	})
+
 	t.Run("meaning matches pass the text filter only", func(t *testing.T) {
 		store := open(t)
 		uiStore := store.(db.UIStore)

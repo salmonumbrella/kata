@@ -6,6 +6,7 @@ import type { UIDescendants } from './uIDescendants.ts'
 import type { UIGraph } from './uIGraph.ts'
 import type { UIIssue } from './uIIssue.ts'
 import type { UILink } from './uILink.ts'
+import type { UIListIssue } from './uIListIssue.ts'
 import type { UIProject } from './uIProject.ts'
 import type { UISelectedAuthority } from './uISelectedAuthority.ts'
 
@@ -22,6 +23,8 @@ export interface UISnapshotResponseBody {
   /** Present only when include_descendants is true. */
   descendants?: UIDescendants
   graph?: UIGraph
+  /** Collection rows without bodies, present only for fields=list. */
+  list_collection?: UIListIssue[]
   origin: string
   origin_stable: boolean
   selected?: UISelectedAuthority

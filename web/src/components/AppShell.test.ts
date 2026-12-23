@@ -13,6 +13,7 @@ import { TaskDrafts } from '../lib/kata/taskDrafts'
 import type { MutationContext, MutationResult } from '../lib/mutations/controller'
 import type { KataRoute, SettingsSection, ShareableFilters } from '../lib/router'
 import { defaultPreferences, type Preferences } from '../lib/state/preferences'
+import type { UISnapshotResponseBody } from '../lib/api/generated'
 import type { UISnapshot } from '../lib/state/snapshot'
 import AppShell from './AppShell.svelte'
 import { requestJSON, requestURL } from '../test/fetch'
@@ -4518,7 +4519,7 @@ function mutationProps(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function snapshot(): UISnapshot {
+function snapshot(): UISnapshotResponseBody {
   return {
     contract_version: '2',
     cursor: 12,

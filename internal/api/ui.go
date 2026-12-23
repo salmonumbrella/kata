@@ -32,6 +32,7 @@ type UICapabilities struct {
 // UISnapshotRequest is the normalized route and projection intent accepted by
 // GET /api/v1/ui/snapshot.
 type UISnapshotRequest struct {
+	Fields             string      `query:"fields" enum:"list" doc:"Use list to return collection rows without bodies in list_collection and an empty collection."`
 	IfNoneMatch        string      `header:"If-None-Match"`
 	View               string      `query:"view"`
 	ProjectUID         string      `query:"project_uid"`
@@ -103,6 +104,12 @@ type UIProject struct {
 	Stats   *db.ProjectStats `json:"stats,omitempty"`
 }
 
+// UIListIssue shadows the embedded body for both JSON encoding and schema generation.
+type UIListIssue struct {
+	db.UIIssue
+	Body string `json:"body,omitempty" hidden:"true"`
+}
+
 // UISnapshotResponseBody is the coherent browser read envelope.
 type UISnapshotResponseBody struct {
 	ContractVersion string               `json:"contract_version"`
@@ -111,6 +118,7 @@ type UISnapshotResponseBody struct {
 	Origin          string               `json:"origin"`
 	OriginStable    bool                 `json:"origin_stable"`
 	Catalog         []UIProject          `json:"catalog"`
+	ListCollection  []UIListIssue        `json:"list_collection,omitzero" required:"false" doc:"Collection rows without bodies, present only for fields=list."`
 	Collection      []db.UIIssue         `json:"collection"`
 	ClosedTotal     *int                 `json:"closed_total,omitempty" doc:"Number of matching closed issues, present only when closed_limit is set."`
 	CollectionLinks []db.UILink          `json:"collection_links" doc:"Every link between two issues the principal can read (non-deleted issues in non-archived projects) that has at least one endpoint in collection, regardless of the collection's view, project_uid, status, owner, label, relationship, text, local_date, time_zone, or limit parameters. Count parent links whose to_issue_uid is a collection issue to get its children: from_status gives each child's status, and the open and total counts equal child_counts from GET /api/v1/issues for the same principal at the same cursor (an absent child_counts means zero)."`

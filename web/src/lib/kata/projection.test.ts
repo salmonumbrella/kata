@@ -1,9 +1,18 @@
 import { describe, expect, test } from 'vitest'
 
+import type { UIIssue } from '../api/generated'
 import type { UISnapshot } from '../state/snapshot'
-import { normalizeKataUISnapshot } from './projection'
+import { normalizeKataUISnapshot, withPendingSelection } from './projection'
 
 describe('normalizeKataUISnapshot', () => {
+  test('only waits for a missing description, not an empty one', () => {
+    const wire = snapshot()
+    const pending = () => withPendingSelection(normalizeKataUISnapshot(wire), 'issue-parent')
+    expect(pending()?.selected_body_pending).toBe(false)
+    delete wire.collection[0]!.body
+    expect(pending()?.selected_body_pending).toBe(true)
+  })
+
   test('carries each collection issue comment count, treating an absent count as none', () => {
     const wire = snapshot()
     wire.collection[0] = { ...wire.collection[0]!, comment_count: 4 }
@@ -528,11 +537,7 @@ function snapshot(): UISnapshot {
   } as UISnapshot
 }
 
-function issue(
-  uid: string,
-  shortID: string,
-  title: string,
-): NonNullable<UISnapshot['collection']>[number] {
+function issue(uid: string, shortID: string, title: string): UIIssue {
   return {
     id: Number.parseInt(shortID.slice(1), 10),
     uid,

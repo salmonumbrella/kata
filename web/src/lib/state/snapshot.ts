@@ -1,4 +1,4 @@
-import type { UISnapshotResponseBody } from '../api/generated'
+import type { UIListIssue, UISnapshotResponseBody } from '../api/generated'
 import { readUISnapshot, type ReadUISnapshotParams } from '../api/generated'
 import { AuthenticationRequiredError, isAuthenticationRequiredError } from '../auth/session'
 import { assertValidIssueScopedCapabilities } from '../auth/scopedAuthority'
@@ -241,7 +241,13 @@ export class SnapshotController<TIntent, TSnapshot extends SnapshotAuthority> {
   }
 }
 
-export type UISnapshot = UISnapshotResponseBody
+export type UISnapshot = {
+  [K in keyof UISnapshotResponseBody as K extends 'collection' | 'list_collection'
+    ? never
+    : K]: UISnapshotResponseBody[K]
+} & {
+  collection: (UIListIssue & { body?: string })[]
+}
 
 export interface UISnapshotIntent {
   daemonID?: string
@@ -407,6 +413,7 @@ export function createUISnapshotRequest(
 ): SnapshotRequest<UISnapshotIntent, UISnapshot> {
   return async (intent, options) => {
     const params: ReadUISnapshotParams = {
+      fields: 'list',
       view: intent.view,
       status: intent.statuses,
       owner: intent.owners,
@@ -433,14 +440,12 @@ export function createUISnapshotRequest(
     }
     if (status === 401) throw new AuthenticationRequiredError('Snapshot unavailable')
     if (status !== 200) throw new Error('Snapshot unavailable')
-    assertValidIssueScopedCapabilities(
-      (response.data as UISnapshot).capabilities,
-      'Invalid issue-scoped authority',
-    )
+    const { list_collection, collection, ...snapshot } = response.data as UISnapshotResponseBody
+    assertValidIssueScopedCapabilities(snapshot.capabilities, 'Invalid issue-scoped authority')
     return {
       status: 200,
       etag: response.headers.get('ETag') ?? '',
-      snapshot: response.data as UISnapshot,
+      snapshot: { ...snapshot, collection: list_collection ?? collection },
     }
   }
 }

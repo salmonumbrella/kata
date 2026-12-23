@@ -43,6 +43,7 @@ type normalizedUISnapshotIntent struct {
 	SelectedIssueUID   string   `json:"selected_issue_uid,omitempty"`
 	IncludeGraph       bool     `json:"include_graph"`
 	IncludeHistory     bool     `json:"include_history"`
+	ListFields         bool     `json:"list_fields,omitzero"`
 	IncludeDescendants bool     `json:"include_descendants,omitzero"`
 	LocalDate          string   `json:"local_date,omitempty"`
 	TimeZone           string   `json:"time_zone,omitempty"`
@@ -801,6 +802,7 @@ func normalizeUISnapshotIntent(in *api.UISnapshotRequest) (normalizedUISnapshotI
 		Relationships: normalizedUIValues(in.Relationship, true),
 		Text:          strings.TrimSpace(in.Text), SelectedIssueUID: selectedUID,
 		IncludeGraph: in.IncludeGraph, IncludeHistory: in.IncludeHistory,
+		ListFields:         in.Fields == "list",
 		IncludeDescendants: in.IncludeDescendants,
 		LocalDate:          localDate, TimeZone: timeZone, Limit: limit, ClosedLimit: closedLimit,
 	}, nil
@@ -1060,7 +1062,15 @@ func snapshotResponse(ctx context.Context, data db.UISnapshotData, intent normal
 		}
 		out.Body.Catalog = append(out.Body.Catalog, api.UIProject{Project: project, Stats: stats})
 	}
-	out.Body.Collection = nonNil(data.Issues)
+	if intent.ListFields {
+		out.Body.Collection = []db.UIIssue{}
+		out.Body.ListCollection = make([]api.UIListIssue, len(data.Issues))
+		for i := range data.Issues {
+			out.Body.ListCollection[i].UIIssue = data.Issues[i]
+		}
+	} else {
+		out.Body.Collection = nonNil(data.Issues)
+	}
 	out.Body.ClosedTotal = data.ClosedTotal
 	out.Body.CollectionLinks = nonNil(data.CollectionLinks)
 	if intent.SelectedIssueUID != "" {
