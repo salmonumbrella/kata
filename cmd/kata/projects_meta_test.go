@@ -31,7 +31,7 @@ func TestProjectsMetaScopedRead(t *testing.T) {
 	require.NoError(t, err)
 	t.Setenv("KATA_AUTH_TOKEN", "scoped-reader-token")
 	_, writeErr := runCmdOutput(t, env, "projects", "meta", "unset", project.Name, "group")
-	write := requireCLIError(t, writeErr, ExitInternal)
+	write := requireCLIError(t, writeErr, ExitAuth)
 	out, err := runCmdOutput(t, env, "projects", "meta", "get", project.Name, "group", "--json")
 	read := requireCLIError(t, err, write.ExitCode)
 	assert.Equal(t, write.Kind, read.Kind)

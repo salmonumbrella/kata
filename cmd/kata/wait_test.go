@@ -39,6 +39,11 @@ func TestWaitClassifyFetchErr(t *testing.T) {
 			wantPermanent: true,
 		},
 		{
+			name:          "forbidden-4xx-is-permanent",
+			err:           apiErrFromBody(http.StatusForbidden, []byte("forbidden")),
+			wantPermanent: true,
+		},
+		{
 			name:          "server-5xx-is-transient",
 			err:           apiErrFromBody(http.StatusInternalServerError, []byte(`{"error":{"code":"internal","message":"boom"}}`)),
 			wantPermanent: false,

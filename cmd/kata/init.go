@@ -95,6 +95,7 @@ const (
 	kindConflict      errKind = "conflict"
 	kindConfirm       errKind = "confirm"
 	kindDaemonUnavail     errKind = "daemon_unavailable"
+	kindAuth              errKind = "auth"
 	kindServerBusy        errKind = "server_busy"
 	kindFederationOffline errKind = "federation_offline"
 	kindClaimPending      errKind = "claim_pending"
@@ -111,6 +112,8 @@ func kindForExit(exit int) errKind {
 		return kindUsage
 	case ExitValidation:
 		return kindValidation
+	case ExitAuth:
+		return kindAuth
 	case ExitNotFound:
 		return kindNotFound
 	case ExitConflict:
@@ -129,6 +132,8 @@ func kindForStatus(status int) errKind {
 	switch status {
 	case http.StatusBadRequest:
 		return kindValidation
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return kindAuth
 	case http.StatusNotFound:
 		return kindNotFound
 	case http.StatusConflict:
@@ -881,6 +886,8 @@ func mapStatusToExit(status int, code string) int {
 	switch status {
 	case http.StatusBadRequest:
 		return ExitValidation
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return ExitAuth
 	case http.StatusNotFound:
 		return ExitNotFound
 	case http.StatusConflict:

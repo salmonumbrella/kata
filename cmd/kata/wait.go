@@ -653,8 +653,8 @@ func waitFetchState(ctx context.Context, client *http.Client, baseURL string, t 
 // classifyFetchErr reports whether a waitFetchState error is permanent — a
 // daemon status error the ref will keep returning — versus transient. A
 // permanent error is a *cliError from apiErrFromBody carrying a 4xx-derived
-// exit code (not-found, validation, conflict, confirm): the ref is gone or
-// malformed and retrying cannot help. Everything else is transient and worth
+// exit code: the ref is gone, malformed, or inaccessible with the current
+// credential. Everything else is transient and worth
 // retrying under the poll loop's consecutive-failure tolerance:
 //   - transport failures (no *cliError at all — connection refused, timeout,
 //     a daemon restart mid-wait),
