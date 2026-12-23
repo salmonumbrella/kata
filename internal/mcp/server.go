@@ -424,6 +424,10 @@ func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
 		schema.If, schema.Then, schema.Else = condition.If, condition.Then, condition.Else
 	}
 
+	if field := property("expected_content_revision"); field != nil {
+		minimum := float64(0)
+		field.Type, field.Types, field.Minimum = "integer", nil, &minimum
+	}
 	switch toolName {
 	case "kata.search_tools":
 		setStringBounds("query", 1, toolSearchQueryBytes)
@@ -515,10 +519,6 @@ func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
 		setNumberBounds("priority", 0, 4)
 		setEnum("lookalike_body", "ignore")
 	case "kata.edit":
-		if field := property("expected_content_revision"); field != nil {
-			minimum := float64(0)
-			field.Type, field.Types, field.Minimum = "integer", nil, &minimum
-		}
 		setStringBounds("ref", 1, 256)
 		setNumberBounds("priority", 0, 4)
 		forbidTrueWith("clear_owner", "owner")

@@ -1676,6 +1676,12 @@ func TestEditContentPrecondition(t *testing.T) {
 	staleClose := call("kata_close", closeArgs)
 	require.True(t, staleClose.IsError)
 	require.Contains(t, string(mustJSON(t, staleClose.Content)), "revision_conflict")
+	for _, invalid := range []any{nil, -1} {
+		closeArgs["expected_content_revision"] = invalid
+		result := call("kata_close", closeArgs)
+		require.True(t, result.IsError)
+		require.Contains(t, string(mustJSON(t, result.Content)), "expected_content_revision")
+	}
 	closeArgs["expected_content_revision"] = 3
 	require.False(t, call("kata_close", closeArgs).IsError)
 }
