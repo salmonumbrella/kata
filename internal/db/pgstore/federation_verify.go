@@ -26,7 +26,7 @@ func (s *Store) VerifyFederatedProject(ctx context.Context, projectID int64, rep
 		})
 		return err
 	})
-	if err == nil {
+	if err == nil && resets != nil {
 		db.CommitFederationMoveResets(ctx, resets.Resets)
 	}
 	if errors.Is(err, db.ErrVerificationRollback) {
