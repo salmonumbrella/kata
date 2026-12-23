@@ -29,7 +29,7 @@ func TestJiraSyncEnableAndImport(t *testing.T) {
 		case "/rest/api/2/issue/10100":
 			_, _ = w.Write([]byte(`{"id":"10100","key":"EXAMPLE-1","fields":{"project":{"id":"10000"},"updated":"2026-01-01T00:00:00Z","status":{"id":"1","statusCategory":{"key":"new"}}}}`))
 		case "/rest/api/2/search/jql":
-			_, _ = w.Write([]byte(`{"issues":[{"id":"10100","key":"EXAMPLE-1","fields":{"project":{"id":"10000"},"summary":"Example issue","description":"Example body","created":"2026-01-01T00:00:00.000+0000","updated":"2026-01-01T00:00:00.000+0000","status":{"id":"11","statusCategory":{"key":"new"}}}}],"isLast":true}`))
+			_, _ = w.Write([]byte(`{"issues":[{"id":"10100","key":"EXAMPLE-1","fields":{"project":{"id":"10000"},"summary":"Example issue","description":"Example body","created":"2026-01-01T00:00:00.000+0000","updated":"2026-01-01T00:00:00.000+0000","status":{"id":"1","statusCategory":{"key":"new"}}}}],"isLast":true}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -61,10 +61,6 @@ func TestJiraSyncEnableAndImport(t *testing.T) {
 	require.NotContains(t, string(saved.Config), "closed_status_id")
 	require.NotContains(t, string(saved.Config), "open_status_id")
 	require.NotContains(t, string(saved.Config), "resolution")
-	resp, raw = getStatusBody(t, server, issueSyncEndpoint(p.ID, "jira", "status"))
-	require.Equal(t, 200, resp.StatusCode, string(raw))
-	resp, raw = postJSON(t, server, issueSyncEndpoint(p.ID, "jira", "disable"), map[string]any{})
-	require.Equal(t, 200, resp.StatusCode, string(raw))
 }
 
 func TestJiraEnableLookupErrors(t *testing.T) {

@@ -112,7 +112,7 @@ func IssueSyncConfigMatches(left, right jsontext.Value) (bool, error) {
 }
 
 // issueWriteSettingKeys control status sync and publishing without changing imported content.
-var issueWriteSettingKeys = []string{"status_sync", "todo_group_id", "closed_status_id", "open_status_id", "closed_state_id", "open_state_id", "open_status", "issue_type_id"}
+var issueWriteSettingKeys = []string{"status_sync", "todo_group_id", "closed_status_id", "open_status_id", "closed_state_id", "open_state_id", "open_status", "issue_type_id", "resolution"}
 
 // IssueSyncContentConfigMatches reports whether two configs produce the same
 // content imports, so a change between them keeps the content cursor.

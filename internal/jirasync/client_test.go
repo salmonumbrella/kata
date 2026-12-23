@@ -23,12 +23,16 @@ func TestCloudPaginationAndAuthentication(t *testing.T) {
 		require.Equal(t, "dummy-token", pass)
 		var body map[string]any
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		if page == 0 {
+		switch page {
+		case 0:
 			require.NotContains(t, body, "nextPageToken")
 			_, _ = w.Write([]byte(`{"issues":[],"isLast":false,"nextPageToken":"next"}`))
-		} else {
+		case 1:
 			require.Equal(t, "next", body["nextPageToken"])
-			_, _ = w.Write([]byte(`{"issues":[],"isLast":true}`))
+			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"10000"}}}],"nextPageToken":"last"}`))
+		case 2:
+			require.Equal(t, "last", body["nextPageToken"])
+			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"10000"}}},{"id":"102","fields":{"project":{"id":"10000"}}}]}`))
 		}
 		page++
 	}))
@@ -40,58 +44,43 @@ func TestCloudPaginationAndAuthentication(t *testing.T) {
 		return "dummy-token", true
 	})
 	require.NoError(t, err)
-	_, err = client.Issues(t.Context(), "10000", true, nil)
-	require.NoError(t, err)
-	require.Equal(t, 2, page)
-}
-
-func TestCloudTokenOnlyPagination(t *testing.T) {
-	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		if requests == 0 {
-			require.NotContains(t, body, "nextPageToken")
-			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"10000"}}}],"nextPageToken":"next"}`))
-		} else {
-			require.Equal(t, "next", body["nextPageToken"])
-			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"10000"}}},{"id":"102","fields":{"project":{"id":"10000"}}}]}`))
-		}
-		requests++
-	}))
-	defer server.Close()
-	client, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(string) (string, bool) { return "dummy", true })
-	require.NoError(t, err)
 	issues, err := client.Issues(t.Context(), "10000", true, nil)
 	require.NoError(t, err)
+	require.Equal(t, 3, page)
 	require.Len(t, issues, 2)
 	require.Equal(t, "101", issues[0].ID)
 	require.Equal(t, "102", issues[1].ID)
-	require.Equal(t, 2, requests)
 }
 
 func TestCloudPaginationEnvelopes(t *testing.T) {
 	for _, tc := range []struct {
 		name, response string
-		valid          bool
+		wantErr        string
 	}{
-		{"historical final", `{"issues":[]}`, true},
-		{"explicit final", `{"issues":[],"isLast":true}`, true},
-		{"false without token", `{"issues":[],"isLast":false}`, false},
-		{"true with token", `{"issues":[],"isLast":true,"nextPageToken":"unexpected"}`, false},
-		{"invalid UTF-8 status", `{"issues":[{"id":"101","fields":{"project":{"id":"10000"},"status":{"id":"` + "\xff" + `"}}}]}`, false},
-		{"missing issues", `{"isLast":true}`, false},
+		{"explicit final", `{"issues":[],"isLast":true}`, ""},
+		{"false without token", `{"issues":[],"isLast":false}`, "missing Jira page token"},
+		{"true with token", `{"issues":[],"isLast":true,"nextPageToken":"unexpected"}`, "inconsistent Jira pagination"},
+		{"repeated token", `{"issues":[],"isLast":false,"nextPageToken":"same"}`, "repeated Jira page token"},
+		{"missing issues", `{"isLast":true}`, "missing Jira issues array"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(tc.response)) }))
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests++
+				if requests > 2 {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				_, _ = w.Write([]byte(tc.response))
+			}))
 			defer server.Close()
 			client, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(string) (string, bool) { return "dummy", true })
 			require.NoError(t, err)
 			_, err = client.Issues(t.Context(), "10000", true, nil)
-			if tc.valid {
+			if tc.wantErr == "" {
 				require.NoError(t, err)
 			} else {
-				require.Error(t, err)
+				require.ErrorContains(t, err, tc.wantErr)
 			}
 		})
 	}
@@ -140,17 +129,6 @@ func TestSelfManagedOffsetAndBearer(t *testing.T) {
 	require.Len(t, issues, 3)
 }
 
-func TestCloudRejectsRepeatedPageToken(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"issues":[],"isLast":false,"nextPageToken":"same"}`))
-	}))
-	defer server.Close()
-	client, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(string) (string, bool) { return "dummy", true })
-	require.NoError(t, err)
-	_, err = client.Issues(t.Context(), "10000", true, nil)
-	require.Error(t, err)
-}
-
 func TestRedirectDoesNotForwardCredentials(t *testing.T) {
 	forwarded := false
 	destination := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { forwarded = true }))
@@ -176,13 +154,11 @@ func TestSelfManagedShift(t *testing.T) {
 			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"100"}}},{"id":"102","fields":{"project":{"id":"100"}}}],"startAt":0,"maxResults":2,"total":4}`))
 		case 1:
 			_, _ = w.Write([]byte(`{"issues":[{"id":"103","fields":{"project":{"id":"100"}}},{"id":"104","fields":{"project":{"id":"100"}}}],"startAt":1,"maxResults":2,"total":3}`))
-		case 2:
-			_, _ = w.Write([]byte(`{"issues":[{"id":"104","fields":{"project":{"id":"100"}}}],"startAt":2,"maxResults":2,"total":3}`))
 		}
 	}))
 	defer server.Close()
 	c, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(string) (string, bool) { return "dummy", true })
 	require.NoError(t, err)
 	_, err = c.Issues(t.Context(), "100", false, nil)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "Jira search page shifted")
 }

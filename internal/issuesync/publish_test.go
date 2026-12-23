@@ -72,7 +72,7 @@ func TestPublishCreateAndMappedReplay(t *testing.T) {
 }
 
 func TestPublishRetainsPartialIdentityForRecovery(t *testing.T) {
-	for _, scenario := range []string{"adopt", "cancellation", "read_404"} {
+	for _, scenario := range []string{"adopt", "cancellation", "read_404", "identity_only"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := testStore(t)
 			b := testBinding(t, s, "example-project", "notion")
@@ -83,6 +83,9 @@ func TestPublishRetainsPartialIdentityForRecovery(t *testing.T) {
 			defer cancel()
 			f := &publishFake{create: func(ctx context.Context, admit func(context.Context) error) (db.IssuePublicationRemote, error) {
 				require.NoError(t, admit(ctx))
+				if scenario == "identity_only" {
+					return db.IssuePublicationRemote{ExternalID: "page:remote"}, nil
+				}
 				if scenario == "cancellation" {
 					cancel()
 					return db.IssuePublicationRemote{ExternalID: "page:remote", Locator: "7"}, context.Canceled
@@ -91,8 +94,21 @@ func TestPublishRetainsPartialIdentityForRecovery(t *testing.T) {
 			}}
 			p := NewPublisher(PublisherConfig{Store: s, Adapter: f, Clock: func() time.Time { return now }})
 			req := PublishRequest{ProjectID: b.ProjectID, IssueID: i.ID, Provider: "notion", Actor: "worker"}
+			if scenario == "identity_only" {
+				f.read = func(ctx context.Context, id string) (db.IssuePublicationRemote, error) {
+					pending, err := s.PendingIssuePublication(ctx, b.ProjectID)
+					require.NoError(t, err)
+					require.NotNil(t, pending.Remote)
+					require.Equal(t, id, pending.Remote.ExternalID, "ID saved before readback")
+					return db.IssuePublicationRemote{}, errors.New("read failed")
+				}
+			}
 			_, err = p.Publish(ctx, req)
 			require.Error(t, err)
+			if scenario == "identity_only" {
+				require.Equal(t, 1, f.reads)
+				f.read = nil
+			}
 			pending, err := s.PendingIssuePublication(t.Context(), b.ProjectID)
 			require.NoError(t, err)
 			require.Equal(t, "created", pending.Phase)

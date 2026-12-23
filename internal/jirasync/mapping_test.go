@@ -2,7 +2,6 @@ package jirasync
 
 import (
 	"encoding/json"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -12,13 +11,15 @@ import (
 func TestBuildImportBatchStatusAndStableIdentity(t *testing.T) {
 	c := Config{BaseURL: "https://jira.example", ProjectID: "10000"}
 	var issue Issue
-	require.NoError(t, json.Unmarshal([]byte(`{"id":"101","key":"EXAMPLE-1","fields":{"project":{"id":"10000"},"summary":"An issue","description":"Example text","created":"2026-01-01T00:00:00.000+0000","updated":"2026-01-02T00:00:00.000+0000","status":{"id":"11","statusCategory":{"key":"done"}}}}`), &issue))
+	require.NoError(t, json.Unmarshal([]byte(`{"id":"101","key":"EXAMPLE-1","fields":{"project":{"id":"10000"},"creator":{"accountId":"creator"},"assignee":{"key":"worker"},"summary":"An issue","description":"Example text","created":"2026-01-01T00:00:00.000+0000","updated":"2026-01-02T00:00:00.000+0000","status":{"id":"11","statusCategory":{"key":"done"}}}}`), &issue))
 	first, err := BuildImportBatch(c, c.BaseURL, []Issue{issue})
 	require.NoError(t, err)
 	require.Len(t, first.Items, 1)
 	require.Equal(t, "closed", first.Items[0].Status)
 	require.Equal(t, "done", *first.Items[0].ClosedReason)
 	require.Contains(t, first.Items[0].Body, "https://jira.example/browse/EXAMPLE-1")
+	require.Equal(t, "jira:creator", first.Items[0].Author)
+	require.Equal(t, "jira:worker", *first.Items[0].Owner)
 	issue.Key = "OTHER-9"
 	issue.Fields.Status.Category.Key = "indeterminate"
 	second, err := BuildImportBatch(c, c.BaseURL, []Issue{issue})
@@ -57,19 +58,16 @@ func TestBuildImportBatchRejectsMissingStatus(t *testing.T) {
 
 func TestBuildImportBatchExpanded(t *testing.T) {
 	c := Config{BaseURL: "https://jira.example", ProjectID: "10000"}
-	rows := make([]Issue, 64)
-	description := strings.Repeat("x", (1<<20)-1024)
-	for i := range rows {
-		row := &rows[i]
-		row.ID = strconv.Itoa(i + 1)
-		row.Key = "ABC-" + row.ID
-		row.Fields.Summary = &row.Key
-		row.Fields.Description = &description
-		row.Fields.Created = "2026-01-01T00:00:00Z"
-		row.Fields.Updated = row.Fields.Created
-		row.Fields.Status.ID = "1"
-		row.Fields.Status.Category.Key = "new"
-	}
-	_, err := BuildImportBatch(c, c.BaseURL+"/"+strings.Repeat("a", 1024), rows)
+
+	row := Issue{ID: "1", Key: "ABC-1"}
+	row.Fields.Summary = &row.Key
+	row.Fields.Description = new(strings.Repeat("x", 1<<20))
+	row.Fields.Created = "2026-01-01T00:00:00Z"
+	row.Fields.Updated = row.Fields.Created
+	row.Fields.Status.ID = "1"
+	row.Fields.Status.Category.Key = "new"
+	batch, err := BuildImportBatch(c, c.BaseURL, []Issue{row})
 	require.NoError(t, err)
+	require.Len(t, batch.Items, 1)
+	require.Equal(t, *row.Fields.Description+"\n---\nImported from Jira: https://jira.example/browse/ABC-1", batch.Items[0].Body)
 }
