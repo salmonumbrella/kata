@@ -14,23 +14,37 @@ import (
 )
 
 const reservationPrefix = "cron_reservation."
+
+// CronReservationCopyPrefix plus a job UID is the meta key marking a copied job,
+// which keeps its existing reservations but cannot grant new ones.
 const CronReservationCopyPrefix = "cron_reservation_copy."
 
+// ErrCronReservationPending reports that this store cannot grant or rule out a
+// reservation. Callers must not launch the run.
 var ErrCronReservationPending = errors.New("cron reservation authority unavailable")
+
+// ErrCronReservationAbsent reports a lookup in the granting store that found no
+// reservation for the occurrence.
 var ErrCronReservationAbsent = errors.New("cron reservation absent")
 
+// CronReservationParams identifies a job occurrence and the run claiming it.
+// Lookups ignore RunUID and Actor.
 type CronReservationParams struct {
 	ProjectID                            int64
 	JobUID, OccurrenceKey, RunUID, Actor string
 	Access                               CronAccessCheck
 }
 
+// CronWinner records the run that holds an occurrence, who reserved it, and when.
 type CronWinner struct {
 	RunUID     string    `json:"run_uid"`
 	Actor      string    `json:"actor"`
 	ReservedAt time.Time `json:"reserved_at"`
 }
 
+// CronReservationResult reports who holds an occurrence. Conflict means another
+// run holds it, Replayed means this run already did, and Event is set only on a
+// new grant.
 type CronReservationResult struct {
 	JobUID        string     `json:"job_uid"`
 	OccurrenceKey string     `json:"occurrence_key"`
@@ -40,6 +54,7 @@ type CronReservationResult struct {
 	Event         *Event     `json:"-"`
 }
 
+// Valid reports whether w has a well-formed run UID, an actor, and a reservation time.
 func (w CronWinner) Valid() bool {
 	return validReservationAttempt(w.RunUID, w.Actor) && !w.ReservedAt.IsZero()
 }

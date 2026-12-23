@@ -166,9 +166,14 @@ func recurringChildQuery(ctx context.Context, parentID int64, jobUID string) (st
 	return query, args
 }
 
+// ReserveCronOccurrence grants an occurrence to one run or returns its existing
+// holder. Losing to another run sets Conflict and returns no error.
 func (s *Store) ReserveCronOccurrence(ctx context.Context, in db.CronReservationParams) (db.CronReservationResult, error) {
 	return s.cronSQL().Reservation(ctx, in, true)
 }
+
+// CronReservation reads an occurrence's holder without reserving it, or returns
+// db.ErrCronReservationAbsent when this store can confirm there is none.
 func (s *Store) CronReservation(ctx context.Context, in db.CronReservationParams) (db.CronReservationResult, error) {
 	return s.cronSQL().Reservation(ctx, in, false)
 }
