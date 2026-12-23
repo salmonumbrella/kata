@@ -22,7 +22,7 @@
   import type { CronJob, CronRun, CronWorkflow } from '../lib/api/generated'
   import type { ListAllCronRunsStatusItem } from '../lib/api/generated/models'
   import { runStatus, scheduleText } from '../lib/cron/format'
-  import { readIssueTranscript, TranscriptLookupError } from '../lib/cron/transcript'
+  import { readIssueTranscript } from '../lib/cron/transcript'
   import {
     cronStatusesFor,
     type CronRouteState,
@@ -33,14 +33,13 @@
 
   interface Props {
     route: CronRouteState
-    cursor?: number
     /** The projects this session can read. */
     projects: readonly { id: number; uid: string; name: string }[]
     onRoute: (next: CronRouteState) => void
     onOpenIssue: (projectUID: string, issueUID: string) => void
   }
 
-  let { route, projects, onRoute, onOpenIssue, cursor = 0 }: Props = $props()
+  let { route, projects, onRoute, onOpenIssue }: Props = $props()
 
   interface JobRow {
     job: CronJob
@@ -73,47 +72,21 @@
   let reloads = $state(0)
   let selected = $state<CronRun | undefined>()
   let transcriptURL = $state<string | undefined>()
-  let transcriptUnavailable = $state(false)
-  let transcriptRetry = $state(0)
   let generation = 0
-
-  let transcriptKey = ''
 
   $effect(() => {
     const run = selected
-    void cursor
-    void transcriptRetry
-    const key = run?.issue_uid ? `${run.project_id}:${run.uid}:${run.issue_uid}` : ''
-    const changed = key !== transcriptKey
-    transcriptKey = key
-    if (changed) {
-      transcriptURL = undefined
-      transcriptUnavailable = false
-    }
+    transcriptURL = undefined
+    if (!run?.issue_uid) return
     const controller = new AbortController()
-    let active = true
-    const lookup = () => {
-      if (!run?.issue_uid) return
-      transcriptUnavailable = false
-      readIssueTranscript(run.project_id, run.issue_uid, controller.signal).then(
-        (url) => {
-          if (active) {
-            transcriptURL = url
-            transcriptUnavailable = false
-          }
-        },
-        (error: unknown) => {
-          if (active && error instanceof TranscriptLookupError) transcriptUnavailable = true
-        },
-      )
-    }
-    // Coalesce bursts of unrelated events while the same run is open.
-    const timer = setTimeout(lookup, changed ? 0 : 200)
-    return () => {
-      active = false
-      clearTimeout(timer)
-      controller.abort()
-    }
+    readIssueTranscript(run.project_id, run.issue_uid, controller.signal)
+      .then((url) => {
+        if (!controller.signal.aborted) transcriptURL = url
+      })
+      .catch(() => {
+        // A transcript is optional. Keep the run details available.
+      })
+    return () => controller.abort()
   })
 
   const projectIDs = $derived.by(() => {
@@ -616,12 +589,6 @@
           <div class="transcript">
             <span>Issue transcript</span>
             <a href={transcriptURL} target="_blank" rel="noopener noreferrer">Open in AgentsView</a>
-          </div>
-        {/if}
-        {#if transcriptUnavailable}
-          <div role="status" class="transcript">
-            <span>Issue transcript unavailable.</span>
-            <Button label="Retry transcript" onclick={() => transcriptRetry++} />
           </div>
         {/if}
         {#if run.issue_uid && projectUID(run.project_id)}

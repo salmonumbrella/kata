@@ -308,7 +308,7 @@ func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
 					recordUISnapshotDependencies(ctx, cachedDependencies)
 					out, err := snapshotResponse(ctx, cachedResponse, intent, policy, validator)
 					if err == nil && out.Body.Selected != nil {
-						setUIEffectiveClose(out.Body.Selected, cachedCloseEvent, policy.historyService)
+						out.Body.Selected.EffectiveCloseEvent = cachedCloseEvent
 					}
 					return out, err
 				}
@@ -1013,14 +1013,6 @@ func matchesStrongETag(header, current string) bool {
 	return false
 }
 
-// Project the link separately, preserving the stored event and its hash.
-func setUIEffectiveClose(selected *api.UISelectedAuthority, event *db.Event, service *agentsview.Service) {
-	selected.EffectiveCloseEvent = event
-	if event != nil && service != nil {
-		selected.EffectiveCloseTranscriptURL = service.CloseHistoryURL(event.Payload)
-	}
-}
-
 func snapshotResponseWithClose(ctx context.Context, store db.Storage, uiStore db.UIStore, data db.UISnapshotData,
 	intent normalizedUISnapshotIntent, policy uiPolicy, validator string,
 ) (*api.UISnapshotResponse, error) {
@@ -1039,7 +1031,7 @@ func snapshotResponseWithClose(ctx context.Context, store db.Storage, uiStore db
 	// The fold reads after the snapshot transaction. A newer cursor means it
 	// may describe a close that the captured snapshot does not contain.
 	if cursor == data.Cursor && event != nil {
-		setUIEffectiveClose(out.Body.Selected, event, policy.historyService)
+		out.Body.Selected.EffectiveCloseEvent = event
 	}
 	return out, nil
 }

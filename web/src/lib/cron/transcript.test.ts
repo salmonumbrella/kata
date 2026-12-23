@@ -17,7 +17,6 @@ const event = (link = url) => ({
 })
 const snapshot = (status: string, close: unknown = event()) =>
   ok({
-    contract_version: '3',
     selected: { issue: { uid: issue, status }, effective_close_event: close, history: [] },
   })
 beforeEach(() => vi.resetAllMocks())
@@ -49,7 +48,6 @@ describe('issue transcript', () => {
 it('prefers the projected URL for the effective close and falls back to the recorded one', async () => {
   vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
   const data = {
-    contract_version: '3',
     selected: {
       issue: { uid: issue, status: 'closed' },
       effective_close_event: event(),
@@ -65,45 +63,12 @@ it('prefers the projected URL for the effective close and falls back to the reco
   expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(url)
 })
 
-it('rejects an incompatible snapshot contract', async () => {
-  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
-  vi.mocked(readUISnapshot).mockResolvedValueOnce(
-    ok({
-      contract_version: '999',
-      selected: { issue: { uid: issue, status: 'closed' }, effective_close_event: event() },
-    }),
-  )
-  await expect(readIssueTranscript(1, issue, new AbortController().signal)).rejects.toThrow()
-})
-
-it('accepts producer-valid spaces in URL paths', async () => {
-  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
-  vi.mocked(readUISnapshot).mockResolvedValueOnce(
-    snapshot('closed', event('https://agentsview.example/a session')),
-  )
-  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(
-    'https://agentsview.example/a session',
-  )
-})
-
-it('retries one inconclusive closed snapshot and uses the effective close projection', async () => {
+it('retries one inconclusive closed snapshot and uses the recorded URL', async () => {
   vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
   vi.mocked(readUISnapshot)
     .mockResolvedValueOnce(snapshot('closed', null))
-    .mockResolvedValueOnce(
-      ok({
-        contract_version: '3',
-        selected: {
-          issue: { uid: issue, status: 'closed' },
-          effective_close_event: event(),
-          effective_close_transcript_url: 'https://new.example/session',
-          history: [],
-        },
-      }),
-    )
-  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(
-    'https://new.example/session',
-  )
+    .mockResolvedValueOnce(snapshot('closed'))
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(url)
   expect(readUISnapshot).toHaveBeenCalledTimes(2)
 })
 

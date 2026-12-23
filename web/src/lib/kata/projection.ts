@@ -375,7 +375,7 @@ function normalizeEvent(
   }
 }
 
-function parseEventPayload(payload: string): Record<string, unknown> {
+export function parseEventPayload(payload: string): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(payload)
     return typeof value === 'object' && value !== null && !Array.isArray(value)

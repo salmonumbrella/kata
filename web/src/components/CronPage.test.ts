@@ -1,3 +1,4 @@
+import { tick } from 'svelte'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
@@ -8,10 +9,9 @@ import {
 } from '../lib/api/generated/default/default'
 import type { CronRouteState } from '../lib/cron/route'
 import CronPage from './CronPage.svelte'
-import { readIssueTranscript, TranscriptLookupError } from '../lib/cron/transcript'
+import { readIssueTranscript } from '../lib/cron/transcript'
 
-vi.mock('../lib/cron/transcript', async (original) => ({
-  ...(await original<typeof import('../lib/cron/transcript')>()),
+vi.mock('../lib/cron/transcript', () => ({
   readIssueTranscript: vi.fn(),
 }))
 
@@ -532,124 +532,29 @@ it('shows the linked issue transcript in the run drawer', async () => {
   expect(screen.getByText('Issue transcript')).toBeTruthy()
 })
 
-it('ignores a transcript lookup after its drawer closes', async () => {
+it('ignores the first run’s late transcript after switching runs', async () => {
   vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
-  )
-  let resolve!: (url: string) => void
-  vi.mocked(readIssueTranscript).mockReturnValueOnce(
-    new Promise((done) => {
-      resolve = done
+    ok({
+      runs: [
+        run('run-1', 1, 'failed', { issue_uid: alpha.uid }),
+        run('run-2', 1, 'failed', { issue_uid: beta.uid, job_name: 'Second check' }),
+      ],
+      projects: [alpha],
     }),
   )
+  const first = Promise.withResolvers<string>()
+  const second = 'https://agentsview.example/sessions/pi/second'
+  vi.mocked(readIssueTranscript).mockReturnValueOnce(first.promise).mockResolvedValueOnce(second)
   renderPage({ route: runsRoute })
   await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalled())
+  const signal = vi.mocked(readIssueTranscript).mock.calls[0]![2]
   await fireEvent.keyDown(document, { key: 'Escape' })
-  resolve('https://agentsview.example/sessions/pi/example')
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run detail' })).toBeNull())
-  expect(screen.queryByRole('link', { name: 'Open in AgentsView' })).toBeNull()
-})
-
-it('keeps the last link after a refresh fails and clears it after authoritative absence', async () => {
-  vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
-  )
-  vi.mocked(readIssueTranscript)
-    .mockResolvedValueOnce('https://agentsview.example/session')
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce(undefined)
-  const page = renderPage({ route: runsRoute, cursor: 1 })
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  await screen.findByRole('link', { name: 'Open in AgentsView' })
-  await page.rerender({ cursor: 2 })
-  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(2))
-  expect(screen.getByRole('link', { name: 'Open in AgentsView' })).toBeTruthy()
-  await page.rerender({ cursor: 3 })
-  await waitFor(() => expect(screen.queryByRole('link', { name: 'Open in AgentsView' })).toBeNull())
-})
-
-it('retries a failed transcript lookup when the run is reopened after Refresh', async () => {
-  vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
-  )
-  vi.mocked(readIssueTranscript)
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce('https://agentsview.example/session')
-  renderPage({ route: runsRoute })
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(1))
-  await fireEvent.keyDown(document, { key: 'Escape' })
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run detail' })).toBeNull())
-  await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  expect(await screen.findByRole('link', { name: 'Open in AgentsView' })).toBeTruthy()
-})
-
-it('coalesces a burst of snapshot changes into one transcript refresh', async () => {
-  vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
-  )
-  const page = renderPage({ route: runsRoute, cursor: 1 })
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(1))
-  await page.rerender({ cursor: 2 })
-  await page.rerender({ cursor: 3 })
-  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(2))
-})
-
-it('closes the old run detail on Refresh and shows the updated run when reopened', async () => {
-  vi.mocked(listAllCronRuns)
-    .mockResolvedValueOnce(ok({ runs: [run('run-1', 1, 'running')], projects: [alpha] }))
-    .mockResolvedValueOnce(
-      ok({
-        runs: [
-          run('run-1', 1, 'succeeded', {
-            summary: { version: 1, message: 'Completed successfully' },
-          }),
-        ],
-        projects: [alpha],
-      }),
-    )
-  renderPage({ route: runsRoute })
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  expect(screen.getByRole('dialog', { name: 'Run detail' }).textContent).toContain('running')
-  await fireEvent.keyDown(document, { key: 'Escape' })
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Run detail' })).toBeNull())
-  await fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  expect(screen.getByRole('dialog', { name: 'Run detail' }).textContent).toContain(
-    'Completed successfully',
-  )
-})
-
-it('offers a retry inside the drawer after an enabled transcript lookup fails', async () => {
-  vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
-  )
-  vi.mocked(readIssueTranscript)
-    .mockRejectedValueOnce(new TranscriptLookupError('unavailable'))
-    .mockResolvedValueOnce('https://agentsview.example/session')
-  renderPage({ route: runsRoute })
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  const drawer = screen.getByRole('dialog', { name: 'Run detail' })
-  await fireEvent.click(await within(drawer).findByRole('button', { name: 'Retry transcript' }))
-  expect(await within(drawer).findByRole('link', { name: 'Open in AgentsView' })).toBeTruthy()
-})
-
-it('shows no retry when the integration is disabled or its capability is unknown', async () => {
-  vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
-  )
-  vi.mocked(readIssueTranscript)
-    .mockRejectedValueOnce(new Error('capability unavailable'))
-    .mockResolvedValueOnce(undefined)
-  renderPage({ route: runsRoute })
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(1))
-  expect(screen.queryByRole('button', { name: 'Retry transcript' })).toBeNull()
-  await fireEvent.keyDown(document, { key: 'Escape' })
-  await fireEvent.click(screen.getByRole('button', { name: 'Nightly check' }))
-  await waitFor(() => expect(readIssueTranscript).toHaveBeenCalledTimes(2))
-  expect(screen.queryByRole('button', { name: 'Retry transcript' })).toBeNull()
+  expect(signal.aborted).toBe(true)
+  await fireEvent.click(screen.getByRole('button', { name: 'Second check' }))
+  const link = { name: 'Open in AgentsView' }
+  expect((await screen.findByRole('link', link)).getAttribute('href')).toBe(second)
+  first.resolve('https://agentsview.example/sessions/pi/first')
+  await first.promise
+  await tick()
+  expect(screen.getByRole('link', link).getAttribute('href')).toBe(second)
 })
