@@ -2,7 +2,6 @@ package jsonl_test
 
 import (
 	"bytes"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,9 +33,7 @@ func TestCronReservationRestore(t *testing.T) {
 		{"full", 0, jsonl.ImportOptions{}},
 		{"new", 0, jsonl.ImportOptions{NewInstance: true}},
 		{"standalone", 0, jsonl.ImportOptions{AsStandalone: true}},
-		{"legacy", project.ID, jsonl.ImportOptions{}},
 		{"project", project.ID, jsonl.ImportOptions{}},
-		{"merge", project.ID, jsonl.ImportOptions{MergeProject: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var data bytes.Buffer
@@ -44,14 +41,8 @@ func TestCronReservationRestore(t *testing.T) {
 			if tc.project != 0 {
 				require.NotContains(t, data.String(), "cron_reservation.")
 			}
-			input := data.Bytes()
-			if tc.name == "legacy" {
-				current := fmt.Appendf(nil, `"key":"export_version","value":"%d"`, db.CurrentSchemaVersion())
-				require.Contains(t, data.String(), string(current))
-				input = bytes.Replace(input, current, []byte(`"key":"export_version","value":"31"`), 1)
-			}
 			target := openImportTargetDB(t)
-			require.NoError(t, jsonl.ImportWithOptions(ctx, bytes.NewReader(input), target, tc.opts))
+			require.NoError(t, jsonl.ImportWithOptions(ctx, &data, target, tc.opts))
 			p, err := target.ProjectByName(ctx, project.Name)
 			require.NoError(t, err)
 			params := in

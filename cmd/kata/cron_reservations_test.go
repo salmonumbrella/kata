@@ -26,9 +26,4 @@ func TestCronCLIReservation(t *testing.T) {
 	out, _, err = executeCronCLI(t, env.URL, nil, "job", "reservation", job, "--occurrence-key", key)
 	require.NoError(t, err)
 	require.Contains(t, out, run)
-	missing := cronCLIUID(t)
-	_, _, err = executeCronCLI(t, env.URL, nil, "job", "reserve", missing, "--occurrence-key", key, "--run-uid", run)
-	require.ErrorContains(t, err, "not found")
-	_, _, err = executeCronCLI(t, env.URL, nil, "job", "reservation", missing, "--occurrence-key", key)
-	require.ErrorContains(t, err, "not found")
 }

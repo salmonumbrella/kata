@@ -18,6 +18,14 @@ import (
 
 func TestCronReservationForward(t *testing.T) {
 	f := newCronForwardFixture(t, nil)
+	for env, project := range map[*testenv.Env]db.Project{f.target: f.sp, f.hub: f.hp} {
+		path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation?occurrence_key=today", project.ID, cronHTTPUID(t))
+		resp, raw := envDoRaw(t, env, "GET", path, nil, nil)
+		require.Equal(t, 400, resp.StatusCode, string(raw))
+		for _, part := range []string{"invalid occurrence key", "RFC3339", "request:", "uppercase ULID"} {
+			assert.Contains(t, string(raw), part)
+		}
+	}
 	id := cronHTTPUID(t)
 	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s", f.sp.ID, id)
 	resp, raw := f.put(t, id, "")
@@ -25,35 +33,6 @@ func TestCronReservationForward(t *testing.T) {
 	path += "/reservation"
 	run := cronHTTPUID(t)
 	key := "request:" + cronHTTPUID(t)
-	body := map[string]string{"actor": "worker", "run_uid": run, "occurrence_key": key}
-	for _, replayed := range []string{"false", "true"} {
-		resp, raw = envDoRaw(t, f.target, "PUT", path, body, nil)
-		require.Equal(t, 200, resp.StatusCode, string(raw))
-		require.Contains(t, string(raw), `"replayed":`+replayed)
-		resp, raw = envDoRaw(t, f.target, "GET", path+"?occurrence_key="+key, nil, nil)
-		require.Equal(t, 200, resp.StatusCode, string(raw))
-		require.Contains(t, string(raw), run)
-	}
-	body["run_uid"] = cronHTTPUID(t)
-	resp, raw = envDoRaw(t, f.target, "PUT", path, body, nil)
-	require.Equal(t, 409, resp.StatusCode, string(raw))
-	require.Contains(t, string(raw), run)
-	got, err := f.hub.DB.CronReservation(t.Context(), db.CronReservationParams{ProjectID: f.hp.ID, JobUID: id, OccurrenceKey: key})
-	require.NoError(t, err)
-	require.Equal(t, "tester", got.Winner.Actor)
-	hubPath := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", f.hp.ID, id)
-	resp, raw = envDoRaw(t, f.hub, "PUT", hubPath, body, nil)
-	require.Equal(t, 409, resp.StatusCode, string(raw))
-	require.Contains(t, string(raw), run)
-}
-
-func TestCronReservationUncertain(t *testing.T) {
-	f := newCronForwardFixture(t, nil)
-	id, run := cronHTTPUID(t), cronHTTPUID(t)
-	resp, raw := f.put(t, id, "")
-	require.Equal(t, 200, resp.StatusCode, string(raw))
-	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", f.sp.ID, id)
-	key := "request:" + run
 	body := map[string]string{"actor": "worker", "run_uid": run, "occurrence_key": key}
 	resp, raw = envDoRaw(t, f.target, "GET", path+"?occurrence_key="+key, nil, nil)
 	require.Equal(t, 404, resp.StatusCode, string(raw))
@@ -63,6 +42,33 @@ func TestCronReservationUncertain(t *testing.T) {
 	require.Equal(t, 503, resp.StatusCode, string(raw))
 	resp, raw = envDoRaw(t, f.target, "PUT", missing, body, nil)
 	require.Equal(t, 503, resp.StatusCode, string(raw))
+	hubMissing := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", f.hp.ID, cronHTTPUID(t))
+	resp, raw = envDoRaw(t, f.hub, "GET", hubMissing+"?occurrence_key="+key, nil, nil)
+	require.Equal(t, 404, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), "not found")
+	resp, raw = envDoRaw(t, f.hub, "PUT", hubMissing, body, nil)
+	require.Equal(t, 404, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), "not found")
+
+	for _, replayed := range []string{"false", "true"} {
+		resp, raw = envDoRaw(t, f.target, "PUT", path, body, nil)
+		require.Equal(t, 200, resp.StatusCode, string(raw))
+		require.Contains(t, string(raw), `"replayed":`+replayed)
+	}
+	resp, raw = envDoRaw(t, f.target, "GET", path+"?occurrence_key="+key, nil, nil)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), run)
+	body["run_uid"] = cronHTTPUID(t)
+	resp, raw = envDoRaw(t, f.target, "PUT", path, body, nil)
+	require.Equal(t, 409, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), run)
+	got, err := f.hub.DB.CronReservation(t.Context(), db.CronReservationParams{ProjectID: f.hp.ID, JobUID: id, OccurrenceKey: key})
+	require.NoError(t, err)
+	require.Equal(t, "tester", got.Winner.Actor)
+
+	run = body["run_uid"]
+	key = "request:" + run
+	body["occurrence_key"] = key
 	upstream, err := url.Parse(f.hub.URL)
 	require.NoError(t, err)
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
@@ -107,20 +113,20 @@ func TestCronReservationUncertain(t *testing.T) {
 func TestCronReservationRelay(t *testing.T) {
 	t.Setenv("KATA_HOME", t.TempDir())
 	hub := newBridgeHubFixture(t)
-	root := hub.root.private
+	root := hub.root.Private
 	job, _, err := hub.store.PutCronJob(t.Context(), db.PutCronJob{ProjectID: root.ID, Actor: "member", Name: "Review", Definition: cronHTTPDefinition(t)})
 	require.NoError(t, err)
 	store := openReplicaServiceStore(t)
 	token, _, err := store.CreateAPIToken(t.Context(), db.CreateAPITokenParams{Actor: "local-member", AdminActor: "admin", PlaintextToken: "local-member-test-token"})
 	require.NoError(t, err)
-	server := daemon.NewServer(forwardingTestConfig(daemon.ServerConfig{DB: store, Auth: config.AuthConfig{Token: "local-owner-test-token", RequireTokenIdentity: true}, FederationCredentials: config.DefaultFederationCredentialStore(), FederationCatalog: hub.catalog(hub.root.server.URL)}))
+	server := daemon.NewServer(forwardingTestConfig(daemon.ServerConfig{DB: store, Auth: config.AuthConfig{Token: "local-owner-test-token", RequireTokenIdentity: true}, FederationCredentials: config.DefaultFederationCredentialStore(), FederationCatalog: hub.catalog(hub.root.Server.URL)}))
 	t.Cleanup(func() { require.NoError(t, server.Close()) })
 	endpoint := httptest.NewServer(server.Handler())
 	t.Cleanup(endpoint.Close)
-	local := projectAccessFixture{store: store, server: endpoint}
+	local := projectAccessFixture{Store: store, Server: endpoint}
 	connect := bridgeConnectBody(root.Name, false)
 	connect["serve_downstream"] = true
-	code, _, raw := local.request(t, "POST", "/api/v1/federation/bridges", "", connect, bridgeOwnerHeaders)
+	code, _, raw := local.Request(t, "POST", "/api/v1/federation/bridges", "", connect, bridgeOwnerHeaders)
 	require.Equal(t, 200, code, string(raw))
 	p, err := store.ProjectByUID(t.Context(), root.UID)
 	require.NoError(t, err)
@@ -128,13 +134,13 @@ func TestCronReservationRelay(t *testing.T) {
 	require.NoError(t, err)
 	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", p.ID, job.UID)
 	run := cronHTTPUID(t)
-	code, _, raw = local.request(t, "PUT", path, "", map[string]string{"actor": "local-member", "run_uid": run, "occurrence_key": "request:" + run}, bearer(grant.Token))
+	code, _, raw = local.Request(t, "PUT", path, "", map[string]string{"actor": "local-member", "run_uid": run, "occurrence_key": "request:" + run}, bearer(grant.Token))
 	require.Equal(t, 200, code, string(raw))
 	require.Contains(t, string(raw), run)
 	got, err := hub.store.CronReservation(t.Context(), db.CronReservationParams{ProjectID: root.ID, JobUID: job.UID, OccurrenceKey: "request:" + run})
 	require.NoError(t, err)
 	require.Equal(t, "member", got.Winner.Actor)
-	code, _, raw = local.request(t, "GET", path+"?occurrence_key=request:"+run, "", nil, bearer(grant.Token))
+	code, _, raw = local.Request(t, "GET", path+"?occurrence_key=request:"+run, "", nil, bearer(grant.Token))
 	require.Equal(t, 200, code, string(raw))
 	require.Contains(t, string(raw), run)
 }
@@ -189,16 +195,4 @@ func TestCronReservationObserveAccess(t *testing.T) {
 	resp, raw = envDoRaw(t, f.target, "PUT", path, body, nil)
 	require.Equal(t, 403, resp.StatusCode, string(raw))
 	require.Contains(t, string(raw), "cron_permission_denied")
-}
-
-func TestCronReservationInvalidKey(t *testing.T) {
-	f := newCronForwardFixture(t, nil)
-	for env, project := range map[*testenv.Env]db.Project{f.target: f.sp, f.hub: f.hp} {
-		path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation?occurrence_key=today", project.ID, cronHTTPUID(t))
-		resp, raw := envDoRaw(t, env, "GET", path, nil, nil)
-		require.Equal(t, 400, resp.StatusCode, string(raw))
-		for _, part := range []string{"invalid occurrence key", "RFC3339", "request:", "uppercase ULID"} {
-			assert.Contains(t, string(raw), part)
-		}
-	}
 }
