@@ -843,7 +843,8 @@ older confirmation; Kata records the edit without claiming to verify content.
 ### How replies reach the inbox
 
 Every linked comment notifies the target's author and teammate, except that
-replies to your own comments do not notify you. Each issue has one
+replies to your own comments do not notify you. A reply written in the local web
+UI without sign-in does, because an agent there may share your name. Each issue has one
 `notify.<recipient>` slot per exact recipient, and later link notifications
 replace earlier ones. The inbox shows the latest kind and comment handle; its
 count, if present, is only a hint. A link replaces only an earlier link

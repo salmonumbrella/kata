@@ -306,7 +306,9 @@ bearer token and ignores any body-supplied actor.
 
 A browser cannot read `$USER`, so the local web UI without sign-in writes as the
 actor the daemon resolves from its own environment, by the same precedence
-without `--as`. The daemon resolves it once, at startup.
+without `--as`. An auto-started daemon also skips `$KATA_AUTHOR`, so the name of
+the agent whose command started it never becomes the user's. The daemon resolves
+the actor once, at startup.
 
 Actors are free-form snapshots stored on each event, not foreign keys into a user
 table. kata has no global user registry; nodes in a federated deployment are

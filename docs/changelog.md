@@ -91,8 +91,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
   names closed tasks and any others that the current filter leaves out of the
   list.
 - **Your changes in the local web UI carry your name.** Without sign-in, tasks
-  you create or edit in the browser now show the name `kata whoami` gives in the
-  daemon's environment instead of `kata-web`. See
+  you create or edit in the browser now show a name from the daemon's
+  environment instead of `kata-web`: the one `kata whoami` gives there, or, if
+  Kata started the daemon by itself, the same without `KATA_AUTHOR`. See
   [Manage an issue](guide/web-ui.md#manage-an-issue).
 - **SQLite reads stay responsive while writes wait.** Local reads and exports
   no longer time out when queued writers fill the write pool.

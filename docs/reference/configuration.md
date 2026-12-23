@@ -215,7 +215,7 @@ object as the parsed event stream.
 | `KATA_POSTGRES_SCHEMA_MODE` | Postgres startup policy: `bootstrap` or `validate`. Defaults to `bootstrap`. |
 | `KATA_POSTGRES_SCHEMA_OWNER` | Trusted owner role for the selected schema. Required in `validate` mode. |
 | `KATA_POSTGRES_ALLOW_INSECURE` | Set to `1` only to permit a non-loopback Postgres connection without server-identity-verified TLS. |
-| `KATA_AUTHOR` | Default actor for mutations. The local web UI without sign-in uses the value the daemon started with; restart the daemon to change it. See [Manage an issue](../guide/web-ui.md#manage-an-issue). |
+| `KATA_AUTHOR` | Default actor for mutations. The local web UI without sign-in uses the value `kata daemon start` or `restart` ran with; run `kata daemon restart` to change it. A daemon Kata starts by itself skips it. See [Manage an issue](../guide/web-ui.md#manage-an-issue). |
 | `KATA_TEAMMATE` | Optional contributor for requested CLI issue mutations. See [request contribution](http-api.md#request-contribution) for flag overrides and empty suppression. |
 | `KATA_CLOSE_TRANSCRIPT_ENABLED` | Overrides `[close.transcript].enabled` for the process that runs `kata close`. Takes `true`, `false` or `auto`; `false` also ignores the file's other transcript settings. An invalid value warns and the close proceeds without a transcript. Set it again when retrying a keyed close that used it. |
 | `KATA_TRANSCRIPT_AGENT` | Agent name for an explicit `KATA_TRANSCRIPT_SESSION_ID`, using the token rules above; setting it skips variable discovery, and an agent alone warns and skips attachment. Preserves the original agent when replaying a keyed close from another shell. |
