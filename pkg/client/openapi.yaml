@@ -9602,6 +9602,9 @@ components:
         from_status:
           description: Current status of the from_issue_uid issue.
           type: string
+        from_title:
+          description: Current title of the from_issue_uid issue. Present only in selected.links.
+          type: string
         id:
           format: int64
           type: integer
@@ -9614,6 +9617,9 @@ components:
           type: string
         to_status:
           description: Current status of the to_issue_uid issue.
+          type: string
+        to_title:
+          description: Current title of the to_issue_uid issue. Present only in selected.links.
           type: string
         type:
           type: string
