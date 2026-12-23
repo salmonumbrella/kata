@@ -204,7 +204,7 @@ func (p hybridParams) lexicalParams(fetch int) db.SearchFTSParams {
 // they describe, but no lexical rank. Replacing AllowedIssueIDs loses no caller
 // restriction: hybridSearch never reaches hybrid mode with one set.
 func matchCutFields(ctx context.Context, store db.Storage, fts db.SearchFTSParams, lexical, vector []db.SearchCandidate) error {
-	if len(lexical) < fts.Limit {
+	if len(lexical) < fts.Limit || len(vector) == 0 {
 		return nil
 	}
 	cut := make(map[string]int, len(vector))

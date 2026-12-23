@@ -125,7 +125,7 @@ func rankFieldMatches(hits []db.SearchCandidate, limit int) []db.SearchCandidate
 // then puts title and body matches ahead of comment-only hits before limiting.
 func mergeLexical(local, hub []db.SearchCandidate, limit int) []db.SearchCandidate {
 	seen := make(map[string]bool, len(local)+len(hub))
-	var result []db.SearchCandidate
+	result := make([]db.SearchCandidate, 0, len(local)+len(hub))
 	for rank := 0; rank < max(len(local), len(hub)); rank++ {
 		for _, leg := range [][]db.SearchCandidate{local, hub} {
 			if rank >= len(leg) {
