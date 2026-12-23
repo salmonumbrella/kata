@@ -302,8 +302,8 @@ older daemon could ignore a filter and return unfiltered rows. Status-filtered
 API `0.102.0`. If the daemon is too old, the CLI stops before running the
 filtered query and tells the operator to upgrade. `kata mcp serve` runs the
 same check once at startup and requires API `0.11.0`, because its relationship
-tools always send the pinned-target fields. Paging `kata_audit_closes` past the
-first page relies on `event_uid`, which needs API `0.153.0`. Status-filtered
+tools always send the pinned-target fields. For pagination, `kata_audit_closes` uses
+`event_uid` on API `0.153.0` and later and `event_id` on older daemons. Status-filtered
 `kata_search` calls also check for API `0.20.0` before project fanout. Paginated `kata_list` and explicit single-project
 lexical `kata_search` require API `0.27.0`, and the CLI checks that same
 version before using new list options or explicit lexical pagination.

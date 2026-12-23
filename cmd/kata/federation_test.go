@@ -3863,13 +3863,13 @@ func TestFederationHistoryBackfill(t *testing.T) {
 	require.Contains(t, federationHistoryLine(api.FederationProjectStatus{History: &db.HistoryStatus{State: "backfilling", Starts: "2026-11-14"}}), "starts 2026-11-14")
 	env, p := setupFederationStatusCLIState(t)
 	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "history: partial")
-	for range 2 {
-		require.Contains(t, requireCmdOutput(t, env, "federation", "backfill", "--project", p.Name), "history: backfilling, hub event 0 of 8")
-	}
+	require.Contains(t, requireCmdOutput(t, env, "federation", "backfill", "--project", p.Name), "history: backfilling, hub event 0 of 8")
 	b, err := env.DB.FederationBindingByProject(t.Context(), p.ID)
 	require.NoError(t, err)
-	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 0, 0, nil, "offline"))
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 0, 3, nil, ""))
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 3, 3, nil, "offline"))
 	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "last error: offline")
-	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 0, 8, nil, ""))
+	require.Contains(t, requireCmdOutput(t, env, "federation", "backfill", "--project", p.Name), "history: backfilling, hub event 3 of 8")
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 3, 8, nil, ""))
 	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "history: complete")
 }

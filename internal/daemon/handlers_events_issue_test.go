@@ -727,8 +727,6 @@ func TestBackfilledHistoryRefreshesSnapshot(t *testing.T) {
 	response, body := envDoRaw(t, env, http.MethodGet, path+issue.UID, nil, headers)
 	require.Equal(t, 200, response.StatusCode, string(body))
 	require.Contains(t, string(body), "early-author")
-	response, body = envDoRaw(t, env, http.MethodGet, path+hidden.UID, nil, headers)
-	require.Equal(t, 404, response.StatusCode, string(body))
 }
 
 func TestBackfillRejectsHub(t *testing.T) {

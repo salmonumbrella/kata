@@ -377,11 +377,15 @@ func TestAllProjectDigestToleratesProjectArchivedAfterCatalogRead(t *testing.T) 
 }
 
 func TestAuditPaginationInvalidatesWhenHistoryBelowCursorChanges(t *testing.T) {
+	legacy := false
 	auditRow := func(eventID int, issue string) map[string]any {
-		return map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": issue, "event_id": eventID, "event_uid": "01HAAAAAAAAAAAAAAAAAAA" + issue}
+		row := map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": issue, "event_id": eventID, "event_uid": "01HAAAAAAAAAAAAAAAAAAA" + issue}
+		if legacy {
+			delete(row, "event_uid")
+		}
+		return row
 	}
 	merged := false
-	insertedID := 12
 	client := reviewClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v1/projects":
@@ -391,8 +395,11 @@ func TestAuditPaginationInvalidatesWhenHistoryBelowCursorChanges(t *testing.T) {
 		case "/api/v1/audit/closes":
 			rows := []any{auditRow(11, "abc1"), auditRow(14, "def2"), auditRow(3, "ghi3")}
 			if merged {
-				// A project merge rehomed an older close event whose ID
-				// falls below the first page's cursor.
+				// Backfilled and live closes can share an event number.
+				insertedID := 14
+				if legacy {
+					insertedID = 12
+				}
 				rows = []any{auditRow(11, "abc1"), auditRow(insertedID, "hij4"), auditRow(14, "def2"), auditRow(3, "ghi3")}
 			}
 			writeJSON(writer, map[string]any{"rows": rows})
@@ -406,27 +413,27 @@ func TestAuditPaginationInvalidatesWhenHistoryBelowCursorChanges(t *testing.T) {
 	require.NoError(t, err)
 	handlers := toolHandlers{options: Options{Client: client, Scope: scope}}
 
-	_, first, err := handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Limit: 2})
-	require.NoError(t, err)
-	require.True(t, first.Truncated)
-	require.NotNil(t, first.NextCursor)
-
-	merged = true
-	_, _, err = handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Limit: 2, Cursor: *first.NextCursor})
-	require.ErrorContains(t, err, "restart without a cursor",
-		"history merged in below the cursor must invalidate pagination, not be skipped")
-
-	// Backfilled and live closes may share a numeric ID.
-	insertedID = 14
-	_, _, err = handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Cursor: *first.NextCursor})
-	assert.ErrorContains(t, err, "restart without a cursor")
-	merged = false
 	_, _, err = handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Cursor: "v1:14:2"})
 	assert.ErrorContains(t, err, "restart without a cursor")
-	_, resumed, err := handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Limit: 2, Cursor: *first.NextCursor})
-	require.NoError(t, err, "an unchanged prefix keeps the cursor valid")
-	require.Len(t, resumed.Rows, 1)
-	require.Equal(t, "ghi3", resumed.Rows[0].Issue)
+
+	for _, legacy = range []bool{false, true} {
+		merged = false
+		input := AuditClosesInput{Project: "spoke-project", Limit: 2}
+		_, first, err := handlers.auditCloses(t.Context(), nil, input)
+		require.NoError(t, err)
+		require.True(t, first.Truncated)
+		require.NotNil(t, first.NextCursor)
+
+		input.Cursor = *first.NextCursor
+		_, resumed, err := handlers.auditCloses(t.Context(), nil, input)
+		require.NoError(t, err, "an unchanged prefix keeps the cursor valid")
+		require.Len(t, resumed.Rows, 1)
+		require.Equal(t, "ghi3", resumed.Rows[0].Issue)
+
+		merged = true
+		_, _, err = handlers.auditCloses(t.Context(), nil, input)
+		require.ErrorContains(t, err, "restart without a cursor")
+	}
 }
 
 func TestScopedServersCannotAdministerProjects(t *testing.T) {

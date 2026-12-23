@@ -42,7 +42,8 @@ func TestFederationHistoryBackfill(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, h.AfterID)
 		require.NotEqual(t, "complete", h.State)
-		require.Contains(t, h.LastError, "rejoin")
+		require.Contains(t, h.LastError, "leave, then join under a new local project name without --hub-project-uid")
+		require.Contains(t, h.LastError, wrong.UID)
 		require.Contains(t, h.LastError, p.UID)
 	})
 	spoke := newMoveDeliverySpoke(t, hub, projects)
@@ -139,13 +140,13 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	}
 	last, err := hub.DB.MaxEventID(ctx)
 	require.NoError(t, err)
-	spoke := newMoveDeliverySpoke(t, hub, []db.Project{projects[1], projects[0]})
-	bad := spoke.projects[1]
+	spoke := newMoveDeliverySpoke(t, hub, projects)
+	bad := spoke.projects[0]
 	require.NoError(t, spoke.credentials.DeleteFederationCredential(ctx, bad.UID))
 	require.NoError(t, spoke.env.DB.ResetFederatedProject(ctx, bad.ID, last+1, last))
 	require.NoError(t, spoke.env.DB.RequestFederationHistory(ctx, bad.ID))
 	s := spoke.env.DB
-	id := spoke.projects[0].ID
+	id := spoke.projects[1].ID
 	require.NoError(t, s.ResetFederatedProject(ctx, id, last+1, last))
 	require.NoError(t, s.RequestFederationHistory(ctx, id))
 	now := time.Now()
@@ -160,7 +161,7 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	require.NoError(t, err)
 	pull, _, err := hub.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: p.ID, Title: "pull", Author: "worker"})
 	require.NoError(t, err)
-	require.NoError(t, spoke.sync(t, 0))
+	require.NoError(t, spoke.sync(t, 1))
 	_, err = hub.DB.IssueByUID(ctx, push.UID, db.IncludeDeletedNo)
 	require.NoError(t, err)
 	_, err = s.IssueByUID(ctx, pull.UID, db.IncludeDeletedNo)

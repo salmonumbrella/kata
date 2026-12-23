@@ -38,8 +38,8 @@ func TestHistoryPageWaitsForReset(t *testing.T) {
 	//nolint:kennlint // sleeptest: observe PostgreSQL row lock contention.
 	require.Eventually(t, func() bool {
 		var blocked bool
-		require.NoError(t, tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))", pid).Scan(&blocked))
-		return blocked
+		err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))", pid).Scan(&blocked)
+		return err == nil && blocked
 	}, 5*time.Second, 10*time.Millisecond)
 	require.NoError(t, tx.Commit())
 	require.ErrorContains(t, <-done, "stale history page")

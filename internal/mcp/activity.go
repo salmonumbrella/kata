@@ -620,11 +620,11 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	rows := response.Rows
 	start := 0
 	if input.Cursor != "" {
-		cursorEventUID, seen, cursorErr := parseAuditCursor(input.Cursor)
+		cursorKey, seen, cursorErr := parseAuditCursor(input.Cursor)
 		if cursorErr != nil {
 			return nil, AuditClosesOutput{}, cursorErr
 		}
-		if seen > int64(len(rows)) || rows[seen-1].EventUID != cursorEventUID {
+		if seen > int64(len(rows)) || auditCursorKey(rows[seen-1]) != cursorKey {
 			return nil, AuditClosesOutput{}, errAuditRestart
 		}
 		start = int(seen)
@@ -634,7 +634,7 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	if int64(len(rows)) > limit {
 		rows = rows[:limit]
 		output.Truncated = true
-		next := encodeAuditCursor(rows[len(rows)-1].EventUID, int64(start+len(rows)))
+		next := encodeAuditCursor(auditCursorKey(rows[len(rows)-1]), int64(start+len(rows)))
 		output.NextCursor = &next
 	}
 	rows, err = h.redactAuditParentsOutsideScope(ctx, project, rows)
@@ -652,8 +652,16 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 
 var errAuditRestart = errors.New("close history below the pagination cursor changed (project merge or issue purge); restart without a cursor")
 
-func encodeAuditCursor(eventUID string, seen int64) string {
-	return fmt.Sprintf("v2:%s:%d", eventUID, seen)
+func auditCursorKey(row generated.AuditCloseRow) string {
+	if row.EventUID != "" {
+		return row.EventUID
+	}
+	// Older daemons have no backfilled closes, so event numbers are unique.
+	return strconv.FormatInt(row.EventID, 10)
+}
+
+func encodeAuditCursor(key string, seen int64) string {
+	return fmt.Sprintf("v2:%s:%d", key, seen)
 }
 
 func parseAuditCursor(raw string) (string, int64, error) {

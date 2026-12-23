@@ -90,7 +90,7 @@ func (r *Runner) historyPage(ctx context.Context, credentials config.FederationC
 			return nil, 0, err
 		}
 		if hub.ProjectUID != b.HubProjectUID {
-			return nil, 0, fmt.Errorf("hub project UID mismatch: binding has %s, hub reports %s; rejoin with --hub-project-uid %s", b.HubProjectUID, hub.ProjectUID, hub.ProjectUID)
+			return nil, 0, fmt.Errorf("hub project UID mismatch: binding has %s, hub reports %s; leave, then join under a new local project name without --hub-project-uid", b.HubProjectUID, hub.ProjectUID)
 		}
 	}
 	body, _, err := client.pollProjectEvents(ctx, creds.HubProjectID, "", after, federationPollLimit, 0, true)

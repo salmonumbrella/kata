@@ -476,8 +476,9 @@ pages with an opaque `cursor` (returning `truncated` and `next_cursor`)
 validated against the close history below it, so shared timestamps cannot skip
 or repeat rows and a project merge, issue purge, or history backfill that
 changes the rows before the cursor fails the page with a restart error instead
-of silently skewing it. Cursors from before API `0.153.0` get the same error,
-and paging past the first page needs a daemon at that version or newer. After a
+of silently skewing it. Restart with a fresh cursor after upgrading from the old
+cursor format. On daemons before API `0.153.0`, paging uses the unique event
+number. After a
 [history backfill](../operations/federation.md#backfill-project-history), a
 fetched close carries the hub's event number in `event_id`, so numbers can
 repeat or be out of order; use `event_uid` to identify a close. `kata_show` returns
