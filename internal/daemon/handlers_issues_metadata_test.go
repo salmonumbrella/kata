@@ -295,7 +295,7 @@ func TestListIssues_MetaBoolInvalid(t *testing.T) {
 	env := testenv.New(t)
 	projectID := mkProject(t, env, "github.com/test/a", "a")
 	for _, path := range []string{projectPath(projectID) + "/issues?", "/api/v1/issues?"} {
-		for _, value := range []string{"flag", "flag=True", "flag=1", "=true", "", "&meta_bool=flag=true", "flag=true&meta_bool="} {
+		for _, value := range []string{"someday%ZZ=true", "flag", "flag=True", "flag=1", "=true", "", "&meta_bool=flag=true", "flag=true&meta_bool="} {
 			t.Run(path+value, func(t *testing.T) {
 				resp, bs := envGetRaw(t, env, path+"meta_bool="+value)
 				assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
