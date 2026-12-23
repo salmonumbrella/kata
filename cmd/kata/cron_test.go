@@ -252,7 +252,7 @@ func TestCronCLIJobMutationWaitsForForwardingBudget(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/v1/health" {
-			_, _ = io.WriteString(w, `{"api_schema_version":"0.153.0"}`)
+			_, _ = io.WriteString(w, `{"api_schema_version":"0.154.0"}`)
 			return
 		}
 		if r.URL.Path == "/api/v1/projects" {

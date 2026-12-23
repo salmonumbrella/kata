@@ -23,4 +23,4 @@ func ApplyPassover(p RecurringProgress, cutoff time.Time) (RecurringProgress, er
 const APIVersionControls = "0.91.0"
 
 // APIVersionReservations is the first daemon API with occurrence reservations.
-const APIVersionReservations = "0.153.0"
+const APIVersionReservations = "0.154.0"
