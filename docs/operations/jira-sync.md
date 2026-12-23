@@ -63,7 +63,8 @@ date or whole-second RFC3339 timestamp. Later polls overlap the previous
 cursor by two minutes to allow for search indexing. Clear the cutoff with
 `--since=`. Changing or clearing the cutoff, or changing the title prefix,
 resets the cursor, and the next run rescans the project from the cutoff, if
-any. Changing the interval, issue type or status settings keeps the cursor.
+any. Changing the interval, issue type, resolution or status settings keeps the
+cursor.
 
 ```sh
 kata sync jira enable --jira-project ABC --since 2026-01-01 --interval 10m --title-prefix=false
@@ -75,20 +76,23 @@ The body contains Jira's description as written and a browser link. Jira
 account IDs or user keys appear with a `jira:` prefix. A key change preserves
 the mapping because Kata tracks the numeric issue ID.
 
-Kata does not send later title, body, owner or priority edits to Jira. Jira
-controls the title, body and owner whenever its update is newer than the Kata
-issue. That update replaces local edits, including an agent's claim, and can
+Jira comments are not synced in either direction. Kata does not send later
+title, body, owner or priority edits to Jira. Jira controls the title, body and
+owner whenever its update is newer than the Kata issue. That update replaces local edits, including an agent's claim, and can
 clear a local priority. Newer local edits stay until Jira changes the issue
 again.
 
-A run has 25 minutes. Responses are limited to 8 MiB and the import batch
-to 64 MiB. For a large initial import, choose a more recent cutoff.
+A run has 25 minutes. Each response is limited to 8 MiB and all issues read in
+one run to 64 MiB. For a large initial import, choose a more recent cutoff. On
+Data Center, a run fails without moving the cursor if an earlier issue leaves
+the search results while Kata reads later pages. The next run starts the search again.
 
 ## Send closes and reopens to Jira
 
 ```sh
 kata sync jira enable --status-sync two-way
 kata sync jira enable --closed-status Done --open-status Ready
+kata sync jira enable --resolution Fixed
 ```
 
 Only the Jira Done category maps to closed. Choose target statuses by exact
@@ -97,18 +101,29 @@ needs one directly into an open category. Without a target, Kata selects the fir
 available Done transition for a close. For a reopen it prefers the New category,
 then any open category. An issue already in the requested state stays there.
 
+Some workflows ask for a resolution on close. Set `--resolution` to an exact
+name or ID. Kata sends it with every close whose transition offers a resolution,
+whatever the Kata close reason. With `--resolution Fixed`, an issue closed in
+Kata as `wontfix` is also recorded as Fixed in Jira. If the transition does not
+allow that value, the close is blocked.
+
+Without `--resolution`, Kata sends one only when Jira requires it, has no default
+and allows exactly one value. If several are allowed, the close is blocked and
+Jira stays unchanged until you set `--resolution`.
+
+Pass an empty value, such as `--resolution=`, `--closed-status=` or
+`--open-status=`, to clear that setting.
+
 With two-way sync, status changes made in Jira arrive through a separate sweep.
 Each run checks at most 100 imported issues and sends at most 100 pending closes
 and reopens. A project with 1,000 imported issues needs ten runs for a full
 sweep, or about 50 minutes at the default interval.
 
-If a transition requires a resolution without a default, Kata sends the first
-allowed resolution. The Kata close reason does not select a Jira resolution.
-Other required fields without defaults can block delivery. Check the pending
-count and last error in `kata sync jira status`. Fix permissions, choose a
-reachable target, or complete the transition in Jira and run sync again. A
-retry reads the current state before sending anything. Issues moved outside
-the bound project block delivery.
+A required field other than the resolution also blocks delivery unless it has a
+default. Check the pending count and last error in `kata sync jira status`. Fix
+permissions, choose a reachable target or allowed resolution, or complete the
+transition in Jira and run sync again. A retry reads the current state before
+sending anything. Issues moved outside the bound project block delivery.
 
 ## Publish and recover an issue
 

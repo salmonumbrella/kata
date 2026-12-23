@@ -2166,6 +2166,7 @@ self-hosting, timestamp ownership, polling limits, and recovery, see
 ```sh
 kata sync jira enable --jira-project ABC --status-sync two-way
 kata sync jira enable --closed-status Done --open-status Ready --issue-type Task
+kata sync jira enable --resolution Fixed
 kata sync jira enable --interval 5m --since 2026-01-01 --title-prefix=false
 kata sync jira once
 kata sync jira status
@@ -2174,10 +2175,12 @@ kata sync jira disable
 ```
 
 The first enable needs a project key or ID. Use exact names or IDs for
-statuses and issue type. Re-enable keeps omitted settings. Pass `--since=`
-to clear the cutoff. The default is one-way with a five-minute poll interval
-and a title prefix. See [Jira sync](../operations/jira-sync.md) for Cloud and
-Data Center credentials, workflow permissions, and publication recovery.
+statuses, issue type and resolution. `--resolution` applies to every close whose
+Jira transition offers a resolution, whatever the Kata close reason. Re-enable
+keeps omitted settings. Pass an empty `--since=`, `--resolution=`,
+`--closed-status=` or `--open-status=` to clear that setting. The default is one-way
+with a five-minute poll interval and a title prefix. See
+[Jira sync](../operations/jira-sync.md) for Cloud and Data Center credentials, workflow permissions, and publication recovery.
 
 ### Linear
 

@@ -1746,9 +1746,10 @@ Jira uses the same issue-sync routes with provider `jira`. Initial enable
 requires a project key or ID in `config.project`; the daemon resolves its stable
 ID and owns the base URL and credentials. Set `status_sync` to `two-way` to
 deliver closes and reopens. Optional `config` keys are `open_status`,
-`closed_status`, `issue_type`, `since`, and the boolean `title_prefix`.
-Status and type selectors accept IDs or exact names. Publish accepts a Jira
-key or ID for adoption. See [Jira sync](../operations/jira-sync.md).
+`closed_status`, `resolution`, `issue_type`, `since`, and the boolean
+`title_prefix`. Status, resolution and type selectors accept IDs or exact names.
+An empty string clears `open_status`, `closed_status`, `resolution` or `since`.
+Publish accepts a Jira key or ID for adoption. See [Jira sync](../operations/jira-sync.md).
 
 Linear uses the same issue-sync routes with provider `linear`. Initial enable
 `config` requires UUID strings `workspace_id` and `team_id`, and an optional
