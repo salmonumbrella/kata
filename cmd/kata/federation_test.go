@@ -52,7 +52,7 @@ func TestFederationJoinMetadataRejectedToken(t *testing.T) {
 }
 
 func TestFederationJoinMetadataEmptyForbidden(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
 	t.Cleanup(server.Close)
