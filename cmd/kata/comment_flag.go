@@ -52,9 +52,6 @@ func postFollowupComment(
 	issueRef, project, actor, body, teammate string,
 ) error {
 	err := postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
-	if err == nil {
-		return nil
-	}
 	return mutationRecoveryError(err, followupFailure, commentRecoveryHint(issueRef, project, false, true))
 }
 

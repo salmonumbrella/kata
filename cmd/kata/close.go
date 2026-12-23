@@ -448,11 +448,9 @@ func runActionWithHeaders(
 	commentErr := postFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
-	if commentErr != nil {
-		commentErr = mutationRecoveryError(commentErr, followupFailure, commentRecoveryHint(raw, flags.Project, commentKey != "", true))
-		if parentRef == "" {
-			return commentErr
-		}
+	commentErr = mutationRecoveryError(commentErr, followupFailure, commentRecoveryHint(raw, flags.Project, commentKey != "", true))
+	if commentErr != nil && parentRef == "" {
+		return commentErr
 	}
 	if parentRef != "" {
 		bs, err = reportHint(cmd, bs, parentReadyHint(parentRef))

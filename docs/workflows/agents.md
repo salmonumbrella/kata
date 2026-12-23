@@ -1010,11 +1010,8 @@ Search results include owner, priority, revision, and a short body excerpt when
 present. Run `kata show <ref> --agent` for the full record. Both `list` and
 `show` also report the revision needed for guarded writes.
 
-If creation reports `create_outcome_unknown`, the issue may have been created.
-Once the daemon responds, rerun the full original command unchanged, in the same
-project with the same key. Within seven days, a rerun returns the original issue
-instead of creating another. Without a key, check whether the issue was created
-before retrying. Pass `--force-new` only after confirming that no issue exists.
+If creation reports `create_outcome_unknown`, the issue may have been created. See
+[Recover from an unknown write result](../reference/cli.md#recover-from-an-unknown-write-result).
 
 Update existing issues rather than opening duplicates:
 
@@ -1157,18 +1154,15 @@ kata close abc4 --done \
 ```
 
 Check each result separately: a closed issue does not prove that the findings
-were saved. If either command loses its reply, wait until the daemon responds,
-then rerun that command unchanged, in the same project with its own key. If you
-wrote without a key, see
+were saved. If either command loses its reply, see
 [Recover from an unknown write result](../reference/cli.md#recover-from-an-unknown-write-result).
 
 To reject changes made since your last read, also pass `--if-match <revision>` to
-the close, using the revision from `kata status` or `kata show`. After a lost
-close reply, keep the same revision when you rerun.
+the close, using the revision from `kata status` or `kata show`.
 
 For seven days, an exact retry returns the original close result and avoids
-duplicate follow-up comments when you use `--comment`. Keep the request and
-comment text unchanged. If the issue changed before the first close,
+duplicate follow-up comments when you use `--comment`. Keep the request,
+revision, and comment text unchanged. If the issue changed before the first close,
 `--if-match` returns a conflict; inspect the issue again before deciding to
 close. See the [CLI close reference](../reference/cli.md#issue-lifecycle).
 

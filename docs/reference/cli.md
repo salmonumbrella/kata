@@ -869,14 +869,8 @@ Label exclusions apply before both limits.
 Pass `--force-new` to skip the look-alike check; a matching idempotency key
 still wins. If creation times out, the request is canceled or the connection
 drops before the response arrives, or the response is cut off before it
-completes, the CLI reports `create_outcome_unknown`. What to do next depends on
-whether you passed `--idempotency-key`:
-
-- With a key, once the daemon responds, rerun the full original command
-  unchanged, in the same project with the same key. Within seven days, a rerun
-  returns the original issue instead of creating another.
-- Without a key, check whether the issue was created before you retry. Pass
-  `--force-new` only after you confirm that no issue exists.
+completes, the CLI reports `create_outcome_unknown`. See
+[Recover from an unknown write result](#recover-from-an-unknown-write-result).
 
 Create conflicts identify the existing issues. With `--json`, `error.data` holds
 the prior issue's `uid`, `short_id`, and `qualified_id` for an idempotency
@@ -2806,10 +2800,11 @@ instead of treating the daemon as stopped or attempting to start another one.
 Client commands report selected-daemon timeouts, disconnects, and incomplete
 responses as `daemon_unavailable` and exit with code 7. For a mutation whose
 request may already have reached the daemon, the diagnostic also says
-`mutation result may be unknown`. Failures known to occur before transmission
-omit that warning. Other remote services, including federation hubs, keep their
-command-specific error classification. For what to do next, see
+`mutation result may be unknown`; see
 [Recover from an unknown write result](#recover-from-an-unknown-write-result).
+Failures known to occur before transmission omit that warning. Other remote
+services, including federation hubs, keep their command-specific error
+classification.
 
 When a server remains busy after retries, commands report `server_busy` and
 exit with code 7. The message identifies the server that refused the request.
@@ -2825,40 +2820,35 @@ When a create, comment, or close loses its reply, the error says what to do
 next. For a comment or close, the hint (`error.hint` with `--json`) also names
 the issue. After any other mutation, inspect the current state before retrying.
 
-| Uncertain write | With `--idempotency-key` | Without a key |
-| --- | --- | --- |
-| Create | Rerun the full original command unchanged. | Check whether the issue was created before retrying. |
-| Comment | Rerun the full original command unchanged. | Run `kata show <ref> --json` and look for it in `comments`. Only if it is missing, rerun the same comment command, including any `--reply`, `--confirm`, `--refute`, or `--supersede` flag. Missing doesn't prove the write failed: if the original request lands later, a retry can post the comment twice. |
-| Close | Rerun the full original command unchanged. | Run `kata show <ref> --json`, then follow the steps below. |
-| Document link from `close --docbank` | Not available. | The issue was not closed and no `--comment` was sent. Rerun the same command. It links the current version of the document and reuses an earlier link only if the document is unchanged. |
+With `--idempotency-key`, wait until the daemon responds, then rerun the full
+original command unchanged, in the same project with the same key. A rerun within
+seven days does not write twice.
 
-After an unkeyed close, act on `issue.status`:
+Without a key, check before you write again; a new key can't match the earlier
+attempt. If you can't check the result, report it as unconfirmed.
 
-- **Open:** rerun the same close.
-- **Closed:** compare `issue.closed_reason` and `close_evidence` with yours. If
-  they match, the close is in effect, though another caller may have made it. If
-  they differ, report the close as unconfirmed.
+- **Create:** check whether the issue was created. Pass `--force-new` only after
+  you confirm that no issue exists.
+- **Comment:** run `kata show <ref> --json` and look for it in `comments`. Only
+  if it is missing, rerun the same comment command, including any `--reply`,
+  `--confirm`, `--refute`, or `--supersede` flag. Missing doesn't prove the write
+  failed: if the original request lands later, a retry can post the comment
+  twice.
+- **Close:** run `kata show <ref> --json`. If the issue is open, rerun the same
+  close, which also sends any `--comment`. If it is closed, compare
+  `issue.closed_reason` and `close_evidence` with yours. If they match, the close
+  is in effect, though another caller may have made it; the `--comment` was not
+  sent, so post only the comment. If they differ, report the close as
+  unconfirmed.
+- **Follow-up `--comment`:** when the message starts with
+  `issue mutation succeeded but appending --comment failed:`, the main change was
+  saved. Check as for a comment, but if it is missing, post only the comment.
+- **Document link from `close --docbank`:** the issue was not closed and no
+  `--comment` was sent. Rerun the same command. It links the current version of
+  the document and reuses an earlier link only if the document is unchanged.
 
-For a keyed write, wait until the daemon responds, then rerun in the same
-project with the same key. A rerun within seven days does not write twice.
-
-For an unkeyed write, a new key can't match the earlier attempt. If you can't
-check the result, report it as unconfirmed.
-
-`close --comment` sends the close first and the comment second:
-
-- If the close reply is lost, the comment was not sent. A keyed rerun sends
-  both. Without a key, follow the steps above. Rerunning the close also sends
-  the comment. If the issue is closed with your reason and evidence, whoever
-  closed it, post only the comment with `kata comment <ref> --body-stdin`.
-- If the comment reply is lost, the close was saved, and the message starts with
-  `issue mutation succeeded but appending --comment failed:`. With a key, rerun
-  the full close command. Without a key, follow the comment row above, but post
-  only the comment with `kata comment <ref> --body-stdin` instead of rerunning
-  the close.
-
-When posting the comment separately, repeat any original `--as` or `--teammate`
-flags, including an explicit `--teammate=''`.
+To post only the comment, use `kata comment <ref> --body-stdin` and repeat any
+original `--as` or `--teammate` flags, including an explicit `--teammate=''`.
 
 ### Terminal UI
 
