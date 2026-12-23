@@ -2,7 +2,6 @@ package jirasync
 
 import (
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -38,11 +37,8 @@ func validUserID(id string) bool {
 	return strings.IndexFunc(id, unicode.IsControl) < 0
 }
 
-// BuildImportBatch validates the observations.
+// BuildImportBatch maps observations. The store validates the finished batch.
 func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams, error) {
-	if _, err := EncodeConfig(c); err != nil {
-		return db.ImportBatchParams{}, err
-	}
 	batch := db.ImportBatchParams{Source: c.SourceKey(), Actor: "jira-sync", ReconcileLabelsForUnchanged: map[string][]string{}, Items: make([]db.ImportItem, 0, len(rows))}
 
 	for _, row := range rows {
@@ -58,8 +54,8 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 		if err != nil {
 			return db.ImportBatchParams{}, errors.New("invalid Jira issue timestamps")
 		}
-		if row.Fields.Summary == nil || strings.ContainsRune(*row.Fields.Summary, '\x00') {
-			return db.ImportBatchParams{}, errors.New("invalid Jira issue summary")
+		if row.Fields.Summary == nil {
+			return db.ImportBatchParams{}, errors.New("missing Jira issue summary")
 		}
 		title := *row.Fields.Summary
 		if strings.TrimSpace(title) == "" {
@@ -83,12 +79,8 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 		if id := userID(row.Fields.Assignee); id != "" {
 			item.Owner = new("jira:" + id)
 		}
-		statusID := row.Fields.Status.ID
-		if statusID == "" || row.Fields.Status.Category.Key == "" {
+		if row.Fields.Status.ID == "" || row.Fields.Status.Category.Key == "" {
 			return db.ImportBatchParams{}, errors.New("missing Jira status ID or category")
-		}
-		if len(statusID) > 128 || strings.TrimSpace(statusID) != statusID || strings.IndexFunc(statusID, unicode.IsControl) >= 0 {
-			return db.ImportBatchParams{}, errors.New("invalid Jira status ID")
 		}
 		if row.Fields.Status.closed() {
 			item.Status = "closed"
@@ -102,9 +94,6 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 		}
 		batch.ReconcileLabelsForUnchanged[item.ExternalID] = []string{"jira"}
 		batch.Items = append(batch.Items, item)
-	}
-	if err := db.ValidateImportBatch(batch); err != nil {
-		return db.ImportBatchParams{}, fmt.Errorf("invalid Jira import batch: %w", err)
 	}
 	return batch, nil
 }

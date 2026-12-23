@@ -175,9 +175,6 @@ func (c *Client) Project(ctx context.Context, selector string) (Project, error) 
 
 // Issues reads project changes before the caller imports any observations.
 func (c *Client) Issues(ctx context.Context, projectID string, cloud bool, since *time.Time) ([]Issue, error) {
-	if !numericID.MatchString(projectID) {
-		return nil, errors.New("invalid Jira project ID")
-	}
 	var issues []Issue
 	seen, tokens := map[string]bool{}, map[string]bool{}
 	token := ""

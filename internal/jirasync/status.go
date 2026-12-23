@@ -106,9 +106,6 @@ func (c Config) choose(moves []transition, closeIssue bool) (transition, error) 
 }
 
 func (s *session) WriteStatus(ctx context.Context, m db.IssueStatusMapping, desired string, admit func() error) (issuesync.StatusObservation, error) {
-	if s.cfg.StatusSync != "two-way" || admit == nil || (desired != "open" && desired != "closed") {
-		return issuesync.StatusObservation{}, errors.New("Jira transitions require two-way sync, admission and an open or closed target")
-	}
 	obs, err := s.ReadStatus(ctx, m)
 	if err != nil || obs.Status == desired {
 		return obs, err

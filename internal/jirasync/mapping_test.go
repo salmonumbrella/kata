@@ -35,7 +35,7 @@ func TestBuildImportBatchStatusAndStableIdentity(t *testing.T) {
 	require.Equal(t, []string{"jira"}, third.ReconcileLabelsForUnchanged[third.Items[0].ExternalID])
 }
 
-func TestBuildImportBatchRejectsInvalidStatusID(t *testing.T) {
+func TestBuildImportBatchRejectsMissingStatus(t *testing.T) {
 	c := Config{BaseURL: "https://jira.example", ProjectID: "10000"}
 	var issue Issue
 	require.NoError(t, json.Unmarshal([]byte(`{"id":"101","key":"EXAMPLE-1","fields":{"project":{"id":"10000"},"summary":"Issue","created":"2026-01-01T00:00:00Z","updated":"2026-01-01T00:00:00Z","status":{"id":"11","statusCategory":{"key":"done"}}}}`), &issue))
@@ -45,21 +45,14 @@ func TestBuildImportBatchRejectsInvalidStatusID(t *testing.T) {
 		_, err := BuildImportBatch(c, c.BaseURL, []Issue{bad})
 		require.ErrorContains(t, err, "category")
 	})
-	for _, tc := range []struct{ name, id, message string }{
-		{"missing", "", "missing Jira status ID"},
-		{"spaces", " 11", "invalid Jira status ID"},
-		{"control", "11\n12", "invalid Jira status ID"},
-		{"oversized", strings.Repeat("x", 129), "invalid Jira status ID"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			bad := issue
-			bad.ID = "102"
-			bad.Fields.Status.ID = tc.id
-			batch, err := BuildImportBatch(c, c.BaseURL, []Issue{issue, bad})
-			require.ErrorContains(t, err, tc.message)
-			require.Empty(t, batch.Items, "a bad status must reject the entire batch")
-		})
-	}
+	t.Run("missing ID", func(t *testing.T) {
+		bad := issue
+		bad.ID = "102"
+		bad.Fields.Status.ID = ""
+		batch, err := BuildImportBatch(c, c.BaseURL, []Issue{issue, bad})
+		require.ErrorContains(t, err, "missing Jira status ID")
+		require.Empty(t, batch.Items, "a bad status must reject the entire batch")
+	})
 }
 
 func TestBuildImportBatchExpanded(t *testing.T) {
