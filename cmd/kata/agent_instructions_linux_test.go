@@ -3,6 +3,7 @@ package main
 import (
 	"io/fs"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -38,4 +39,12 @@ func TestOverwriteInstructionFileSeals(t *testing.T) {
 			require.Equal(t, "old", string(data))
 		})
 	}
+	// A read-only descriptor makes truncate fail without a permission error.
+	t.Run("read-only descriptor", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "AGENTS.md")
+		require.NoError(t, os.WriteFile(path, []byte("# Existing\n"), 0o600))
+		file, err := os.Open(path) //nolint:gosec // G304: fixture under TempDir.
+		require.NoError(t, err)
+		require.ErrorIs(t, overwriteInstructionFile(file, []byte("new")), errWrittenInPlace)
+	})
 }

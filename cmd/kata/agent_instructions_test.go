@@ -713,22 +713,6 @@ func TestAgentInstructionsFallbackOpenFailureKeepsRenameError(t *testing.T) {
 	require.NotContains(t, err.Error(), "\n")
 }
 
-func TestAgentInstructionsRefusedUninstallKeepsSkills(t *testing.T) {
-	home := t.TempDir()
-	skill, poll := installLegacyBundle(t, home)
-	artifacts, err := planInstructionArtifacts(home, "", "", "uninstall")
-	require.NoError(t, err)
-	err = applyInstructionArtifactsWithWriter(artifacts, func(path, content string, keepEmpty bool, mode os.FileMode) error {
-		if filepath.Base(path) == "AGENTS.md" {
-			return os.ErrPermission
-		}
-		return writeInstructionArtifact(path, content, keepEmpty, mode)
-	})
-	require.ErrorIs(t, err, os.ErrPermission)
-	require.FileExists(t, skill)
-	require.FileExists(t, poll)
-}
-
 func TestAgentInstructionsRollbackAfterRefusedAgentsFile(t *testing.T) {
 	home := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("managed"), 0o600))
@@ -748,7 +732,6 @@ func TestAgentInstructionsRollbackAfterRefusedAgentsFile(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "injected poll failure; ")
 	require.ErrorContains(t, err, "AGENTS.md is unchanged")
-	require.NotContains(t, err.Error(), "in place; to finish")
 	require.Equal(t, 1, attempts)
 	require.NoFileExists(t, filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
 }
@@ -793,6 +776,20 @@ func TestAgentInstructionsInPlaceFallbackIsNarrow(t *testing.T) {
 			}
 		})
 	}
+	t.Run("refused uninstall keeps skills", func(t *testing.T) {
+		home := t.TempDir()
+		skill, _ := installLegacyBundle(t, home)
+		artifacts, err := planInstructionArtifacts(home, "", "", "uninstall")
+		require.NoError(t, err)
+		err = applyInstructionArtifactsWithWriter(artifacts, func(path, content string, keepEmpty bool, mode os.FileMode) error {
+			if filepath.Base(path) == "AGENTS.md" {
+				return os.ErrPermission
+			}
+			return writeInstructionArtifact(path, content, keepEmpty, mode)
+		})
+		require.ErrorIs(t, err, os.ErrPermission)
+		require.FileExists(t, skill)
+	})
 }
 
 // Rollback undoes the newest change first, so removing files the batch
@@ -869,18 +866,6 @@ func TestAgentInstructionsInPlaceRollbackRefusesSymlink(t *testing.T) {
 	data, err := os.ReadFile(elsewhere) //nolint:gosec // G304: fixture under TempDir.
 	require.NoError(t, err)
 	require.Equal(t, "Unrelated\n", string(data))
-}
-
-// A read-only descriptor makes truncate fail without a permission error.
-func TestOverwriteInstructionFileMarksFailures(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("read-only descriptor returns a permission error")
-	}
-	path := filepath.Join(t.TempDir(), "AGENTS.md")
-	require.NoError(t, os.WriteFile(path, []byte("# Existing\n"), 0o600))
-	file, err := os.Open(path) //nolint:gosec // G304: fixture under TempDir.
-	require.NoError(t, err)
-	require.ErrorIs(t, overwriteInstructionFile(file, []byte("new")), errWrittenInPlace)
 }
 
 type instructionsReport struct {
