@@ -181,9 +181,9 @@ func TestListSortDaemonCompatibility(t *testing.T) {
 		wantHealthCalls int32
 		wantSort        string
 	}{
-		{name: "global meta bool with label checks once", version: "0.153.0", args: []string{"list", "--all", "--meta-bool", "flag=true", "--label", "bug"}, wantListCalls: 1, wantHealthCalls: 1},
-		{name: "old version rejects meta bool", version: "0.152.0", args: []string{"list", "--meta-bool", "flag=true"}, wantError: "requires daemon API 0.153.0 or newer", wantHealthCalls: 1},
-		{name: "old version rejects global meta bool", version: "0.152.0", args: []string{"list", "--all", "--meta-bool", "flag=false"}, wantError: "requires daemon API 0.153.0 or newer", wantHealthCalls: 1},
+		{name: "global meta bool with label checks once", version: "0.154.0", args: []string{"list", "--all", "--meta-bool", "flag=true", "--label", "bug"}, wantListCalls: 1, wantHealthCalls: 1},
+		{name: "old version rejects meta bool", version: "0.153.0", args: []string{"list", "--meta-bool", "flag=true"}, wantError: "requires daemon API 0.154.0 or newer", wantHealthCalls: 1},
+		{name: "old version rejects global meta bool", version: "0.153.0", args: []string{"list", "--all", "--meta-bool", "flag=false"}, wantError: "requires daemon API 0.154.0 or newer", wantHealthCalls: 1},
 		{name: "omitted sort reaches old daemon", version: "0.20.0", args: []string{"list", "--all"}, wantListCalls: 1},
 		{name: "empty sort reaches old daemon", version: "0.20.0", args: []string{"list", "--all", "--sort="}, wantListCalls: 1},
 		{name: "missing version rejects oldest", version: "", args: []string{"list", "--all", "--sort", "oldest"}, wantError: "requires daemon API 0.21.0 or newer", wantHealthCalls: 1},

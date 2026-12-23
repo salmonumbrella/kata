@@ -1058,7 +1058,7 @@ reject a stale attention update after another worker claims or closes the issue.
 
 In `kata list`, `--meta key` filters by presence and `--meta key=value` filters
 by string equality. To match a JSON boolean, use `--meta-bool key=true` or
-`--meta-bool key=false` (API 0.153.0 or newer). You can repeat and combine both
+`--meta-bool key=false` (API 0.154.0 or newer). You can repeat and combine both
 flags; an issue must match every filter.
 To list issues due on or before a day, select the issues that carry the key and
 compare their row dates with `jq`:

@@ -319,7 +319,7 @@ kata list --all --meta-bool someday=false # set to false, in every active projec
 `--meta key` matches any issue that has the key, whatever its value.
 `--meta key=value` matches only a string value, so `--meta someday=true` does
 not match the JSON boolean `true`. Use `--meta-bool key=true` or
-`--meta-bool key=false` for JSON booleans (API 0.153.0 or newer). An issue
+`--meta-bool key=false` for JSON booleans (API 0.154.0 or newer). An issue
 without the key matches neither.
 
 You can repeat and combine both flags; an issue must match every filter. Add

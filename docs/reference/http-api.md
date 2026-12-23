@@ -485,7 +485,8 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
-| `0.153.0` | Both issue list routes accept `meta_bool` to filter by JSON boolean values. |
+| `0.154.0` | Both issue list routes accept `meta_bool` to filter by JSON boolean values. |
+| `0.153.0` | `GET /api/v1/ui/snapshot` reports `from_title` and `to_title` on `selected.links`, so a client can name a linked issue that its filters omit. Links elsewhere in the snapshot omit both fields. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
@@ -1052,7 +1053,7 @@ direction and apply the sort before `limit`. `sort=oldest` requires API 0.21.0;
 `sort=created` and the pagination contract below require API 0.27.0.
 
 Both routes accept `meta=key` for presence and `meta=key=value` for string
-equality. From API 0.153.0, pass `meta_bool=key=true` or `meta_bool=key=false`
+equality. From API 0.154.0, pass `meta_bool=key=true` or `meta_bool=key=false`
 to match a JSON boolean; a missing key matches neither. You can repeat and
 combine both parameters; an issue must match every filter.
 
