@@ -127,7 +127,6 @@
 
   type ShellMode = 'loading' | 'launch' | 'login' | 'route-error' | 'ready'
   type AppRoute = Exclude<KataRoute, { kind: 'route-error' }>
-  const requestActor = $derived(authority?.snapshot?.capabilities.default_actor ?? webActor)
   const routePath = applicationRoutePath()
   const mountedApplication = currentApplicationBaseURL().pathname !== '/'
 
@@ -147,6 +146,7 @@
   let returnPath = $state(launch.returnPath)
   let mode = $state(initialMode(launch, initialRoute, selectedAuthentication))
   let authority = $state.raw<SnapshotState<UISnapshotIntent, UISnapshot> | undefined>()
+  const requestActor = $derived(authority?.snapshot?.capabilities.default_actor ?? webActor)
   // The list route last shown from the snapshot already loaded, without a
   // request of its own.
   let listFromLoadedSnapshot = $state.raw<AppRoute | undefined>()
@@ -2034,9 +2034,7 @@
         requestedRoute={route !== acceptedRoute ? route : undefined}
         onSearchEmpty={() => reportOutcome('search_empty')}
         snapshot={shellSnapshot!}
-        selfActor={shellSnapshot!.capabilities.account ??
-          shellSnapshot!.capabilities.default_actor ??
-          webActor}
+        selfActor={shellSnapshot!.capabilities.account ?? requestActor}
         loading={authority.loading}
         canMutate={authority.canMutate}
         {mutationPending}

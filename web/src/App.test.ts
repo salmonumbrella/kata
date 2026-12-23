@@ -5242,7 +5242,8 @@ describe('App', () => {
               : new Request(new URL(String(input), window.location.origin), init)
           const path = new URL(request.url).pathname
           if (request.method === 'POST' && path.startsWith('/api/v1/projects/')) {
-            actor = (await request.json()).actor
+            const body = (await request.json()) as { actor?: string }
+            actor = body.actor
             writes.push(path)
             if (path.endsWith('/issues'))
               return Response.json({ issue: accepted.collection[0] }, { status: 201 })

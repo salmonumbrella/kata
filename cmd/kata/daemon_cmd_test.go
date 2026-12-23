@@ -4574,4 +4574,13 @@ func TestDaemonDefaultActor(t *testing.T) {
 	if got := daemonDefaultActor(t.Context()); got != "operator" {
 		t.Fatalf("auto-start actor = %q, want operator", got)
 	}
+	t.Setenv("USER", "  ")
+	if got := daemonDefaultActor(t.Context()); got != "" {
+		t.Fatalf("blank auto-start actor = %q, want empty", got)
+	}
+	t.Setenv(daemonruntime.AutoStartMarkerEnv, "")
+	t.Setenv("KATA_AUTHOR", "  ")
+	if got := daemonDefaultActor(t.Context()); got != "" {
+		t.Fatalf("blank explicit start actor = %q, want empty", got)
+	}
 }

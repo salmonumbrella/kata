@@ -1448,12 +1448,16 @@ func runDaemonWithConsent(ctx context.Context, listen string, insecureReadonly, 
 }
 
 func daemonDefaultActor(ctx context.Context) string {
+	var actor string
 	// An auto-starting CLI may export KATA_AUTHOR for a single agent.
 	if os.Getenv(daemonruntime.AutoStartMarkerEnv) == "1" {
-		actor, _ := resolveUserActor(ctx, nil)
-		return actor
+		actor, _ = resolveUserActor(ctx, nil)
+	} else {
+		actor, _ = resolveActor(ctx, "", nil)
 	}
-	actor, _ := resolveActor(ctx, "", nil)
+	if strings.TrimSpace(actor) == "" {
+		return ""
+	}
 	return actor
 }
 

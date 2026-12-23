@@ -80,7 +80,7 @@ func LinkPatch(in LinkInput) (map[string]jsontext.Value, error) {
 		seen := map[string]bool{}
 		for _, identity := range in.PriorLinkers {
 			recipient := RecipientOf(identity)
-			if recipient == "" || recipient == sender || seen[recipient] {
+			if recipient == "" || (!in.WebLocal && recipient == sender) || seen[recipient] {
 				continue
 			}
 			seen[recipient] = true
@@ -91,7 +91,7 @@ func LinkPatch(in LinkInput) (map[string]jsontext.Value, error) {
 		}
 	}
 	for _, recipient := range recipients {
-		if recipient == "" || (recipient == sender && recipient != target) {
+		if recipient == "" || (!in.WebLocal && recipient == sender) {
 			continue
 		}
 		key := MetadataKey(recipient)

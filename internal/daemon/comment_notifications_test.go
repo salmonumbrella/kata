@@ -413,6 +413,37 @@ func TestSharedActorReply(t *testing.T) {
 					require.Equal(t, "reply", slots[key].Kind)
 				})
 			}
+			for _, mode := range []string{"owner", "parent owner", "earlier replier"} {
+				t.Run(mode, func(t *testing.T) {
+					params := db.CreateIssueParams{ProjectID: project.ID, Title: mode, Author: "bot"}
+					if mode == "owner" {
+						params.Owner = new("worker")
+					}
+					issue, _, err := store.CreateIssue(ctx, params)
+					require.NoError(t, err)
+					if mode == "parent owner" {
+						parent, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "p", Author: "bot", Owner: new("worker")})
+						require.NoError(t, err)
+						_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: parent.ID, Type: "parent", Author: "bot"})
+						require.NoError(t, err)
+					}
+					target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "bot", Body: "Finding"})
+					require.NoError(t, err)
+					if mode == "earlier replier" {
+						_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Seen too", ReplyToUID: target.UID, ReplyKind: "reply"})
+						require.NoError(t, err)
+					}
+					var events []db.Event
+					write := db.WithWebLocal(db.WithCommentMetadataHook(ctx, commentNotificationHook(), &events))
+					_, _, err = store.CreateComment(write, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Confirmed with detailed reproduction evidence", ReplyToUID: target.UID, ReplyKind: "confirm"})
+					require.NoError(t, err)
+					current, err := store.IssueByID(ctx, issue.ID)
+					require.NoError(t, err)
+					var slots map[string]jsontext.Value
+					require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
+					require.Contains(t, slots, key)
+				})
+			}
 		})
 	}
 }
