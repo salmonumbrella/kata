@@ -59,7 +59,7 @@ filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 				issueRef = selected.ProjectName + "#" + selected.ShortID
 			}
 			if full {
-				return runShow(cmd, issueRef, "next", showRunOptions{})
+				return runShow(cmd, issueRef, "next", showRunOptions{Next: &selected})
 			}
 			switch mode {
 			case outputJSON:

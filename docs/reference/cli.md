@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1587,10 +1587,11 @@ temporary, pass `--ttl` with a whole number of seconds from one minute through
 If the same actor repeats a temporary claim, Kata renews its expiry. Repeating a
 permanent claim keeps an existing temporary expiry; to create a permanent
 assignment, omit `--ttl` when claiming an unassigned issue. Once a timed
-assignment expires, `ready` and `next` treat the issue as unassigned even before
-the cleanup worker records `issue.assignment_expired`.
-When that worker
-expires the claim on an open issue whose `work.attention` is `ok`, it sets
+assignment expires, `ready`, `next`, and `next --full` treat the issue as
+unassigned. Until the cleanup worker records `issue.assignment_expired`,
+`show`, `list --owner`, and `list --unowned` use the stored assignment.
+
+When that worker expires the claim on an open issue whose `work.attention` is `ok`, it sets
 `work.attention` to `needs-human` and `work.attention_msg` to
 `claim expired without hand-off`. Renew a timed claim before it expires by
 claiming again with `--ttl`, without `--if-unowned`. A new claim leaves the
@@ -1998,8 +1999,11 @@ prints one `OK next ...` record or `OK next found=false`, and JSON returns
 `{"kata_api_version":1,"issue":<selected-issue>}` or
 `{"kata_api_version":1,"issue":null}`. Global compact results use a qualified
 `example-project#abc4` reference. To display the selected issue with the same
-detail and sections as `kata show`, pass `--full`. An empty `next --full` result
-uses the same successful empty output as compact mode.
+detail and sections as `kata show`, pass `--full`. With `--all --full`, human
+output and both the `OK next` and `Issue:` lines in agent output keep the
+qualified ref. You can pass it directly to `kata claim` or `kata show`.
+
+An empty `next --full` result uses the same successful empty output as compact mode.
 
 ## External sync
 

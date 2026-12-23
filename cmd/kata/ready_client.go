@@ -13,6 +13,7 @@ import (
 
 type readyIssueForCLI struct {
 	Raw         jsontext.Value `json:"-"`
+	Revision    int64          `json:"revision"`
 	ProjectID   int64          `json:"project_id"`
 	ProjectName string         `json:"project_name"`
 	ShortID     string         `json:"short_id"`

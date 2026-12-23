@@ -64,6 +64,7 @@ Redirects and pipelines, including "| less -R", keep plain output.`,
 }
 
 type showRunOptions struct {
+	Next          *readyIssueForCLI
 	Render        bool
 	PlanningDates bool
 	Selectors     commentref.Options
@@ -167,7 +168,7 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		}
 		opts.Selectors.Inbound = actor
 	}
-	_, bs, err := fetchMetaIssue(ctx, client, baseURL, pid, ref.RefForAPI, opts.Selectors)
+	detail, bs, err := fetchMetaIssue(ctx, client, baseURL, pid, ref.RefForAPI, opts.Selectors)
 	if ce, ok := errors.AsType[*cliError](err); ok && opts.Comment != "" && (ce.Code == "comment_not_found" || ce.Code == "ambiguous_comment") {
 		ce.Message = fmt.Sprintf("--comment %q: %s", opts.Comment, ce.Message)
 	}
@@ -204,10 +205,14 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 			return err
 		}
 	}
+	// Ready accounts for expired assignments before cleanup. Don't hide a
+	// newer claim made between selection and the detail read.
+	next := opts.Next
+	unowned := next != nil && next.Owner == nil && next.Revision == detail.Revision
 	mode := currentOutputMode()
 	if mode == outputJSON {
-		if recurrence != nil || packet != nil {
-			if bs, err = withShowContext(bs, recurrence, packet); err != nil {
+		if recurrence != nil || packet != nil || unowned {
+			if bs, err = withShowContext(bs, recurrence, packet, unowned); err != nil {
 				return err
 			}
 		}
@@ -244,6 +249,12 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 		if displayProject != "" {
 			subjectProject = displayProject
 		}
+	}
+	if next != nil && next.ProjectName != "" {
+		b.Issue.ShortID = qualifiedIssueRef(b.Issue.ShortID, displayProject)
+	}
+	if unowned {
+		b.Issue.Owner, b.Issue.AssignmentExpiresOn = nil, nil
 	}
 	b.Recurrence = recurrence
 	view := showView{comments: opts.Comments, oneComment: opts.Comment != ""}
@@ -1249,13 +1260,26 @@ func verificationSummary(v db.Verification) string {
 }
 
 // Keep unrecognized daemon fields when enriching the raw show response.
-func withShowContext(showBody []byte, rec *recurrenceView, packet *brief.Context) ([]byte, error) {
+func withShowContext(showBody []byte, rec *recurrenceView, packet *brief.Context, unowned bool) ([]byte, error) {
 	var fields map[string]jsontext.Value
 	if err := json.Unmarshal(showBody, &fields); err != nil {
 		return nil, err
 	}
 	if fields == nil {
 		fields = map[string]jsontext.Value{}
+	}
+	if unowned {
+		var issue map[string]jsontext.Value
+		if err := json.Unmarshal(fields["issue"], &issue); err != nil {
+			return nil, err
+		}
+		delete(issue, "owner")
+		delete(issue, "assignment_expires_on")
+		encoded, err := json.Marshal(issue, json.Deterministic(true))
+		if err != nil {
+			return nil, err
+		}
+		fields["issue"] = encoded
 	}
 	if rec != nil {
 		encoded, err := json.Marshal(rec)
