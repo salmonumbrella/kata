@@ -1,0 +1,36 @@
+package pgstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"go.kenn.io/kata/internal/db"
+)
+
+// VerifyFederatedProject replays a project and commits only requested repairs.
+func (s *Store) VerifyFederatedProject(ctx context.Context, projectID int64, repair bool) (db.FederationVerification, error) {
+	var result db.FederationVerification
+	ctx = withProjectAccessFence(ctx, true)
+	var resets *db.FederationMoveResetCapture
+	err := s.withSerializableTx(ctx, func(tx *sql.Tx) error {
+		apply, capture := db.WithFederationMoveResetCapture(ctx)
+		resets = capture
+
+		var err error
+		result, err = db.VerifyFederationTx(apply, tx, projectID, repair, func() error {
+			// An empty accepted set skips cron replay.
+			return s.materializeFederatedProjectTx(apply, tx, projectID, true, []string{}, nil)
+		}, func() (int64, error) {
+			return reserveResetCursor(apply, tx)
+		})
+		return err
+	})
+	if err == nil {
+		db.CommitFederationMoveResets(ctx, resets.Resets)
+	}
+	if errors.Is(err, db.ErrVerificationRollback) {
+		return result, nil
+	}
+	return result, err
+}

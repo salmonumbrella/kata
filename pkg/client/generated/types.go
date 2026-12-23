@@ -4006,6 +4006,15 @@ func (f FederationConfigReconciliationStatus) Validate() error {
 	return errors
 }
 
+type FederationDrift struct {
+	Kind    string `json:"kind" validate:"required"`
+	Project string `json:"project" validate:"required"`
+}
+
+func (f FederationDrift) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(f))
+}
+
 type FederationEmbeddingArtifactStatus struct {
 	Digest   string  `json:"digest" validate:"required"`
 	IssueUID string  `json:"issue_uid" validate:"required"`
@@ -4508,6 +4517,33 @@ func (f FederationSyncRetry) Validate() error {
 		return nil
 	}
 	return errors
+}
+
+type FederationVerification struct {
+	Drift    []FederationDrift `json:"drift" validate:"required"`
+	Repaired bool              `json:"repaired"`
+}
+
+func (f FederationVerification) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(f.Drift, "required"); err != nil {
+		errors = errors.Append("Drift", err)
+	}
+	for i, item := range f.Drift {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Drift[%d]", i), err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type FederationVerifyOptions struct {
+	Repair *bool `json:"repair,omitempty"`
 }
 
 type FederationViolationSummary struct {

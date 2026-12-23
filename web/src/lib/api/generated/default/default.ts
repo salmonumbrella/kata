@@ -141,6 +141,8 @@ import type {
   FederationSearchResponseBody,
   FederationSpokeNameOut,
   FederationStatusBody,
+  FederationVerification,
+  FederationVerifyOptions,
   FederationWatchEventsBody,
   FederationWatchEventsRequestBody,
   FileEvidenceBody,
@@ -415,6 +417,7 @@ import type {
   ValidateCronJobParams,
   ValidateCronJobPathParameters,
   ValidateCronWorkflowPathParameters,
+  VerifyFederatedProjectPathParameters,
   WatchFederationProjectEventsParams,
   WatchFederationProjectEventsPathParameters,
 } from '../models'
@@ -5933,6 +5936,54 @@ export const getProjectFederationStatus = async (
       method: 'GET',
     },
   )
+}
+
+export type verifyFederatedProjectResponse200 = {
+  data: FederationVerification
+  status: 200
+}
+
+export type verifyFederatedProjectResponseDefault = {
+  data: ErrorEnvelope
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type verifyFederatedProjectResponseSuccess = verifyFederatedProjectResponse200 & {
+  headers: Headers
+}
+export type verifyFederatedProjectResponseError = verifyFederatedProjectResponseDefault & {
+  headers: Headers
+}
+
+export type verifyFederatedProjectResponse =
+  | verifyFederatedProjectResponseSuccess
+  | verifyFederatedProjectResponseError
+
+export const getVerifyFederatedProjectUrl = ({
+  projectId,
+}: VerifyFederatedProjectPathParameters) => {
+  return `/api/v1/projects/${encodeURIComponent(String(projectId))}/federation/verify`
+}
+
+export const verifyFederatedProject = async (
+  { projectId }: VerifyFederatedProjectPathParameters,
+  federationVerifyOptions: FederationVerifyOptions,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<verifyFederatedProjectResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {}
+    if (h instanceof Headers) return Object.fromEntries(h.entries())
+    if (Array.isArray(h)) return Object.fromEntries(h)
+    return h
+  }
+  return orvalFetch<verifyFederatedProjectResponse>(getVerifyFederatedProjectUrl({ projectId }), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(federationVerifyOptions),
+  })
 }
 
 export type importIssuesResponse200 = {

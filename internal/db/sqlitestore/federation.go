@@ -2776,9 +2776,7 @@ func reconcileFederatedCommentsFromRows(ctx context.Context, tx *sql.Tx, issueID
 			return fmt.Errorf("federated comment %s references unknown issue %s", uid, comment.IssueUID)
 		}
 		if row, ok := existing[uid]; ok {
-			if row.issueID == issueID && row.author == nonEmptyAuthor(comment.Author) &&
-				row.body == comment.Body && row.teammate == comment.Teammate &&
-				row.createdAt == nonEmptyTime(comment.CreatedAt) && row.sameEditTime(comment.EditedAt) {
+			if row.matchesFold(issueID, comment) {
 				continue
 			}
 			owned, err := federatedExternalCommentOwnedTx(ctx, tx, row.id)
@@ -2807,14 +2805,22 @@ func reconcileFederatedCommentsFromRows(ctx context.Context, tx *sql.Tx, issueID
 	return nil
 }
 
+func (row federatedCommentRow) matchesFold(issueID int64, comment db.FoldComment) bool {
+	return row.issueID == issueID && row.author == nonEmptyAuthor(comment.Author) &&
+		row.body == comment.Body && row.teammate == comment.Teammate &&
+		row.replyToUID == comment.ReplyToUID && row.replyKind == comment.ReplyKind &&
+		row.createdAt == nonEmptyTime(comment.CreatedAt) && row.sameEditTime(comment.EditedAt)
+}
+
 type federatedCommentRow struct {
-	id        int64
-	issueID   int64
-	author    string
-	createdAt string
-	body      string
-	teammate  string
-	editedAt  string
+	replyToUID, replyKind string
+	id                    int64
+	issueID               int64
+	author                string
+	createdAt             string
+	body                  string
+	teammate              string
+	editedAt              string
 }
 
 // sameEditTime reports whether the stored edit time is the folded one. An
@@ -2844,7 +2850,7 @@ func federatedExternalCommentOwnedTx(ctx context.Context, tx *sql.Tx, commentID 
 
 func federatedCommentRowsByUID(ctx context.Context, tx *sql.Tx, projectID int64, stamp *federationRowHasher, issueScope ...string) (map[string]federatedCommentRow, error) {
 	query := `
-		SELECT c.uid, c.id, c.issue_id, c.author, CAST(c.created_at AS TEXT), c.body, c.teammate, CAST(c.edited_at AS TEXT)
+		SELECT c.uid, c.id, c.issue_id, c.author, CAST(c.created_at AS TEXT), c.body, c.teammate, CAST(c.edited_at AS TEXT), COALESCE(c.reply_to_uid,''), COALESCE(c.reply_kind,'')
 		  FROM comments c
 		  JOIN issues i ON i.id = c.issue_id
 		 WHERE i.project_id = ?`
@@ -2862,12 +2868,12 @@ func federatedCommentRowsByUID(ctx context.Context, tx *sql.Tx, projectID int64,
 		var uid string
 		var row federatedCommentRow
 		var teammate, editedAt sql.NullString
-		if err := rows.Scan(&uid, &row.id, &row.issueID, &row.author, &row.createdAt, &row.body, &teammate, &editedAt); err != nil {
+		if err := rows.Scan(&uid, &row.id, &row.issueID, &row.author, &row.createdAt, &row.body, &teammate, &editedAt, &row.replyToUID, &row.replyKind); err != nil {
 			return nil, fmt.Errorf("scan federated comment: %w", err)
 		}
 		row.teammate, row.editedAt = teammate.String, editedAt.String
 		if stamp != nil {
-			stamp.write(2, uid, row.id, row.issueID, row.author, row.createdAt, row.body, teammate, editedAt)
+			stamp.write(2, uid, row.id, row.issueID, row.author, row.createdAt, row.body, teammate, editedAt, row.replyToUID, row.replyKind)
 		}
 		if stamp == nil || !stamp.only {
 			out[uid] = row

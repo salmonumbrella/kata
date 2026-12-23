@@ -169,6 +169,21 @@ func registerFederationHandlers(humaAPI huma.API, cfg ServerConfig) {
 	registerFederationBridgeDisconnect(humaAPI, cfg)
 	registerFederationRootKeyRepin(humaAPI, cfg)
 	huma.Register(humaAPI, huma.Operation{
+		OperationID: "verifyFederatedProject",
+		Method:      "POST",
+		Path:        "/api/v1/projects/{project_id}/federation/verify",
+	}, func(ctx context.Context, in *api.VerifyFederatedProjectRequest) (*api.VerifyFederatedProjectResponse, error) {
+		ctx, resets := db.WithFederationMoveResetCapture(ctx)
+		result, err := cfg.DB.VerifyFederatedProject(ctx, in.ProjectID, in.Body.Repair)
+		if err != nil {
+			return nil, federationIngestError(err)
+		}
+		for _, reset := range resets.Resets {
+			cfg.Publish().Reset(reset.ProjectID, reset.EventID)
+		}
+		return &api.VerifyFederatedProjectResponse{Body: result}, nil
+	})
+	huma.Register(humaAPI, huma.Operation{
 		OperationID: "enableProjectFederation",
 		Method:      "POST",
 		Path:        "/api/v1/projects/{project_id}/federation/enable",

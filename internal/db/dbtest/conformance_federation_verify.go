@@ -1,0 +1,100 @@
+package dbtest
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json/jsontext"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
+)
+
+func checkFederationVerify(t *testing.T, s db.Storage) error {
+	for _, role := range []string{"hub", "spoke"} {
+		t.Run(role, func(t *testing.T) {
+			ctx := t.Context()
+			p, err := s.CreateProject(ctx, role)
+			require.NoError(t, err)
+			q, err := s.CreateProject(ctx, role+"-other")
+			require.NoError(t, err)
+			if role == "hub" {
+				for _, project := range []db.Project{p, q} {
+					_, err = s.EnableProjectFederation(ctx, project.ID, "actor")
+					require.NoError(t, err)
+				}
+			} else {
+				bindRejoinSpokes(t, s, p, q)
+			}
+			requireRejoinMove(t, s, createHubIssue(t, s, p), p, q, nil)
+			a, b := createHubIssue(t, s, p), createHubIssue(t, s, q)
+			patch := map[string]jsontext.Value{"z": jsontext.Value("1"), "a": jsontext.Value("2")}
+			_, err = s.PatchProjectMetadata(ctx, db.PatchProjectMetadataIn{ProjectID: p.ID, Actor: "actor", Patch: patch})
+			require.NoError(t, err)
+			_, err = s.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: a.ID, Actor: "actor", Patch: patch})
+			require.NoError(t, err)
+			c, _, err := s.CreateComment(ctx, db.CreateCommentParams{IssueID: a.ID, Author: "actor", Body: "root"})
+			require.NoError(t, err)
+			reply, _, err := s.CreateComment(ctx, db.CreateCommentParams{IssueID: a.ID, Author: "actor", Body: "reply", ReplyToUID: c.UID, ReplyKind: "reply"})
+			require.NoError(t, err)
+			_, _, err = s.AddLabelAndEvent(ctx, a.ID, db.LabelEventParams{EventType: "issue.labeled", Label: "red", Actor: "actor"})
+			require.NoError(t, err)
+			_, _, err = s.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: a.ID, ToIssueID: b.ID, Type: "parent", Author: "actor"}, db.LinkEventParams{EventType: "issue.linked", EventIssueID: a.ID, FromUID: a.UID, ToUID: b.UID, FromShortID: a.ShortID, ToShortID: b.ShortID, Actor: "actor"})
+			require.NoError(t, err)
+			verify := func(t *testing.T, repair bool, want ...db.FederationDrift) {
+				t.Helper()
+				capture, resets := db.WithFederationMoveResetCapture(t.Context())
+				got, err := s.VerifyFederatedProject(capture, p.ID, repair)
+				require.NoError(t, err)
+				require.ElementsMatch(t, want, got.Drift)
+				require.Equal(t, repair && len(want) > 0, got.Repaired)
+				if repair {
+					require.Len(t, resets.Resets, len(want))
+				} else {
+					require.Empty(t, resets.Resets)
+				}
+			}
+			snapshot := func() []any {
+				issue, err := s.IssueByID(ctx, a.ID)
+				require.NoError(t, err)
+				project, err := s.ProjectByID(ctx, p.ID)
+				require.NoError(t, err)
+				binding, err := s.FederationBindingByProject(ctx, p.ID)
+				require.NoError(t, err)
+				cursor, err := s.MaxEventID(ctx)
+				require.NoError(t, err)
+				return []any{issue, project, binding, cursor}
+			}
+			before := snapshot()
+			verify(t, false)
+			verify(t, true)
+			require.Equal(t, before, snapshot())
+			for _, tc := range []struct {
+				kind, query string
+				id          int64
+			}{
+				{"comments", "UPDATE comments SET reply_to_uid=NULL,reply_kind=NULL WHERE id=$1", reply.ID},
+				{"comments", "UPDATE comments SET body='wrong' WHERE id=$1", c.ID},
+				{"issues", "UPDATE issues SET status='closed' WHERE id=$1", a.ID},
+				{"labels", "DELETE FROM issue_labels WHERE issue_id=$1", a.ID},
+				{"links", "DELETE FROM links WHERE from_issue_id=$1", a.ID},
+				{"project_metadata", "UPDATE projects SET metadata='{}' WHERE id=$1", p.ID},
+			} {
+				t.Run(tc.kind, func(t *testing.T) {
+					_, err := s.(interface {
+						ExecContext(context.Context, string, ...any) (sql.Result, error)
+					}).ExecContext(t.Context(), tc.query, tc.id)
+					require.NoError(t, err)
+					want := []db.FederationDrift{{Kind: tc.kind, Project: p.Name}}
+					if tc.kind == "links" {
+						want = append(want, db.FederationDrift{Kind: "links", Project: q.Name})
+					}
+					verify(t, false, want...)
+					verify(t, true, want...)
+					verify(t, true)
+				})
+			}
+		})
+	}
+	return nil
+}

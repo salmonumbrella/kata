@@ -509,6 +509,10 @@ type GetProjectFederationStatusResponse = FederationStatusBody
 
 type GetProjectFederationStatusErrorResponse = ErrorEnvelope
 
+type VerifyFederatedProjectResponse = FederationVerification
+
+type VerifyFederatedProjectErrorResponse = ErrorEnvelope
+
 type ImportIssuesResponse = ImportBatchResult
 
 type ImportIssuesErrorResponse = ErrorEnvelope
@@ -1837,6 +1841,14 @@ type GetProjectFederationStatusResp struct {
 	StatusCode   int
 	JSON200      *GetProjectFederationStatusResponse
 	JSONDefault  *GetProjectFederationStatusErrorResponse
+}
+
+type VerifyFederatedProjectResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *VerifyFederatedProjectResponse
+	JSONDefault  *VerifyFederatedProjectErrorResponse
 }
 
 type ImportIssuesResp struct {

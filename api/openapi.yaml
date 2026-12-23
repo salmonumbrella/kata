@@ -3620,6 +3620,17 @@ components:
       required:
         - state
       type: object
+    FederationDrift:
+      additionalProperties: true
+      properties:
+        kind:
+          type: string
+        project:
+          type: string
+      required:
+        - kind
+        - project
+      type: object
     FederationEmbeddingArtifactStatus:
       additionalProperties: true
       properties:
@@ -4194,6 +4205,25 @@ components:
         - http_status
         - failures
         - next_attempt_at
+      type: object
+    FederationVerification:
+      additionalProperties: true
+      properties:
+        drift:
+          items:
+            $ref: "#/components/schemas/FederationDrift"
+          type: array
+        repaired:
+          type: boolean
+      required:
+        - drift
+        - repaired
+      type: object
+    FederationVerifyOptions:
+      additionalProperties: false
+      properties:
+        repair:
+          type: boolean
       type: object
     FederationViolationSummary:
       additionalProperties: true
@@ -10189,7 +10219,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.152.0
+  version: 0.153.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -14290,6 +14320,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FederationStatusBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/federation/verify:
+    post:
+      operationId: verifyFederatedProject
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FederationVerifyOptions"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FederationVerification"
           description: OK
         default:
           content:
