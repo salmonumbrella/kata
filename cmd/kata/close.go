@@ -441,7 +441,7 @@ func runActionWithHeaders(
 			ctx = kataclient.WithTeammate(ctx, contribution.Teammate)
 		}
 	}
-	commentErr := postFollowupCommentWithKey(
+	_, commentErr := postFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
 	if commentErr != nil && parentRef == "" {

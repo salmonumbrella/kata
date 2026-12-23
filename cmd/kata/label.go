@@ -64,17 +64,17 @@ func labelAddCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			receipt, err := project.comment(cmd, bs, actor, comment, handle)
+			receipt, err := project.comment(bs, actor, comment, handle)
 			if err != nil {
 				return err
 			}
 			if err := printLabelMutation(cmd, bs, project.name); err != nil {
 				return err
 			}
-			return printFollowupReceipt(cmd, comment, receipt)
+			return printFollowupReceipt(cmd, receipt)
 		},
 	}
-	addKeyedCommentFlag(cmd)
+	addCommentFlag(cmd)
 	return cmd
 }
 

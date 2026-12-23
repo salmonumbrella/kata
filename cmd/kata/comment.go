@@ -161,8 +161,8 @@ work.attention_msg, and add the needs-review label.`,
 }
 
 func writeCommentReceipt(w io.Writer, receipt *generated.CreateCommentResponse) error {
-	if receipt == nil || receipt.Comment.UID == "" {
-		return fmt.Errorf("comment response missing comment UID")
+	if receipt == nil {
+		return fmt.Errorf("comment response missing success body")
 	}
 	if err := writeAgentField(w, "Comment", commentMutationDescription(receipt.Changed)); err != nil {
 		return err

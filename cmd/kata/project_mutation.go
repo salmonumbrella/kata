@@ -156,7 +156,7 @@ func (p *projectMutation) finishMutation(resp *http.Response, data []byte, callE
 
 // Follow-up comments use the current project ID and stable issue UID returned
 // by the successful mutation, including after a move changes the short ID.
-func (p *projectMutation) comment(cmd *cobra.Command, data []byte, actor, body, teammate string) (*generated.CreateCommentResponse, error) {
+func (p *projectMutation) comment(data []byte, actor, body, teammate string) (*generated.CreateCommentResponse, error) {
 	if body == "" {
 		return nil, nil
 	}
@@ -169,13 +169,11 @@ func (p *projectMutation) comment(cmd *cobra.Command, data []byte, actor, body, 
 	if err := json.Unmarshal(data, &response); err != nil {
 		return nil, fmt.Errorf("issue mutation succeeded but reading its identity for --comment failed: %w", err)
 	}
-	key, _ := cmd.Flags().GetString("comment-idempotency-key")
-	return sendFollowupComment(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.UID, actor, body, teammate, key,
-		"rerun the original command with the same --comment-idempotency-key")
+	return postFollowupCommentWithKey(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.UID, actor, body, teammate, "")
 }
 
-func printFollowupReceipt(cmd *cobra.Command, body string, receipt *generated.CreateCommentResponse) error {
-	if currentOutputMode() == outputAgent && body != "" {
+func printFollowupReceipt(cmd *cobra.Command, receipt *generated.CreateCommentResponse) error {
+	if currentOutputMode() == outputAgent && receipt != nil {
 		return writeCommentReceipt(cmd.OutOrStdout(), receipt)
 	}
 	return nil

@@ -20,22 +20,11 @@ func addCommentFlag(cmd *cobra.Command) {
 		"append this comment to the issue after the mutation succeeds")
 }
 
-func addKeyedCommentFlag(cmd *cobra.Command) {
-	addCommentFlag(cmd)
-	cmd.Flags().String("comment-idempotency-key", "", "make retrying --comment safe: the same key and text post it once")
-}
-
 // commentFromFlag returns the trimmed --comment value, or empty string when
 // the flag was not set. An explicit whitespace-only --comment is rejected so
 // "kata close 1 --comment ' '" surfaces as a usage error instead of a silent
 // empty comment.
 func commentFromFlag(cmd *cobra.Command) (string, error) {
-	if cmd.Flags().Changed("comment-idempotency-key") {
-		key, _ := cmd.Flags().GetString("comment-idempotency-key")
-		if strings.TrimSpace(key) == "" || !cmd.Flags().Changed("comment") {
-			return "", &cliError{Message: "--comment-idempotency-key requires a nonblank key and --comment", Kind: kindValidation, ExitCode: ExitValidation}
-		}
-	}
 	if !cmd.Flags().Changed("comment") {
 		return "", nil
 	}
@@ -60,7 +49,8 @@ func postFollowupComment(
 	projectID int64,
 	issueRef, actor, body, teammate string,
 ) error {
-	return postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
+	_, err := postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
+	return err
 }
 
 func postFollowupCommentWithKey(
@@ -69,17 +59,14 @@ func postFollowupCommentWithKey(
 	baseURL string,
 	projectID int64,
 	issueRef, actor, body, teammate, idempotencyKey string,
-) error {
-	_, err := sendFollowupComment(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, idempotencyKey,
-		"rerun the original kata close command with the same --idempotency-key")
-	return err
-}
-
-func sendFollowupComment(ctx context.Context, client *http.Client, baseURL string, projectID int64,
-	issueRef, actor, body, teammate, idempotencyKey, retry string,
 ) (*generated.CreateCommentResponse, error) {
 	if body == "" {
 		return nil, nil
+	}
+
+	retryInstruction := fmt.Sprintf("retry with: kata comment %s --body ...", issueRef)
+	if idempotencyKey != "" {
+		retryInstruction = "rerun the original kata close command with the same --idempotency-key"
 	}
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
 	if err != nil {
@@ -96,16 +83,13 @@ func sendFollowupComment(ctx context.Context, client *http.Client, baseURL strin
 		options.Header = &generated.CreateCommentHeaders{IdempotencyKey: &idempotencyKey}
 	}
 	response, callErr := apiClient.CreateCommentWithResponse(ctx, options)
+	err = externalCLITransportError(response, callErr)
 	if response != nil {
 		err = externalCLIResponseError(response.StatusCode, response.Body, callErr)
-		if err == nil {
-			return response.JSON200, nil
-		}
-	} else {
-		err = externalCLITransportError(response, callErr)
 	}
-	if idempotencyKey == "" {
-		retry = fmt.Sprintf("retry with: kata comment %s --body ...", issueRef)
+	if err != nil || response == nil {
+		return nil, fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
+			"(%s)", err, retryInstruction)
 	}
-	return nil, fmt.Errorf("issue mutation succeeded but appending --comment failed: %w (%s)", err, retry)
+	return response.JSON200, nil
 }
