@@ -2,7 +2,6 @@ package api //nolint:revive // wire-types package
 
 import (
 	"net/url"
-	"slices"
 	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -12,8 +11,11 @@ import (
 // entire slice when the first value is empty.
 func (in *ListIssuesRequest) Resolve(ctx huma.Context) []error {
 	q, err := cronQueryValues(ctx)
+	if err != nil {
+		return []error{err}
+	}
 	in.MetaBool = q["meta_bool"]
-	return slices.DeleteFunc([]error{err}, func(e error) bool { return e == nil })
+	return nil
 }
 
 // Resolve preserves the complete explicit project set and rejects empty sets
