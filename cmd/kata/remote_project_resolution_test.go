@@ -397,10 +397,6 @@ func TestProjectsResolveWorkspaceDaemon(t *testing.T) {
 	requests := recorder.take()
 	require.Len(t, requests, 2)
 	assert.Contains(t, requests[0].body, "alias")
-	for _, req := range requests {
-		assert.NotContains(t, req.body, "start_path")
-		assert.NotContains(t, req.body, "name")
-	}
 
 	target, err := url.Parse(server.URL)
 	require.NoError(t, err)

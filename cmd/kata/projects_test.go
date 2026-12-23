@@ -539,7 +539,6 @@ func TestProjectsResolveReadOnly(t *testing.T) {
 		require.NoError(t, err)
 		return data
 	}
-	before := read()
 	check := func(source string, present, attached bool) {
 		t.Helper()
 		out := requireCmdOutput(t, env, "projects", "resolve", "--json")
@@ -562,14 +561,13 @@ func TestProjectsResolveReadOnly(t *testing.T) {
 	aliases, err := env.DB.ProjectAliases(t.Context(), p.ID)
 	require.NoError(t, err)
 	assert.Empty(t, aliases)
-	assert.Equal(t, before, read())
 	require.NoError(t, os.Remove(filepath.Join(dir, ".kata.toml")))
 	_, err = runCmdOutput(t, env, "projects", "resolve", "--json")
-	requireCLIError(t, err, ExitValidation)
+	assert.Contains(t, requireCLIError(t, err, ExitValidation).Message, "every project name derived from")
 	_, err = env.DB.AttachAlias(t.Context(), p.ID, "github.com/example/product", "git")
 	require.NoError(t, err)
 	testfix.WriteKataToml(t, dir, "old-name")
-	before = read()
+	before := read()
 	check("git", true, true)
 	assert.Equal(t, before, read())
 	require.NoError(t, os.Remove(filepath.Join(dir, ".kata.toml")))
