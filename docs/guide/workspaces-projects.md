@@ -88,9 +88,9 @@ kata projects resolve ~/code/product --json
 ```
 
 Use `projects resolve` to see which project a directory (default: the current
-one) uses and why, without changing its binding. It starts a stopped local
-daemon. An unbound directory returns exit code 4. For the output fields, see
-the [CLI reference](../reference/cli.md#projects).
+one) uses and why, without changing its binding. An unbound directory returns
+exit code 4. For the output fields, see the
+[CLI reference](../reference/cli.md#projects).
 
 Create a project by name without binding the current directory:
 

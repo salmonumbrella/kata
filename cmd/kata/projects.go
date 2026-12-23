@@ -980,35 +980,30 @@ func projectsResolveCmd() *cobra.Command {
 			}
 			name, _ := body["name"].(string)
 			result := struct {
-				Project  projectRef `json:"project"`
-				Source   string     `json:"source"`
-				Present  bool       `json:"kata_toml_present"`
-				Attached *bool      `json:"alias_attached"`
-			}{Source: "kata_toml", Present: name != ""}
-			attached := "null"
+				Project  projectRef     `json:"project"`
+				Source   string         `json:"source"`
+				Present  bool           `json:"kata_toml_present"`
+				Attached jsontext.Value `json:"alias_attached"`
+			}{Source: "kata_toml", Present: name != "", Attached: jsontext.Value("null")}
 			// Sending the name alongside the alias would register an unknown alias.
 			if input, ok := body["alias"].(map[string]any); ok {
 				identity, _ := input["identity"].(string)
 				kind, _ := input["kind"].(string)
 				resolved, lookupErr := resolveAlias(a, config.AliasInfo{Identity: identity, Kind: kind})
+				ce, _ := errors.AsType[*cliError](lookupErr)
 				switch {
 				case lookupErr == nil:
 					p := resolved.Project
 					result.Project = projectRef{ID: p.ID, UID: p.UID, Name: p.Name}
 					result.Source = kind
-					result.Attached = new(true)
+					result.Attached = jsontext.Value("true")
 				case name == "":
 					return lookupErr
 				case aliasUnregistered(lookupErr), derivedNamesTaken(lookupErr):
-					result.Attached = new(false)
-				default:
-					if ce, ok := errors.AsType[*cliError](lookupErr); !ok || ce.Code != "scoped_operation_forbidden" {
-						return lookupErr
-					}
+					result.Attached = jsontext.Value("false")
+				case ce == nil || ce.Code != "scoped_operation_forbidden":
+					return lookupErr
 				}
-			}
-			if result.Attached != nil {
-				attached = strconv.FormatBool(*result.Attached)
 			}
 			if result.Source == "kata_toml" {
 				result.Project, err = readFederationProjectByName(a, name)
@@ -1025,9 +1020,9 @@ func projectsResolveCmd() *cobra.Command {
 				if _, err := fmt.Fprintln(out, "OK projects count=1"); err != nil {
 					return err
 				}
-				return writeAgentKVRow(out, agentRowField("project", p.Name), agentRowField("id", fmt.Sprint(p.ID)), agentRowField("source", result.Source), agentRowField("kata_toml_present", strconv.FormatBool(result.Present)), agentRowField("alias_attached", attached))
+				return writeAgentKVRow(out, agentRowField("project", p.Name), agentRowField("id", fmt.Sprint(p.ID)), agentRowField("source", result.Source), agentRowField("kata_toml_present", strconv.FormatBool(result.Present)), agentRowField("alias_attached", string(result.Attached)))
 			default:
-				_, err = fmt.Fprintf(out, "#%d %s  source=%s  kata_toml_present=%t  alias_attached=%s\n", p.ID, textsafe.Line(p.Name), result.Source, result.Present, attached)
+				_, err = fmt.Fprintf(out, "#%d %s  source=%s  kata_toml_present=%t  alias_attached=%s\n", p.ID, textsafe.Line(p.Name), result.Source, result.Present, result.Attached)
 				return err
 			}
 		},
