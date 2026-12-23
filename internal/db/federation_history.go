@@ -90,8 +90,8 @@ func SaveFederationHistory(ctx context.Context, d *sql.DB, postgres bool, b Fede
 		return errors.New("stale history page")
 	}
 	for _, e := range page {
-		_, err = tx.ExecContext(ctx, `INSERT INTO federation_history_events(id,uid,origin_instance_uid,project_id,project_name,issue_uid,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(uid) DO NOTHING`, e.ID, e.EventUID, e.OriginInstanceUID, b.ProjectID, e.ProjectName, e.IssueUID, e.RelatedIssueUID, e.Type, e.Actor, string(e.Payload), e.HLCPhysicalMS, e.HLCCounter, e.ContentHash, e.CreatedAt.UTC().Format(EventTimestampFormat))
+		_, err = tx.ExecContext(ctx, `INSERT INTO federation_history_events(id,uid,origin_instance_uid,project_id,envelope_project_uid,project_name,issue_uid,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at)
+ VALUES($1,$2,$3,COALESCE((SELECT id FROM projects WHERE uid=$15 AND deleted_at IS NULL),$4),NULLIF($15,''),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(uid) DO NOTHING`, e.ID, e.EventUID, e.OriginInstanceUID, b.ProjectID, e.ProjectName, e.IssueUID, e.RelatedIssueUID, e.Type, e.Actor, string(e.Payload), e.HLCPhysicalMS, e.HLCCounter, e.ContentHash, e.CreatedAt.UTC().Format(EventTimestampFormat), e.ProjectUID)
 		if err != nil {
 			return err
 		}
@@ -99,13 +99,15 @@ func SaveFederationHistory(ctx context.Context, d *sql.DB, postgres bool, b Fede
 	return tx.Commit()
 }
 
+const historyWindowProbe = `SELECT 1 FROM federation_history_events WHERE created_at >= $1 AND created_at <= $2`
+
 // WindowQuery avoids merging and sorting two event streams when the
 // requested window has no fetched history.
 func WindowQuery(ctx context.Context, d *sql.DB, query string, p EventsInWindowParams) (string, error) {
 	if !p.IncludeHistory {
 		return query, nil
 	}
-	probe := `SELECT 1 FROM federation_history_events WHERE created_at >= $1 AND created_at <= $2`
+	probe := historyWindowProbe
 	args := []any{p.Since, p.Until}
 	if p.ProjectID != 0 {
 		probe += " AND project_id=$3"
@@ -124,14 +126,16 @@ func WindowQuery(ctx context.Context, d *sql.DB, query string, p EventsInWindowP
 // HistoryQuery keeps the caller's authorization predicates and joins intact.
 // Sort the two ID spaces separately, with live events last in ascending order.
 func HistoryQuery(query string, includeLive bool) string {
-	const old = `SELECT h.id,h.uid,h.origin_instance_uid,h.project_id,h.project_name,
+	const old = `SELECT h.envelope_project_uid,h.id,h.uid,h.origin_instance_uid,h.project_id,h.project_name,
  (SELECT id FROM issues WHERE uid=h.issue_uid) AS issue_id,h.issue_uid,
  (SELECT id FROM issues WHERE uid=h.related_issue_uid) AS related_issue_id,h.related_issue_uid,
  h.type,h.actor,h.payload,h.hlc_physical_ms,h.hlc_counter,h.content_hash,h.created_at
  FROM federation_history_events h WHERE NOT EXISTS (SELECT 1 FROM events l WHERE l.uid=h.uid)`
+	// The filing project controls access. The original UID belongs to the content hash.
+	query = strings.ReplaceAll(query, "e.project_id, p.uid, e.project_name", "e.project_id, COALESCE(e.envelope_project_uid,p.uid), e.project_name")
 	source := old
 	if includeLive {
-		source = `SELECT 1 AS live, l.* FROM events l UNION ALL SELECT 0 AS live, a.* FROM (` + old + `) a`
+		source = `SELECT 1 AS live, NULL AS envelope_project_uid, l.* FROM events l UNION ALL SELECT 0 AS live, a.* FROM (` + old + `) a`
 		query = strings.Replace(query, "ORDER BY e.id DESC", "ORDER BY e.live DESC, e.id DESC", 1)
 		query = strings.Replace(query, "ORDER BY e.id ASC", "ORDER BY e.live ASC, e.id ASC", 1)
 	}
@@ -153,4 +157,22 @@ func FederationHistoryCount(ctx context.Context, d *sql.DB, uid string) (int64, 
 	var count int64
 	err := d.QueryRowContext(ctx, `SELECT count(*) FROM federation_history_events WHERE issue_uid=$1 OR related_issue_uid=$1`, uid).Scan(&count)
 	return count, err
+}
+
+// MoveFederationHistory returns the UID keys whose envelopes need rehashing.
+func MoveFederationHistory(ctx context.Context, tx *sql.Tx, source, target Project) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `UPDATE federation_history_events SET project_id=$1,project_name=$2,envelope_project_uid=NULL WHERE project_id=$3 RETURNING uid`, target.ID, target.Name, source.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
 }

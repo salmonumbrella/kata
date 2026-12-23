@@ -110,7 +110,7 @@ func (r *Runner) historyPage(ctx context.Context, credentials config.FederationC
 	}
 	var page []db.HistoryEvent
 	for _, ev := range body.Events {
-		if ev.EventID >= b.ReplayHorizonEventID || ev.ProjectUID != b.HubProjectUID {
+		if ev.EventID >= b.ReplayHorizonEventID {
 			continue
 		}
 		remote := remoteEventFromEnvelope(ev)

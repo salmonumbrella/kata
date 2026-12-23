@@ -3192,6 +3192,6 @@ fetched. After rejoining, status can show partial again, so run
 `kata federation backfill` again.
 
 Complete means the spoke has fetched the history the hub still serves for
-that project. Purged events are gone. For an issue that moved, backfill each
-project that held it. JSONL backups and upgrades that rebuild the database omit
+that project, including earlier events the hub serves for issues that moved
+in. Purged events are gone. JSONL backups and upgrades that rebuild the database omit
 these rows and their progress. Run the command again after a restore or rebuild.

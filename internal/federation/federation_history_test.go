@@ -185,6 +185,10 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	rows, err := s.EventsAfter(ctx, db.EventsAfterParams{Backfilled: true, IssueUID: moved.UID, Limit: 10})
 	require.NoError(t, err)
 	for _, row := range rows {
-		require.NotEqual(t, "issue.created", row.Type)
+		if row.Type == "issue.created" {
+			require.Equal(t, bad.ID, row.ProjectID)
+			return
+		}
 	}
+	t.Fatal("missing moved-in creation")
 }

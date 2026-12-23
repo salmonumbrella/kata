@@ -74,7 +74,7 @@ func (s *Store) PurgeIssue(ctx context.Context, issueID int64, actor string, rea
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE issue_uid=$1 OR related_issue_uid=$1`, issue.UID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE issue_uid=$1 OR (related_issue_uid=$1 AND type NOT IN ('issue.links_changed','issue.commented'))`, issue.UID); err != nil {
 			return err
 		}
 		//nolint:gosec // G202: eventsWhere uses a fixed dialect expression; values are bound.

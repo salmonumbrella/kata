@@ -183,7 +183,8 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 		require.NoError(t, store.RequestFederationHistory(ctx, p.ID))
 		eventUID, err := uid.New()
 		require.NoError(t, err)
-		page := []db.HistoryEvent{{ID: 10000, EventUID: eventUID, OriginInstanceUID: store.InstanceUID(), ProjectName: name, IssueUID: &issue.UID, Type: "issue.created", Actor: "tester", Payload: []byte("{}"), CreatedAt: issue.CreatedAt}}
+		page := []db.HistoryEvent{{ID: 10000, RemoteEvent: db.RemoteEvent{ProjectUID: p.UID, EventUID: eventUID, OriginInstanceUID: store.InstanceUID(), ProjectName: name, IssueUID: &issue.UID, Type: "issue.created", Actor: "tester", Payload: []byte("{}"), CreatedAt: issue.CreatedAt}}}
+		page[0].ContentHash = remoteEventHash(t, page[0].RemoteEvent)
 		stale := b
 		stale.ReplayHorizonEventID++
 		require.Error(t, store.SaveFederationHistory(ctx, stale, 0, 10000, page, ""))
@@ -220,6 +221,46 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 		for _, event := range pending {
 			require.NotEqual(t, eventUID, event.UID)
 		}
+		if name == "second" || name == "first" {
+			other, err := store.CreateProject(ctx, name+"-origin")
+			require.NoError(t, err)
+			missing, err := uid.New()
+			require.NoError(t, err)
+			var extra []db.HistoryEvent
+			for i, kind := range []string{"issue.commented", "issue.links_changed", "issue.edited"} {
+				e := page[0]
+				e.EventUID, err = uid.New()
+				require.NoError(t, err)
+				e.Type = kind
+				e.IssueUID = &missing
+				e.RelatedIssueUID = &issue.UID
+				e.ProjectUID = other.UID
+				if i == 1 {
+					e.ProjectUID = missing
+				}
+				e.ContentHash = remoteEventHash(t, e.RemoteEvent)
+				extra = append(extra, e)
+			}
+			extra = append(extra, db.HistoryEvent{ID: 10000, RemoteEvent: remoteEventFromStored(live[0])})
+			require.NoError(t, store.SaveFederationHistory(ctx, b, 10000, 10000, extra, ""))
+			duplicates, err := store.EventsAfter(ctx, q)
+			require.NoError(t, err)
+			require.Equal(t, rows, duplicates, "a live UID must hide its fetched copy")
+			q.IssueUID = missing
+			if name == "first" {
+				fetched, err := store.EventsAfter(ctx, q)
+				require.NoError(t, err)
+				require.Len(t, fetched, 3)
+				for _, e := range fetched {
+					want := other.ID
+					if e.Type == "issue.links_changed" {
+						want = p.ID
+					}
+					require.Equal(t, want, e.ProjectID)
+					require.Equal(t, remoteEventHash(t, remoteEventFromStored(e)), e.ContentHash)
+				}
+			}
+		}
 		if name == "first" {
 			continue
 		}
@@ -238,6 +279,7 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 			for _, row := range merged[:2] {
 				require.EqualValues(t, 10000, row.ID)
 				require.Equal(t, "third", row.ProjectName)
+				require.Equal(t, remoteEventHash(t, remoteEventFromStored(row)), row.ContentHash)
 			}
 			continue
 		}
@@ -245,7 +287,8 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 		require.NoError(t, err)
 		rows, err = store.EventsAfter(ctx, q)
 		require.NoError(t, err)
-		require.Empty(t, rows)
+		require.Len(t, rows, 2)
+		require.ElementsMatch(t, []string{"issue.commented", "issue.links_changed"}, []string{rows[0].Type, rows[1].Type})
 	}
 	require.Len(t, ids, 4)
 	require.NoError(t, store.ResetFederatedProject(ctx, ids[0], 0, 0))

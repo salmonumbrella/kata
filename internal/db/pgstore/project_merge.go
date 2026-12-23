@@ -127,7 +127,6 @@ func (s *Store) MergeProjects(ctx context.Context, params db.MergeProjectsParams
 			{`UPDATE issues SET project_id = $1 WHERE project_id = $2`, []any{target.ID, source.ID}},
 			{`UPDATE issue_claims SET project_id = $1 WHERE project_id = $2`, []any{target.ID, source.ID}},
 			{`UPDATE pending_claim_requests SET project_id = $1 WHERE project_id = $2`, []any{target.ID, source.ID}},
-			{`UPDATE federation_history_events SET project_id = $1, project_name = $2 WHERE project_id = $3`, []any{target.ID, target.Name, source.ID}},
 			{`UPDATE purge_log SET project_id = $1, project_uid = $2, project_name = $3 WHERE project_id = $4`, []any{target.ID, target.UID, target.Name, source.ID}},
 			{`UPDATE import_mappings SET project_id = $1 WHERE project_id = $2`, []any{target.ID, source.ID}},
 			{`UPDATE external_root_bindings SET project_id = $1 WHERE project_id = $2`, []any{target.ID, source.ID}},
@@ -140,6 +139,13 @@ func (s *Store) MergeProjects(ctx context.Context, params db.MergeProjectsParams
 		}
 		if err := rebindProjectEmbeddingArtifactsTx(ctx, tx, source.UID, target.UID); err != nil {
 			return mapSQLError(err, nil)
+		}
+		historyUIDs, err := db.MoveFederationHistory(ctx, tx, source, target)
+		if err != nil {
+			return err
+		}
+		if err := recomputeEventContentHashesTx(ctx, tx, historyUIDs); err != nil {
+			return err
 		}
 		rows, err := tx.QueryContext(ctx,
 			`UPDATE events SET project_id = $1, project_name = $2 WHERE project_id = $3 RETURNING id`,

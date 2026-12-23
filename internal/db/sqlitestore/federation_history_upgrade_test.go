@@ -14,7 +14,7 @@ func TestFederationHistoryUpgradeVersion65InPlace(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kata.db")
 	store, err := sqlitestore.Open(ctx, path)
 	require.NoError(t, err)
-	names := []string{"federation_history_events", "federation_history_backfills", "idx_history_issue", "idx_history_related", "idx_history_project", "idx_events_federation_enabled"}
+	names := []string{"federation_history_events", "federation_history_backfills", "idx_history_issue", "idx_history_related", "idx_history_project", "idx_history_created", "idx_events_federation_enabled"}
 	definitions := func() []string {
 		t.Helper()
 		out := make([]string, len(names))
