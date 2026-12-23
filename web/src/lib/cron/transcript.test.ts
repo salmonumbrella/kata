@@ -72,10 +72,10 @@ it('retries one inconclusive closed snapshot and uses the recorded URL', async (
   expect(readUISnapshot).toHaveBeenCalledTimes(2)
 })
 
-it('reports an inconclusive closed snapshot after one retry', async () => {
+it('omits the link after one retry of an inconclusive closed snapshot', async () => {
   vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
   vi.mocked(readUISnapshot).mockResolvedValue(snapshot('closed', null))
-  await expect(readIssueTranscript(1, issue, new AbortController().signal)).rejects.toThrow()
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBeUndefined()
   expect(readUISnapshot).toHaveBeenCalledTimes(2)
 })
 

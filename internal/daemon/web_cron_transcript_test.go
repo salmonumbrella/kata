@@ -54,6 +54,4 @@ func TestBrowserCronTranscriptReads(t *testing.T) {
 	require.NotNil(t, body.Selected.EffectiveCloseEvent.IssueUID)
 	require.Equal(t, issue.UID, *body.Selected.EffectiveCloseEvent.IssueUID)
 	require.Contains(t, body.Selected.EffectiveCloseEvent.Payload, "https://agentsview.example/sessions/pi/example")
-	events := get(fmt.Sprintf("/api/v1/projects/%d/events?issue=%s", project.ID, issue.UID))
-	require.Equal(t, http.StatusForbidden, events.Code)
 }

@@ -584,13 +584,13 @@
           <dd>{moment(run.ended_at)}</dd>
           <dt>Recorded</dt>
           <dd>{moment(run.created_at)}</dd>
+          {#if transcriptURL}<dt>Issue transcript</dt>
+            <dd>
+              <a href={transcriptURL} target="_blank" rel="noopener noreferrer"
+                >Open in AgentsView</a
+              >
+            </dd>{/if}
         </dl>
-        {#if transcriptURL}
-          <div class="transcript">
-            <span>Issue transcript</span>
-            <a href={transcriptURL} target="_blank" rel="noopener noreferrer">Open in AgentsView</a>
-          </div>
-        {/if}
         {#if run.issue_uid && projectUID(run.project_id)}
           <Button
             label={`Open issue ${run.issue_short_id ?? ''}`.trim()}
@@ -688,11 +688,6 @@
   .note {
     margin: 0;
     font-size: var(--font-size-sm);
-  }
-  .transcript {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
   }
   .run-detail {
     display: flex;
