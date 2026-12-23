@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"go.kenn.io/kata/internal/commentref"
@@ -149,17 +150,17 @@ func newMetaGetCmd() *cobra.Command {
 // lifecycle status through the same struct instead of anonymous copies. The
 // content fields, ProjectID and RecurrenceID are read by kata schedule --repeat.
 type metaIssueWire struct {
-	Owner        *string                   `json:"owner,omitempty"`
-	ProjectID    int64                     `json:"project_id"`
-	UID          string                    `json:"uid"`
-	ShortID      string                    `json:"short_id"`
-	Status       string                    `json:"status"`
-	Title        string                    `json:"title"`
-	Body         string                    `json:"body"`
-	Priority     *int64                    `json:"priority"`
-	Metadata     map[string]jsontext.Value `json:"metadata"`
-	Revision     int64                     `json:"revision"`
-	RecurrenceID *int64                    `json:"recurrence_id"`
+	AssignmentExpiresOn *time.Time                `json:"assignment_expires_on,omitempty"`
+	ProjectID           int64                     `json:"project_id"`
+	UID                 string                    `json:"uid"`
+	ShortID             string                    `json:"short_id"`
+	Status              string                    `json:"status"`
+	Title               string                    `json:"title"`
+	Body                string                    `json:"body"`
+	Priority            *int64                    `json:"priority"`
+	Metadata            map[string]jsontext.Value `json:"metadata"`
+	Revision            int64                     `json:"revision"`
+	RecurrenceID        *int64                    `json:"recurrence_id"`
 }
 
 type metaShowResponse struct {

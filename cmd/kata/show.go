@@ -205,9 +205,9 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 			return err
 		}
 	}
-	// Preserve ready's effective ownership even if metadata changed after selection.
+	// Only timed assignments can have expired at selection.
 	next := opts.Next
-	unowned := next != nil && next.Owner == nil && detail.Owner != nil
+	unowned := next != nil && next.Owner == nil && detail.AssignmentExpiresOn != nil
 	mode := currentOutputMode()
 	if mode == outputJSON {
 		if recurrence != nil || packet != nil || unowned {

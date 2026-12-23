@@ -244,6 +244,12 @@ func TestNext_FullUsesEffectiveOwnerBeforeCleanup(t *testing.T) {
 	active := runCLI(t, env, dir, "next", "--full", "--agent")
 	assert.Contains(t, active, "Owner: replacement\n")
 	assert.Contains(t, active, "Assignment-Expires-On:")
+
+	// A permanent assignment made after selection cannot have expired.
+	runCLI(t, env, dir, "assign", ref, "alice")
+	out.Reset()
+	require.NoError(t, runShow(cmd, ref, "next", showRunOptions{Next: &selected.Issue}))
+	assert.Contains(t, out.String(), "owner: alice")
 }
 
 func TestNext_EmptyFullMatchesCompactOutputs(t *testing.T) {
