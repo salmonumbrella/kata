@@ -429,8 +429,13 @@ function normalizeSelectedDetail(
         {
           id: link.id,
           project_id: selectedIssue.project_id,
-          from: linkEndpoint(link.from_issue_uid, link.from_qualified_id, link.from_status),
-          to: linkEndpoint(link.to_issue_uid, link.to_qualified_id, link.to_status),
+          from: linkEndpoint(
+            link.from_issue_uid,
+            link.from_qualified_id,
+            link.from_status,
+            link.from_title,
+          ),
+          to: linkEndpoint(link.to_issue_uid, link.to_qualified_id, link.to_status, link.to_title),
           type,
           author: link.author,
           created_at: link.created_at,
@@ -556,7 +561,12 @@ function linkPeer(uid: string, qualifiedID: string): KataLinkPeer {
   return { uid, short_id: separator === -1 ? qualifiedID : qualifiedID.slice(separator + 1) }
 }
 
-function linkEndpoint(uid: string, qualifiedID: string, status: string): KataTaskLink['from'] {
+function linkEndpoint(
+  uid: string,
+  qualifiedID: string,
+  status: string,
+  title: string | undefined,
+): KataTaskLink['from'] {
   if (status !== 'open' && status !== 'closed') {
     throw new Error(`Invalid Kata snapshot link endpoint status: ${status}`)
   }
@@ -565,6 +575,7 @@ function linkEndpoint(uid: string, qualifiedID: string, status: string): KataTas
     uid,
     short_id: separator === -1 ? qualifiedID : qualifiedID.slice(separator + 1),
     qualified_id: qualifiedID,
+    ...(title === undefined ? {} : { title }),
     status,
   }
 }
