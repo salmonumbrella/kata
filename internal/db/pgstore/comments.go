@@ -178,6 +178,9 @@ func (s *Store) editComment(
 		if err != nil {
 			return err
 		}
+		if params.ExpectedVersion != nil && *params.ExpectedVersion != db.CommentVersion(comment.Body) {
+			return db.ErrCommentVersionConflict
+		}
 		if comment.Body == params.Body {
 			return db.HydrateCommentDisplays(ctx, tx.QueryContext, []*db.Comment{&comment}, dollarPlaceholder, db.PostgresCommentUIDExpr)
 		}

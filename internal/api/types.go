@@ -1050,8 +1050,9 @@ type EditCommentRequest struct {
 	Ref        string `path:"ref" required:"true"`
 	CommentRef string `path:"comment_ref" required:"true"`
 	Body       struct {
-		Actor string `json:"actor" required:"true"`
-		Body  string `json:"body" required:"true"`
+		ExpectedVersion *string `json:"expected_version,omitempty" doc:"Comment version from show. A mismatch returns 412 revision_conflict and writes nothing."`
+		Actor           string  `json:"actor" required:"true"`
+		Body            string  `json:"body" required:"true"`
 	}
 }
 

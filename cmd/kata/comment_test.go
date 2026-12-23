@@ -205,3 +205,39 @@ func TestComment_ReplayOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestComment_EditExpectedVersion(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	short := createIssue(t, env, pid, "x")
+	runCLI(t, env, dir, "comment", short, "--body", "Export format is CSV. Batch size is 10.")
+	type comment struct {
+		UID     string `json:"uid"`
+		Body    string `json:"body"`
+		Version string `json:"version"`
+	}
+	read := func() comment {
+		t.Helper()
+		var show struct {
+			Comments []comment `json:"comments"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "show", short, "--json")), &show))
+		require.Len(t, show.Comments, 1)
+		require.NotEmpty(t, show.Comments[0].Version)
+		return show.Comments[0]
+	}
+	original := read()
+	const corrected = "Export format is JSON. Batch size is 10."
+	runCLI(t, env, dir, "comment", "edit", short, original.UID, "--body", corrected, "--expected-version", original.Version)
+	for _, version := range []string{original.Version, ""} {
+		_, _, err := runCLIWithErr(t, env, dir, "comment", "edit", short, original.UID,
+			"--body", "Export format is CSV. Batch size is 20.", "--expected-version", version, "--json")
+		failure := requireCLIError(t, err, ExitConfirm)
+		assert.Equal(t, "revision_conflict", failure.Code)
+		assert.Contains(t, failure.Hint, "reload the comment")
+		assert.Equal(t, corrected, read().Body)
+	}
+	current := read()
+	const merged = "Export format is JSON. Batch size is 20."
+	runCLI(t, env, dir, "comment", "edit", short, original.UID, "--body", merged, "--expected-version", current.Version)
+	assert.Equal(t, merged, read().Body)
+}

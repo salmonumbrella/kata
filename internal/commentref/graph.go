@@ -18,6 +18,7 @@ type Record = CommentOut
 // CommentOut carries the current issue identity, handle, and visible edges.
 type CommentOut struct {
 	db.Comment
+	Version string `json:"version,omitempty"`
 	// OriginalReplyKind keeps the original reply classification when an
 	// issue-scoped read redacts the hidden target edge.
 	OriginalReplyKind  string `json:"-"`

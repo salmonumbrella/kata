@@ -221,7 +221,9 @@ func checkComments(t *testing.T, store db.Storage) error {
 	require.Len(t, snapshot.Comments, 1)
 	assert.Equal(t, "reviewer-7", snapshot.Comments[0].Teammate)
 
+	version := db.CommentVersion(first.Body)
 	second, _, err := store.CreateComment(ctx, db.CreateCommentParams{
+		ReplyToUID: first.UID, ReplyKind: "reply",
 		IssueID: primary.Issue.ID,
 		Author:  "original-author",
 		Body:    "second body",
@@ -239,11 +241,16 @@ func checkComments(t *testing.T, store db.Storage) error {
 	assert.Equal(t, "reviewer-7", comments[0].Teammate)
 	assert.Empty(t, comments[1].Teammate)
 
+	_, _, _, err = store.EditComment(ctx, db.EditCommentParams{
+		IssueID: primary.Issue.ID, CommentUID: second.UID, Actor: "comment-editor", Body: "edited reply",
+	})
+	require.NoError(t, err)
 	updated, editedEvent, changed, err := store.EditComment(ctx, db.EditCommentParams{
-		IssueID:    primary.Issue.ID,
-		CommentUID: first.UID,
-		Actor:      "comment-editor",
-		Body:       "edited body",
+		ExpectedVersion: &version,
+		IssueID:         primary.Issue.ID,
+		CommentUID:      first.UID,
+		Actor:           "comment-editor",
+		Body:            "edited body",
 	})
 	if err != nil {
 		return fmt.Errorf("edit comment: %w", err)
@@ -282,6 +289,30 @@ func checkComments(t *testing.T, store db.Storage) error {
 		IssueID: primary.Issue.ID, CommentUID: "missing-comment", Actor: "comment-editor", Body: "replacement",
 	})
 	assert.ErrorIs(t, err, db.ErrNotFound)
+
+	version = db.CommentVersion(updated.Body)
+	edit := db.EditCommentParams{
+		IssueID: primary.Issue.ID, CommentUID: first.UID, Actor: "comment-editor",
+		Body: "edited  body", ExpectedVersion: &version,
+	}
+	spaced, event, changed, err := store.EditComment(ctx, edit)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.NotNil(t, event)
+	assert.NotEqual(t, version, db.CommentVersion(spaced.Body))
+	for _, draft := range []string{spaced.Body, "stale draft"} {
+		edit.Body = draft
+		_, rejectedEvent, changed, err := store.EditComment(ctx, edit)
+		require.ErrorIs(t, err, db.ErrCommentVersionConflict)
+		assert.Nil(t, rejectedEvent)
+		assert.False(t, changed)
+	}
+	events, err := store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: primary.Project.ID, AfterID: event.ID, Limit: 1})
+	require.NoError(t, err)
+	assert.Empty(t, events)
+	body, err = store.CommentBodyByID(ctx, first.ID)
+	require.NoError(t, err)
+	assert.Equal(t, spaced.Body, body)
 
 	other, err := createIssueFixture(ctx, store, "other-comment-project", "scoped comment", "original-author", nil)
 	if err != nil {

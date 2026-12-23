@@ -30,5 +30,6 @@ export interface CommentOut {
   teammate?: string
   uid: string
   verification?: CommentOutVerification
+  version?: string
   [key: string]: unknown
 }

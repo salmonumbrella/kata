@@ -822,6 +822,8 @@ components:
             - pending
             - legacy
           type: string
+        version:
+          type: string
       required:
         - id
         - uid
@@ -2790,6 +2792,9 @@ components:
         actor:
           type: string
         body:
+          type: string
+        expected_version:
+          description: Comment version from show. A mismatch returns 412 revision_conflict and writes nothing.
           type: string
       required:
         - actor
@@ -10189,7 +10194,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.152.0
+  version: 0.153.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:

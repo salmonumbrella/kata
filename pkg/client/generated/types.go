@@ -1031,6 +1031,7 @@ type CommentOut struct {
 	Teammate           *string                 `json:"teammate,omitempty"`
 	UID                string                  `json:"uid" validate:"required"`
 	Verification       *CommentOutVerification `json:"verification,omitempty"`
+	Version            *string                 `json:"version,omitempty"`
 }
 
 func (c CommentOut) Validate() error {
@@ -3280,6 +3281,9 @@ type DurationStats struct {
 type EditCommentRequestBody struct {
 	Actor string `json:"actor" validate:"required"`
 	Body  string `json:"body" validate:"required"`
+
+	// ExpectedVersion Comment version from show. A mismatch returns 412 revision_conflict and writes nothing.
+	ExpectedVersion *string `json:"expected_version,omitempty"`
 }
 
 func (e EditCommentRequestBody) Validate() error {
