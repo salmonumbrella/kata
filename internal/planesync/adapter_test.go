@@ -63,7 +63,12 @@ func adapterBinding(t *testing.T, s db.Storage, c Config) db.IssueSyncBinding {
 }
 func importedIssue(t *testing.T, s db.Storage, b db.IssueSyncBinding) db.Issue {
 	t.Helper()
-	mapping, err := s.ImportMappingBySource(t.Context(), b.ProjectID, b.SourceKey, "issue", "work-item:"+testItemID)
+	return importedIssueForItem(t, s, b, testItemID)
+}
+
+func importedIssueForItem(t *testing.T, s db.Storage, b db.IssueSyncBinding, id string) db.Issue {
+	t.Helper()
+	mapping, err := s.ImportMappingBySource(t.Context(), b.ProjectID, b.SourceKey, "issue", "work-item:"+id)
 	require.NoError(t, err)
 	i, err := s.IssueByID(t.Context(), *mapping.IssueID)
 	require.NoError(t, err)
@@ -76,6 +81,7 @@ func TestAdapterImportsReplaysAndWorkflowGroupChanges(t *testing.T) {
 	c := testConfig()
 	binding := adapterBinding(t, store, c)
 	source := newAdapterSession()
+	source.items[0].CreatedAt = time.Date(2026, 3, 2, 0, 5, 0, 0, time.FixedZone("", -8*3600))
 	tracker := issuesync.NewProgressTracker()
 	at := time.Date(2026, 9, 2, 10, 0, 0, 0, time.UTC)
 	var events []db.Event
@@ -121,6 +127,30 @@ func TestAdapterImportsReplaysAndWorkflowGroupChanges(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, labels, 1)
 	require.Equal(t, "plane", labels[0].Label)
+
+	// Same-title items have separate identities. Without a documented schedule
+	// link, their timestamps cannot tell us whether a schedule changed or ended.
+	second := testWorkItem()
+	second.ID, second.SequenceID = "55555555-5555-4555-8555-555555555555", 43
+	second.CreatedAt = time.Date(2026, 3, 16, 0, 5, 0, 0, time.FixedZone("", -7*3600))
+	source.items = append(source.items, second)
+	at = at.Add(time.Minute)
+	result, err = runner.RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.Import.Created)
+	other := importedIssueForItem(t, store, binding, second.ID)
+	require.Equal(t, got.Title, other.Title)
+	require.NotEqual(t, initial.ID, other.ID)
+	require.Equal(t, "2026-03-02T08:05:00Z", initial.CreatedAt.UTC().Format(time.RFC3339))
+	require.Equal(t, "2026-03-16T07:05:00Z", other.CreatedAt.UTC().Format(time.RFC3339))
+
+	at = at.Add(time.Minute)
+	result, err = runner.RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Import.Unchanged)
+	require.Equal(t, initial.ID, importedIssue(t, store, binding).ID)
+	require.Equal(t, other.ID, importedIssueForItem(t, store, binding, second.ID).ID)
+
 	_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: got.ID, Body: new("Local work"), Actor: "editor"})
 	require.NoError(t, err)
 	source.states[0].Group = "completed"

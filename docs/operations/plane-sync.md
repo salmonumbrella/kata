@@ -1,7 +1,7 @@
 ---
 title: Plane sync
 description: Mirror a Plane project into native Kata issues with daemon-owned API credentials and optional two-way status sync.
-last_edited: 2026-12-10
+last_edited: 2026-12-19
 ---
 
 # Plane sync
@@ -165,6 +165,25 @@ touching local labels. Archived, deleted, or unavailable work items stay in
 Kata; absence never closes or deletes an imported issue. Disabling keeps the
 binding and mappings, and JSONL restore leaves polling disabled until a local
 operator re-enables it.
+
+### Recurring work items
+
+Each successful run in Plane creates a new work item. If two issues have the
+same title and their bodies still include the **Imported from Plane** links,
+compare the work-item UUIDs in those links. A local body edit can remove the link.
+Kata tracks each UUID separately, even when titles and dates match.
+
+The [v1 work items](https://developers.plane.so/api-reference/issue/overview)
+Kata reads and Plane's [v2 work items](https://developers.plane.so/api-reference/v2/work-items/overview)
+have no documented link to the schedule that generated them. The
+[v2 schedule](https://developers.plane.so/api-reference/v2/recurring-work-items/overview)
+identifies its blueprint with `work_item_blueprint_id`, but that ID belongs to
+the template. Kata never guesses membership from titles or dates and makes no
+schedule requests. Imports continue if the schedule changes, ends, is deleted,
+or is inaccessible to your API key.
+
+Use Plane to view or change the schedule, including its project time zone and
+end date. Only Plane creates future occurrences.
 
 ## Two-way status
 
