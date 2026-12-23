@@ -5614,44 +5614,7 @@ describe('App', () => {
     expect(keys[1]).toBe(keys[0])
   })
 
-  it('labels comments by the local default actor as You', async () => {
-    history.replaceState(null, '', '/kata?issue=01J00000000000000000000001#direct=1')
-    sessionStorage.setItem(
-      'kata.web.session.v1',
-      JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
-    )
-    const base = snapshot()
-    Object.assign(base.capabilities, { actor_policy: 'request', default_actor: 'metastack' })
-    const accepted = {
-      ...base,
-      selected: {
-        state: 'available',
-        issue: base.collection[0],
-        comments: [
-          {
-            id: 9,
-            uid: '01J00000000000000000000009',
-            issue_uid: base.collection[0]!.uid,
-            author: 'metastack',
-            body: 'Finding',
-            created_at: '2026-08-01T12:00:00Z',
-          },
-        ],
-        labels: [],
-        links: [],
-        recurrences: [],
-        history: [],
-      },
-    }
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json(accepted, { headers: { ETag: '"snapshot-1"' } })),
-    )
-    render(App)
-    expect(await screen.findByText('You')).toBeTruthy()
-  })
-
-  it('retries a typed reply with the same key and changes the key for force', async () => {
+  function commentSnapshot(author: string) {
     history.replaceState(null, '', '/kata?issue=01J00000000000000000000001#direct=1')
     sessionStorage.setItem(
       'kata.web.session.v1',
@@ -5662,25 +5625,36 @@ describe('App', () => {
     const accepted = {
       ...base,
       selected: {
-        state: 'available',
-        issue: base.collection[0],
+        ...availableSelection(base.collection[0]),
         comments: [
           {
             id: 9,
             uid: targetUID,
             handle: 'c:000009',
             issue_uid: base.collection[0]!.uid,
-            author: 'finder',
+            author,
             body: 'Finding',
             created_at: '2026-08-01T12:00:00Z',
           },
         ],
-        labels: [],
-        links: [],
-        recurrences: [],
-        history: [],
       },
     }
+    return { accepted, targetUID }
+  }
+
+  it('labels comments by the local default actor as You', async () => {
+    const { accepted } = commentSnapshot('metastack')
+    Object.assign(accepted.capabilities, { actor_policy: 'request', default_actor: 'metastack' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(accepted, { headers: { ETag: '"snapshot-1"' } })),
+    )
+    render(App)
+    expect(await screen.findByText('You')).toBeTruthy()
+  })
+
+  it('retries a typed reply with the same key and changes the key for force', async () => {
+    const { accepted, targetUID } = commentSnapshot('finder')
     const requests: Request[] = []
     vi.stubGlobal(
       'fetch',
@@ -5703,7 +5677,7 @@ describe('App', () => {
               { status: 409 },
             )
           return Response.json({
-            issue: base.collection[0],
+            issue: accepted.collection[0],
             comment: {
               uid: '01J00000000000000000000010',
               author: 'worker',

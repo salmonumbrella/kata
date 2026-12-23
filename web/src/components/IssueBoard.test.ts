@@ -543,8 +543,15 @@ describe('IssueBoard moves', () => {
     expect(onAskIssue).not.toHaveBeenCalled()
   })
 
+  it('offers Ask when a local viewer shares the author’s name', async () => {
+    renderBoard({ onAskIssue: vi.fn(async () => true), viewer: { actor: 'user-a' } })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Actions for Triage inbox' }))
+    expect(screen.getByRole('menuitem', { name: 'Ask user-a…' })).toBeTruthy()
+  })
+
   it('asks the author when nobody owns the card, and never offers to ask yourself', async () => {
-    renderBoard({ onAskIssue: vi.fn(async () => true), viewer: { actor: 'user-b' } })
+    renderBoard({ onAskIssue: vi.fn(async () => true), viewer: { actor: 'user-b', inbox: 'user-b' } })
 
     await fireEvent.click(screen.getByRole('button', { name: 'Actions for Triage inbox' }))
     expect(screen.getByRole('menuitem', { name: 'Ask user-a…' })).toBeTruthy()

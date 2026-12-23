@@ -4562,3 +4562,16 @@ func TestSetupHooksDefersPrunerSeedUntilExplicitCall(t *testing.T) {
 		return os.IsNotExist(statErr)
 	}, 5*time.Second, 10*time.Millisecond, "SeedPruner must total pre-existing files and prune oldest group over cap")
 }
+
+func TestDaemonDefaultActor(t *testing.T) {
+	t.Setenv("KATA_AUTHOR", "agent")
+	t.Setenv("USER", "operator")
+	t.Setenv(daemonruntime.AutoStartMarkerEnv, "")
+	if got := daemonDefaultActor(t.Context()); got != "agent" {
+		t.Fatalf("explicit start actor = %q, want agent", got)
+	}
+	t.Setenv(daemonruntime.AutoStartMarkerEnv, "1")
+	if got := daemonDefaultActor(t.Context()); got != "operator" {
+		t.Fatalf("auto-start actor = %q, want operator", got)
+	}
+}
