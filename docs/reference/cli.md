@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -2045,7 +2045,7 @@ and `--agent` output report the outcome and remote identity when present.
 During setup and preflight, locally validated publication failures return a
 specific error code and remedy for content limits, invalid bindings, unavailable destinations,
 missing write permission, and incompatible fields or workflow targets. These
-checks cover all seven providers. Correct the reported setting or content and
+checks cover all eight providers. Correct the reported setting or content and
 publish again. Provider response diagnostics remain private; an unclassified
 setup or preflight failure reports a generic binding/access hint.
 
