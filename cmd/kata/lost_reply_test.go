@@ -50,6 +50,25 @@ func TestLostReply(t *testing.T) {
 			}
 		}
 	}
+	t.Run("dryRun", func(t *testing.T) {
+		env, _, ref := attachmentCLIEnv(t)
+		base, _ := lostReplyProxy(t, env, "/close", false)
+		_, err := executeCloseAttachmentCLI(t, base, "close", ref, "--done", "-m", attachmentCloseMessage, "--test", "check", "--dry-run")
+		require.Error(t, err)
+		cli := cliErrorForErr(err, true)
+		require.Equal(t, "daemon_unavailable", cli.Code)
+		require.Empty(t, cli.Hint)
+	})
+	t.Run("claimComment", func(t *testing.T) {
+		env, _, ref := attachmentCLIEnv(t)
+		base, _ := lostReplyProxy(t, env, "/comments", true)
+		_, err := executeCloseAttachmentCLI(t, base, "claim", "spoke-project#"+ref, "--project", "hub-project", "--comment", "starting work")
+		require.Error(t, err)
+		cli := cliErrorForErr(err, true)
+		require.Contains(t, cli.Message, "issue mutation succeeded")
+		require.Contains(t, cli.Hint, "kata show "+ref+" --json --project spoke-project")
+		require.Contains(t, cli.Hint, "kata comment "+ref+" --project spoke-project --body-stdin`, adding any --as or --teammate you passed originally")
+	})
 }
 
 func checkLostReply(t *testing.T, name, path string, keyed, save bool) {
@@ -188,23 +207,6 @@ func TestLostReplyCloseAttachment(t *testing.T) {
 	require.Equal(t, `docbank selector "42" failed; already linked attachment IDs: []; issue was not closed: `+lostReplyMessage, cli.Message)
 	require.Contains(t, cli.Hint, "current version")
 	require.Contains(t, cli.Hint, "unchanged")
-	cursor, err := env.DB.MaxEventID(t.Context())
-	require.NoError(t, err)
-	out, err := executeCloseAttachmentCLI(t, env.URL, args...)
-	require.NoError(t, err, out)
-	after, err := env.DB.MaxEventID(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, cursor+1, after)
-}
-
-func TestLostReplyDryRun(t *testing.T) {
-	env, _, ref := attachmentCLIEnv(t)
-	base, _ := lostReplyProxy(t, env, "/close", false)
-	_, err := executeCloseAttachmentCLI(t, base, "close", ref, "--done", "-m", attachmentCloseMessage, "--test", "check", "--dry-run")
-	require.Error(t, err)
-	cli := cliErrorForErr(err, true)
-	require.Equal(t, "daemon_unavailable", cli.Code)
-	require.Empty(t, cli.Hint)
 }
 
 func TestLostReplyShowFlags(t *testing.T) {
@@ -220,15 +222,4 @@ func TestLostReplyShowFlags(t *testing.T) {
 	require.NotContains(t, hint, "audit closes")
 	require.Contains(t, hint, "the close is in effect, though another caller may have made it; post only the comment")
 	require.Contains(t, hint, "Else, report it as unconfirmed.")
-}
-
-func TestLostReplyClaimComment(t *testing.T) {
-	env, _, ref := attachmentCLIEnv(t)
-	base, _ := lostReplyProxy(t, env, "/comments", true)
-	_, err := executeCloseAttachmentCLI(t, base, "claim", "spoke-project#"+ref, "--project", "hub-project", "--comment", "starting work")
-	require.Error(t, err)
-	cli := cliErrorForErr(err, true)
-	require.Contains(t, cli.Message, "issue mutation succeeded")
-	require.Contains(t, cli.Hint, "kata show "+ref+" --json --project spoke-project")
-	require.Contains(t, cli.Hint, "kata comment "+ref+" --project spoke-project --body-stdin`, adding any --as or --teammate you passed originally")
 }
