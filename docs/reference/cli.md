@@ -1149,8 +1149,8 @@ mutually exclusive mode flags:
 - `--hybrid`: fuse the lexical and vector legs (reciprocal rank fusion).
 - `--semantic`: vector (embedding) results only.
 
-Within a project's ranked results, title and body matches come before
-comment-only matches, even when the displayed scores suggest otherwise.
+Default and `--hybrid` searches list a project's title and body matches before
+its comment-only matches, so a result with a lower score can appear first.
 
 For an exhaustive lexical scan, run `kata search` with `--lexical --json` and
 pass each `next_cursor` back with `--cursor` and the same query and filters

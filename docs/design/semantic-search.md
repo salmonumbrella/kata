@@ -448,9 +448,12 @@ Fusion is reciprocal rank fusion with k=60 and equal leg weights:
 gains `"semantic"` when the vector leg contributed the document.
 
 Within a project, the lexical leg ranks title and body matches ahead of
-comment-only matches before applying its limit. Those ranks affect RRF scores.
-After fusion, Kata restores that priority before truncating results, keeping
-semantic-only hits in place and each hit's fused score unchanged.
+comment-only matches before it applies its depth limit. Fusion can still lift a
+comment-only match above them, so Kata restores that order before cutting the
+results to the requested limit. Scores do not change, and meaning-only matches
+keep their fused positions. A comment-only match beyond the lexical fetch depth
+counts as meaning-only if the vector leg returns it with only `"semantic"` in
+`matched_in`, so it also keeps its fused position.
 
 There is no BM25-probe shortcut (qmd's optimization): the probe exists to
 dodge expensive LLM query-expansion stages this design does not have, and
