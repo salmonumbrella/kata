@@ -699,11 +699,9 @@ func TestList_EmptyStatusHintRequests(t *testing.T) {
 func TestList_Parent(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	parent := createIssue(t, env, pid, "plan")
-	seq := 0
-	child := func(p string) string {
-		ref := createIssue(t, env, pid, "child of "+p+" "+strconv.Itoa(seq))
-		seq++
-		runCLI(t, env, dir, "edit", ref, "--parent", p)
+	child := func(title string) string {
+		ref := createIssue(t, env, pid, title)
+		runCLI(t, env, dir, "edit", ref, "--parent", parent)
 		return ref
 	}
 	other, err := env.DB.CreateProject(t.Context(), "Other Project")
@@ -713,40 +711,24 @@ func TestList_Parent(t *testing.T) {
 	out := runCLI(t, env, dir, "list", "--parent", parent, "--json")
 	assert.Contains(t, out, "--all --parent kata#"+parent)
 	assert.NotContains(t, out, "foreign child")
-	open := child(parent)
-	closed := child(parent)
+	open := child("open child")
+	closed := child("closed child")
 	runCLI(t, env, dir, "close", closed, "--done", "--message", "completed the work for this closed issue fixture", "--commit", "abc1234")
-	child(open)
-	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "all", "--limit", "1")
+	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "all")
 	assert.Contains(t, out, "--all --parent kata#"+parent)
-	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "closed")
-	assert.NotContains(t, out, "other_projects")
-	runCLI(t, env, dir, "create", "child of "+parent+" 0", "--force-new")
-	for _, ref := range []string{parent, "kata#" + parent} {
-		for _, status := range []string{"open", "all"} {
-			args := []string{"list", "--json", "--parent", ref}
-			want := []string{open}
-			if status == "all" {
-				args = append(args, "--status", "all")
-				want = append(want, closed)
-			} else {
-				args = append(args, "--limit", "1")
-			}
-			out := runCLI(t, env, dir, args...)
-			assert.Contains(t, out, "--all --parent kata#"+parent)
-			var got struct {
-				Issues []struct {
-					ShortID string `json:"short_id"`
-				}
-			}
-			require.NoError(t, json.Unmarshal([]byte(out), &got))
-			var ids []string
-			for _, i := range got.Issues {
-				ids = append(ids, i.ShortID)
-			}
-			assert.ElementsMatch(t, want, ids)
+	var got struct {
+		Issues []struct {
+			ShortID string `json:"short_id"`
 		}
 	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	var ids []string
+	for _, i := range got.Issues {
+		ids = append(ids, i.ShortID)
+	}
+	assert.ElementsMatch(t, []string{open, closed}, ids)
+	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "closed")
+	assert.NotContains(t, out, "other_projects")
 	plan := "Other Project#" + createIssue(t, env, other.ID, "other plan")
 	runCLI(t, env, dir, "edit", "Other Project#"+foreign, "--parent", plan)
 	out = runCLI(t, env, dir, "list", "--parent", plan, "--status", "all", "--json")

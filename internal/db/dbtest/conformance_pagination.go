@@ -70,6 +70,8 @@ func checkListPagination(t *testing.T, store db.Storage) error {
 	}
 	_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: original[0].ID, ToIssueID: original[1].ID, Type: "parent", Author: "example-agent"})
 	require.NoError(t, err)
+	_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: original[2].ID, ToIssueID: original[0].ID, Type: "parent", Author: "example-agent"})
+	require.NoError(t, err)
 	scoped := db.ListIssuesParams{ProjectID: p.ID, ParentIssueID: original[1].ID}
 	global := db.ListAllIssuesParams{ParentIssueID: original[1].ID}
 	rows, err := store.ListIssues(ctx, scoped)
