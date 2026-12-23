@@ -167,8 +167,7 @@
       {/if}
       <label>
         <span>Name</span>
-        <textarea class="name" rows="1" bind:value={name} disabled={saving} readonly={locked}
-        ></textarea>
+        <input type="text" bind:value={name} disabled={saving} readonly={locked} />
       </label>
       <label>
         <span>Definition</span>
@@ -183,7 +182,7 @@
       {#if newer}
         <label>
           <span>Current name</span>
-          <textarea class="name" rows="1" value={newer.name} readonly></textarea>
+          <input type="text" value={newer.name} readonly />
         </label>
         <label>
           <span>Current definition</span>
@@ -221,14 +220,10 @@
     color: var(--text-secondary);
     font-size: var(--font-size-sm);
   }
-  textarea:not(.name) {
+  textarea {
     resize: vertical;
     font-family: var(--font-mono, ui-monospace, monospace);
     font-size: var(--font-size-sm);
-  }
-  /* A textarea keeps a name's line breaks; it still looks like a one-line input. */
-  .name {
-    resize: none;
   }
   .project {
     margin: 0;

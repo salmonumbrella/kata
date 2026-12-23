@@ -1570,7 +1570,7 @@ Open **Cron** in the web sidebar to inspect cron on the selected daemon and
 
 Filter by one project, and on Jobs and Runs by status. The address keeps the tab and
 filters, so a reload or a shared link returns to the same view. The page is a point-in-time
-read: it updates only when you press **Refresh**, change the tab or a filter, or save an edit.
+read: it updates only when you press **Refresh**, change the tab or a filter, or close an editor.
 
 The page uses the [fleet reads](#read-cron-across-projects), `GET
 /api/v1/projects/{project_id}/cron/workflows`, and `GET` and `PUT` on one job or workflow

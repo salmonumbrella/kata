@@ -530,7 +530,7 @@ it('offers Edit on Jobs and Workflows only when writes are allowed', async () =>
   }
 })
 
-it('edits the row’s job and reloads once it is saved', async () => {
+it('edits the row’s job and reloads once it is saved or closed after a conflict', async () => {
   vi.mocked(listAllCronJobs).mockResolvedValue(
     ok({
       jobs: [job(jobA, 'Nightly check', 1), job(jobB, 'Weekly digest', 2)],
@@ -557,6 +557,25 @@ it('edits the row’s job and reloads once it is saved', async () => {
     JSON.stringify([['job', 2, jobB, 'Weekly report', { version: 1 }, 'event-1']]),
   )
   await waitFor(() => expect(listAllCronJobs).toHaveBeenCalledTimes(2))
+
+  // A refused save shows a newer version than the table, so closing rereads it.
+  onSave.mockResolvedValueOnce({
+    name: 'Renamed elsewhere',
+    definition: { version: 1 },
+    definition_event_uid: 'event-2',
+  } as never)
+  vi.stubGlobal('confirm', () => true)
+  const reread = (await screen.findByRole('button', { name: 'Weekly digest' })).closest('tr')!
+  await fireEvent.click(within(reread).getByRole('button', { name: 'Edit' }))
+  await fireEvent.input(await screen.findByLabelText('Name'), {
+    target: { value: 'Weekly report' },
+  })
+  await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByLabelText('Current name')
+  await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  await waitFor(() => expect(listAllCronJobs).toHaveBeenCalledTimes(3))
+  vi.unstubAllGlobals()
 })
 
 it('keeps a draft through a refresh and a lost write access', async () => {

@@ -406,7 +406,7 @@ authentication, and proxy setup.
 Open **Cron** in the sidebar to read cron jobs, runs, and workflows from every
 project your session can read on the selected daemon. The page is a
 point-in-time read: it updates only when you press **Refresh**, change the tab or
-a filter, or save an edit. See [Inspect cron in the web UI](../reference/cron.md#inspect-cron-in-the-web-ui)
+a filter, or close an editor. See [Inspect cron in the web UI](../reference/cron.md#inspect-cron-in-the-web-ui)
 for the tabs, filters, and run details. Credentials limited to one issue subtree
 do not see the entry.
 

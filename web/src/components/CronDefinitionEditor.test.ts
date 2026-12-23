@@ -58,7 +58,7 @@ function renderEditor(props: Record<string, unknown> = {}) {
 
 async function loaded() {
   const definition = await screen.findByLabelText<HTMLTextAreaElement>('Definition')
-  const name = screen.getByLabelText<HTMLTextAreaElement>('Name')
+  const name = screen.getByLabelText<HTMLInputElement>('Name')
   return { name, definition }
 }
 
@@ -103,7 +103,7 @@ it.each(['job', 'workflow'] as const)(
   },
 )
 
-it('keeps the line breaks in a name, as shown and as edited', async () => {
+it('sends an untouched multi-line name unchanged and takes no typed line break', async () => {
   answer(
     () =>
       new Response(
@@ -111,18 +111,19 @@ it('keeps the line breaks in a name, as shown and as edited', async () => {
         { headers: { 'Content-Type': 'application/json' } },
       ),
   )
-  const onSave = vi.fn<SaveCronDefinition>(async () => current({ name: 'Theirs\nnow' }))
-  renderEditor({ onSave })
-  const { name } = await loaded()
-  expect(name.value).toBe('Nightly\ncheck')
+  const { onSave, onSaved } = renderEditor()
+  const { name, definition } = await loaded()
+
+  await fireEvent.input(definition, { target: { value: '{}' } })
+  await fireEvent.click(button('Save'))
+  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  expect(onSave.mock.calls[0]![3]).toBe('Nightly\ncheck')
 
   await fireEvent.input(name, { target: { value: 'Morning\ncheck' } })
+  expect(name.value).toBe('Morningcheck')
   await fireEvent.click(button('Save'))
-
-  expect((await screen.findByLabelText<HTMLTextAreaElement>('Current name')).value).toBe(
-    'Theirs\nnow',
-  )
-  expect(onSave.mock.calls[0]![3]).toBe('Morning\ncheck')
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2))
+  expect(onSave.mock.calls[1]![3]).toBe('Morningcheck')
 })
 
 it('shows a syntax error and sends nothing for invalid JSON', async () => {
@@ -187,7 +188,7 @@ it('keeps the draft on a conflict and saves over the version it shows', async ()
   )
   expect(name.value).toBe('Nightly check')
   expect(definition.value).toBe('{"enabled":true}')
-  const theirName = screen.getByLabelText<HTMLTextAreaElement>('Current name')
+  const theirName = screen.getByLabelText<HTMLInputElement>('Current name')
   const theirs = screen.getByLabelText<HTMLTextAreaElement>('Current definition')
   expect(theirName.value).toBe('Renamed elsewhere')
   expect(theirName.readOnly).toBe(true)

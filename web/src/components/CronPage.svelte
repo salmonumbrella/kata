@@ -348,7 +348,8 @@
     }
   }
 
-  function saved(): void {
+  // Also on Cancel: a refused or unanswered save can leave the table behind.
+  function closeEditor(): void {
     editing = undefined
     reloads++
   }
@@ -637,8 +638,8 @@
       {...editing}
       disabled={!canEdit}
       {onSave}
-      onSaved={saved}
-      onClose={() => (editing = undefined)}
+      onSaved={closeEditor}
+      onClose={closeEditor}
     />
   {/if}
 </section>

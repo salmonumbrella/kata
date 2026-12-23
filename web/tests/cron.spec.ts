@@ -59,21 +59,6 @@ test('edits a job and a workflow and keeps exact numbers', async ({ page, kata }
 
   const job = await openEditor(page, 'job', /Nightly check/)
   await expect(job.button('Save')).toBeDisabled()
-  const look = (element: Element) => {
-    const style = getComputedStyle(element)
-    const box = element.getBoundingClientRect()
-    return [style.fontFamily, style.fontSize, style.resize, box.height]
-  }
-  // The dialog has no input left to compare with, so add one the app styles.
-  const input = await job.dialog.evaluate((dialog) => {
-    const probe = dialog.appendChild(document.createElement('input'))
-    const { fontFamily, fontSize } = getComputedStyle(probe)
-    const height = probe.getBoundingClientRect().height
-    probe.remove()
-    return [fontFamily, fontSize, 'none', height]
-  })
-  expect(await job.name.evaluate(look)).toEqual(input)
-
   const opened = await job.definition.inputValue()
   await job.definition.fill(
     opened.replace(
