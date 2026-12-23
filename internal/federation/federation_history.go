@@ -37,7 +37,6 @@ func (r *Runner) backfillHistory(ctx context.Context, credentials config.Federat
 		if r.refusalNow().Before(retry[b.ProjectID]) {
 			continue
 		}
-		delete(retry, b.ProjectID)
 		h, err := r.DB.FederationHistory(ctx, b.ProjectID)
 		if err != nil {
 			failed(b.ProjectID, err)
