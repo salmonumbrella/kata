@@ -23,6 +23,11 @@ func TestPostFollowupCommentFailureRecommendsSafeKeyedRetry(t *testing.T) {
 		1, "abc1", "example-agent", "finished work", "", "close-comment:close-request-1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "rerun the original kata close command with the same --idempotency-key")
+	cmd := newEditCmd()
+	require.NoError(t, cmd.Flags().Set("comment-idempotency-key", "key"))
+	p := projectMutation{api: daemonAPI{ctx: t.Context(), client: server.Client(), baseURL: server.URL}}
+	_, err = p.comment(cmd, []byte(`{"issue":{"project_id":1,"uid":"abc1"}}`), "example-agent", "finished work", "scout")
+	require.ErrorContains(t, err, "rerun the original command with the same --comment-idempotency-key")
 }
 
 func TestComment_AppendsToIssue(t *testing.T) {
@@ -239,5 +244,18 @@ func TestAgentFollowupReceipt(t *testing.T) {
 			assert.Contains(t, replay, "Comment: existing comment reused")
 			assert.Contains(t, replay, "Comment-UID: "+notes[2].UID)
 		})
+	}
+}
+
+func TestInvalidFollowupKey(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	ref := createIssue(t, env, pid, "Review")
+	before := fetchIssueViaHTTPWithComments(t, env, pid, ref)
+	for _, mutation := range [][]string{{"edit", ref, "--title", "Changed"}, {"label", "add", ref, "triage"}} {
+		for _, flags := range [][]string{{"--comment-idempotency-key", " ", "--comment", "Checked"}, {"--comment-idempotency-key", "key"}} {
+			_, err := runCLICapture(t, env, dir, append(mutation, flags...)...)
+			require.ErrorContains(t, err, "--comment-idempotency-key")
+			assert.Equal(t, before, fetchIssueViaHTTPWithComments(t, env, pid, ref))
+		}
 	}
 }

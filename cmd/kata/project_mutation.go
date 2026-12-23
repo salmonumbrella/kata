@@ -170,9 +170,13 @@ func (p *projectMutation) comment(cmd *cobra.Command, data []byte, actor, body, 
 		return nil, fmt.Errorf("issue mutation succeeded but reading its identity for --comment failed: %w", err)
 	}
 	key, _ := cmd.Flags().GetString("comment-idempotency-key")
-	retry := fmt.Sprintf("retry with: kata comment %s --body ...", response.Issue.UID)
-	if key != "" {
-		retry += " --idempotency-key <same comment key>"
+	return sendFollowupComment(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.UID, actor, body, teammate, key,
+		"rerun the original command with the same --comment-idempotency-key")
+}
+
+func printFollowupReceipt(cmd *cobra.Command, body string, receipt *generated.CreateCommentResponse) error {
+	if currentOutputMode() == outputAgent && body != "" {
+		return writeCommentReceipt(cmd.OutOrStdout(), receipt)
 	}
-	return sendFollowupComment(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.UID, actor, body, teammate, key, retry)
+	return nil
 }

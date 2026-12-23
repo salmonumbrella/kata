@@ -226,10 +226,7 @@ idempotent. Labels use kata label; metadata uses kata meta.`,
 		if err := printMutationWithApplied(cmd, bs, nil, project.name); err != nil {
 			return err
 		}
-		if currentOutputMode() == outputAgent && comment != "" {
-			return writeCommentReceipt(cmd.OutOrStdout(), receipt)
-		}
-		return nil
+		return printFollowupReceipt(cmd, comment, receipt)
 	}
 	return cmd
 }

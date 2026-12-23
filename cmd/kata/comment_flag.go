@@ -70,16 +70,13 @@ func postFollowupCommentWithKey(
 	projectID int64,
 	issueRef, actor, body, teammate, idempotencyKey string,
 ) error {
-	retry := fmt.Sprintf("retry with: kata comment %s --body ...", issueRef)
-	if idempotencyKey != "" {
-		retry = "rerun the original kata close command with the same --idempotency-key"
-	}
-	_, err := sendFollowupComment(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, idempotencyKey, retry)
+	_, err := sendFollowupComment(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, idempotencyKey,
+		"rerun the original kata close command with the same --idempotency-key")
 	return err
 }
 
 func sendFollowupComment(ctx context.Context, client *http.Client, baseURL string, projectID int64,
-	issueRef, actor, body, teammate, idempotencyKey, retryInstruction string,
+	issueRef, actor, body, teammate, idempotencyKey, retry string,
 ) (*generated.CreateCommentResponse, error) {
 	if body == "" {
 		return nil, nil
@@ -99,13 +96,16 @@ func sendFollowupComment(ctx context.Context, client *http.Client, baseURL strin
 		options.Header = &generated.CreateCommentHeaders{IdempotencyKey: &idempotencyKey}
 	}
 	response, callErr := apiClient.CreateCommentWithResponse(ctx, options)
-	err = externalCLITransportError(response, callErr)
 	if response != nil {
 		err = externalCLIResponseError(response.StatusCode, response.Body, callErr)
+		if err == nil {
+			return response.JSON200, nil
+		}
+	} else {
+		err = externalCLITransportError(response, callErr)
 	}
-	if response == nil || err != nil {
-		return nil, fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
-			"(%s)", err, retryInstruction)
+	if idempotencyKey == "" {
+		retry = fmt.Sprintf("retry with: kata comment %s --body ...", issueRef)
 	}
-	return response.JSON200, nil
+	return nil, fmt.Errorf("issue mutation succeeded but appending --comment failed: %w (%s)", err, retry)
 }

@@ -139,15 +139,12 @@ work.attention_msg, and add the needs-review label.`,
 			_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 			return err
 		case outputAgent:
-			if created == nil {
-				return fmt.Errorf("comment response missing success body")
-			}
 			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, _ agentIssueMutation) error {
 				return writeCommentReceipt(w, created.JSON200)
 			})
 		}
 		if !flags.Quiet {
-			if created == nil || created.JSON200 == nil {
+			if created.JSON200 == nil {
 				return fmt.Errorf("comment response missing success body")
 			}
 			description := "existing comment reused"
