@@ -102,7 +102,7 @@ func mergeRRF(lexical, vector []db.SearchCandidate, limit int) ([]db.SearchCandi
 
 // Refill only lexical slots so semantic-only hits keep their fused positions.
 func rankFieldMatches(hits []db.SearchCandidate, limit int) []db.SearchCandidate {
-	var positions []int
+	positions := make([]int, 0, len(hits))
 	var issues, comments []db.SearchCandidate
 	for i, hit := range hits {
 		switch {
