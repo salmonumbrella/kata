@@ -2856,6 +2856,9 @@ check the result, report it as unconfirmed.
   only the comment with `kata comment <ref> --body-stdin` instead of rerunning
   the close.
 
+When posting the comment separately, repeat any original `--as` or `--teammate`
+flags, including an explicit `--teammate=''`.
+
 ### Terminal UI
 
 `kata tui` opens the interactive issue browser. To open an issue's detail view

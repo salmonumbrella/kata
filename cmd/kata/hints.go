@@ -120,7 +120,7 @@ func commentRecoveryHint(ref, project string, keyed, followup bool) string {
 	}
 	retry := "rerun the same comment command"
 	if followup {
-		retry = "post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(project) + " --body-stdin`"
+		retry = "post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(project) + " --body-stdin`, adding any --as or --teammate you passed originally"
 	}
 	return hint + "Run `" + recoveryShowCommand(ref, project) + "` and look for it in comments. Only if it is missing, " + retry + ". Missing doesn't prove the write failed: if the original request lands later, a retry can post the comment twice. A new --idempotency-key can't match this attempt. If you can't check, report the comment as unconfirmed."
 }
@@ -135,7 +135,7 @@ func closeRecoveryHint(ref string, keyed, withComment bool) string {
 	}
 	hint += "Run `" + recoveryShowCommand(ref, flags.Project) + "`. If the issue is open, rerun the same close. If it is closed, compare issue.closed_reason and close_evidence with yours. "
 	if withComment {
-		hint += "If they match, post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`. "
+		hint += "If they match, post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`, adding any --as or --teammate you passed originally. "
 	}
 	return hint + "If they differ or you can't check, report the close as unconfirmed."
 }

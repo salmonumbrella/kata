@@ -285,14 +285,7 @@ func createRequestError(err error, forceNew, keyed bool) error {
 	case connectionDroppedBeforeResponse(err):
 		reason = "the connection dropped before the response arrived"
 	default:
-		if cli == nil {
-			return err
-		}
-		cli.Hint = "Check whether the issue was created before retrying."
-		if keyed {
-			cli.Hint = keyedRetryHint
-		}
-		return cli
+		return err
 	}
 	message := "create outcome unknown: " + reason
 	hint := ""

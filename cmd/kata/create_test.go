@@ -934,17 +934,3 @@ func TestLookalikeForCLIString(t *testing.T) {
 	candidate.Status = "closed"
 	assert.Equal(t, "example-project#abc4 (closed)", candidate.String())
 }
-
-func TestCreateRequestErrorMalformedReply(t *testing.T) {
-	err := &daemonTransportError{method: http.MethodPost, possiblyTransmitted: true, cause: errors.New("malformed reply")}
-	for _, keyed := range []bool{false, true} {
-		got := cliErrorForErr(createRequestError(&url.Error{Op: "Post", URL: "http://daemon.example/issues", Err: err}, false, keyed), true)
-		require.Equal(t, "daemon_unavailable", got.Code)
-		assert.Equal(t, lostReplyMessage, got.Message)
-		if keyed {
-			assert.Contains(t, got.Hint, "within seven days")
-		} else {
-			assert.Contains(t, got.Hint, "Check whether the issue was created")
-		}
-	}
-}
