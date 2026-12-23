@@ -485,6 +485,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.154.0` | Both issue list routes accept `meta_bool` to filter by JSON boolean values. |
 | `0.153.0` | `GET /api/v1/ui/snapshot` reports `from_title` and `to_title` on `selected.links`, so a client can name a linked issue that its filters omit. Links elsewhere in the snapshot omit both fields. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
@@ -1051,6 +1052,11 @@ descending). Both break equal `created_at` timestamps by `id` in the same
 direction and apply the sort before `limit`. `sort=oldest` requires API 0.21.0;
 `sort=created` and the pagination contract below require API 0.27.0.
 
+Both routes accept `meta=key` for presence and `meta=key=value` for string
+equality. From API 0.154.0, pass `meta_bool=key=true` or `meta_bool=key=false`
+to match a JSON boolean; a missing key matches neither. You can repeat and
+combine both parameters; an issue must match every filter.
+
 Responses include `issues`, `complete`, `truncated`, and, when another page
 exists, `next_cursor`. To fetch the next page, pass the opaque `next_cursor` as
 `cursor` with the same explicit sort and filters. Pass `limit=0` to return all
@@ -1059,7 +1065,7 @@ with the same filters and permissions that does not depend on the cursor or
 page size.
 
 Pass `compact=true` to omit `body` from each row and keep only the metadata
-keys named by `meta` filters. Use this when only those keys matter: an imported
+keys named by `meta` or `meta_bool` filters. Use this when only those keys matter: an imported
 issue can carry a body, title, or metadata value larger than your client wants
 to read. If a compact row exceeds 64 KiB, it carries only the issue's identity
 and status along with `oversized: true`, so a page of up to 100 compact rows

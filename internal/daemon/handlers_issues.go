@@ -42,10 +42,6 @@ func validateCreateMetadata(md map[string]jsontext.Value) error {
 	return nil
 }
 
-// parseMetaFilters turns the repeatable meta query param into db.MetaFilter
-// entries. Each raw string is "key" or "key=value", split on the FIRST "=".
-// The key is a flat metadata key that MAY contain dots — it is never a JSON
-// path. An empty key is a 400 validation error.
 // compactRowMaxBytes bounds one compact row, so a page of at most 100 rows
 // stays small however large an imported issue's fields are.
 const compactRowMaxBytes = 64 << 10
@@ -94,11 +90,13 @@ func compactIssueOuts(outs []api.IssueOut, filters []db.MetaFilter) error {
 	return nil
 }
 
-func parseMetaFilters(raw []string) ([]db.MetaFilter, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	out := make([]db.MetaFilter, 0, len(raw))
+// parseMetaFilters turns the repeatable meta query param into db.MetaFilter
+// entries. Each raw string is "key" or "key=value", split on the FIRST "=".
+// Each entry in booleans is "key=true" or "key=false", split on the LAST "=".
+// The key is a flat metadata key that MAY contain dots — it is never a JSON
+// path. An empty key is a 400 validation error.
+func parseMetaFilters(raw, booleans []string) ([]db.MetaFilter, error) {
+	var out []db.MetaFilter
 	for _, r := range raw {
 		key, value, hasValue := strings.Cut(r, "=")
 		if key == "" {
@@ -107,6 +105,13 @@ func parseMetaFilters(raw []string) ([]db.MetaFilter, error) {
 				"pass --meta key or --meta key=value", nil)
 		}
 		out = append(out, db.MetaFilter{Key: key, Value: value, HasValue: hasValue})
+	}
+	for _, r := range booleans {
+		key, value, _ := strings.CutLast(r, "=")
+		if key == "" || (value != "true" && value != "false") {
+			return nil, api.NewError(400, "validation", "invalid boolean metadata filter", "pass --meta-bool key=true or --meta-bool key=false", nil)
+		}
+		out = append(out, db.MetaFilter{Key: key, Value: value, HasValue: true, Boolean: true})
 	}
 	return out, nil
 }
@@ -325,7 +330,7 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 			return nil, err
 		}
 
-		metaFilters, err := parseMetaFilters(in.Meta)
+		metaFilters, err := parseMetaFilters(in.Meta, in.MetaBool)
 		if err != nil {
 			return nil, err
 		}
@@ -432,7 +437,7 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 			return nil, err
 		}
 
-		metaFilters, err := parseMetaFilters(in.Meta)
+		metaFilters, err := parseMetaFilters(in.Meta, in.MetaBool)
 		if err != nil {
 			return nil, err
 		}

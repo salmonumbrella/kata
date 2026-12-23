@@ -133,3 +133,19 @@ func trimLine(s string) string {
 	}
 	return s
 }
+
+func TestList_MetaBool(t *testing.T) {
+	env, dir, _ := setupCLIWorkspace(t)
+	ref := trimLine(runCLI(t, env, dir, "--quiet", "create", "explicit false"))
+	runCLI(t, env, dir, "meta", "set", ref, "someday", "false", "--json-value")
+	runCLI(t, env, dir, "create", "unset marker")
+
+	args := []string{"list", "--meta-bool", "someday=false"}
+	local := runCLI(t, env, dir, args...)
+	all, stderr, err := executeRootCapture(t, contextWithBaseURL(t.Context(), env.URL), append(args, "--all")...)
+	require.NoError(t, err, stderr)
+	for _, output := range []string{local, all} {
+		assert.Contains(t, output, "explicit false")
+		assert.NotContains(t, output, "unset marker")
+	}
+}

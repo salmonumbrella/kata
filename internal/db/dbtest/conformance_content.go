@@ -1072,16 +1072,40 @@ func checkReadyQueuesAndDiscovery(t *testing.T, store db.Storage) error {
 	}
 	now := time.Date(2026, 9, 1, 0, 30, 0, 0, time.UTC)
 	today := now.UTC()
-	if err := patchMetadata(someday, map[string]jsontext.Value{"someday": jsontext.Value(`true`)}); err != nil {
+	if err := patchMetadata(someday, map[string]jsontext.Value{"someday": jsontext.Value(`true`), "flag": jsontext.Value(`"false"`), "items": jsontext.Value(`"[1]"`)}); err != nil {
 		return fmt.Errorf("park someday issue: %w", err)
 	}
-	if err := patchMetadata(somedayFalse, map[string]jsontext.Value{"someday": jsontext.Value(`false`)}); err != nil {
+	if err := patchMetadata(somedayFalse, map[string]jsontext.Value{"someday": jsontext.Value(`false`), "flag": jsontext.Value(`false`)}); err != nil {
 		return fmt.Errorf("set false someday metadata: %w", err)
 	}
 	if err := patchMetadata(futureScheduled, map[string]jsontext.Value{
+		"flag":         jsontext.Value(`0`),
+		"items":        jsontext.Value(`[1]`),
 		"scheduled_on": jsontext.Value(fmt.Sprintf("%q", today.AddDate(1, 0, 0).Format(time.DateOnly))),
 	}); err != nil {
 		return fmt.Errorf("schedule future issue: %w", err)
+	}
+	for _, tc := range []struct {
+		key, value string
+		boolean    bool
+		want       int64
+	}{
+		{"items", "[1]", false, someday.ID},
+		{"someday", "true", true, someday.ID},
+		{"flag", "false", true, somedayFalse.ID},
+	} {
+		filters := []db.MetaFilter{{Key: tc.key, Value: tc.value, HasValue: true, Boolean: tc.boolean}}
+		params := db.ListIssuesParams{ProjectID: primary.Project.ID, Meta: filters}
+		local, err := store.ListIssues(ctx, params)
+		require.NoError(t, err)
+		assert.Equal(t, []int64{tc.want}, issueIDs(local))
+		global, err := store.ListAllIssues(ctx, db.ListAllIssuesParams{Meta: filters})
+		require.NoError(t, err)
+		require.Len(t, global, 1)
+		assert.Equal(t, tc.want, global[0].ID)
+		count, err := store.CountIssues(ctx, params)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), count)
 	}
 	if err := patchMetadata(todayScheduled, map[string]jsontext.Value{
 		"scheduled_on": jsontext.Value(fmt.Sprintf("%q", today.Format(time.DateOnly))),

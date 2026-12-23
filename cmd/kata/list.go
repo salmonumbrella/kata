@@ -25,7 +25,7 @@ func newListCmd() *cobra.Command {
 	var owner string
 	var labels []string
 	var noLabels []string
-	var meta []string
+	var meta, metaBool []string
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -33,7 +33,9 @@ func newListCmd() *cobra.Command {
 		Long: `List issues in the bound project (or --project). Defaults to open issues,
 most recently updated first, at most 200 rows. --all lists every active
 project, newest created first, with no default row limit.
---meta key or key=value filters metadata, for example work.attention=stuck.
+--meta key matches issues that have the key; --meta key=value matches only
+string values, for example work.attention=stuck. --meta-bool key=true or
+key=false matches a JSON boolean; an issue without the key matches neither.
 For what to work on next, use kata ready or kata next instead.`,
 		Example: `  kata list --agent
   kata list --status all --label bug --owner alice --agent
@@ -72,7 +74,11 @@ For what to work on next, use kata ready or kata next instead.`,
 			if err != nil {
 				return err
 			}
-			if cursor != "" || includeTotal || priorityUnset || sortOrder == "created" {
+			if len(metaBool) > 0 {
+				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionListMetaBool, "list --meta-bool"); err != nil {
+					return err
+				}
+			} else if cursor != "" || includeTotal || priorityUnset || sortOrder == "created" {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionDiscoveryPagination, "paginated list"); err != nil {
 					return err
 				}
@@ -80,8 +86,7 @@ For what to work on next, use kata ready or kata next instead.`,
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionListSort, "list --sort"); err != nil {
 					return err
 				}
-			}
-			if all && (unowned || owner != "" || len(labels) > 0 || len(noLabels) > 0 || len(meta) > 0) {
+			} else if all && (unowned || owner != "" || len(labels) > 0 || len(noLabels) > 0 || len(meta) > 0) {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL,
 					apiVersionGlobalListFilters, "filtered list --all"); err != nil {
 					return err
@@ -101,7 +106,7 @@ For what to work on next, use kata ready or kata next instead.`,
 			if err != nil {
 				return err
 			}
-			params := &generated.ListIssuesQuery{Status: new(generated.ListIssuesQueryStatus(apiStatus)), Label: labels, ExcludeLabel: noLabels, Meta: meta}
+			params := &generated.ListIssuesQuery{Status: new(generated.ListIssuesQueryStatus(apiStatus)), Label: labels, ExcludeLabel: noLabels, Meta: meta, MetaBool: metaBool}
 			if cursor != "" {
 				params.Cursor = &cursor
 			}
@@ -137,7 +142,7 @@ For what to work on next, use kata ready or kata next instead.`,
 			var countProjectID *int64
 			allQuery := generated.ListAllIssuesQuery{
 				Status: new(generated.ListAllIssuesQueryStatus(apiStatus)), Priority: params.Priority, MaxPriority: params.MaxPriority,
-				Limit: params.Limit, Sort: allSort, Cursor: params.Cursor, IncludeTotal: params.IncludeTotal, Unowned: params.Unowned, Owner: params.Owner, Label: labels, ExcludeLabel: noLabels, Meta: meta,
+				Limit: params.Limit, Sort: allSort, Cursor: params.Cursor, IncludeTotal: params.IncludeTotal, Unowned: params.Unowned, Owner: params.Owner, Label: labels, ExcludeLabel: noLabels, Meta: meta, MetaBool: metaBool,
 			}
 			var bs []byte
 			if all {
@@ -179,7 +184,7 @@ For what to work on next, use kata ready or kata next instead.`,
 				count, err := apiClient.ListAllIssuesWithResponse(ctx, &generated.ListAllIssuesRequestOptions{Query: &probe})
 				if err == nil && count.JSON200 != nil && count.JSON200.Total != nil && *count.JSON200.Total > 0 {
 					commands, err := retryCommand(cmd, "list", []string{"--status", "all"}, []string{"all", "sort", "limit", "include-total",
-						"priority", "max-priority", "priority-unset", "unowned", "owner", "label", "no-label", "meta"})
+						"priority", "max-priority", "priority-unset", "unowned", "owner", "label", "no-label", "meta", "meta-bool"})
 					if err != nil {
 						return err
 					}
@@ -190,7 +195,7 @@ For what to work on next, use kata ready or kata next instead.`,
 					message := fmt.Sprintf("no %s issues; %d %s; see %s", status, *count.JSON200.Total, opposite, next)
 					// The count applies the same filters, so it says nothing about
 					// issues outside them.
-					if params.Priority != nil || params.MaxPriority != nil || unowned || owner != "" || len(labels)+len(noLabels)+len(meta) > 0 {
+					if params.Priority != nil || params.MaxPriority != nil || unowned || owner != "" || len(labels)+len(noLabels)+len(meta)+len(metaBool) > 0 {
 						message = fmt.Sprintf("no %s issues match the filters; %d %s match; see %s", status, *count.JSON200.Total, opposite, next)
 					}
 					if bs, err = reportHint(cmd, bs, cliHint{Code: "excluded_" + opposite, Message: message, Next: next}); err != nil {
@@ -353,7 +358,9 @@ For what to work on next, use kata ready or kata next instead.`,
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
 	cmd.Flags().StringArrayVar(&meta, "meta", nil,
-		"filter by metadata key or key=value (repeatable, AND logic)")
+		"only issues with this metadata key, or key=value for a string value (repeatable, AND logic)")
+	cmd.Flags().StringArrayVar(&metaBool, "meta-bool", nil,
+		"only issues with this JSON boolean metadata: key=true or key=false (repeatable, AND logic)")
 	return cmd
 }
 

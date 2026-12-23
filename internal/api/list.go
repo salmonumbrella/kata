@@ -7,22 +7,32 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// Resolve preserves the complete explicit project set and rejects empty sets
-// before they can accidentally become an unrestricted global query.
-func (in *ListAllIssuesRequest) Resolve(ctx huma.Context) []error {
-	u := ctx.URL()
-	q := u.Query()
-	if !q.Has("project_ids") {
-		return nil
-	}
-	if q.Has("project_id") {
-		return []error{NewError(400, "validation", "project_id and project_ids are mutually exclusive", "", nil)}
-	}
-	ids, err := parseProjectIDs(q)
+// Resolve preserves empty meta_bool values for validation. Huma skips the
+// entire slice when the first value is empty.
+func (in *ListIssuesRequest) Resolve(ctx huma.Context) []error {
+	q, err := cronQueryValues(ctx)
 	if err != nil {
 		return []error{err}
 	}
-	in.ProjectIDs = ids
+	in.MetaBool = q["meta_bool"]
+	return nil
+}
+
+// Resolve preserves the complete explicit project set and rejects empty sets
+// before they can accidentally become an unrestricted global query.
+func (in *ListAllIssuesRequest) Resolve(ctx huma.Context) []error {
+	q, err := cronQueryValues(ctx)
+	if err != nil {
+		return []error{err}
+	}
+	in.MetaBool = q["meta_bool"]
+	if q.Has("project_ids") && q.Has("project_id") {
+		return []error{NewError(400, "validation", "project_id and project_ids are mutually exclusive", "", nil)}
+	}
+	in.ProjectIDs, err = parseProjectIDs(q)
+	if err != nil {
+		return []error{err}
+	}
 	return nil
 }
 

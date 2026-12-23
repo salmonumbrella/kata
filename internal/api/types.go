@@ -626,7 +626,8 @@ type ListIssuesRequest struct {
 	// in top-level metadata) or "key=value" (the key's JSON string value
 	// equals value); split on the FIRST "=". Multiple entries AND together.
 	// An empty key is a validation error.
-	Meta []string `query:"meta,explode"`
+	Meta     []string `query:"meta,explode"`
+	MetaBool []string `query:"meta_bool,explode" doc:"Match a JSON boolean with key=true or key=false. Repeat to require every match."`
 }
 
 // ListAllIssuesRequest is GET /api/v1/issues — the cross-project list. The
@@ -651,6 +652,7 @@ type ListAllIssuesRequest struct {
 	Labels        []string `query:"label,explode"`
 	ExcludeLabels []string `query:"exclude_label,explode"`
 	Meta          []string `query:"meta,explode"`
+	MetaBool      []string `query:"meta_bool,explode" doc:"Match a JSON boolean with key=true or key=false. Repeat to require every match."`
 
 	// Deprecated query params kept on the struct only to surface a 400 if a
 	// stale client still sends them — the daemon used to honor view= /

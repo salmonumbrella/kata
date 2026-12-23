@@ -154,6 +154,9 @@ type ListAllIssuesQuery struct {
 	Label        []string                `json:"label,omitempty"`
 	ExcludeLabel []string                `json:"exclude_label,omitempty"`
 	Meta         []string                `json:"meta,omitempty"`
+
+	// MetaBool Match a JSON boolean with key=true or key=false. Repeat to require every match.
+	MetaBool []string `json:"meta_bool,omitempty"`
 }
 
 func (l ListAllIssuesQuery) Validate() error {
@@ -574,6 +577,9 @@ type ListIssuesQuery struct {
 	Label        []string             `json:"label,omitempty"`
 	ExcludeLabel []string             `json:"exclude_label,omitempty"`
 	Meta         []string             `json:"meta,omitempty"`
+
+	// MetaBool Match a JSON boolean with key=true or key=false. Repeat to require every match.
+	MetaBool []string `json:"meta_bool,omitempty"`
 }
 
 func (l ListIssuesQuery) Validate() error {
