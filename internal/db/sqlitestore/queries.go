@@ -1074,6 +1074,30 @@ SELECT candidate.id FROM issues candidate WHERE candidate.project_id = p.id AND 
 	return out, rows.Err()
 }
 
+// Apply metadata filters (AND logic). Each predicate iterates only the
+// top-level keys of the metadata object via json_each, so a flat dotted
+// key (e.g. "work.branch") is compared as a literal key and never
+// traverses into a nested object like {"work":{"branch":...}}. The key is
+// a bound parameter, so there is no path syntax and no injection surface.
+// Equality targets string-valued keys (the common conventions case):
+// json_each.value yields the JSON string's text, matched against the raw
+// bound value.
+// Boolean filters use json_each.type to distinguish false from 0.
+func appendMetaFiltersSQLite(q *strings.Builder, args *[]any, filters []db.MetaFilter) {
+	for _, mf := range filters {
+		if mf.Boolean {
+			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.type = ?)`)
+			*args = append(*args, mf.Key, mf.Value)
+		} else if mf.HasValue {
+			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
+			*args = append(*args, mf.Key, mf.Value)
+		} else {
+			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ?)`)
+			*args = append(*args, mf.Key)
+		}
+	}
+}
+
 func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool) (string, []any) {
 	var q strings.Builder
 	selection := issueSelect
@@ -1121,26 +1145,7 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 		q.WriteString(` AND NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = ?)`)
 		args = append(args, strings.ToLower(label))
 	}
-	// Apply metadata filters (AND logic). Each predicate iterates only the
-	// top-level keys of the metadata object via json_each, so a flat dotted
-	// key (e.g. "work.branch") is compared as a literal key and never
-	// traverses into a nested object like {"work":{"branch":...}}. The key is
-	// a bound parameter, so there is no path syntax and no injection surface.
-	// Boolean filters use json_each.type to distinguish false from 0.
-	// json_each.value yields the JSON string's text, matched against the raw
-	// bound value.
-	for _, mf := range p.Meta {
-		if mf.Boolean {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.type = ?)`)
-			args = append(args, mf.Key, mf.Value)
-		} else if mf.HasValue {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
-			args = append(args, mf.Key, mf.Value)
-		} else {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ?)`)
-			args = append(args, mf.Key)
-		}
-	}
+	appendMetaFiltersSQLite(&q, &args, p.Meta)
 	if count {
 		return q.String(), args
 	}
@@ -1258,18 +1263,7 @@ func buildListAllIssuesQuery(ctx context.Context, p db.ListAllIssuesParams, coun
 		q.WriteString(` AND NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = ?)`)
 		args = append(args, strings.ToLower(label))
 	}
-	for _, mf := range p.Meta {
-		if mf.Boolean {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.type = ?)`)
-			args = append(args, mf.Key, mf.Value)
-		} else if mf.HasValue {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ? AND je.value = ?)`)
-			args = append(args, mf.Key, mf.Value)
-		} else {
-			q.WriteString(` AND EXISTS (SELECT 1 FROM json_each(i.metadata) je WHERE je.key = ?)`)
-			args = append(args, mf.Key)
-		}
-	}
+	appendMetaFiltersSQLite(&q, &args, p.Meta)
 	if count {
 		return q.String(), args
 	}

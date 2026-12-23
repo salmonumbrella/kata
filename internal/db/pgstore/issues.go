@@ -354,6 +354,27 @@ SELECT candidate.* FROM issues candidate WHERE candidate.project_id = p.id AND `
 	return issues, mapSQLError(rows.Err(), nil)
 }
 
+func appendMetaFiltersPostgres(conditions *[]string, args *[]any, filters []db.MetaFilter) {
+	for _, filter := range filters {
+		*args = append(*args, filter.Key)
+		keyPosition := len(*args)
+		if filter.HasValue {
+			valueType := "string"
+			if filter.Boolean {
+				valueType = "boolean"
+			}
+			*args = append(*args, filter.Value)
+			*conditions = append(*conditions, fmt.Sprintf(
+				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
+                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = '%s'
+                    AND entry.value #>> '{}' = $%d)`,
+				keyPosition, valueType, len(*args)))
+		} else {
+			*conditions = append(*conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
+		}
+	}
+}
+
 func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count bool) (string, []any) {
 	conditions := []string{"i.project_id = $1", "i.deleted_at IS NULL"}
 	args := []any{params.ProjectID}
@@ -394,24 +415,7 @@ func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count
 	for _, label := range params.ExcludeLabels {
 		add("NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = $%d)", strings.ToLower(label))
 	}
-	for _, filter := range params.Meta {
-		args = append(args, filter.Key)
-		keyPosition := len(args)
-		if filter.HasValue {
-			valueType := "string"
-			if filter.Boolean {
-				valueType = "boolean"
-			}
-			args = append(args, filter.Value)
-			conditions = append(conditions, fmt.Sprintf(
-				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
-                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = '%s'
-                    AND entry.value #>> '{}' = $%d)`,
-				keyPosition, valueType, len(args)))
-		} else {
-			conditions = append(conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
-		}
-	}
+	appendMetaFiltersPostgres(&conditions, &args, params.Meta)
 	if count {
 		return `SELECT COUNT(*) FROM issues i JOIN projects p ON p.id = i.project_id WHERE ` + strings.Join(conditions, " AND "), args
 	}
@@ -525,24 +529,7 @@ func buildListAllIssuesQuery(ctx context.Context, params db.ListAllIssuesParams,
 	for _, label := range params.ExcludeLabels {
 		add("NOT EXISTS (SELECT 1 FROM issue_labels il WHERE il.issue_id = i.id AND il.label = $%d)", strings.ToLower(label))
 	}
-	for _, filter := range params.Meta {
-		args = append(args, filter.Key)
-		keyPosition := len(args)
-		if filter.HasValue {
-			valueType := "string"
-			if filter.Boolean {
-				valueType = "boolean"
-			}
-			args = append(args, filter.Value)
-			conditions = append(conditions, fmt.Sprintf(
-				`EXISTS (SELECT 1 FROM jsonb_each(i.metadata::jsonb) entry
-                  WHERE entry.key = $%d AND jsonb_typeof(entry.value) = '%s'
-                    AND entry.value #>> '{}' = $%d)`,
-				keyPosition, valueType, len(args)))
-		} else {
-			conditions = append(conditions, fmt.Sprintf(`i.metadata::jsonb ? $%d`, keyPosition))
-		}
-	}
+	appendMetaFiltersPostgres(&conditions, &args, params.Meta)
 	if count {
 		return `SELECT COUNT(*) FROM issues i JOIN projects p ON p.id = i.project_id WHERE ` + strings.Join(conditions, " AND "), args
 	}

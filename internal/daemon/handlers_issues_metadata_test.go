@@ -168,7 +168,7 @@ func TestListIssues_MetaQueryFilters(t *testing.T) {
 	env := testenv.New(t)
 	projectID := mkProject(t, env, "github.com/test/a", "a")
 
-	mk := func(title, attention string) string {
+	mk := func(title, attention, flag string) string {
 		var out struct {
 			Issue db.Issue `json:"issue"`
 		}
@@ -177,13 +177,14 @@ func TestListIssues_MetaQueryFilters(t *testing.T) {
 			"title": title,
 			"metadata": map[string]jsontext.Value{
 				"work.attention": jsontext.Value(`"` + attention + `"`),
+				"a=b":            jsontext.Value(flag),
 			},
 		}, &out)
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		return out.Issue.ShortID
 	}
-	stuck := mk("stuck one", "stuck")
-	_ = mk("ok one", "ok")
+	stuck := mk("stuck one", "stuck", "true")
+	_ = mk("ok one", "ok", "false")
 
 	// Equality form.
 	var eqOut struct {
@@ -193,6 +194,12 @@ func TestListIssues_MetaQueryFilters(t *testing.T) {
 	}
 	resp := envDoJSON(t, env, http.MethodGet,
 		projectPath(projectID)+"/issues?meta=work.attention=stuck", nil, &eqOut)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Len(t, eqOut.Issues, 1)
+	assert.Equal(t, stuck, eqOut.Issues[0].ShortID)
+
+	resp = envDoJSON(t, env, http.MethodGet,
+		projectPath(projectID)+"/issues?meta_bool=a=b=true", nil, &eqOut)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Len(t, eqOut.Issues, 1)
 	assert.Equal(t, stuck, eqOut.Issues[0].ShortID)
@@ -287,8 +294,12 @@ func TestListIssues_MetaEmptyKeyRejected(t *testing.T) {
 func TestListIssues_MetaBoolInvalid(t *testing.T) {
 	env := testenv.New(t)
 	projectID := mkProject(t, env, "github.com/test/a", "a")
-	for _, value := range []string{"flag", "flag=True", "flag=1", "=true"} {
-		resp, bs := envGetRaw(t, env, projectPath(projectID)+"/issues?meta_bool="+value)
-		assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
+	for _, path := range []string{projectPath(projectID) + "/issues?", "/api/v1/issues?"} {
+		for _, value := range []string{"flag", "flag=True", "flag=1", "=true", "", "&meta_bool=flag=true", "flag=true&meta_bool="} {
+			t.Run(path+value, func(t *testing.T) {
+				resp, bs := envGetRaw(t, env, path+"meta_bool="+value)
+				assertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
+			})
+		}
 	}
 }

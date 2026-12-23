@@ -7,11 +7,20 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
+// Resolve preserves empty meta_bool values for validation. Huma skips the
+// entire slice when the first value is empty.
+func (in *ListIssuesRequest) Resolve(ctx huma.Context) []error {
+	u := ctx.URL()
+	in.MetaBool = u.Query()["meta_bool"]
+	return nil
+}
+
 // Resolve preserves the complete explicit project set and rejects empty sets
 // before they can accidentally become an unrestricted global query.
 func (in *ListAllIssuesRequest) Resolve(ctx huma.Context) []error {
 	u := ctx.URL()
 	q := u.Query()
+	in.MetaBool = q["meta_bool"]
 	if !q.Has("project_ids") {
 		return nil
 	}

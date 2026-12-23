@@ -90,7 +90,11 @@ func compactIssueOuts(outs []api.IssueOut, filters []db.MetaFilter) error {
 	return nil
 }
 
-// Metadata keys are literal top-level keys, including any dots.
+// parseMetaFilters turns the repeatable meta query param into db.MetaFilter
+// entries. Each raw string is "key" or "key=value", split on the FIRST "=".
+// Each entry in booleans is "key=true" or "key=false", split on the LAST "=".
+// The key is a flat metadata key that MAY contain dots — it is never a JSON
+// path. An empty key is a 400 validation error.
 func parseMetaFilters(raw, booleans []string) ([]db.MetaFilter, error) {
 	var out []db.MetaFilter
 	for _, r := range raw {
@@ -103,7 +107,7 @@ func parseMetaFilters(raw, booleans []string) ([]db.MetaFilter, error) {
 		out = append(out, db.MetaFilter{Key: key, Value: value, HasValue: hasValue})
 	}
 	for _, r := range booleans {
-		key, value, _ := strings.Cut(r, "=")
+		key, value, _ := strings.CutLast(r, "=")
 		if key == "" || (value != "true" && value != "false") {
 			return nil, api.NewError(400, "validation", "invalid boolean metadata filter", "pass --meta-bool key=true or --meta-bool key=false", nil)
 		}
