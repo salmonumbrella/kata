@@ -590,6 +590,8 @@ func TestProjectsResolveLocal(t *testing.T) {
 	requireCLIError(t, err, ExitValidation)
 	_, err = runCmdOutput(t, env, "projects", "resolve", dir, "--workspace", dir)
 	requireCLIError(t, err, ExitValidation)
+	_, err = runCmdOutput(t, env, "projects", "resolve", "")
+	requireCLIError(t, err, ExitValidation)
 }
 
 func TestProjectsResolveUnbound(t *testing.T) {

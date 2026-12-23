@@ -960,8 +960,8 @@ func projectsResolveCmd() *cobra.Command {
 				return externalCLIValidation("projects resolve takes a path, not --project")
 			}
 			if len(args) == 1 {
-				if cmd.Flags().Changed("workspace") {
-					return externalCLIValidation("projects resolve accepts either a path or --workspace")
+				if args[0] == "" || cmd.Flags().Changed("workspace") {
+					return externalCLIValidation("projects resolve accepts either a non-empty path or --workspace")
 				}
 				flags.Workspace = args[0]
 			}
