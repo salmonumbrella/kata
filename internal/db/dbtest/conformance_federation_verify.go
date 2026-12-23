@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/json/jsontext"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 )
 
 func checkFederationVerify(t *testing.T, s db.Storage) error {
+	t.Run("import", func(t *testing.T) { checkFederationVerifyImport(t, s) })
 	for _, role := range []string{"hub", "spoke"} {
 		t.Run(role, func(t *testing.T) {
 			ctx := t.Context()
@@ -175,4 +177,40 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 		})
 	}
 	return nil
+}
+
+func checkFederationVerifyImport(t *testing.T, s db.Storage) {
+	ctx := t.Context()
+	p, err := s.CreateProject(ctx, "verify-import")
+	require.NoError(t, err)
+	_, err = s.EnableProjectFederation(ctx, p.ID, "actor")
+	require.NoError(t, err)
+	created := time.Date(2026, 7, 1, 10, 0, 0, 123456000, time.UTC)
+	closed := created.Add(time.Hour)
+	reason := "done"
+	batch := db.ImportBatchParams{
+		ProjectID: p.ID, Source: "tracker", Actor: "actor",
+		Items: []db.ImportItem{
+			{
+				ExternalID: "first", Title: "First", Author: "alice", Status: "open",
+				CreatedAt: created, UpdatedAt: created,
+				Links: []db.ImportLink{{Type: "blocks", TargetExternalID: "second"}},
+			},
+			{
+				ExternalID: "second", Title: "Second", Author: "bob", Status: "closed",
+				CreatedAt: created, UpdatedAt: closed, ClosedAt: &closed, ClosedReason: &reason,
+			},
+		},
+	}
+	result, _, err := s.ImportBatch(ctx, batch)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Created)
+	require.Equal(t, 1, result.Links)
+	report, err := s.VerifyFederatedProject(ctx, p.ID, false)
+	require.NoError(t, err)
+	require.Empty(t, report.Drift)
+	repeated, events, err := s.ImportBatch(ctx, batch)
+	require.NoError(t, err)
+	require.Equal(t, 2, repeated.Unchanged)
+	require.Empty(t, events)
 }

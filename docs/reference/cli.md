@@ -3530,7 +3530,7 @@ Before you run it:
 - Other writes to the daemon can wait until the command finishes, even without
   `--repair`.
 - It does not check cron data, recurrence rules, recurrence links, or occurrence keys.
-  It also skips issue update times.
+  It does not report differences in issue update times, but a repair can reset them and advance the revision of issues it does not list, so a client holding an older revision may need to reload.
 - For a comment owned by an active [external root](#external-root-bridges), it
   ignores a wrong reply target, author, or time. If the comment's text differs
   from the event log, the command fails with a validation error and repairs
