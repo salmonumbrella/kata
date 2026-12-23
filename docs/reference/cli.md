@@ -3529,7 +3529,7 @@ Before you run it:
 
 - Other writes to the daemon can wait until the command finishes, even without
   `--repair`.
-- It does not check cron data.
+- It does not check cron data or compare issue update times.
 - For a comment owned by an active [external root](#external-root-bridges), it
   ignores a wrong reply target, author, or time. If the comment's text differs
   from the event log, the command fails with a validation error and repairs

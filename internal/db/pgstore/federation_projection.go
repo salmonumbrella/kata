@@ -738,6 +738,7 @@ func (m *federatedMaterialization) foldEvents(
 // federatedMaterializeOptions configures a single scoped or full-project
 // federated materialization pass.
 type federatedMaterializeOptions struct {
+	beforeRebuild db.BeforeFederationRebuild
 	// issueScope limits reconciliation to the listed issue UIDs; empty runs a
 	// full project rebuild.
 	issueScope        []string
@@ -836,6 +837,11 @@ func (s *Store) materializeFederatedProjectScopedTx(
 		moved = db.IndexFederatedMoveEvents(folded)
 		decisions, destinations, err = db.PlanFederatedMovedIssues(ctx, tx, moved, projection, projectID)
 		if err != nil {
+			return err
+		}
+	}
+	if opts.beforeRebuild != nil {
+		if err := opts.beforeRebuild(binding, destinations); err != nil {
 			return err
 		}
 	}

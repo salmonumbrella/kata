@@ -14,14 +14,10 @@ func (s *Store) VerifyFederatedProject(ctx context.Context, projectID int64, rep
 	ctx = withOwnershipFence(ctx)
 	err := s.RetryTransient(ctx, func() error {
 		return s.withFederationMaterialization(ctx, func(apply context.Context, tx *sql.Tx) error {
-			if err := db.LockCronProject(apply, tx, projectID); err != nil {
-				return err
-			}
-
 			var err error
-			result, err = db.VerifyFederationTx(apply, tx, projectID, repair, func() error {
+			result, err = db.VerifyFederationTx(apply, tx, repair, federationBindingGroupProjectIDs, func(before db.BeforeFederationRebuild) error {
 				// An empty accepted set skips cron replay.
-				return s.materializeFederatedProjectTx(apply, tx, projectID, true, []string{}, nil)
+				return s.materializeFederatedProjectScopedTx(apply, tx, projectID, federatedMaterializeOptions{reconcileLinks: true, acceptedEventUIDs: []string{}, beforeRebuild: before})
 			}, func() (int64, error) {
 				cursor, err := reserveEventSequence(apply, tx, true)
 				return cursor.Int64, err

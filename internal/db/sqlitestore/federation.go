@@ -1310,6 +1310,7 @@ func (d *Store) materializeFederatedProjectRematch(ctx context.Context, projectI
 // federatedMaterializeOptions configures a single scoped or full-project
 // federated materialization pass.
 type federatedMaterializeOptions struct {
+	beforeRebuild db.BeforeFederationRebuild
 	// issueScope limits reconciliation to the listed issue UIDs; empty runs a
 	// full project rebuild.
 	issueScope        []string
@@ -1445,6 +1446,11 @@ func (d *Store) materializeFederatedProjectScopedTx(
 	events, projection, moved, decisions, destinations, err := planFederatedMaterialization(ctx, tx, projectID, events)
 	if err != nil {
 		return err
+	}
+	if opts.beforeRebuild != nil {
+		if err := opts.beforeRebuild(binding, destinations); err != nil {
+			return err
+		}
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
 		opts.reconcileLinks = true

@@ -18,7 +18,27 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 			require.NoError(t, err)
 			q, err := s.CreateProject(ctx, role+"-other")
 			require.NoError(t, err)
+			sqlStore := s.(interface {
+				ExecContext(context.Context, string, ...any) (sql.Result, error)
+			})
+			verify := func(t *testing.T, repair bool, want ...db.FederationDrift) {
+				t.Helper()
+				capture, resets := db.WithFederationMoveResetCapture(t.Context())
+				got, err := s.VerifyFederatedProject(capture, p.ID, repair)
+				require.NoError(t, err)
+				require.ElementsMatch(t, want, got.Drift)
+				require.Equal(t, repair && len(want) > 0, got.Repaired)
+				if repair {
+					require.Len(t, resets.Resets, len(want))
+				} else {
+					require.Empty(t, resets.Resets)
+				}
+			}
+			var original db.Link
 			if role == "hub" {
+				x, y := createCursorIssue(ctx, t, s, p.ID, "first"), createCursorIssue(ctx, t, s, p.ID, "second")
+				original, err = s.CreateLink(ctx, db.CreateLinkParams{FromIssueID: x.ID, ToIssueID: y.ID, Type: "parent", Author: "actor"})
+				require.NoError(t, err)
 				for _, project := range []db.Project{p, q} {
 					_, err = s.EnableProjectFederation(ctx, project.ID, "actor")
 					require.NoError(t, err)
@@ -37,23 +57,17 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 			require.NoError(t, err)
 			reply, _, err := s.CreateComment(ctx, db.CreateCommentParams{IssueID: a.ID, Author: "actor", Body: "reply", ReplyToUID: c.UID, ReplyKind: "reply"})
 			require.NoError(t, err)
+			t.Run("last comment", func(t *testing.T) { verify(t, false) })
 			_, _, err = s.AddLabelAndEvent(ctx, a.ID, db.LabelEventParams{EventType: "issue.labeled", Label: "red", Actor: "actor"})
 			require.NoError(t, err)
-			_, _, err = s.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: a.ID, ToIssueID: b.ID, Type: "parent", Author: "actor"}, db.LinkEventParams{EventType: "issue.linked", EventIssueID: a.ID, FromUID: a.UID, ToUID: b.UID, FromShortID: a.ShortID, ToShortID: b.ShortID, Actor: "actor"})
-			require.NoError(t, err)
-			verify := func(t *testing.T, repair bool, want ...db.FederationDrift) {
-				t.Helper()
-				capture, resets := db.WithFederationMoveResetCapture(t.Context())
-				got, err := s.VerifyFederatedProject(capture, p.ID, repair)
+			if role == "hub" {
+				target := createCursorIssue(ctx, t, s, p.ID, "target")
+				createCursorLink(ctx, t, s, a, target, "related")
+				_, err = s.PurgeIssue(ctx, target.ID, "actor", nil)
 				require.NoError(t, err)
-				require.ElementsMatch(t, want, got.Drift)
-				require.Equal(t, repair && len(want) > 0, got.Repaired)
-				if repair {
-					require.Len(t, resets.Resets, len(want))
-				} else {
-					require.Empty(t, resets.Resets)
-				}
+				t.Run("purged link", func(t *testing.T) { verify(t, false) })
 			}
+			createCursorLink(ctx, t, s, a, b, "parent")
 			snapshot := func() []any {
 				issue, err := s.IssueByID(ctx, a.ID)
 				require.NoError(t, err)
@@ -76,22 +90,45 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 				{"comments", "UPDATE comments SET reply_to_uid=NULL,reply_kind=NULL WHERE id=$1", reply.ID},
 				{"comments", "UPDATE comments SET body='wrong' WHERE id=$1", c.ID},
 				{"issues", "UPDATE issues SET status='closed' WHERE id=$1", a.ID},
+				{"issues", "UPDATE issues SET title='wrong' WHERE id=$1", b.ID},
 				{"labels", "DELETE FROM issue_labels WHERE issue_id=$1", a.ID},
 				{"links", "DELETE FROM links WHERE from_issue_id=$1", a.ID},
 				{"project_metadata", "UPDATE projects SET metadata='{}' WHERE id=$1", p.ID},
 			} {
 				t.Run(tc.kind, func(t *testing.T) {
-					_, err := s.(interface {
-						ExecContext(context.Context, string, ...any) (sql.Result, error)
-					}).ExecContext(t.Context(), tc.query, tc.id)
+					_, err := sqlStore.ExecContext(t.Context(), tc.query, tc.id)
 					require.NoError(t, err)
 					want := []db.FederationDrift{{Kind: tc.kind, Project: p.Name}}
+					if tc.kind == "issues" && tc.id == b.ID {
+						want[0].Project = q.Name
+					}
 					if tc.kind == "links" {
 						want = append(want, db.FederationDrift{Kind: "links", Project: q.Name})
 					}
 					verify(t, false, want...)
 					verify(t, true, want...)
 					verify(t, true)
+				})
+			}
+			if role == "hub" {
+				t.Run("snapshot link time", func(t *testing.T) {
+					_, err := sqlStore.ExecContext(t.Context(), "UPDATE links SET created_at='2001-01-01T00:00:00Z' WHERE id=$1", original.ID)
+					require.NoError(t, err)
+					want := db.FederationDrift{Kind: "links", Project: p.Name}
+					verify(t, false, want)
+					verify(t, true, want)
+					link, err := s.LinkByEndpoints(ctx, original.FromIssueID, original.ToIssueID, original.Type)
+					require.NoError(t, err)
+					require.True(t, original.CreatedAt.Equal(link.CreatedAt))
+				})
+				t.Run("attached recurrence", func(t *testing.T) {
+					_, err := s.CreateRecurrenceForIssue(ctx, db.CreateRecurrenceForIssueIn{IssueID: a.ID, Recurrence: db.CreateRecurrenceIn{
+						ProjectID: p.ID, Actor: "actor", Rule: "FREQ=DAILY", DTStart: "2027-01-01", Timezone: "UTC", Template: db.RecurrenceTemplate{Title: "daily"},
+					}})
+					require.NoError(t, err)
+					before := snapshot()
+					verify(t, true)
+					require.Equal(t, before, snapshot())
 				})
 			}
 		})

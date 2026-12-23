@@ -18,9 +18,9 @@ func (s *Store) VerifyFederatedProject(ctx context.Context, projectID int64, rep
 		resets = capture
 
 		var err error
-		result, err = db.VerifyFederationTx(apply, tx, projectID, repair, func() error {
+		result, err = db.VerifyFederationTx(apply, tx, repair, federationBindingGroupProjectIDs, func(before db.BeforeFederationRebuild) error {
 			// An empty accepted set skips cron replay.
-			return s.materializeFederatedProjectTx(apply, tx, projectID, true, []string{}, nil)
+			return s.materializeFederatedProjectScopedTx(apply, tx, projectID, federatedMaterializeOptions{reconcileLinks: true, acceptedEventUIDs: []string{}, beforeRebuild: before})
 		}, func() (int64, error) {
 			return reserveResetCursor(apply, tx)
 		})

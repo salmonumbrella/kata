@@ -10,6 +10,7 @@ import (
 	"hash"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // FederationVerification reports differences found by replaying retained events.
@@ -31,41 +32,54 @@ var ErrVerificationRollback = errors.New("roll back federation verification")
 // stable identities so a rebuilt row's local ID cannot affect the digest.
 var verificationQueries = []struct{ kind, query string }{
 	{"issues", `SELECT p.id,p.uid,p.name,i.metadata,i.uid,i.short_id,i.title,i.body,i.status,i.closed_reason,i.owner,i.assignment_expires_on,
-        i.priority,i.author,i.created_at,i.updated_at,i.closed_at,i.deleted_at,i.occurrence_key
+        i.priority,i.author,i.created_at,i.closed_at,i.deleted_at,i.occurrence_key
  FROM issues i
  JOIN projects p ON p.id=i.project_id
- JOIN federation_bindings f ON f.project_id=p.id
+ WHERE p.id IN (%s)
  ORDER BY p.id,i.uid`},
 	{"comments", `SELECT p.id,p.uid,p.name,NULL,c.uid,i.uid,c.author,c.body,c.created_at,c.teammate,c.reply_to_uid,c.reply_kind,c.edited_at
  FROM comments c
  JOIN issues i ON i.id=c.issue_id
  JOIN projects p ON p.id=i.project_id
- JOIN federation_bindings f ON f.project_id=p.id
+ WHERE p.id IN (%s)
  ORDER BY p.id,c.uid`},
 	{"labels", `SELECT p.id,p.uid,p.name,NULL,i.uid,l.label
  FROM issue_labels l
  JOIN issues i ON i.id=l.issue_id
  JOIN projects p ON p.id=i.project_id
- JOIN federation_bindings f ON f.project_id=p.id
+ WHERE p.id IN (%s)
  ORDER BY p.id,i.uid,l.label`},
-	{"links", `SELECT p.id,p.uid,p.name,NULL,l.from_issue_uid,l.to_issue_uid,l.type,l.author
+	{"links", `SELECT p.id,p.uid,p.name,NULL,l.from_issue_uid,l.to_issue_uid,l.type,l.author,l.created_at
  FROM links l
  JOIN issues a ON a.id=l.from_issue_id
  JOIN issues b ON b.id=l.to_issue_id
  JOIN projects p ON p.id IN (a.project_id,b.project_id)
- JOIN federation_bindings f ON f.project_id=p.id
+ WHERE p.id IN (%s)
  ORDER BY p.id,l.from_issue_uid,l.to_issue_uid,l.type`},
 	{"project_metadata", `SELECT p.id,p.uid,p.name,p.metadata
  FROM projects p
- JOIN federation_bindings f ON f.project_id=p.id
+ WHERE p.id IN (%s)
  ORDER BY p.id`},
 }
 
-func verificationHashes(ctx context.Context, tx *sql.Tx) (map[FederationDrift]string, map[string]Project, error) {
+type verificationScope struct {
+	rows, links []int64
+}
+
+func (scope verificationScope) hashes(ctx context.Context, tx *sql.Tx) (map[FederationDrift]string, map[string]Project, error) {
 	digests := map[FederationDrift]string{}
 	projects := map[string]Project{}
 	for _, q := range verificationQueries {
-		rows, err := tx.QueryContext(ctx, q.query)
+		ids := scope.rows
+		if q.kind == "links" {
+			ids = scope.links
+		}
+		args := make([]any, len(ids))
+		for i, id := range ids {
+			args[i] = id
+		}
+		query := strings.Replace(q.query, "%s", mcpEventPlaceholders(len(ids)), 1)
+		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return nil, nil, fmt.Errorf("verify %s: %w", q.kind, err)
 		}
@@ -124,27 +138,37 @@ func hashVerificationRows(rows *sql.Rows, kind string, digests map[FederationDri
 	return rows.Err()
 }
 
+// BeforeFederationRebuild captures rows after move planning and before any rehoming.
+type BeforeFederationRebuild func(FederationBinding, []int64) error
+
 // VerifyFederationTx compares a rebuild with the rows it replaces. The caller
 // must roll back on ErrVerificationRollback and return the preview to the operator.
-func VerifyFederationTx(ctx context.Context, tx *sql.Tx, projectID int64, repair bool, rebuild func() error, reserve func() (int64, error)) (FederationVerification, error) {
+func VerifyFederationTx(ctx context.Context, tx *sql.Tx, repair bool, group func(context.Context, *sql.Tx, FederationBinding) ([]int64, error), rebuild func(BeforeFederationRebuild) error, reserve func() (int64, error)) (FederationVerification, error) {
 	result := FederationVerification{Drift: []FederationDrift{}}
-	var id int64
-	if err := tx.QueryRowContext(ctx, "SELECT project_id FROM federation_bindings WHERE project_id=$1", projectID).Scan(&id); errors.Is(err, sql.ErrNoRows) {
-		return result, ErrNotFound
-	} else if err != nil {
-		return result, err
-	}
-	before, projects, err := verificationHashes(ctx, tx)
+	var scope verificationScope
+	var before map[FederationDrift]string
+	var projects map[string]Project
+	err := rebuild(func(binding FederationBinding, destinations []int64) error {
+		scope.rows = append([]int64{binding.ProjectID}, destinations...)
+		ids, err := group(ctx, tx, binding)
+		if err != nil {
+			return err
+		}
+		scope.links = append(ids, scope.rows...)
+		slices.Sort(scope.links)
+		scope.links = slices.Compact(scope.links)
+		before, projects, err = scope.hashes(ctx, tx)
+		return err
+	})
 	if err != nil {
 		return result, err
 	}
-	if err := rebuild(); err != nil {
-		return result, err
-	}
-	after, _, err := verificationHashes(ctx, tx)
+	after, restored, err := scope.hashes(ctx, tx)
 	if err != nil {
 		return result, err
 	}
+	// A group peer may only appear once its missing link is restored.
+	maps.Copy(projects, restored)
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
 		start := len(result.Drift)
 		for _, q := range verificationQueries {
