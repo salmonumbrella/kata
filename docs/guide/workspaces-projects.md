@@ -1,7 +1,7 @@
 ---
 title: Workspaces and projects
 description: Understand how workspaces resolve Kata projects and configure local or remote daemon targets.
-last_edited: 2026-11-20
+last_edited: 2026-12-22
 ---
 
 # Workspaces and projects
@@ -84,7 +84,13 @@ List and inspect projects:
 ```sh
 kata projects list
 kata projects show product
+kata projects resolve ~/code/product --json
 ```
+
+Use `projects resolve` to check a binding without changing it. Omit the path
+to check the current directory. Compare `project.name` and `source` with
+`kata_toml_present` and `alias_attached` to see whether the daemon already
+knows the alias. An unbound directory returns exit code 4.
 
 Create a project by name without binding the current directory:
 

@@ -127,7 +127,7 @@ func checkUnlinkedFolder(cmd *cobra.Command, a daemonAPI, start string, original
 		return original
 	}
 	linked := workspaceProjectName(start) != ""
-	switch err := resolveAlias(a, alias); {
+	switch _, err := resolveAlias(a, alias); {
 	case err == nil:
 	case aliasUnregistered(err):
 		// init uses .kata.toml's name when there is one, so its restore
@@ -154,17 +154,17 @@ func aliasUnregistered(err error) bool {
 }
 
 // resolveAlias reports the daemon's answer for the alias alone.
-func resolveAlias(a daemonAPI, alias config.AliasInfo) error {
+func resolveAlias(a daemonAPI, alias config.AliasInfo) ([]byte, error) {
 	apiClient, err := kataclient.NewWithHTTPClient(a.baseURL, a.client)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	body := generated.ResolveProjectBody{Alias: &generated.AliasInput{Identity: alias.Identity, Kind: alias.Kind}}
 	response, callErr := apiClient.ResolveProjectWithResponse(a.ctx, &generated.ResolveProjectRequestOptions{Body: &body})
 	if response == nil {
-		return externalCLITransportError(response, callErr)
+		return nil, externalCLITransportError(response, callErr)
 	}
-	return externalCLIResponseError(response.StatusCode, response.Body, callErr)
+	return response.Body, externalCLIResponseError(response.StatusCode, response.Body, callErr)
 }
 
 // send runs a write once, and once more when the daemon refused it only

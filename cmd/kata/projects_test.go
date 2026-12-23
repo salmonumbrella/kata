@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/internal/testfix"
 )
 
 // TestProjectResolutionHelpersUseDaemonAPI pins the shared resolver seam to
@@ -522,4 +524,76 @@ func TestProjects_MergeHumanOutputReportsExtensions(t *testing.T) {
 	out := requireCmdOutput(t, env, "projects", "merge", itoa(src.ID), itoa(dst.ID))
 	assert.NotContains(t, out, "next #")
 	assert.Contains(t, out, "extended dst#xd4ex from d4ex to xd4ex")
+}
+
+func TestProjectsResolveReadOnly(t *testing.T) {
+	env := testenv.New(t)
+	p, err := env.DB.CreateProject(t.Context(), "product")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	runGit(t, dir, "init", "--quiet")
+	runGit(t, dir, "remote", "add", "origin", "https://github.com/example/product.git")
+	testfix.WriteKataToml(t, dir, p.Name)
+	read := func() []byte {
+		data, err := os.ReadFile(filepath.Join(dir, ".kata.toml"))
+		require.NoError(t, err)
+		return data
+	}
+	before := read()
+	check := func(source string, present, attached bool) {
+		t.Helper()
+		out := requireCmdOutput(t, env, "projects", "resolve", "--json")
+		var result map[string]any
+		require.NoError(t, json.Unmarshal([]byte(out), &result))
+		assert.Equal(t, map[string]any{"id": float64(p.ID), "uid": p.UID, "name": p.Name}, result["project"])
+		assert.Equal(t, source, result["source"])
+		assert.Equal(t, present, result["kata_toml_present"])
+		assert.Equal(t, attached, result["alias_attached"])
+	}
+	for range 2 {
+		check("kata_toml", true, false)
+	}
+	aliases, err := env.DB.ProjectAliases(t.Context(), p.ID)
+	require.NoError(t, err)
+	assert.Empty(t, aliases)
+	assert.Equal(t, before, read())
+	_, err = env.DB.AttachAlias(t.Context(), p.ID, "github.com/example/product", "git")
+	require.NoError(t, err)
+	testfix.WriteKataToml(t, dir, "old-name")
+	before = read()
+	check("git", true, true)
+	assert.Equal(t, before, read())
+	require.NoError(t, os.Remove(filepath.Join(dir, ".kata.toml")))
+	check("git", false, true)
+
+	runGit(t, dir, "remote", "set-url", "origin", filepath.Join(dir, "other.git"))
+	testfix.WriteKataToml(t, dir, p.Name)
+	out := requireCmdOutput(t, env, "projects", "resolve")
+	assert.Equal(t, "#"+itoa(p.ID)+" product  source=kata_toml  kata_toml_present=true  alias_attached=null\n", out)
+}
+
+func TestProjectsResolveLocal(t *testing.T) {
+	env := testenv.New(t)
+	dir, id := initLocalBoundWorkspace(t, env, "product")
+	out := requireCmdOutput(t, env, "projects", "resolve", dir, "--agent")
+	assert.Equal(t, "OK projects count=1\n- project=product id="+itoa(id)+" source=local kata_toml_present=true alias_attached=true\n", out)
+	_, err := runCmdOutput(t, env, "projects", "resolve", dir, "--project", "product")
+	requireCLIError(t, err, ExitValidation)
+}
+
+func TestProjectsResolveUnbound(t *testing.T) {
+	env := testenv.New(t)
+	dir := t.TempDir()
+	check := func() {
+		t.Helper()
+		_, err := runCmdOutput(t, env, "projects", "resolve", dir, "--json")
+		assert.Equal(t, "project_not_initialized", requireCLIError(t, err, ExitNotFound).Code)
+	}
+	check()
+	runGit(t, dir, "init", "--quiet")
+	runGit(t, dir, "remote", "add", "origin", "https://github.com/example/unknown.git")
+	check()
+	testfix.WriteKataToml(t, dir, "unknown")
+	check()
 }
