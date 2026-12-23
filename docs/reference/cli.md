@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1344,6 +1344,11 @@ kata comment edit <ref> <comment-uid-or-handle> \
 
 `-m` and `--message` are aliases of `--body` on both comment commands, so the
 text flag from `kata close` works here too.
+
+`kata edit --comment` and `kata label add --comment` post a new comment on every
+run, even when nothing else changes. If a note must be safe to repeat, post it
+with `kata comment --idempotency-key` instead. With `--agent`, all three commands
+print the [comment's UID](agent-output.md#mutations).
 
 When retrying a lost response during comment creation, reuse the same
 `--idempotency-key`. It uses the existing comment API replay contract, including

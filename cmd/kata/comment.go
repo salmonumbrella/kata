@@ -139,12 +139,12 @@ work.attention_msg, and add the needs-review label.`,
 			_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 			return err
 		case outputAgent:
-			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, m agentIssueMutation) error {
-				return writeAgentField(w, "Comment", commentMutationDescription(m.Changed))
+			return printAgentMutation(cmd, "comment", bs, project.name, func(w io.Writer, _ agentIssueMutation) error {
+				return writeCommentReceipt(w, created.JSON200)
 			})
 		}
 		if !flags.Quiet {
-			if created == nil || created.JSON200 == nil {
+			if created.JSON200 == nil {
 				return fmt.Errorf("comment response missing success body")
 			}
 			description := "existing comment reused"
@@ -158,6 +158,16 @@ work.attention_msg, and add the needs-review label.`,
 	}
 	cmd.AddCommand(newCommentEditCmd())
 	return cmd
+}
+
+func writeCommentReceipt(w io.Writer, receipt *generated.CreateCommentResponse) error {
+	if receipt == nil {
+		return fmt.Errorf("comment response missing success body")
+	}
+	if err := writeAgentField(w, "Comment", commentMutationDescription(receipt.Changed)); err != nil {
+		return err
+	}
+	return writeAgentField(w, "Comment-UID", agentValue(receipt.Comment.UID))
 }
 
 func commentMutationDescription(changed bool) string {

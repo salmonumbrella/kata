@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 	kataclient "go.kenn.io/kata/pkg/client"
+	"go.kenn.io/kata/pkg/client/generated"
 )
 
 // projectMutation carries the locally known project selector to the daemon.
@@ -155,9 +156,9 @@ func (p *projectMutation) finishMutation(resp *http.Response, data []byte, callE
 
 // Follow-up comments use the current project ID and stable issue UID returned
 // by the successful mutation, including after a move changes the short ID.
-func (p *projectMutation) comment(data []byte, actor, body, teammate string) error {
+func (p *projectMutation) comment(data []byte, actor, body, teammate string) (*generated.CreateCommentResponse, error) {
 	if body == "" {
-		return nil
+		return nil, nil
 	}
 	var response struct {
 		Issue struct {
@@ -166,7 +167,14 @@ func (p *projectMutation) comment(data []byte, actor, body, teammate string) err
 		} `json:"issue"`
 	}
 	if err := json.Unmarshal(data, &response); err != nil {
-		return fmt.Errorf("issue mutation succeeded but reading its identity for --comment failed: %w", err)
+		return nil, fmt.Errorf("issue mutation succeeded but reading its identity for --comment failed: %w", err)
 	}
-	return postFollowupComment(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.UID, actor, body, teammate)
+	return postFollowupCommentWithKey(p.api.ctx, p.api.client, p.api.baseURL, response.Issue.ProjectID, response.Issue.UID, actor, body, teammate, "")
+}
+
+func printFollowupReceipt(cmd *cobra.Command, receipt *generated.CreateCommentResponse) error {
+	if currentOutputMode() == outputAgent && receipt != nil {
+		return writeCommentReceipt(cmd.OutOrStdout(), receipt)
+	}
+	return nil
 }

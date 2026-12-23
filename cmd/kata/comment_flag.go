@@ -49,7 +49,8 @@ func postFollowupComment(
 	projectID int64,
 	issueRef, actor, body, teammate string,
 ) error {
-	return postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
+	_, err := postFollowupCommentWithKey(ctx, client, baseURL, projectID, issueRef, actor, body, teammate, "")
+	return err
 }
 
 func postFollowupCommentWithKey(
@@ -58,9 +59,9 @@ func postFollowupCommentWithKey(
 	baseURL string,
 	projectID int64,
 	issueRef, actor, body, teammate, idempotencyKey string,
-) error {
+) (*generated.CreateCommentResponse, error) {
 	if body == "" {
-		return nil
+		return nil, nil
 	}
 
 	retryInstruction := fmt.Sprintf("retry with: kata comment %s --body ...", issueRef)
@@ -69,7 +70,7 @@ func postFollowupCommentWithKey(
 	}
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	options := &generated.CreateCommentRequestOptions{
 		PathParams: &generated.CreateCommentPath{ProjectID: fmt.Sprint(projectID), Ref: issueRef},
@@ -86,9 +87,9 @@ func postFollowupCommentWithKey(
 	if response != nil {
 		err = externalCLIResponseError(response.StatusCode, response.Body, callErr)
 	}
-	if err != nil {
-		return fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
+	if err != nil || response == nil {
+		return nil, fmt.Errorf("issue mutation succeeded but appending --comment failed: %w "+
 			"(%s)", err, retryInstruction)
 	}
-	return nil
+	return response.JSON200, nil
 }

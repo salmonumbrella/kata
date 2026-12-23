@@ -219,10 +219,14 @@ idempotent. Labels use kata label; metadata uses kata meta.`,
 		if err != nil {
 			return err
 		}
-		if err := project.comment(bs, actor, comment, handle); err != nil {
+		receipt, err := project.comment(bs, actor, comment, handle)
+		if err != nil {
 			return err
 		}
-		return printMutationWithApplied(cmd, bs, nil, project.name)
+		if err := printMutationWithApplied(cmd, bs, nil, project.name); err != nil {
+			return err
+		}
+		return printFollowupReceipt(cmd, receipt)
 	}
 	return cmd
 }
