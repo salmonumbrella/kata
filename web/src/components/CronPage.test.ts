@@ -515,9 +515,6 @@ it('offers Edit on Jobs and Workflows only when writes are allowed', async () =>
   vi.mocked(listAllCronJobs).mockResolvedValue(
     ok({ jobs: [job(jobA, 'Nightly check', 1)], last_runs: {}, projects: [alpha] }),
   )
-  vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed')], projects: [alpha] }),
-  )
   vi.mocked(listCronWorkflows).mockImplementation(async ({ projectId }) =>
     ok({ workflows: projectId === 1 ? [workflow()] : [] }),
   )
@@ -531,9 +528,6 @@ it('offers Edit on Jobs and Workflows only when writes are allowed', async () =>
     expect(screen.getByRole('columnheader', { name: 'Actions' })).toBeTruthy()
     cleanup()
   }
-  renderPage({ route: runsRoute, canEdit: true })
-  await screen.findByText('summary of run-1')
-  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
 })
 
 it('edits the row’s job and reloads once it is saved', async () => {

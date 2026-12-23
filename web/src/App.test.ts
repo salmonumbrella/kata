@@ -387,9 +387,20 @@ describe('App', () => {
           '{"error":{"code":"cron_conflict","message":"changed","data":{"current":{"name":"Remote","definition_event_uid":"newer","definition":{"version":1,"options":[9007199254740993,1.10]}}}}}',
           { status: 409, headers: { 'Content-Type': 'application/json' } },
         )
+      if (writes.length === 2)
+        return Response.json(
+          { error: { code: 'cron_conflict', message: 'No current version' } },
+          { status: 409 },
+        )
       return Response.json(
-        { error: { code: 'cron_conflict', message: 'No current version' } },
-        { status: 409 },
+        {
+          error: {
+            code: 'cron_permission_denied',
+            message: 'cron permission denied',
+            hint: 'ask the daemon owner for the define grant',
+          },
+        },
+        { status: 403 },
       )
     })
     render(App)
@@ -406,30 +417,12 @@ describe('App', () => {
       { name: 'Draft', expected_event_uid: 'base' },
       { name: 'Draft', expected_event_uid: 'newer' },
     ])
-  })
 
-  it('names the grant to request when the daemon refuses a Cron save', async () => {
-    stubDailyJob(async () =>
-      Response.json(
-        {
-          error: {
-            code: 'cron_permission_denied',
-            message: 'cron permission denied',
-            hint: 'ask the daemon owner for the define grant',
-          },
-        },
-        { status: 403 },
-      ),
-    )
-    render(App)
-    await fireEvent.click(await screen.findByRole('button', { name: /Edit/ }))
-    await fireEvent.input(await screen.findByDisplayValue('Daily'), { target: { value: 'Draft' } })
-    await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-
-    const refusal = await within(screen.getByRole('dialog')).findByRole('alert')
-    expect(refusal.textContent).toBe(
+    await fireEvent.click(overwrite)
+    const refusal = await within(screen.getByRole('dialog')).findByText(
       'cron_permission_denied: cron permission denied; ask the daemon owner for the define grant',
     )
+    expect(refusal.getAttribute('role')).toBe('alert')
   })
 
   it('moves between Cron tabs without reloading the shell snapshot', async () => {

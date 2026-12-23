@@ -79,41 +79,29 @@ function current(extra: Partial<CronDefinitionCurrent> = {}): CronDefinitionCurr
   }
 }
 
-it('loads by project and UID and sends large integers and 1.10 unchanged', async () => {
-  const requested = answer(() => definitionReply('job'))
-  const { onSave, onSaved } = renderEditor()
-  const { name, definition } = await loaded()
-  expect(requested).toEqual([expect.stringContaining(`/projects/7/cron/jobs/${uid}`)])
-  expect(screen.getByRole('dialog', { name: 'Edit job' })).toBeTruthy()
-  expect(screen.getByText('example-project')).toBeTruthy()
-  expect(name.value).toBe('Nightly check')
-  expect(definition.value).toContain('"big": 9007199254740993,')
-  expect(definition.value).toContain('"ratio": 1.10')
-  expect(button('Save').disabled).toBe(true)
+it.each(['job', 'workflow'] as const)(
+  'loads a %s by project and UID and sends large integers and 1.10 unchanged',
+  async (kind) => {
+    const requested = answer(() => definitionReply(kind))
+    const { onSave, onSaved } = renderEditor({ kind })
+    const { name, definition } = await loaded()
+    expect(requested).toEqual([expect.stringContaining(`/projects/7/cron/${kind}s/${uid}`)])
+    expect(screen.getByRole('dialog', { name: `Edit ${kind}` })).toBeTruthy()
+    expect(screen.getByText('example-project')).toBeTruthy()
+    expect(name.value).toBe('Nightly check')
+    expect(definition.value).toContain('"big": 9007199254740993,')
+    expect(definition.value).toContain('"ratio": 1.10')
+    expect(button('Save').disabled).toBe(true)
 
-  await fireEvent.input(name, { target: { value: 'Morning check' } })
-  await fireEvent.click(button('Save'))
+    await fireEvent.input(name, { target: { value: 'Morning check' } })
+    await fireEvent.click(button('Save'))
 
-  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
-  expect(onSave.mock.calls[0]!.slice(0, 4)).toEqual(['job', 7, uid, 'Morning check'])
-  expect(onSave.mock.calls[0]![5]).toBe('event-1')
-  expect(sentDefinition(onSave)).toBe(exactDefinition)
-})
-
-it('edits a workflow through the workflow read', async () => {
-  const requested = answer(() => definitionReply('workflow'))
-  const { onSave } = renderEditor({ kind: 'workflow' })
-  const { definition } = await loaded()
-  expect(requested).toEqual([expect.stringContaining(`/projects/7/cron/workflows/${uid}`)])
-  expect(screen.getByRole('dialog', { name: 'Edit workflow' })).toBeTruthy()
-
-  await fireEvent.input(definition, { target: { value: '{"version":1,"steps":[]}' } })
-  await fireEvent.click(button('Save'))
-
-  await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
-  expect(onSave.mock.calls[0]![0]).toBe('workflow')
-  expect(sentDefinition(onSave)).toBe('{"version":1,"steps":[]}')
-})
+    await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+    expect(onSave.mock.calls[0]!.slice(0, 4)).toEqual([kind, 7, uid, 'Morning check'])
+    expect(onSave.mock.calls[0]![5]).toBe('event-1')
+    expect(sentDefinition(onSave)).toBe(exactDefinition)
+  },
+)
 
 it('keeps the line breaks in a name, as shown and as edited', async () => {
   answer(
@@ -153,7 +141,7 @@ it('shows a syntax error and sends nothing for invalid JSON', async () => {
 it('holds the fields and Cancel while saving, then shows the daemon’s message', async () => {
   answer(() => definitionReply('job'))
   let refuse: (error: Error) => void = () => {}
-  const onSave = vi.fn(
+  const onSave = vi.fn<SaveCronDefinition>(
     () => new Promise<undefined>((_, reject: (error: Error) => void) => (refuse = reject)),
   )
   const { onClose, onSaved } = renderEditor({ onSave })
@@ -175,6 +163,11 @@ it('holds the fields and Cancel while saving, then shows the daemon’s message'
   expect(definition.value).toBe('{}')
   expect(definition.disabled).toBe(false)
   expect(onSaved).not.toHaveBeenCalled()
+
+  onSave.mockResolvedValueOnce(undefined)
+  await fireEvent.click(button('Save'))
+  await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
+  expect(onSave.mock.calls[1]![5]).toBe('event-1')
 })
 
 it('keeps the draft on a conflict and saves over the version it shows', async () => {
@@ -212,91 +205,54 @@ it('keeps the draft on a conflict and saves over the version it shows', async ()
   expect(sentDefinition(onSave, 2)).toBe('{"enabled":true}')
 })
 
-it('keeps the draft and the original event when the write result is uncertain', async () => {
-  answer(() => definitionReply('job'))
-  const onSave = vi
-    .fn<SaveCronDefinition>()
-    .mockRejectedValue(new Error('The write result is uncertain.'))
-  renderEditor({ onSave })
-  const { definition } = await loaded()
-  await fireEvent.input(definition, { target: { value: '{"enabled":false}' } })
+const newerVersionMessage = 'This job uses a newer definition version. Update Kata to edit it.'
 
-  await fireEvent.click(button('Save'))
-  expect((await screen.findByRole('alert')).textContent).toContain('The write result is uncertain.')
-  expect(definition.value).toBe('{"enabled":false}')
-
-  await fireEvent.click(button('Save'))
-  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
-  expect(onSave.mock.calls[1]![5]).toBe('event-1')
-})
-
-it('keeps Save off for a definition deleted before it was opened', async () => {
-  answer(() => definitionReply('job', ',"deleted_at":"2026-12-18T09:00:00Z"'))
+it.each([
+  [
+    'deleted',
+    () => definitionReply('job', ',"deleted_at":"2026-12-18T09:00:00Z"'),
+    'This job has been deleted',
+  ],
+  ['version 2', () => definitionReply('job', '', '{"version":2}'), newerVersionMessage],
+] as const)('keeps Save off when opening a job (%s)', async (_, reply, message) => {
+  answer(reply)
   renderEditor()
-  const { definition } = await loaded()
-  expect(screen.getByRole('alert').textContent).toContain('This job has been deleted')
+  const { name, definition } = await loaded()
+  expect(screen.getByRole('alert').textContent).toContain(message)
+  expect(name.readOnly).toBe(true)
   expect(definition.readOnly).toBe(true)
   expect(definition.disabled).toBe(false)
 
-  await fireEvent.input(definition, { target: { value: '{}' } })
+  await fireEvent.input(definition, { target: { value: '{"version":1}' } })
   expect(button('Save').disabled).toBe(true)
 })
 
-it('keeps Save off when a conflict shows the definition was deleted', async () => {
-  answer(() => definitionReply('job'))
-  const onSave = vi.fn<SaveCronDefinition>(async () =>
+it.each([
+  [
+    'deleted',
     current({ deleted_at: '2026-12-18T09:00:00Z' }),
-  )
-  renderEditor({ onSave })
-  const { definition } = await loaded()
-  await fireEvent.input(definition, { target: { value: '{}' } })
-  await fireEvent.click(button('Save'))
-
-  expect((await screen.findByRole('alert')).textContent).toContain(
     'This job was deleted since you opened it. Your draft is kept.',
-  )
-  expect(definition.value).toBe('{}')
-  expect(definition.disabled).toBe(false)
-  expect(button('Save').disabled).toBe(true)
-  expect(screen.queryByRole('button', { name: 'Save over newer version' })).toBeNull()
-})
+  ],
+  ['version 2', current({ definition: { version: 2 } }), newerVersionMessage],
+] as const)(
+  'keeps the draft but disables Save after a conflict (%s)',
+  async (_, latest, message) => {
+    answer(() => definitionReply('job'))
+    const onSave = vi.fn<SaveCronDefinition>(async () => latest)
+    renderEditor({ onSave })
+    const { definition } = await loaded()
+    await fireEvent.input(definition, { target: { value: '{"version":1}' } })
+    await fireEvent.click(button('Save'))
 
-it.each(['job', 'workflow'] as const)(
-  'keeps Save off for a %s opened at a newer definition version',
-  async (kind) => {
-    answer(() => definitionReply(kind, '', '{"version":2}'))
-    renderEditor({ kind })
-    const { name, definition } = await loaded()
-    expect(screen.getByRole('alert').textContent).toContain(
-      `This ${kind} uses a newer definition version. Update Kata to edit it.`,
-    )
-    expect(name.readOnly).toBe(true)
+    expect((await screen.findByRole('alert')).textContent).toContain(message)
+    expect(definition.value).toBe('{"version":1}')
     expect(definition.readOnly).toBe(true)
     expect(definition.disabled).toBe(false)
-
-    await fireEvent.input(definition, { target: { value: '{"version":1}' } })
     expect(button('Save').disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Save over newer version' })).toBeNull()
+    expect(onSave).toHaveBeenCalledOnce()
   },
 )
-
-it('keeps the draft but never saves it over a newer definition version', async () => {
-  answer(() => definitionReply('job'))
-  const onSave = vi.fn<SaveCronDefinition>(async () => current({ definition: { version: 2 } }))
-  renderEditor({ onSave })
-  const { definition } = await loaded()
-  await fireEvent.input(definition, { target: { value: '{"version":1}' } })
-  await fireEvent.click(button('Save'))
-
-  expect((await screen.findByRole('alert')).textContent).toContain(
-    'This job uses a newer definition version. Update Kata to edit it.',
-  )
-  expect(definition.value).toBe('{"version":1}')
-  expect(definition.readOnly).toBe(true)
-  expect(definition.disabled).toBe(false)
-  expect(button('Save').disabled).toBe(true)
-  expect(screen.queryByRole('button', { name: 'Save over newer version' })).toBeNull()
-  expect(onSave).toHaveBeenCalledOnce()
-})
 
 it('keeps the draft but turns Save off without write access', async () => {
   answer(() => definitionReply('job'))
@@ -314,6 +270,13 @@ it('asks before closing a changed draft by Cancel, Escape or the backdrop', asyn
   answer(() => definitionReply('job'))
   const confirm = vi.fn(() => false)
   vi.stubGlobal('confirm', confirm)
+  const unchanged = renderEditor()
+  await loaded()
+  await fireEvent.click(button('Cancel'))
+  expect(unchanged.onClose).toHaveBeenCalledOnce()
+  expect(confirm).not.toHaveBeenCalled()
+  unchanged.view.unmount()
+
   const { onClose } = renderEditor()
   const { definition } = await loaded()
   await fireEvent.input(definition, { target: { value: '{}' } })
@@ -337,18 +300,6 @@ it('asks before closing a changed draft by Cancel, Escape or the backdrop', asyn
   confirm.mockReturnValue(true)
   await fireEvent.click(button('Cancel'))
   expect(onClose).toHaveBeenCalledOnce()
-  vi.unstubAllGlobals()
-})
-
-it('closes an unchanged draft without asking', async () => {
-  answer(() => definitionReply('job'))
-  const confirm = vi.fn(() => false)
-  vi.stubGlobal('confirm', confirm)
-  const { onClose } = renderEditor()
-  await loaded()
-  await fireEvent.click(button('Cancel'))
-  expect(onClose).toHaveBeenCalledOnce()
-  expect(confirm).not.toHaveBeenCalled()
   vi.unstubAllGlobals()
 })
 

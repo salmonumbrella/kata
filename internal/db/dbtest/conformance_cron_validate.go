@@ -502,22 +502,3 @@ func cronValidationJob() cron.JobDefinition {
 	return cron.JobDefinition{Version: 1, Kind: "job", Enabled: true, Trigger: cron.Trigger{Kind: "cron", Cron: "0 9 * * *", Timezone: "UTC"},
 		Action: cron.Action{Kind: "execute", Prompt: "Review"}, Issue: &cron.IssuePolicy{Kind: "per-run", Title: "Review"}, Overlap: "forbid", Catchup: "latest"}
 }
-
-func checkCronPutValidation(t *testing.T, s db.Storage) error {
-	p, err := s.CreateProject(t.Context(), "example-project")
-	require.NoError(t, err)
-	for _, tc := range []struct{ label, name, actor string }{
-		{"empty name", "", "operator"},
-		{"257 bytes", strings.Repeat("é", 128) + "x", "operator"},
-		{"missing actor", "Review", ""},
-	} {
-		t.Run(tc.label, func(t *testing.T) {
-			_, _, err := s.PutCronJob(t.Context(), db.PutCronJob{
-				ProjectID: p.ID, Name: tc.name, Actor: tc.actor, Definition: cronValidationJob(),
-			})
-			require.ErrorIs(t, err, cron.ErrInvalid)
-			require.ErrorContains(t, err, "name (1 to 256 bytes) and actor required")
-		})
-	}
-	return nil
-}

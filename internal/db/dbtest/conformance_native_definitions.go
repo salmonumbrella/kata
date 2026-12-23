@@ -2,6 +2,7 @@ package dbtest
 
 import (
 	"encoding/json/v2"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -32,6 +33,20 @@ func checkNativeCronDefinitions(t *testing.T, store db.Storage) error {
 
 	jobDef, err := cron.ParseJob([]byte(`{"version":1,"kind":"job","trigger":{"kind":"manual"},"action":{"kind":"execute","prompt":"Review"},"issue":{"kind":"per-run","title":"Review"},"overlap":"forbid","catchup":"skip"}`))
 	require.NoError(t, err)
+	for _, tc := range []struct{ label, name, actor string }{
+		{"empty name", "", "operator"},
+		{"257 bytes", strings.Repeat("é", 128) + "x", "operator"},
+		{"missing actor", "Review", ""},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			_, _, err := store.PutCronJob(t.Context(), db.PutCronJob{
+				ProjectID: project.ID, Name: tc.name, Actor: tc.actor, Definition: jobDef,
+			})
+			require.ErrorIs(t, err, cron.ErrInvalid)
+			require.ErrorContains(t, err, "name (1 to 256 bytes) and actor required")
+		})
+	}
+
 	jobDef.Action.Prompt = ""
 	jobDef.Action.WorkflowUID = workflow.UID
 	t.Run("dependency diagnostics", func(t *testing.T) {

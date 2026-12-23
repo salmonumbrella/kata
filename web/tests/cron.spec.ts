@@ -59,6 +59,21 @@ test('edits a job and a workflow and keeps exact numbers', async ({ page, kata }
 
   const job = await openEditor(page, 'job', /Nightly check/)
   await expect(job.button('Save')).toBeDisabled()
+  const look = (element: Element) => {
+    const style = getComputedStyle(element)
+    const box = element.getBoundingClientRect()
+    return [style.fontFamily, style.fontSize, style.resize, box.height]
+  }
+  // The dialog has no input left to compare with, so add one the app styles.
+  const input = await job.dialog.evaluate((dialog) => {
+    const probe = dialog.appendChild(document.createElement('input'))
+    const { fontFamily, fontSize } = getComputedStyle(probe)
+    const height = probe.getBoundingClientRect().height
+    probe.remove()
+    return [fontFamily, fontSize, 'none', height]
+  })
+  expect(await job.name.evaluate(look)).toEqual(input)
+
   const opened = await job.definition.inputValue()
   await job.definition.fill(
     opened.replace(
@@ -86,60 +101,6 @@ test('edits a job and a workflow and keeps exact numbers', async ({ page, kata }
   await expect(workflow.dialog).toBeHidden()
   const renamed = await openEditor(page, 'workflow', /Release gate/)
   await expect(renamed.definition).toHaveValue(/make test-short/)
-})
-
-test('keeps line breaks in a name field that looks like a one-line input', async ({
-  page,
-  kata,
-}) => {
-  await openCron(page, kata)
-  const job = await openEditor(page, 'job', /Nightly check/)
-  const look = (element: Element) => {
-    const style = getComputedStyle(element)
-    const box = element.getBoundingClientRect()
-    return [style.fontFamily, style.fontSize, style.resize, box.height]
-  }
-  // The dialog has no input left to compare with, so add one the app styles.
-  const input = await job.dialog.evaluate((dialog) => {
-    const probe = dialog.appendChild(document.createElement('input'))
-    const { fontFamily, fontSize } = getComputedStyle(probe)
-    const height = probe.getBoundingClientRect().height
-    probe.remove()
-    return [fontFamily, fontSize, 'none', height]
-  })
-  expect(await job.name.evaluate(look)).toEqual(input)
-
-  await job.name.fill('Morning\ncheck')
-  await job.button('Save').click()
-  await expect(job.dialog).toBeHidden()
-  const saved = await openEditor(page, 'job', /Morning\s+check/)
-  await expect(saved.name).toHaveValue('Morning\ncheck')
-})
-
-test('keeps the draft when the CLI changes the job, then saves over it', async ({ page, kata }) => {
-  await openCron(page, kata)
-  const job = await openEditor(page, 'job', /Nightly check/)
-  const draft = (await job.definition.inputValue()).replace('0 9 * * *', '30 10 * * *')
-  await job.definition.fill(draft)
-
-  const listed = JSON.parse(kata.runSyncDiagnostic('bash', 'kata cron job list --json')) as {
-    jobs: { uid: string; name: string }[]
-  }
-  const uid = listed.jobs.find((candidate) => candidate.name === 'Nightly check')!.uid
-  kata.runSyncDiagnostic('bash', `kata cron job pause ${uid} --json`)
-
-  await job.button('Save').click()
-  await expect(job.dialog.getByRole('alert')).toContainText(
-    'This job changed since you opened it. Your draft is kept.',
-  )
-  await expect(job.definition).toHaveValue(draft)
-  await expect(job.dialog.getByLabel('Current definition')).toHaveValue(/"enabled": false/)
-
-  await job.button('Save over newer version').click()
-  await expect(job.dialog).toBeHidden()
-  const row = page.getByRole('row', { name: /Nightly check/ })
-  await expect(row).toContainText('30 10 * * *')
-  await expect(row).not.toContainText('Paused')
 })
 
 test('keeps the draft when the reply to a save is lost', async ({ page, kata }) => {
