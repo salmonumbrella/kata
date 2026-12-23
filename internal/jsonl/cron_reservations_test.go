@@ -57,11 +57,23 @@ func TestCronReservationRestore(t *testing.T) {
 			params := in
 			params.ProjectID = p.ID
 			got, err := target.ReserveCronOccurrence(ctx, params)
-			if tc.name == "full" {
+			if tc.name == "full" || tc.name == "new" {
 				require.NoError(t, err)
 				require.True(t, got.Replayed)
+				if tc.name != "full" {
+					params.OccurrenceKey = "2026-12-25T09:00:00Z"
+					_, err = target.ReserveCronOccurrence(ctx, params)
+					require.ErrorIs(t, err, db.ErrCronReservationPending)
+				}
 			} else {
 				require.ErrorIs(t, err, db.ErrCronReservationPending)
+				if tc.name == "project" {
+					live, _, e := target.PutCronJob(ctx, db.PutCronJob{ProjectID: p.ID, Name: "Live", Actor: "worker", Definition: definition})
+					require.NoError(t, e)
+					params.JobUID = live.UID
+					_, e = target.ReserveCronOccurrence(ctx, params)
+					require.NoError(t, e)
+				}
 			}
 		})
 	}
@@ -106,4 +118,7 @@ func TestCronReservationOlderForeignEvents(t *testing.T) {
 	got, err := store.CronReservation(ctx, in)
 	require.NoError(t, err)
 	require.Equal(t, winner.Winner, got.Winner)
+	in.OccurrenceKey = "2026-12-25T09:00:00Z"
+	_, err = store.ReserveCronOccurrence(ctx, in)
+	require.NoError(t, err)
 }

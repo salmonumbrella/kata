@@ -69,7 +69,7 @@ var storageScenarios = []scenario{
 	{name: "comment display", run: checkCommentDisplay},
 	{name: "comment display moved export", runWithBackend: checkCommentDisplayMovedExport},
 	{name: "event teammate", runWithBackend: checkEventTeammate},
-	{name: "cron reservations", methods: []string{"ReserveCronOccurrence", "CronReservation"}, run: checkCronReservations},
+	{name: "cron reservations", methods: []string{"ReserveCronOccurrence", "CronReservation"}, runWithBackend: checkCronReservations},
 	{name: "cron access backup", runWithBackend: checkCronAccessBackup},
 	{name: "cron access export snapshot", methods: []string{"ExportProjectAccess", "MergeProjects", "SetCronAccessPolicy"}, runWithBackend: checkCronAccessExportSnapshot},
 	{name: "cron access merge caller", methods: []string{"MergeProjects"}, run: checkCronAccessMergeCaller},

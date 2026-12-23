@@ -1571,7 +1571,9 @@ An adapter can start date-driven work from the event stream instead of polling. 
 
 When several adapters can launch the same job, have **every launcher** check
 for `reserve_occurrence` in the project's cron controls and reserve before
-launching. This requires the observe grant. A replica also checks its local
+launching. This capability means the daemon supports reservations. The
+project may still lack authority to grant one. Both lookup and reserve
+require the observe grant. A replica also checks its local
 execution policy for a new launch. Lookup remains available after opting out.
 
 1. Agree on the due instant. Use UTC RFC3339 with up to nine fractional digits.
@@ -1593,7 +1595,9 @@ execution policy for a new launch. Lookup remains available after opting out.
 A job edit, executor change, job deletion or run pruning cannot replace the
 winner. An archived or disabled job accepts no new grants. A project pause
 also blocks new grants. You can still look up or replay an existing winner.
-There is no expiry or takeover.
+The root also returns a stored winner after a merge or restore, even when
+it cannot grant a new reservation. There is no expiry or takeover. See
+[Restoring cron reservations](../operations/backup-restore.md#restoring-cron-reservations).
 
 The root reports a missing job to its own callers. Check the project and job
 UID. A spoke treats the same response as pending because the job definition

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/spf13/cobra"
+	"go.kenn.io/kata/internal/cron"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
 )
@@ -32,7 +33,7 @@ func newCronReservationCmd(write bool) *cobra.Command {
 				return err
 			}
 		}
-		return runCronProjectCommand(cmd, "0.153.0", false, write, func(ctx context.Context, c *kataclient.Client, id int64, actor string) ([]byte, error) {
+		return runCronProjectCommand(cmd, cron.APIVersionReservations, false, write, func(ctx context.Context, c *kataclient.Client, id int64, actor string) ([]byte, error) {
 			if write {
 				wire, err := c.ReserveCronOccurrenceWithResponse(ctx, &generated.ReserveCronOccurrenceRequestOptions{PathParams: &generated.ReserveCronOccurrencePath{ProjectID: id, CronUID: job}, Body: &generated.CronReservationBody{Actor: &actor, OccurrenceKey: key, RunUID: run}})
 				if wire == nil {

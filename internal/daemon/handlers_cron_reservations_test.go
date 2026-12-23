@@ -12,6 +12,7 @@ import (
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/testenv"
 )
 
 func TestCronReservationForward(t *testing.T) {
@@ -135,4 +136,34 @@ func TestCronReservationRelay(t *testing.T) {
 	code, _, raw = local.request(t, "GET", path+"?occurrence_key=request:"+run, "", nil, bearer(grant.Token))
 	require.Equal(t, 200, code, string(raw))
 	require.Contains(t, string(raw), run)
+}
+
+func TestCronReservationReadAccess(t *testing.T) {
+	for _, token := range []string{"reader-token", "bootstrap", "insecure"} {
+		t.Run(token, func(t *testing.T) {
+			opts := []testenv.Option{testenv.WithAuthToken("bootstrap"), testenv.WithRequireTokenIdentity()}
+			headers := map[string]string{"Authorization": "Bearer " + token}
+			want := http.StatusForbidden
+			if token == "insecure" {
+				opts = []testenv.Option{testenv.WithInsecureReadonly()}
+				headers = nil
+				want = http.StatusUnauthorized
+			}
+			env := testenv.New(t, opts...)
+			p := seedProject(t, env, "cron-read")
+			_, _, err := env.DB.CreateAPIToken(t.Context(), db.CreateAPITokenParams{PlaintextToken: "reader-token", Actor: "viewer", AdminActor: db.BootstrapActor, Access: db.APITokenAccessRead})
+			require.NoError(t, err)
+			job, _, err := env.DB.PutCronJob(t.Context(), db.PutCronJob{ProjectID: p.ID, Name: "Daily", Actor: "worker", Definition: cronHTTPDefinition(t)})
+			require.NoError(t, err)
+			path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", p.ID, job.UID)
+			key, run := "request:"+cronHTTPUID(t), cronHTTPUID(t)
+			_, err = env.DB.ReserveCronOccurrence(t.Context(), db.CronReservationParams{ProjectID: p.ID, JobUID: job.UID, OccurrenceKey: key, RunUID: run, Actor: "worker"})
+			require.NoError(t, err)
+			resp, raw := envDoRaw(t, env, "PUT", path, map[string]string{"actor": "viewer", "run_uid": run, "occurrence_key": key}, headers)
+			require.Equal(t, want, resp.StatusCode, string(raw))
+			resp, raw = envDoRaw(t, env, "GET", path+"?occurrence_key="+key, nil, headers)
+			require.Equal(t, 200, resp.StatusCode, string(raw))
+			require.Contains(t, string(raw), run)
+		})
+	}
 }

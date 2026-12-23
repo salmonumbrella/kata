@@ -161,9 +161,11 @@ func convertEnvelopes(envs []Envelope, exportVersion int, localInstanceUID strin
 		}
 		recs = append(recs, rec)
 	}
-	if exportVersion >= 31 && (!full || asStandalone) {
-		for _, id := range projectUIDByID {
-			recs = append(recs, &db.MetaKV{Key: db.CronReservationCopyPrefix + id, Value: "1"})
+	if !full {
+		for _, rec := range recs {
+			if job, ok := rec.(*db.CronJobExport); ok {
+				recs = append(recs, &db.MetaKV{Key: db.CronReservationCopyPrefix + job.UID, Value: "1"})
+			}
 		}
 	}
 	return recs, nil

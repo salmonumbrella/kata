@@ -27,7 +27,7 @@ func registerCronReservationHandlers(h huma.API, cfg ServerConfig) {
 }
 
 func reservationPending() error {
-	return api.NewError(503, "cron_reservation_pending", "reservation outcome unavailable", "Do not launch. Look up the occurrence or retry with the same run UID.", nil)
+	return api.NewError(503, "cron_reservation_pending", "reservation outcome unavailable", "Do not launch. The project may lack authority to grant new reservations.", nil)
 }
 
 func handleCronReservation(ctx context.Context, cfg ServerConfig, path api.CronReservationPath, body api.CronReservationBody, write bool) (*api.CronReservationResponse, error) {

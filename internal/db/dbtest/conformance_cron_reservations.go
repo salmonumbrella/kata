@@ -10,7 +10,7 @@ import (
 	"go.kenn.io/kata/internal/uid"
 )
 
-func checkCronReservations(t *testing.T, store db.Storage) error {
+func checkCronReservations(t *testing.T, store db.Storage, backend Backend) error {
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "reserve-project")
 	require.NoError(t, err)
@@ -62,6 +62,8 @@ func checkCronReservations(t *testing.T, store db.Storage) error {
 		_, e = store.SetCronProjectPause(ctx, db.SetCronProjectPauseIn{ProjectID: project.ID, Actor: "operator"})
 		require.NoError(t, e)
 	})
+	other, _, err := store.PutCronJob(ctx, db.PutCronJob{ProjectID: project.ID, Name: "Enabled", Actor: "worker", Definition: jobDef})
+	require.NoError(t, err)
 	jobDef.Enabled = false
 	now := time.Now().UTC()
 	ObserveAgedCronRun(t, store, project, job, "worker", now.Add(-72*time.Hour))
@@ -93,8 +95,21 @@ func checkCronReservations(t *testing.T, store db.Storage) error {
 	require.ErrorIs(t, err, db.ErrFederatedReadOnly)
 	_, err = store.LeaveFederationReplica(ctx, target.ID)
 	require.NoError(t, err)
-	_, err = store.ReserveCronOccurrence(ctx, in)
-	require.ErrorIs(t, err, db.ErrCronReservationPending)
+	checkLeft := func(t *testing.T) {
+		t.Helper()
+		held, e := store.ReserveCronOccurrence(ctx, in)
+		require.NoError(t, e)
+		require.True(t, held.Replayed)
+		require.Equal(t, a.r.Winner, held.Winner)
+		next := in
+		next.OccurrenceKey = "2026-12-25T09:00:00Z"
+		for _, id := range []string{job.UID, other.UID} {
+			next.JobUID = id
+			_, e = store.ReserveCronOccurrence(ctx, next)
+			require.ErrorIs(t, e, db.ErrCronReservationPending)
+		}
+	}
+	t.Run("left", checkLeft)
 	native, err := store.CreateProject(ctx, "native-target")
 	require.NoError(t, err)
 	jobDef.Enabled = true
@@ -110,8 +125,7 @@ func checkCronReservations(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.Equal(t, winner.Winner, got.Winner)
 	in.ProjectID = native.ID
-	_, err = store.ReserveCronOccurrence(ctx, in)
-	require.ErrorIs(t, err, db.ErrCronReservationPending)
+	t.Run("merged left", checkLeft)
 	_, _, err = store.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: native.ID, Actor: "owner", Force: true})
 	require.NoError(t, err)
 	_, err = store.PurgeProject(ctx, db.PurgeProjectParams{ProjectID: native.ID, Actor: "owner"})
@@ -119,5 +133,47 @@ func checkCronReservations(t *testing.T, store db.Storage) error {
 	var count int
 	require.NoError(t, store.(db.Transaction).QueryRowContext(ctx, "SELECT count(*) FROM meta WHERE key IN ($1,$2)", db.CronReservationCopyPrefix+job.UID, "cron_reservation."+job.UID+"."+in.OccurrenceKey).Scan(&count))
 	require.Zero(t, count)
+	t.Run("native into imported", func(t *testing.T) {
+		source := backend.Open(t)
+		t.Cleanup(func() { require.NoError(t, source.Close()) })
+		foreign, e := source.CreateProject(ctx, "foreign")
+		require.NoError(t, e)
+		copied, _, e := source.PutCronJob(ctx, db.PutCronJob{ProjectID: foreign.ID, Name: "Imported", Actor: "worker", Definition: jobDef})
+		require.NoError(t, e)
+		records, e := CollectImportRecords(ctx, source, db.ExportFilter{ProjectID: &foreign.ID, IncludeDeleted: true})
+		require.NoError(t, e)
+		require.NoError(t, store.ImportReplay(ctx, records, db.ImportOptions{MergeProject: true}))
+		dest, e := store.ProjectByName(ctx, foreign.Name)
+		require.NoError(t, e)
+		local, e := store.CreateProject(ctx, "local")
+		require.NoError(t, e)
+		live, _, e := store.PutCronJob(ctx, db.PutCronJob{ProjectID: local.ID, Name: "Live", Actor: "worker", Definition: jobDef})
+		require.NoError(t, e)
+		params := in
+		params.ProjectID, params.JobUID = local.ID, live.UID
+		first, e := store.ReserveCronOccurrence(ctx, params)
+		require.NoError(t, e)
+		_, e = store.MergeProjects(ctx, db.MergeProjectsParams{SourceProjectID: local.ID, TargetProjectID: dest.ID, Actor: "owner"})
+		require.NoError(t, e)
+		params.ProjectID = dest.ID
+		lookup, e := store.CronReservation(ctx, params)
+		require.NoError(t, e)
+		require.Equal(t, first.Winner, lookup.Winner)
+		again, e := store.ReserveCronOccurrence(ctx, params)
+		require.NoError(t, e)
+		require.True(t, again.Replayed)
+		params.RunUID, e = uid.New()
+		require.NoError(t, e)
+		conflict, e := store.ReserveCronOccurrence(ctx, params)
+		require.NoError(t, e)
+		require.True(t, conflict.Conflict)
+		require.Equal(t, first.Winner, conflict.Winner)
+		params.OccurrenceKey = "request:" + params.RunUID
+		_, e = store.ReserveCronOccurrence(ctx, params)
+		require.NoError(t, e)
+		params.JobUID = copied.UID
+		_, e = store.ReserveCronOccurrence(ctx, params)
+		require.ErrorIs(t, e, db.ErrCronReservationPending)
+	})
 	return nil
 }
