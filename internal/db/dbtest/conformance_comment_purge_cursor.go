@@ -171,6 +171,7 @@ func checkImportedCommentPurgeAdvancesSnapshotCursor(t *testing.T, store db.Stor
 }
 
 func checkFederationHistory(t *testing.T, store db.Storage) error {
+	checkMovedHistoryBackfill(t, store)
 	ctx := t.Context()
 	var ids []int64
 	for _, name := range []string{"first", "second", "third", "fourth"} {
@@ -306,4 +307,37 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.NotEmpty(t, start)
 	return nil
+}
+
+func checkMovedHistoryBackfill(t *testing.T, store db.Storage) {
+	t.Helper()
+	ctx := t.Context()
+	source, err := store.CreateProject(ctx, "other-project")
+	require.NoError(t, err)
+	target, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: source.ID, Title: "Moved", Author: "worker"})
+	require.NoError(t, err)
+	_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Before move"})
+	require.NoError(t, err)
+	issue, err = store.IssueByID(ctx, issue.ID)
+	require.NoError(t, err)
+	_, err = store.MoveIssueProject(ctx, db.MoveIssueProjectIn{IssueID: issue.ID, FromProjectID: source.ID, ToProjectID: target.ID, IfMatchRev: issue.Revision, Actor: "worker"})
+	require.NoError(t, err)
+	binding, err := store.EnableProjectFederation(ctx, target.ID, "worker")
+	require.NoError(t, err)
+
+	beforeBaseline := func(history bool) []string {
+		page, err := store.ReadFederation(ctx, db.FederationReadParams{ProjectID: target.ID, Limit: 100, Features: db.SupportedEventFeatures, History: history})
+		require.NoError(t, err)
+		var types []string
+		for _, event := range page.Events {
+			if event.ID < binding.ReplayHorizonEventID && db.EventIssueUID(event.IssueUID) == issue.UID {
+				types = append(types, event.Type)
+			}
+		}
+		return types
+	}
+	require.Empty(t, beforeBaseline(false))
+	require.Equal(t, []string{"issue.created", "issue.commented", "issue.moved"}, beforeBaseline(true))
 }

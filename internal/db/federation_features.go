@@ -528,7 +528,14 @@ func QuietFederationPoll(ctx context.Context, q interface {
 
 // ReadFederationTransaction supplies common decisions while each backend owns
 // its isolation/retry/fences, baseline event writer and event row decoder.
-func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationReadParams, project Project, binding FederationBinding, refresh func() (FederationBinding, error), readEvents func(int64, int) ([]Event, error), postgres bool) (FederationReadResult, error) {
+func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationReadParams, project Project, binding FederationBinding, refresh func() (FederationBinding, error), readPage func(int64, int) ([]Event, error), postgres bool) (FederationReadResult, error) {
+	// Baselines replace moves for replay, but backfill needs the original events.
+	readEvents := readPage
+	if !in.History || in.IssueUID != "" {
+		readEvents = func(afterID int64, limit int) ([]Event, error) {
+			return ReadFederationMoveHistory(ctx, tx, afterID, limit, readPage)
+		}
+	}
 	out := FederationReadResult{Project: project, Binding: binding, Events: []Event{}, NextAfterID: in.AfterID}
 	var err error
 	out.RequiredFeatures, err = ProjectRequiredEventFeatures(ctx, tx, project.UID, postgres)

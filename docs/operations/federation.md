@@ -155,9 +155,10 @@ Unrelated bindings and history covered by a standalone adoption baseline do not
 block ordinary cleanup.
 
 The first retained federation baseline after a standalone move covers that
-move, including after leaving and reenrolling in federation. Spokes can receive
-later moves without joining the former local project, and later edits and
-comments still synchronize normally.
+move for replay, including after leaving and reenrolling in federation.
+Backfill still retrieves the move and earlier issue events the hub retains.
+Spokes can receive later moves without joining the former local project,
+and later edits and comments still synchronize normally.
 
 When pushing a move batch, the spoke sends the source project's existing
 enrollment credential alongside the destination credential, and only to their
