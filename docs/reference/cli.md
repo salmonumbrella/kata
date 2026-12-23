@@ -2836,6 +2836,7 @@ After an unkeyed close, act on `issue.status`:
 
 - **Open:** rerun the same close.
 - **Closed:** compare `issue.closed_reason` and `close_evidence` with yours. If
+  they match, the close is in effect, though another caller may have made it. If
   they differ, report the close as unconfirmed.
 
 For a keyed write, wait until the daemon responds, then rerun in the same
@@ -2848,8 +2849,8 @@ check the result, report it as unconfirmed.
 
 - If the close reply is lost, the comment was not sent. A keyed rerun sends
   both. Without a key, follow the steps above. Rerunning the close also sends
-  the comment. If the issue is closed and the recorded close matches yours, post
-  only the comment with `kata comment <ref> --body-stdin`.
+  the comment. If the issue is closed with your reason and evidence, whoever
+  closed it, post only the comment with `kata comment <ref> --body-stdin`.
 - If the comment reply is lost, the close was saved, and the message starts with
   `issue mutation succeeded but appending --comment failed:`. With a key, rerun
   the full close command. Without a key, follow the comment row above, but post

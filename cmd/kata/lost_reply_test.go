@@ -215,10 +215,11 @@ func TestLostReplyShowFlags(t *testing.T) {
 	require.Contains(t, commentRecoveryHint("abc4", flags.Project, false, false), "kata show abc4 --json --daemon remote --workspace '/example path' --project spoke-project")
 	require.Contains(t, commentRecoveryHint("abc4", flags.Project, false, false), "rerun the same comment command")
 	hint := closeRecoveryHint("other#abc4", false, true)
-	require.Contains(t, hint, "If the issue is open, rerun the same close.")
+	require.Contains(t, hint, "If open, rerun the same close.")
 	require.Contains(t, hint, "kata comment 'other#abc4' --daemon remote --workspace '/example path' --project spoke-project --body-stdin`, adding any --as or --teammate you passed originally")
 	require.NotContains(t, hint, "audit closes")
-	require.Contains(t, hint, "differ")
+	require.Contains(t, hint, "the close is in effect, though another caller may have made it; post only the comment")
+	require.Contains(t, hint, "Else, report it as unconfirmed.")
 }
 
 func TestLostReplyClaimComment(t *testing.T) {

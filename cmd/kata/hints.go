@@ -133,9 +133,9 @@ func closeRecoveryHint(ref string, keyed, withComment bool) string {
 	if keyed {
 		return hint + keyedRetryHint
 	}
-	hint += "Run `" + recoveryShowCommand(ref, flags.Project) + "`. If the issue is open, rerun the same close. If it is closed, compare issue.closed_reason and close_evidence with yours. "
+	hint += "Run `" + recoveryShowCommand(ref, flags.Project) + "`. If open, rerun the same close. If closed with your issue.closed_reason and close_evidence, the close is in effect, though another caller may have made it"
 	if withComment {
-		hint += "If they match, post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`, adding any --as or --teammate you passed originally. "
+		hint += "; post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`, adding any --as or --teammate you passed originally"
 	}
-	return hint + "If they differ or you can't check, report the close as unconfirmed."
+	return hint + ". Else, report it as unconfirmed."
 }
