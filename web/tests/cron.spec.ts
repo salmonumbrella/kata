@@ -26,12 +26,7 @@ test('the Cron page lists jobs, runs and workflows from a browser session', asyn
   page,
   kata,
 }) => {
-  await kata.seedCron()
-  await kata.launch(page)
-  await page
-    .getByRole('navigation', { name: 'System views' })
-    .getByRole('button', { name: 'Cron' })
-    .click()
+  await openCron(page, kata)
   await expect(page).toHaveURL(/view=cron/)
   await expect(page.getByRole('heading', { name: 'Cron' })).toBeVisible()
 
@@ -91,6 +86,34 @@ test('edits a job and a workflow and keeps exact numbers', async ({ page, kata }
   await expect(workflow.dialog).toBeHidden()
   const renamed = await openEditor(page, 'workflow', /Release gate/)
   await expect(renamed.definition).toHaveValue(/make test-short/)
+})
+
+test('keeps line breaks in a name field that looks like a one-line input', async ({
+  page,
+  kata,
+}) => {
+  await openCron(page, kata)
+  const job = await openEditor(page, 'job', /Nightly check/)
+  const look = (element: Element) => {
+    const style = getComputedStyle(element)
+    const box = element.getBoundingClientRect()
+    return [style.fontFamily, style.fontSize, style.resize, box.height]
+  }
+  // The dialog has no input left to compare with, so add one the app styles.
+  const input = await job.dialog.evaluate((dialog) => {
+    const probe = dialog.appendChild(document.createElement('input'))
+    const { fontFamily, fontSize } = getComputedStyle(probe)
+    const height = probe.getBoundingClientRect().height
+    probe.remove()
+    return [fontFamily, fontSize, 'none', height]
+  })
+  expect(await job.name.evaluate(look)).toEqual(input)
+
+  await job.name.fill('Morning\ncheck')
+  await job.button('Save').click()
+  await expect(job.dialog).toBeHidden()
+  const saved = await openEditor(page, 'job', /Morning\s+check/)
+  await expect(saved.name).toHaveValue('Morning\ncheck')
 })
 
 test('keeps the draft when the CLI changes the job, then saves over it', async ({ page, kata }) => {

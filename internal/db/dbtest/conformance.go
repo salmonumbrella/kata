@@ -417,6 +417,7 @@ var storageScenarios = []scenario{
 	{name: "native cron federation", methods: []string{"ReadFederation"}, runWithBackend: checkNativeCronFederation},
 	{name: "native cron push", methods: []string{}, runWithBackend: checkNativeCronPush},
 	{name: "native cron definitions", methods: []string{"PutCronJob", "PutCronWorkflow", "CronJob", "CronWorkflow", "ListCronJobs", "ListCronWorkflows"}, run: checkNativeCronDefinitions},
+	{name: "cron put validation", methods: []string{"PutCronJob"}, run: checkCronPutValidation},
 	{name: "cron validate", methods: []string{"ValidateCronJob", "ValidateCronWorkflow"}, run: checkCronValidate},
 	{name: "cron validate native", methods: []string{}, run: checkCronValidateNative},
 	{name: "cron validate dependencies", methods: []string{}, run: checkCronValidateDependencies},

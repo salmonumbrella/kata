@@ -58,7 +58,7 @@ function renderEditor(props: Record<string, unknown> = {}) {
 
 async function loaded() {
   const definition = await screen.findByLabelText<HTMLTextAreaElement>('Definition')
-  const name = screen.getByLabelText<HTMLInputElement>('Name')
+  const name = screen.getByLabelText<HTMLTextAreaElement>('Name')
   return { name, definition }
 }
 
@@ -113,6 +113,28 @@ it('edits a workflow through the workflow read', async () => {
   await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
   expect(onSave.mock.calls[0]![0]).toBe('workflow')
   expect(sentDefinition(onSave)).toBe('{"version":1,"steps":[]}')
+})
+
+it('keeps the line breaks in a name, as shown and as edited', async () => {
+  answer(
+    () =>
+      new Response(
+        '{"job":{"name":"Nightly\\ncheck","definition":{"version":1},"definition_event_uid":"event-1"}}',
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+  )
+  const onSave = vi.fn<SaveCronDefinition>(async () => current({ name: 'Theirs\nnow' }))
+  renderEditor({ onSave })
+  const { name } = await loaded()
+  expect(name.value).toBe('Nightly\ncheck')
+
+  await fireEvent.input(name, { target: { value: 'Morning\ncheck' } })
+  await fireEvent.click(button('Save'))
+
+  expect((await screen.findByLabelText<HTMLTextAreaElement>('Current name')).value).toBe(
+    'Theirs\nnow',
+  )
+  expect(onSave.mock.calls[0]![3]).toBe('Morning\ncheck')
 })
 
 it('shows a syntax error and sends nothing for invalid JSON', async () => {
@@ -172,7 +194,7 @@ it('keeps the draft on a conflict and saves over the version it shows', async ()
   )
   expect(name.value).toBe('Nightly check')
   expect(definition.value).toBe('{"enabled":true}')
-  const theirName = screen.getByLabelText<HTMLInputElement>('Current name')
+  const theirName = screen.getByLabelText<HTMLTextAreaElement>('Current name')
   const theirs = screen.getByLabelText<HTMLTextAreaElement>('Current definition')
   expect(theirName.value).toBe('Renamed elsewhere')
   expect(theirName.readOnly).toBe(true)

@@ -1484,7 +1484,12 @@
       const current = state.data?.current as CronDefinitionCurrent | undefined
       if (current) return current
     }
-    throw new Error(message)
+    throw new Error(withHint(state, message))
+  }
+
+  /** The daemon's hint names what to ask for, such as a missing cron grant. */
+  function withHint(state: MutationState, message: string): string {
+    return state.kind === 'domain-error' && state.hint ? `${message}; ${state.hint}` : message
   }
 
   async function runMutation(

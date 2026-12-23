@@ -32,6 +32,7 @@ export type MutationState<TDraft = unknown> =
       code: string
       detail: string
       data?: Record<string, unknown>
+      hint?: string
       draft?: TDraft
     }
   | { kind: 'uncertain'; draft?: TDraft }
@@ -46,6 +47,7 @@ interface MutationError {
   code: string
   detail: string
   data?: Record<string, unknown>
+  hint?: string
 }
 
 export class MutationController {
@@ -113,15 +115,7 @@ export class MutationController {
           options.draft,
         )
       } else if (result.status >= 400 && result.status < 500) {
-        this.state = withDraft(
-          {
-            kind: 'domain-error',
-            code: error.code,
-            detail: error.detail,
-            ...(error.data ? { data: error.data } : {}),
-          },
-          options.draft,
-        )
+        this.state = withDraft({ kind: 'domain-error', ...error }, options.draft)
       } else {
         await this.#refreshAfterUncertainWrite()
         this.state = withDraft({ kind: 'uncertain' }, options.draft)
@@ -146,7 +140,6 @@ export class MutationController {
 
 function mutationError(error: unknown, status: number): MutationError {
   const source = objectValue(error, 'error') ?? asObject(error)
-  const data = objectValue(source, 'data')
   return {
     code: stringValue(source, 'code') ?? `http_${status}`,
     detail:
@@ -154,8 +147,16 @@ function mutationError(error: unknown, status: number): MutationError {
       stringValue(source, 'message') ??
       stringValue(source, 'title') ??
       `HTTP ${status}`,
-    ...(data ? { data } : {}),
+    ...refusalExtras(source),
   }
+}
+
+function refusalExtras(
+  source: Record<string, unknown> | undefined,
+): Pick<MutationError, 'data' | 'hint'> {
+  const data = objectValue(source, 'data')
+  const hint = stringValue(source, 'hint')
+  return { ...(data ? { data } : {}), ...(hint ? { hint } : {}) }
 }
 
 function withDraft<T extends object, TDraft>(
