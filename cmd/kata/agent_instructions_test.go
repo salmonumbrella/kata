@@ -694,6 +694,38 @@ func TestAgentInstructionsFallbackOpenFailureKeepsRenameError(t *testing.T) {
 	var linkErr *os.LinkError
 	require.ErrorAs(t, err, &linkErr)
 	require.ErrorIs(t, err, syscall.EACCES)
+	for _, name := range []string{"SKILL.md", "POLL.md", "skill.yaml"} {
+		require.FileExists(t, filepath.Join(home, "workspace", "custom-skills", "kata", name))
+	}
+	data, readErr := os.ReadFile(instructions) //nolint:gosec // G304: fixture under TempDir.
+	require.NoError(t, readErr)
+	require.Equal(t, "# Read only\n", string(data))
+	require.ErrorContains(t, err, "rename")
+	require.ErrorContains(t, err, "open ")
+	require.ErrorContains(t, err, "--dry-run")
+	require.NotContains(t, err.Error(), "\n")
+}
+
+func TestAgentInstructionsRollbackAfterRefusedAgentsFile(t *testing.T) {
+	home := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(home, "AGENTS.md"), []byte("managed"), 0o600))
+	artifacts, err := planInstructionArtifacts(home, "", "example-agent", "install")
+	require.NoError(t, err)
+	write := newInstructionWriter(atomicReplaceInstruction)
+	attempts := 0
+	err = applyInstructionArtifactsWithWriter(artifacts, func(path, content string, keepEmpty bool, mode os.FileMode) error {
+		switch filepath.Base(path) {
+		case "AGENTS.md":
+			attempts++
+			return os.ErrPermission
+		case "POLL.md":
+			return errors.New("injected poll failure")
+		}
+		return write(path, content, keepEmpty, mode)
+	})
+	require.ErrorContains(t, err, "injected poll failure")
+	require.Equal(t, 1, attempts)
+	require.NoFileExists(t, filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
 }
 
 // Only a refused rename over an existing file falls back. Other failures, and
@@ -810,9 +842,11 @@ func TestAgentInstructionsInPlaceRollbackRefusesSymlink(t *testing.T) {
 	require.Equal(t, "Unrelated\n", string(data))
 }
 
-// Once overwriting starts, any failure is marked errWrittenInPlace. A
-// read-only descriptor makes the real truncate fail.
+// A read-only descriptor makes truncate fail without a permission error.
 func TestOverwriteInstructionFileMarksFailures(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("read-only descriptor returns a permission error")
+	}
 	path := filepath.Join(t.TempDir(), "AGENTS.md")
 	require.NoError(t, os.WriteFile(path, []byte("# Existing\n"), 0o600))
 	file, err := os.Open(path) //nolint:gosec // G304: fixture under TempDir.

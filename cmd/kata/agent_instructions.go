@@ -105,6 +105,9 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 			}
 			if verb != "status" && !dryRun {
 				if err := applyInstructionArtifacts(artifacts); err != nil {
+					if slices.ContainsFunc(artifacts, func(a instructionArtifact) bool { return a.warning != nil }) {
+						return errors.Join(err, reportInstructionNotes(cmd, artifacts, dryRun))
+					}
 					return err
 				}
 			}
@@ -515,6 +518,7 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			return fmt.Errorf("instruction file changed during planning: %s", a.Path)
 		}
 	}
+	var refused error
 	for i, a := range artifacts {
 		if !a.Changed {
 			continue
@@ -524,8 +528,15 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 				artifacts[i].warning, artifacts[i].State, artifacts[i].Changed = err, "retained", false
 				continue
 			}
+			changed := errors.Is(err, atomicfile.ErrPublished) || errors.Is(err, errWrittenInPlace)
+			// A runtime-managed AGENTS.md can be placed by hand after the skill installs.
+			if a.retainEmpty && a.exists && a.State == "installed" && !changed && errors.Is(err, fs.ErrPermission) {
+				refused = fmt.Errorf("%s is unchanged; rerun with --dry-run and put its text in place with your harness's own file tools: %w", a.Path, err)
+				artifacts[i].Changed = false
+				continue
+			}
 			rollbackEnd := i
-			if errors.Is(err, atomicfile.ErrPublished) || errors.Is(err, errWrittenInPlace) {
+			if changed {
 				rollbackEnd++
 			}
 			for j := rollbackEnd - 1; j >= 0; j-- {
@@ -536,7 +547,7 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			return err
 		}
 	}
-	return nil
+	return refused
 }
 
 // errWrittenInPlace marks an in-place write that failed after truncating the
@@ -579,7 +590,7 @@ func newInstructionWriter(replace func(string, []byte, os.FileMode) error) func(
 		}
 		inPlace[path] = true
 		if inPlaceErr := writeInstructionInPlace(path, []byte(content)); inPlaceErr != nil {
-			return errors.Join(err, inPlaceErr)
+			return fmt.Errorf("%w; %w", err, inPlaceErr)
 		}
 		return nil
 	}
@@ -625,9 +636,13 @@ func writeInstructionInPlace(path string, data []byte) error {
 }
 
 // overwriteInstructionFile replaces the contents of an open file and closes
-// it. Any failure wraps errWrittenInPlace, since the file may be truncated.
+// it. Only a permission refusal at truncate leaves the file known unchanged.
 func overwriteInstructionFile(file *os.File, data []byte) error {
 	err := file.Truncate(0)
+	if errors.Is(err, fs.ErrPermission) {
+		_ = file.Close()
+		return err
+	}
 	if err == nil {
 		_, err = file.Write(data)
 	}
