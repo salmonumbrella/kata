@@ -47,7 +47,7 @@ func handleCronReservation(ctx context.Context, cfg ServerConfig, path api.CronR
 	}
 	binding, err := cfg.DB.FederationBindingByProject(ctx, id)
 	if err == nil && binding.Role != db.FederationRoleHub {
-		if err = p.Normalize(write); err != nil {
+		if err = admitCronForward(ctx, cfg, project, &p, write); err != nil {
 			return nil, cronAPIError(ctx, cfg, err, id, path.UID, true)
 		}
 		if write && !enrolled {
@@ -90,6 +90,22 @@ func handleCronReservation(ctx context.Context, cfg ServerConfig, path api.CronR
 		cfg.Publish().Events(id, []db.Event{*result.Event})
 	}
 	return &api.CronReservationResponse{Body: result}, nil
+}
+
+// admitCronForward checks what a spoke or relay owes before forwarding. The
+// root only sees the enrollment actor, so the local caller's grant is checked here.
+func admitCronForward(ctx context.Context, cfg ServerConfig, project db.Project, p *db.CronReservationParams, write bool) error {
+	if err := p.Normalize(write); err != nil || !p.Access.Enforce {
+		return err
+	}
+	access, err := cfg.DB.CronActorAccess(ctx, project.UID, p.Access.Actor)
+	if err != nil {
+		return reservationPending()
+	}
+	if !access.Observe {
+		return &db.CronPermissionError{Grant: "observe"}
+	}
+	return nil
 }
 
 func reservationData(r db.CronReservationResult) map[string]any {

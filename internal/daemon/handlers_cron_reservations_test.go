@@ -169,6 +169,28 @@ func TestCronReservationReadAccess(t *testing.T) {
 	}
 }
 
+func TestCronReservationObserveAccess(t *testing.T) {
+	f := newCronForwardFixture(t, func(_ *cronForwardFixture, cfg *daemon.ServerConfig) {
+		cfg.HostAccess = allowAllHostAccess{}
+	})
+	_, _, err := f.spoke.DB.SetCronAccessPolicy(t.Context(), db.ProjectCronAccessPolicy{
+		ProjectUID: f.sp.UID,
+		Define:     db.CronGrant{Mode: "any"},
+		Observe:    db.CronGrant{Mode: "teams", TeamUIDs: []string{}},
+	}, "owner")
+	require.NoError(t, err)
+	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", f.sp.ID, cronHTTPUID(t))
+	run := cronHTTPUID(t)
+	key := "request:" + run
+	resp, raw := envDoRaw(t, f.target, "GET", path+"?occurrence_key="+key, nil, nil)
+	require.Equal(t, 403, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), "cron_permission_denied")
+	body := map[string]string{"actor": "tester", "run_uid": run, "occurrence_key": key}
+	resp, raw = envDoRaw(t, f.target, "PUT", path, body, nil)
+	require.Equal(t, 403, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), "cron_permission_denied")
+}
+
 func TestCronReservationInvalidKey(t *testing.T) {
 	f := newCronForwardFixture(t, nil)
 	for env, project := range map[*testenv.Env]db.Project{f.target: f.sp, f.hub: f.hp} {
