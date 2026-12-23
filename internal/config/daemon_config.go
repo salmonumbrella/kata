@@ -646,6 +646,16 @@ func readDaemonConfig(path string, mergeEnv, skipSupervisedAuth bool) (*DaemonCo
 		return nil, err
 	}
 	cfg.Backup.Dir = strings.TrimSpace(cfg.Backup.Dir)
+	if suffix, ok := strings.CutPrefix(cfg.Backup.Dir, "~/"); ok {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("backup.dir: resolve user home: %w", err)
+		}
+		cfg.Backup.Dir = filepath.Join(userHome, suffix)
+	}
+	if cfg.Backup.Dir != "" && !filepath.IsAbs(cfg.Backup.Dir) {
+		return nil, fmt.Errorf("backup.dir must be an absolute path or start with ~/")
+	}
 	if _, _, _, err := cfg.Backup.Durations(); err != nil {
 		return nil, err
 	}
