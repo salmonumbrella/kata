@@ -169,6 +169,7 @@ func commentMutationDescription(changed bool) string {
 
 func newCommentEditCmd() *cobra.Command {
 	var src BodySources
+	var expectedVersion string
 	cmd := &cobra.Command{
 		Use:   "edit <issue-ref> <comment-uid>",
 		Short: "edit a comment body",
@@ -201,9 +202,13 @@ func newCommentEditCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			payload := &generated.EditCommentBody{Actor: actor, Body: body}
+			if cmd.Flags().Changed("expected-version") {
+				payload.ExpectedVersion = &expectedVersion
+			}
 			response, callErr := apiClient.EditCommentWithResponse(ctx, &generated.EditCommentRequestOptions{
 				PathParams: &generated.EditCommentPath{ProjectID: pid, Ref: issue.RefForAPI, CommentRef: commentRef},
-				Body:       &generated.EditCommentBody{Actor: actor, Body: body},
+				Body:       payload,
 			})
 			if err := externalCLITransportError(response, callErr); err != nil {
 				return err
@@ -232,6 +237,7 @@ func newCommentEditCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().StringVar(&expectedVersion, "expected-version", "", "require the comment version from kata show --json")
 	cmd.Flags().StringVarP(&src.Body, "body", "m", "", "comment body")
 	cmd.Flags().StringVar(&src.File, "body-file", "", "read body from file")
 	cmd.Flags().BoolVar(&src.Stdin, "body-stdin", false, "read body from stdin")

@@ -13,6 +13,12 @@ import (
 	"go.kenn.io/kata/internal/similarity"
 )
 
+// CommentVersion identifies a comment and its exact stored body.
+func CommentVersion(c Comment) string {
+	sum := sha256.Sum256([]byte(c.UID + "\x00" + c.Body))
+	return hex.EncodeToString(sum[:])
+}
+
 // Fingerprint returns the lowercase hex SHA-256 of the canonical concatenation
 // of (title, body, owner, sorted labels, sorted links, priority) per spec §3.6.
 // The fingerprint is order-independent for labels and links: both are sorted

@@ -193,10 +193,11 @@ type CreateCommentParams struct {
 
 // EditCommentParams carries inputs for editing one existing comment body.
 type EditCommentParams struct {
-	IssueID    int64
-	CommentUID string
-	Actor      string
-	Body       string
+	ExpectedVersion *string
+	IssueID         int64
+	CommentUID      string
+	Actor           string
+	Body            string
 }
 
 // RewriteAuthorIdentityParams carries a scoped project identity rewrite.

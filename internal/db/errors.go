@@ -225,6 +225,8 @@ var (
 	ErrExternalRootFederationConflict = errors.New("active external root binding prevents read-only federation")
 	// ErrExternalRootContentOwned refuses a local title/body mutation while an active external-root binding owns that content.
 	ErrExternalRootContentOwned = errors.New("external root owns issue title and body")
+	// ErrCommentVersionConflict reports a stale comment edit.
+	ErrCommentVersionConflict = errors.New("comment version does not match")
 	// ErrExternalCommentContentOwned refuses a local edit to a comment projected by an active external-root binding.
 	ErrExternalCommentContentOwned = errors.New("external root owns comment body")
 	// ErrExternalCommentPending reports that another uncertain outbound comment is unresolved.

@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.kenn.io/kata/internal/api"
 )
 
 func TestPostFollowupCommentFailureRecommendsSafeKeyedRetry(t *testing.T) {
@@ -48,12 +50,15 @@ func TestComment_EditUpdatesExistingCommentByUID(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
 	short := createIssue(t, env, pid, "x")
 	runCLI(t, env, dir, "comment", short, "--body", "token=leaked")
-	issue := fetchIssueViaHTTPWithComments(t, env, pid, short)
+	var issue api.ShowIssueResponseBody
+	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "show", short, "--json")), &issue))
 	require.Len(t, issue.Comments, 1)
-	commentUID := issue.Comments[0].UID
+	original := issue.Comments[0]
+	require.NotEmpty(t, original.Version)
+	commentUID := original.UID
 	require.NotEmpty(t, commentUID)
 
-	out := runCLI(t, env, dir, "comment", "edit", short, commentUID, "--body", "[redacted]")
+	out := runCLI(t, env, dir, "comment", "edit", short, commentUID, "--body", "[redacted]", "--expected-version", original.Version)
 	assert.True(t, strings.Contains(out, "comment edited") || strings.Contains(out, "comment"))
 
 	updated := fetchIssueViaHTTPWithComments(t, env, pid, short)
@@ -63,6 +68,14 @@ func TestComment_EditUpdatesExistingCommentByUID(t *testing.T) {
 	assert.NotContains(t, runCLI(t, env, dir, "show", short), "token=leaked")
 	assert.Contains(t, runCLI(t, env, dir, "show", short), commentUID)
 	assert.Contains(t, runCLI(t, env, dir, "--agent", "show", short), "uid="+commentUID)
+
+	for _, version := range []string{original.Version, ""} {
+		_, _, err := runCLIWithErr(t, env, dir, "comment", "edit", short, original.UID,
+			"--body", "stale draft", "--expected-version", version, "--json")
+		failure := requireCLIError(t, err, ExitConfirm)
+		assert.Equal(t, "revision_conflict", failure.Code)
+		assert.Contains(t, failure.Hint, "reload the comment")
+	}
 }
 
 func TestComment_RelationshipFlagSuggestsEditCommentComposition(t *testing.T) {

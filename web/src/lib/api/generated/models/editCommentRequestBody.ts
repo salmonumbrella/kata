@@ -5,4 +5,6 @@
 export interface EditCommentRequestBody {
   actor: string
   body: string
+  /** Comment version from show. A mismatch returns 412 revision_conflict and writes nothing. */
+  expected_version?: string
 }
