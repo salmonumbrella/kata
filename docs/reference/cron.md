@@ -1545,6 +1545,13 @@ shows three tabs:
 - **Runs** lists recorded runs newest first, with the first line of each summary and a link to
   the run's issue. Select a run to read its full summary, reason, trigger, executor, and
   times in a drawer. **Load more** reads older runs.
+
+  If the serving daemon has [AgentsView usage](configuration.md#agentsview-usage)
+  configured and the linked issue's current close recorded a transcript URL, the drawer
+  shows **Issue transcript** with an **Open in AgentsView** link. That session closed the
+  issue; it is not proof of what the run did, and its cost is not counted against the run.
+  As in the web history, `former_urls` can rewrite the link. The lookup happens when the
+  drawer opens. If it fails, no link appears; reopen the run to try again.
 - **Workflows** lists each project's workflows with their step counts. If some projects
   cannot be read, the tab says so and lists the rest. It also says when a project holds
   [legacy workflows](#held-legacy-workflows) that the list omits. This tab makes one
@@ -1555,8 +1562,9 @@ Filter by one project, and on Jobs and Runs by status. The address keeps the tab
 filters, so a reload or a shared link returns to the same view. The page is a point-in-time
 read: it updates only when you press **Refresh** or change the tab or a filter.
 
-The page uses the [fleet reads](#read-cron-across-projects) and `GET
-/api/v1/projects/{project_id}/cron/workflows`. These three GETs are the only cron routes a
+The page uses the [fleet reads](#read-cron-across-projects), `GET
+/api/v1/projects/{project_id}/cron/workflows`, and `GET
+/api/v1/projects/{project_id}/cron/capabilities`. These four GETs are the only cron routes a
 local (owner-local) browser session can call; a browser session signed in with a token
 follows that token's grants. Every cron write, dispatch, pause, and per-project job and run
 read stays closed to local browser sessions. Credentials limited to one issue subtree
