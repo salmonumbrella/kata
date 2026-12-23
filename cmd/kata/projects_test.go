@@ -535,7 +535,7 @@ func TestProjectsResolveReadOnly(t *testing.T) {
 	runGit(t, dir, "remote", "add", "origin", "https://github.com/example/product.git")
 	testfix.WriteKataToml(t, dir, p.Name)
 	read := func() []byte {
-		data, err := os.ReadFile(filepath.Join(dir, ".kata.toml"))
+		data, err := os.ReadFile(filepath.Join(dir, ".kata.toml")) //nolint:gosec // G304: fixture in the temporary Git repository.
 		require.NoError(t, err)
 		return data
 	}
@@ -585,11 +585,11 @@ func TestProjectsResolveLocal(t *testing.T) {
 	out := requireCmdOutput(t, env, "projects", "resolve", dir, "--agent")
 	assert.Equal(t, "OK projects count=1\n- project=product id="+itoa(id)+" source=local kata_toml_present=true alias_attached=true\n", out)
 	_, err := runCmdOutput(t, env, "projects", "resolve", dir, "--project", "product")
-	requireCLIError(t, err, ExitValidation)
+	_ = requireCLIError(t, err, ExitValidation)
 	_, err = runCmdOutput(t, env, "projects", "resolve", dir, "--workspace", dir)
-	requireCLIError(t, err, ExitValidation)
+	_ = requireCLIError(t, err, ExitValidation)
 	_, err = runCmdOutput(t, env, "projects", "resolve", "")
-	requireCLIError(t, err, ExitValidation)
+	_ = requireCLIError(t, err, ExitValidation)
 }
 
 func TestProjectsResolveUnbound(t *testing.T) {
