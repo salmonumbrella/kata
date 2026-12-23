@@ -149,6 +149,7 @@ func newMetaGetCmd() *cobra.Command {
 // lifecycle status through the same struct instead of anonymous copies. The
 // content fields, ProjectID and RecurrenceID are read by kata schedule --repeat.
 type metaIssueWire struct {
+	Owner        *string                   `json:"owner,omitempty"`
 	ProjectID    int64                     `json:"project_id"`
 	UID          string                    `json:"uid"`
 	ShortID      string                    `json:"short_id"`

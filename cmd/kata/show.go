@@ -205,10 +205,9 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 			return err
 		}
 	}
-	// Ready accounts for expired assignments before cleanup. Don't hide a
-	// newer claim made between selection and the detail read.
+	// Preserve ready's effective ownership even if metadata changed after selection.
 	next := opts.Next
-	unowned := next != nil && next.Owner == nil && next.Revision == detail.Revision
+	unowned := next != nil && next.Owner == nil && detail.Owner != nil
 	mode := currentOutputMode()
 	if mode == outputJSON {
 		if recurrence != nil || packet != nil || unowned {

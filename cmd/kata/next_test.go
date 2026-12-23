@@ -163,6 +163,7 @@ func TestNext_JSONFullUsesShowEnvelope(t *testing.T) {
 	ref := createFullNextTestIssue(t, env, dir, "json full candidate")
 
 	out := runCLI(t, env, dir, "--json", "next", "--full")
+	assert.Equal(t, runCLI(t, env, dir, "--json", "show", ref), out)
 	var got map[string]jsontext.Value
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 
@@ -223,6 +224,21 @@ func TestNext_FullUsesEffectiveOwnerBeforeCleanup(t *testing.T) {
 	assert.NotContains(t, agent, "Owner:")
 	assert.NotContains(t, agent, "Assignment-Expires-On:")
 	assert.NotContains(t, runCLI(t, env, dir, "next", "--full"), "owner: worker")
+
+	// Keep the ready selection while an unrelated edit advances the revision.
+	var selected struct {
+		Issue readyIssueForCLI `json:"issue"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(runCLI(t, env, dir, "next", "--unowned", "--json")), &selected))
+	runCLI(t, env, dir, "meta", "set", ref, "work.mode", "full")
+	resetFlags(t)
+	cmd := newRootCmd()
+	flags.Workspace = dir
+	cmd.SetContext(contextWithBaseURL(t.Context(), env.URL))
+	var out strings.Builder
+	cmd.SetOut(&out)
+	require.NoError(t, runShow(cmd, ref, "next", showRunOptions{Next: &selected.Issue}))
+	assert.NotContains(t, out.String(), "owner: worker")
 
 	runCLIAs(t, env, dir, "replacement", "claim", ref, "--if-unowned", "--ttl", "1h")
 	active := runCLI(t, env, dir, "next", "--full", "--agent")
