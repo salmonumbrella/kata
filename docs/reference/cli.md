@@ -1056,10 +1056,10 @@ The revision advances when ownership or open/closed status changes. A dispatcher
 can read `status --json` and pass that revision to `meta set --if-match` to
 reject a stale attention update after another worker claims or closes the issue.
 
-In `kata list`, you can repeat `--meta`. A bare key filters by presence, and
-`key=value` filters by string equality. Use `--meta-bool someday=true` or
-`--meta-bool someday=false` to match an explicit JSON boolean (API 0.153.0
-or newer). Both flags repeat and combine with AND logic, including with `--all`.
+In `kata list`, `--meta key` filters by presence and `--meta key=value` filters
+by string equality. To match a JSON boolean, use `--meta-bool key=true` or
+`--meta-bool key=false` (API 0.153.0 or newer). You can repeat and combine both
+flags; an issue must match every filter.
 To list issues due on or before a day, select the issues that carry the key and
 compare their row dates with `jq`:
 

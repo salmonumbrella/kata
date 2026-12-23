@@ -33,8 +33,9 @@ func newListCmd() *cobra.Command {
 		Long: `List issues in the bound project (or --project). Defaults to open issues,
 most recently updated first, at most 200 rows. --all lists every active
 project, newest created first, with no default row limit.
---meta key checks for presence. --meta key=value compares strings.
---meta-bool key=true or key=false matches an explicit JSON boolean.
+--meta key matches issues that have the key; --meta key=value matches only
+string values, for example work.attention=stuck. --meta-bool key=true or
+key=false matches a JSON boolean; an issue without the key matches neither.
 For what to work on next, use kata ready or kata next instead.`,
 		Example: `  kata list --agent
   kata list --status all --label bug --owner alice --agent
@@ -358,9 +359,9 @@ For what to work on next, use kata ready or kata next instead.`,
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
 	cmd.Flags().StringArrayVar(&meta, "meta", nil,
-		"match metadata key presence or key=value for strings (repeatable, AND logic)")
+		"only issues with this metadata key, or key=value for a string value (repeatable, AND logic)")
 	cmd.Flags().StringArrayVar(&metaBool, "meta-bool", nil,
-		"match JSON boolean metadata with key=true or key=false (repeatable, AND logic)")
+		"only issues with this JSON boolean metadata: key=true or key=false (repeatable, AND logic)")
 	return cmd
 }
 

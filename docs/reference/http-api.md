@@ -1053,8 +1053,8 @@ direction and apply the sort before `limit`. `sort=oldest` requires API 0.21.0;
 
 Both routes accept `meta=key` for presence and `meta=key=value` for string
 equality. From API 0.153.0, pass `meta_bool=key=true` or `meta_bool=key=false`
-to match an explicit JSON boolean. Repeat or combine these parameters to
-require every filter to match.
+to match a JSON boolean; a missing key matches neither. You can repeat and
+combine both parameters; an issue must match every filter.
 
 Responses include `issues`, `complete`, `truncated`, and, when another page
 exists, `next_cursor`. To fetch the next page, pass the opaque `next_cursor` as
