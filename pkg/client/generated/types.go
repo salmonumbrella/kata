@@ -315,6 +315,7 @@ func (a Attachment) Validate() error {
 type AuditCloseRow struct {
 	Actor         string   `json:"actor" validate:"required"`
 	EventID       int64    `json:"event_id"`
+	EventUID      string   `json:"event_uid" validate:"required"`
 	EvidenceTypes []string `json:"evidence_types,omitempty"`
 	Flags         []string `json:"flags,omitempty"`
 	Issue         string   `json:"issue" validate:"required"`

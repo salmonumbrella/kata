@@ -254,6 +254,8 @@ components:
         event_id:
           format: int64
           type: integer
+        event_uid:
+          type: string
         evidence_types:
           items:
             type: string
@@ -275,6 +277,7 @@ components:
         time:
           type: string
       required:
+        - event_uid
         - time
         - actor
         - issue

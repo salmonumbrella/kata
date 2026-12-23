@@ -378,9 +378,10 @@ func TestAllProjectDigestToleratesProjectArchivedAfterCatalogRead(t *testing.T) 
 
 func TestAuditPaginationInvalidatesWhenHistoryBelowCursorChanges(t *testing.T) {
 	auditRow := func(eventID int, issue string) map[string]any {
-		return map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": issue, "event_id": eventID}
+		return map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": issue, "event_id": eventID, "event_uid": "01HAAAAAAAAAAAAAAAAAAA" + issue}
 	}
 	merged := false
+	insertedID := 12
 	client := reviewClient(t, func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/api/v1/projects":
@@ -392,7 +393,7 @@ func TestAuditPaginationInvalidatesWhenHistoryBelowCursorChanges(t *testing.T) {
 			if merged {
 				// A project merge rehomed an older close event whose ID
 				// falls below the first page's cursor.
-				rows = []any{auditRow(11, "abc1"), auditRow(12, "hij4"), auditRow(14, "def2"), auditRow(3, "ghi3")}
+				rows = []any{auditRow(11, "abc1"), auditRow(insertedID, "hij4"), auditRow(14, "def2"), auditRow(3, "ghi3")}
 			}
 			writeJSON(writer, map[string]any{"rows": rows})
 		default:
@@ -415,7 +416,13 @@ func TestAuditPaginationInvalidatesWhenHistoryBelowCursorChanges(t *testing.T) {
 	require.ErrorContains(t, err, "restart without a cursor",
 		"history merged in below the cursor must invalidate pagination, not be skipped")
 
+	// Backfilled and live closes may share a numeric ID.
+	insertedID = 14
+	_, _, err = handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Cursor: *first.NextCursor})
+	assert.ErrorContains(t, err, "restart without a cursor")
 	merged = false
+	_, _, err = handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Cursor: "v1:14:2"})
+	assert.ErrorContains(t, err, "restart without a cursor")
 	_, resumed, err := handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Limit: 2, Cursor: *first.NextCursor})
 	require.NoError(t, err, "an unchanged prefix keeps the cursor valid")
 	require.Len(t, resumed.Rows, 1)
@@ -1205,7 +1212,7 @@ func TestAuditClosesRedactsForeignAndUnresolvedParents(t *testing.T) {
 			auditRequests++
 			writeJSON(writer, map[string]any{"rows": []any{
 				map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": "abc1", "parent": "other-project#zz9", "event_id": 11},
-				map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": "def2", "parent": "ghi3", "parent_uid": "01HEEEEEEEEEEEEEEEEEEEEEEE", "event_id": 12},
+				map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": "def2", "parent": "ghi3", "parent_uid": "01HEEEEEEEEEEEEEEEEEEEEEEE", "event_id": 12, "event_uid": "01HAAAAAAAAAAAAAAAAAAAAA12"},
 				map[string]any{"time": "2026-08-12T00:00:00Z", "actor": "example-agent", "reason": "done", "issue": "jkl4", "parent": "ghi3", "parent_uid": "01HDDDDDDDDDDDDDDDDDDDDDDD", "event_id": 13},
 			}})
 		case "/api/v1/issues/01HEEEEEEEEEEEEEEEEEEEEEEE":
@@ -1240,7 +1247,7 @@ func TestAuditClosesRedactsForeignAndUnresolvedParents(t *testing.T) {
 	require.Nil(t, output.Rows[2].ParentUID)
 
 	// A bounded limit truncates before the result can exceed the transport
-	// message cap; the event-ID cursor pages without skipping or repeating
+	// message cap; the event-UID cursor pages without skipping or repeating
 	// rows even when every row shares one timestamp.
 	_, limited, err := handlers.auditCloses(t.Context(), nil, AuditClosesInput{Project: "spoke-project", Limit: 2})
 	require.NoError(t, err)

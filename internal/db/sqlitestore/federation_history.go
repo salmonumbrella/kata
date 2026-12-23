@@ -12,7 +12,7 @@ func (s *Store) FederationHistory(ctx context.Context, id int64) (db.HistoryStat
 	return db.FederationHistory(ctx, s.DB, id)
 }
 func (s *Store) SaveFederationHistory(ctx context.Context, b db.FederationBinding, after, next int64, page []db.HistoryEvent, msg string) error {
-	return db.SaveFederationHistory(ctx, s.DB, b, after, next, page, msg)
+	return db.SaveFederationHistory(ctx, s.DB, false, b, after, next, page, msg)
 }
 
 func (s *Store) FederationHistoryCount(ctx context.Context, uid string) (int64, error) {

@@ -1685,6 +1685,7 @@ type AuditClosesRequest struct {
 // the event recorded one, giving Parent's display ref immutable
 // provenance.
 type AuditCloseRow struct {
+	EventUID      string   `json:"event_uid"`
 	Time          string   `json:"time"`
 	Actor         string   `json:"actor"`
 	Issue         string   `json:"issue"`

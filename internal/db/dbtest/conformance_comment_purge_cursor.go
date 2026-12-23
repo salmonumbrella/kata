@@ -183,7 +183,7 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 		require.NoError(t, store.RequestFederationHistory(ctx, p.ID))
 		eventUID, err := uid.New()
 		require.NoError(t, err)
-		page := []db.HistoryEvent{{ID: 10000, RemoteEvent: db.RemoteEvent{EventUID: eventUID, OriginInstanceUID: store.InstanceUID(), ProjectUID: p.UID, ProjectName: name, IssueUID: &issue.UID, Type: "issue.created", Actor: "tester", Payload: []byte("{}"), CreatedAt: issue.CreatedAt}}}
+		page := []db.HistoryEvent{{ID: 10000, RemoteEvent: db.RemoteEvent{EventUID: eventUID, OriginInstanceUID: store.InstanceUID(), ProjectName: name, IssueUID: &issue.UID, Type: "issue.created", Actor: "tester", Payload: []byte("{}"), CreatedAt: issue.CreatedAt}}}
 		stale := b
 		stale.ReplayHorizonEventID++
 		require.Error(t, store.SaveFederationHistory(ctx, stale, 0, 10000, page, ""))

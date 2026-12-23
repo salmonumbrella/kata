@@ -273,8 +273,9 @@ func (d *Store) EventsInWindow(ctx context.Context, p db.EventsInWindowParams) (
 	      LEFT JOIN issues i ON i.id = e.issue_id OR (e.issue_id IS NULL AND e.issue_uid IS NOT NULL AND i.uid = e.issue_uid)
 	      LEFT JOIN issues ri ON ri.id = e.related_issue_id OR (e.related_issue_id IS NULL AND e.related_issue_uid IS NOT NULL AND ri.uid = e.related_issue_uid)
 	      WHERE ` + strings.Join(conds, " AND ") + ` ORDER BY e.id ASC`
-	if p.IncludeHistory {
-		q = db.HistoryQuery(q, true)
+	q, err := db.WindowQuery(ctx, d.DB, q, p)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := d.QueryContext(ctx, q, args...)
 	if err != nil {

@@ -61,7 +61,7 @@ func FederationHistory(ctx context.Context, d *sql.DB, id int64) (HistoryStatus,
 
 // SaveFederationHistory advances only the page we polled. A reset or another
 // worker winning the race invalidates both its rows and its error.
-func SaveFederationHistory(ctx context.Context, d *sql.DB, b FederationBinding, after, next int64, page []HistoryEvent, msg string) error {
+func SaveFederationHistory(ctx context.Context, d *sql.DB, postgres bool, b FederationBinding, after, next int64, page []HistoryEvent, msg string) error {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -70,7 +70,12 @@ func SaveFederationHistory(ctx context.Context, d *sql.DB, b FederationBinding, 
 	if next < after || next >= b.ReplayHorizonEventID {
 		return errors.New("invalid history cursor")
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE federation_history_backfills SET after_id=$1,last_error=$2 WHERE project_id=$3 AND after_id=$4 AND EXISTS(SELECT 1 FROM federation_bindings WHERE project_id=$3 AND replay_horizon_event_id=$5 AND hub_project_uid=$6 AND role='spoke' AND relay_config IS NULL AND enabled=1)`, next, msg, b.ProjectID, after, b.ReplayHorizonEventID, b.HubProjectUID)
+	// PostgreSQL must recheck the binding after waiting for a reset.
+	lock := ""
+	if postgres {
+		lock = " FOR UPDATE"
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE federation_history_backfills SET after_id=$1,last_error=$2 WHERE project_id=$3 AND after_id=$4 AND EXISTS(SELECT 1 FROM federation_bindings WHERE project_id=$3 AND replay_horizon_event_id=$5 AND hub_project_uid=$6 AND role='spoke' AND relay_config IS NULL AND enabled=1`+lock+`)`, next, msg, b.ProjectID, after, b.ReplayHorizonEventID, b.HubProjectUID)
 	if err != nil {
 		return err
 	}
@@ -80,9 +85,6 @@ func SaveFederationHistory(ctx context.Context, d *sql.DB, b FederationBinding, 
 		return errors.New("stale history page")
 	}
 	for _, e := range page {
-		if e.ID <= after || e.ID > next || e.ProjectUID != b.HubProjectUID {
-			return errors.New("invalid history event")
-		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO federation_history_events(id,uid,origin_instance_uid,project_id,project_name,issue_uid,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(uid) DO NOTHING`, e.ID, e.EventUID, e.OriginInstanceUID, b.ProjectID, e.ProjectName, e.IssueUID, e.RelatedIssueUID, e.Type, e.Actor, string(e.Payload), e.HLCPhysicalMS, e.HLCCounter, e.ContentHash, e.CreatedAt.UTC().Format(EventTimestampFormat))
 		if err != nil {
@@ -90,6 +92,28 @@ func SaveFederationHistory(ctx context.Context, d *sql.DB, b FederationBinding, 
 		}
 	}
 	return tx.Commit()
+}
+
+// WindowQuery avoids merging and sorting two event streams when the
+// requested window has no fetched history.
+func WindowQuery(ctx context.Context, d *sql.DB, query string, p EventsInWindowParams) (string, error) {
+	if !p.IncludeHistory {
+		return query, nil
+	}
+	probe := `SELECT 1 FROM federation_history_events WHERE created_at >= $1 AND created_at <= $2`
+	args := []any{p.Since, p.Until}
+	if p.ProjectID != 0 {
+		probe += " AND project_id=$3"
+		args = append(args, p.ProjectID)
+	}
+	var found bool
+	if err := d.QueryRowContext(ctx, "SELECT EXISTS("+probe+")", args...).Scan(&found); err != nil {
+		return "", err
+	}
+	if found {
+		return HistoryQuery(query, true), nil
+	}
+	return query, nil
 }
 
 // HistoryQuery keeps the caller's authorization predicates and joins intact.

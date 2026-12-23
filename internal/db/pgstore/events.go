@@ -241,8 +241,9 @@ func (s *Store) EventsInWindow(ctx context.Context, params db.EventsInWindowPara
 		conditions = append(conditions, "e.actor IN ("+strings.Join(positions, ",")+")")
 	}
 	query := eventSelect + ` WHERE ` + strings.Join(conditions, " AND ") + ` ORDER BY e.id ASC`
-	if params.IncludeHistory {
-		query = db.HistoryQuery(query, true)
+	query, err := db.WindowQuery(ctx, s.DB, query, params)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.QueryContext(ctx, query, args...)
 	if err != nil {

@@ -1443,6 +1443,9 @@ func federationBackfillCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		if err := requireDaemonAPIVersion(a.ctx, a.client, a.baseURL, api.FederationHistoryAPIVersion, "federation backfill"); err != nil {
+			return err
+		}
 		project, err := readFederationProjectByName(a, flags.Project)
 		if err != nil {
 			return err
@@ -1473,7 +1476,9 @@ func federationHistoryLine(status api.FederationProjectStatus) string {
 	}
 	switch h.State {
 	case "partial":
-		line += "; run kata federation backfill --project " + status.ProjectName
+		if status.Enabled {
+			line += "; run kata federation backfill --project " + shellQuote(status.ProjectName)
+		}
 	case "backfilling":
 		line += fmt.Sprintf(", hub event %d of %d", h.AfterID, h.ThroughID)
 		if h.LastError != "" {

@@ -620,12 +620,12 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	rows := response.Rows
 	start := 0
 	if input.Cursor != "" {
-		cursorEventID, seen, cursorErr := parseAuditCursor(input.Cursor)
+		cursorEventUID, seen, cursorErr := parseAuditCursor(input.Cursor)
 		if cursorErr != nil {
 			return nil, AuditClosesOutput{}, cursorErr
 		}
-		if seen > int64(len(rows)) || rows[seen-1].EventID != cursorEventID {
-			return nil, AuditClosesOutput{}, errors.New("close history below the pagination cursor changed (project merge or issue purge); restart without a cursor")
+		if seen > int64(len(rows)) || rows[seen-1].EventUID != cursorEventUID {
+			return nil, AuditClosesOutput{}, errAuditRestart
 		}
 		start = int(seen)
 	}
@@ -634,7 +634,7 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	if int64(len(rows)) > limit {
 		rows = rows[:limit]
 		output.Truncated = true
-		next := encodeAuditCursor(rows[len(rows)-1].EventID, int64(start+len(rows)))
+		next := encodeAuditCursor(rows[len(rows)-1].EventUID, int64(start+len(rows)))
 		output.NextCursor = &next
 	}
 	rows, err = h.redactAuditParentsOutsideScope(ctx, project, rows)
@@ -650,24 +650,24 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	return successResult(), output, nil
 }
 
-func encodeAuditCursor(eventID, seen int64) string {
-	return fmt.Sprintf("v1:%d:%d", eventID, seen)
+var errAuditRestart = errors.New("close history below the pagination cursor changed (project merge or issue purge); restart without a cursor")
+
+func encodeAuditCursor(eventUID string, seen int64) string {
+	return fmt.Sprintf("v2:%s:%d", eventUID, seen)
 }
 
-func parseAuditCursor(raw string) (eventID, seen int64, err error) {
-	var version string
+func parseAuditCursor(raw string) (string, int64, error) {
 	parts := strings.Split(raw, ":")
 	if len(parts) == 3 {
-		version = parts[0]
-		eventID, err = strconv.ParseInt(parts[1], 10, 64)
-		if err == nil {
-			seen, err = strconv.ParseInt(parts[2], 10, 64)
+		if parts[0] == "v1" {
+			return "", 0, errAuditRestart
+		}
+		seen, err := strconv.ParseInt(parts[2], 10, 64)
+		if parts[0] == "v2" && parts[1] != "" && err == nil && seen > 0 {
+			return parts[1], seen, nil
 		}
 	}
-	if version != "v1" || err != nil || eventID < 1 || seen < 1 {
-		return 0, 0, errors.New("cursor is not a value returned in next_cursor")
-	}
-	return eventID, seen, nil
+	return "", 0, errors.New("cursor is not a value returned in next_cursor")
 }
 
 // validateAuditParentFilter stops fixed scopes from probing foreign refs
