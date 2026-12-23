@@ -28,8 +28,8 @@ test('Logbook keeps the selection and reaches older history past 1,000 closes', 
     )
   })
   await page.getByRole('button', { name: 'Load all' }).click()
-  const snapshot = (await (await unlimited).json()) as { collection: unknown[] }
-  expect(snapshot.collection).toHaveLength(1001)
+  const snapshot = (await (await unlimited).json()) as { list_collection: unknown[] }
+  expect(snapshot.list_collection).toHaveLength(1001)
   await expect(page.getByText('1001 of 1001 closed tasks')).toBeVisible()
   await newest.press('End')
   await expect(page.getByRole('button', { name: /Completed 0001/ })).toBeInViewport()

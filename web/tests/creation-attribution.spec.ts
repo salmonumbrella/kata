@@ -1,4 +1,4 @@
-import type { UISnapshot } from '../src/lib/state/snapshot'
+import type { UISnapshotResponseBody } from '../src/lib/api/generated'
 import { expect, test } from './fixtures'
 
 test('creation attribution distinguishes legacy, pending and verified records at narrow widths', async ({
@@ -31,14 +31,14 @@ test('creation attribution distinguishes legacy, pending and verified records at
   await page.route('**/api/v1/ui/snapshot?*', async (route) => {
     const response = await route.fetch()
     if (response.status() !== 200) return route.fulfill({ response })
-    const snapshot = (await response.json()) as UISnapshot
+    const snapshot = (await response.json()) as UISnapshotResponseBody
     const attribution = {
       verification,
       accountable_actor: 'example-member',
       source_actor: 'source-agent',
       teammate: 'example-worker',
     }
-    for (const row of snapshot.collection ?? []) {
+    for (const row of snapshot.list_collection ?? []) {
       if (row.uid === issue.uid) Object.assign(row, attribution)
     }
     if (snapshot.selected?.issue?.uid === issue.uid) {
