@@ -121,11 +121,13 @@ func runScheduleRepeat(cmd *cobra.Command, args []string, opts scheduleRepeatOpt
 	if err != nil {
 		return recurrenceCLIError(err)
 	}
-	if current == nil && (stop || opts.IfRecurrenceMatch != nil) {
-		return errNoActiveRecurrence()
-	}
-	if expected := opts.IfRecurrenceMatch; expected != nil && *expected != current.Revision {
-		return recurrenceConflictWithRule(*current)
+	if expected := opts.IfRecurrenceMatch; expected != nil {
+		if current == nil {
+			return errNoActiveRecurrence()
+		}
+		if *expected != current.Revision {
+			return recurrenceConflictWithRule(*current)
+		}
 	}
 	var terms recurrenceclient.Terms
 	if !stop {
@@ -145,6 +147,9 @@ func runScheduleRepeat(cmd *cobra.Command, args []string, opts scheduleRepeatOpt
 	action := repeatStarted
 	switch {
 	case stop:
+		if current == nil {
+			return errNoActiveRecurrence()
+		}
 		if err := stopRecurrence(ctx, api, pid, *current, actor); err != nil {
 			return err
 		}
