@@ -289,6 +289,8 @@ func TestHTTPListParentPagination(t *testing.T) {
 		require.Equal(t, older.UID, second.Issues[0].UID)
 		resp, body := envGetRaw(t, env, path+issues[0].UID+cursor)
 		require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
+		resp, body = envGetRaw(t, env, path)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
 	}
 	resp, body := envGetRaw(t, env, "/api/v1/issues?parent="+parent.ShortID)
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
