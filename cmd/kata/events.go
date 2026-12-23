@@ -538,7 +538,7 @@ func streamOnce(ctx context.Context, client *kataclient.Client, query *generated
 	if err != nil {
 		var status interface{ StatusCode() int }
 		if errors.As(err, &status) && status.StatusCode() >= 400 && status.StatusCode() < 500 {
-			return streamResult{Progress: streamProgress{lastID: cursor}}, fmt.Errorf("%w: %w", errTerminalHTTP, externalCLIResponseError(status.StatusCode(), nil, err))
+			return streamResult{Progress: streamProgress{lastID: cursor}}, fmt.Errorf("%w: %w", errTerminalHTTP, externalCLIResponseError(status.StatusCode(), errorEnvelopeBody(err), err))
 		}
 		return streamResult{Progress: streamProgress{lastID: cursor}}, err
 	}
@@ -548,6 +548,20 @@ func streamOnce(ctx context.Context, client *kataclient.Client, query *generated
 		err = errStreamIdle
 	}
 	return res, err
+}
+
+// errorEnvelopeBody re-encodes the daemon error a refused stream carries, for
+// externalCLIResponseError. It returns nil when err carries none.
+func errorEnvelopeBody(err error) []byte {
+	envelope, ok := errors.AsType[generated.ErrorEnvelope](err)
+	if !ok {
+		return nil
+	}
+	body, err := json.Marshal(envelope)
+	if err != nil {
+		return nil
+	}
+	return body
 }
 
 // parseSSEStream pulls SSE frames off rd until EOF or a reset frame and

@@ -12,7 +12,9 @@ package client
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -301,12 +303,23 @@ func (c *Client) StreamEventsRaw(ctx context.Context, options *generated.StreamE
 	}
 	resp := response.HTTPResponse
 	if resp.StatusCode != http.StatusOK {
-		if resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-		return nil, runtime.NewClientAPIError(fmt.Errorf("API error (status %d)", resp.StatusCode), runtime.WithStatusCode(resp.StatusCode))
+		return nil, refusedStreamError(resp)
 	}
 	return resp, nil
+}
+
+// refusedStreamError closes a refused stream, keeping the daemon's error
+// envelope when the bounded body holds one.
+func refusedStreamError(resp *http.Response) error {
+	cause := fmt.Errorf("API error (status %d)", resp.StatusCode)
+	if resp.Body != nil {
+		var envelope generated.ErrorEnvelope
+		if json.UnmarshalRead(io.LimitReader(resp.Body, 1<<20), &envelope) == nil && envelope.ErrorData.Code != "" {
+			cause = envelope
+		}
+		_ = resp.Body.Close()
+	}
+	return runtime.NewClientAPIError(cause, runtime.WithStatusCode(resp.StatusCode))
 }
 
 // Streaming responses must reach the caller without the default runtime's ReadAll.
