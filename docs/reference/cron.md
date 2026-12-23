@@ -1608,10 +1608,6 @@ may still be syncing.
 A project with a retained winner cannot join another hub through
 `--adopt-existing`, even if the job was deleted. Host the project as the hub.
 
-Reservations are kept permanently and slow web UI refreshes as they accumulate:
-in SQLite tests, about 50 ms at 100,000 and 400 ms at 500,000 (one hourly job
-adds about 8,800 a year; PostgreSQL was not timed).
-
 Recording a run alone provides no coordination. The reservation launches
 nothing and cannot guarantee exactly-once external effects.
 
