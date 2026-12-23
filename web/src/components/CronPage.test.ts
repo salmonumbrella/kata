@@ -59,6 +59,17 @@ function run(uid: string, projectID: number, status: string, extra: Record<strin
   }
 }
 
+function workflow(projectID = 1, extra: Record<string, unknown> = {}) {
+  return {
+    uid: `wf-${projectID}`,
+    name: 'Release checks',
+    project_id: projectID,
+    updated_at: '2026-12-17T08:00:00Z',
+    definition: { version: 1, steps: [] },
+    ...extra,
+  }
+}
+
 function renderPage(props: Record<string, unknown> = {}) {
   return render(CronPage, {
     props: {
@@ -173,17 +184,7 @@ it('notes the projects whose workflows could not be read', async () => {
   const forbidden = { status: 403, headers: new Headers(), data: { error: { message: 'no' } } }
   vi.mocked(listCronWorkflows).mockImplementation(async ({ projectId }) =>
     projectId === 1
-      ? ok({
-          workflows: [
-            {
-              uid: 'wf-1',
-              name: 'Release checks',
-              project_id: 1,
-              updated_at: '2026-12-17T08:00:00Z',
-              definition: { version: 1, steps: [{}, {}] },
-            },
-          ],
-        })
+      ? ok({ workflows: [workflow(1, { definition: { version: 1, steps: [{}, {}] } })] })
       : (forbidden as never),
   )
   const listed = renderPage({ route: workflowsRoute })
@@ -381,15 +382,7 @@ it('rereads Workflows when the catalog changes', async () => {
 it('notes workflows the daemon holds back', async () => {
   vi.mocked(listCronWorkflows).mockImplementation(async ({ projectId }) =>
     ok({
-      workflows: [
-        {
-          uid: `wf-${projectId}`,
-          name: `Workflow ${projectId}`,
-          project_id: projectId,
-          updated_at: '2026-12-17T08:00:00Z',
-          definition: { version: 1, steps: [{}] },
-        },
-      ],
+      workflows: [workflow(projectId, { name: `Workflow ${projectId}` })],
       ...(projectId === 2 ? { held_workflow_uids: ['wf-held'] } : {}),
     }),
   )
@@ -512,14 +505,10 @@ it('reads at most six projects’ workflows at once and completes them all', asy
   expect(peak).toBe(6)
 })
 
-/** Answers one definition read, including the copy of the reply the editor reads. */
+/** Answers one definition read. */
 function show(kind: 'job' | 'workflow', name: string) {
-  return async (...args: unknown[]) => {
-    const body = { [kind]: { name, definition: {}, definition_event_uid: 'event-1' } }
-    const options = args.at(-1) as { onResponse: (response: Response) => void }
-    options.onResponse(Response.json(body))
-    return ok(body)
-  }
+  const definition = { version: 1 }
+  return async () => ok({ [kind]: { name, definition, definition_event_uid: 'event-1' } })
 }
 
 it('offers Edit on Jobs and Workflows only when writes are allowed', async () => {
@@ -530,20 +519,7 @@ it('offers Edit on Jobs and Workflows only when writes are allowed', async () =>
     ok({ runs: [run('run-1', 1, 'failed')], projects: [alpha] }),
   )
   vi.mocked(listCronWorkflows).mockImplementation(async ({ projectId }) =>
-    ok({
-      workflows:
-        projectId === 1
-          ? [
-              {
-                uid: 'wf-1',
-                name: 'Release checks',
-                project_id: 1,
-                updated_at: '2026-12-17T08:00:00Z',
-                definition: { version: 1, steps: [] },
-              },
-            ]
-          : [],
-    }),
+    ok({ workflows: projectId === 1 ? [workflow()] : [] }),
   )
   for (const route of [jobsRoute, workflowsRoute]) {
     const view = renderPage({ route, canEdit: false })
@@ -582,26 +558,16 @@ it('edits the row’s job and reloads once it is saved', async () => {
   })
   await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  expect(onSave).toHaveBeenCalledWith('job', 2, jobB, 'Weekly report', {}, 'event-1')
+  // Compared as text: the editor sends numbers as raw JSON.
+  expect(JSON.stringify(onSave.mock.calls)).toBe(
+    JSON.stringify([['job', 2, jobB, 'Weekly report', { version: 1 }, 'event-1']]),
+  )
   await waitFor(() => expect(listAllCronJobs).toHaveBeenCalledTimes(2))
 })
 
 it('keeps a draft through a refresh and a lost write access', async () => {
   vi.mocked(listCronWorkflows).mockImplementation(async ({ projectId }) =>
-    ok({
-      workflows:
-        projectId === 1
-          ? [
-              {
-                uid: 'wf-1',
-                name: 'Release checks',
-                project_id: 1,
-                updated_at: '2026-12-17T08:00:00Z',
-                definition: { version: 1, steps: [] },
-              },
-            ]
-          : [],
-    }),
+    ok({ workflows: projectId === 1 ? [workflow()] : [] }),
   )
   vi.mocked(showCronWorkflow).mockImplementation(show('workflow', 'Release checks') as never)
   const view = renderPage({ route: workflowsRoute, canEdit: true })

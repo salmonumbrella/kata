@@ -1430,14 +1430,16 @@
       {#if cronRoute && scopedAuthority}
         <EmptyState align="top" title="This credential can't read cron" />
       {:else if cronRoute}
-        {#key `${activeDaemonID ?? 'direct'}:${draftFenceGeneration}`}
+        <!-- Not keyed by the draft fence: an open editor outlives a session renewal. -->
+        {#key activeDaemonID ?? 'direct'}
           <CronPage
             route={route.cron ?? defaultCronRoute()}
             projects={cronProjects}
             onRoute={navigateCron}
             onOpenIssue={openCronIssue}
-            canEdit={projectWideMutationAllowed}
+            canEdit={projectWideMutationAllowed && 'rawJSON' in JSON}
             onSave={onSaveCronDefinition}
+            {draftFenceGeneration}
           />
         {/key}
       {:else if daemonRoute}

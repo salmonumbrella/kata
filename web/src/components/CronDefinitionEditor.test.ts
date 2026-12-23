@@ -7,7 +7,8 @@ import { requestURL } from '../test/fetch'
 import CronDefinitionEditor from './CronDefinitionEditor.svelte'
 
 const uid = '01HZNQ7VFPK1XGD8R5MABCD4EJ'
-const exactDefinition = '{"enabled":true,"options":{"big":9007199254740993,"ratio":1.10}}'
+const exactDefinition =
+  '{"version":1,"enabled":true,"options":{"big":9007199254740993,"ratio":1.10}}'
 
 afterEach(() => {
   cleanup()
@@ -16,9 +17,13 @@ afterEach(() => {
 })
 
 /** The reply as text, so the numbers reach the browser as the daemon wrote them. */
-function definitionReply(kind: 'job' | 'workflow', extra = ''): Response {
+function definitionReply(
+  kind: 'job' | 'workflow',
+  extra = '',
+  definition = exactDefinition,
+): Response {
   return new Response(
-    `{"${kind}":{"name":"Nightly check","definition":${exactDefinition},"definition_event_uid":"event-1"${extra}}}`,
+    `{"${kind}":{"name":"Nightly check","definition":${definition},"definition_event_uid":"event-1"${extra}}}`,
     { headers: { 'Content-Type': 'application/json' } },
   )
 }
@@ -68,7 +73,7 @@ function sentDefinition(onSave: { mock: { calls: Parameters<SaveCronDefinition>[
 function current(extra: Partial<CronDefinitionCurrent> = {}): CronDefinitionCurrent {
   return {
     name: 'Renamed elsewhere',
-    definition: { enabled: false },
+    definition: { version: 1, enabled: false },
     definition_event_uid: 'event-2',
     ...extra,
   }
@@ -171,7 +176,7 @@ it('keeps the draft on a conflict and saves over the version it shows', async ()
   const theirs = screen.getByLabelText<HTMLTextAreaElement>('Current definition')
   expect(theirName.value).toBe('Renamed elsewhere')
   expect(theirName.readOnly).toBe(true)
-  expect(JSON.parse(theirs.value)).toEqual({ enabled: false })
+  expect(JSON.parse(theirs.value)).toEqual({ version: 1, enabled: false })
   expect(theirs.readOnly).toBe(true)
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 
@@ -232,6 +237,43 @@ it('keeps Save off when a conflict shows the definition was deleted', async () =
   expect(definition.disabled).toBe(false)
   expect(button('Save').disabled).toBe(true)
   expect(screen.queryByRole('button', { name: 'Save over newer version' })).toBeNull()
+})
+
+it.each(['job', 'workflow'] as const)(
+  'keeps Save off for a %s opened at a newer definition version',
+  async (kind) => {
+    answer(() => definitionReply(kind, '', '{"version":2}'))
+    renderEditor({ kind })
+    const { name, definition } = await loaded()
+    expect(screen.getByRole('alert').textContent).toContain(
+      `This ${kind} uses a newer definition version. Update Kata to edit it.`,
+    )
+    expect(name.readOnly).toBe(true)
+    expect(definition.readOnly).toBe(true)
+    expect(definition.disabled).toBe(false)
+
+    await fireEvent.input(definition, { target: { value: '{"version":1}' } })
+    expect(button('Save').disabled).toBe(true)
+  },
+)
+
+it('keeps the draft but never saves it over a newer definition version', async () => {
+  answer(() => definitionReply('job'))
+  const onSave = vi.fn<SaveCronDefinition>(async () => current({ definition: { version: 2 } }))
+  renderEditor({ onSave })
+  const { definition } = await loaded()
+  await fireEvent.input(definition, { target: { value: '{"version":1}' } })
+  await fireEvent.click(button('Save'))
+
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'This job uses a newer definition version. Update Kata to edit it.',
+  )
+  expect(definition.value).toBe('{"version":1}')
+  expect(definition.readOnly).toBe(true)
+  expect(definition.disabled).toBe(false)
+  expect(button('Save').disabled).toBe(true)
+  expect(screen.queryByRole('button', { name: 'Save over newer version' })).toBeNull()
+  expect(onSave).toHaveBeenCalledOnce()
 })
 
 it('keeps the draft but turns Save off without write access', async () => {

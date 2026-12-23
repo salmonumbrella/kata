@@ -961,7 +961,7 @@ describe('AppShell', () => {
       uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
       name: 'Nightly check',
       project_id: 7,
-      definition: { enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+      definition: { version: 1, enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
       definition_event_uid: 'event-1',
     }
     setGeneratedFetch(async (input) =>
@@ -998,6 +998,80 @@ describe('AppShell', () => {
       expect.anything(),
       'event-1',
     ])
+  })
+
+  test('keeps a cron draft through a session renewal and drops it on a daemon switch', async () => {
+    const job = {
+      uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
+      name: 'Nightly check',
+      project_id: 7,
+      definition: { version: 1, enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+      definition_event_uid: 'event-1',
+    }
+    let listReads = 0
+    setGeneratedFetch(async (input) => {
+      if (requestURL(input).includes(`/cron/jobs/${job.uid}`)) return Response.json({ job })
+      listReads++
+      return Response.json({ jobs: [job], last_runs: {}, projects: [] })
+    })
+    const props = {
+      route: { kind: 'kata', view: 'cron', graph: false, filters: emptyFilters() } as AppRoute,
+      snapshot: snapshot(),
+      loading: false,
+      ...mutationProps({
+        onSaveCronDefinition: vi.fn(async () => {
+          throw new Error('The write result is uncertain.')
+        }),
+      }),
+      onNavigate: vi.fn(),
+      onCreateProject: vi.fn(async () => ({ changed: true })),
+    }
+    const view = render(AppShell, { props })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+    const name = await screen.findByLabelText<HTMLInputElement>('Name')
+    await fireEvent.input(name, { target: { value: 'Draft name' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('The write result is uncertain.')
+
+    // A 401 bumps the fence and holds writes until the browser signs in again.
+    const readBeforeRenewal = listReads
+    await view.rerender({ draftFenceGeneration: 1, canMutate: false })
+    await waitFor(() => expect(listReads).toBe(readBeforeRenewal + 1))
+    await view.rerender({ canMutate: true })
+    expect(screen.getByRole('dialog', { name: 'Edit job' })).toBeTruthy()
+    expect(name.isConnected).toBe(true)
+    expect(name.value).toBe('Draft name')
+
+    await view.rerender({ activeDaemonID: 'other-daemon' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  test('offers no cron Edit in a browser that would round large numbers', async () => {
+    const job = {
+      uid: '01HZNQ7VFPK1XGD8R5MABCD4EJ',
+      name: 'Nightly check',
+      project_id: 7,
+      definition: { version: 1, enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+    }
+    setGeneratedFetch(async () => Response.json({ jobs: [job], last_runs: {}, projects: [] }))
+    const rawJSON = JSON.rawJSON
+    Reflect.deleteProperty(JSON, 'rawJSON')
+    try {
+      render(AppShell, {
+        props: {
+          route: { kind: 'kata', view: 'cron', graph: false, filters: emptyFilters() },
+          snapshot: snapshot(),
+          loading: false,
+          ...mutationProps(),
+          onNavigate: vi.fn(),
+          onCreateProject: vi.fn(async () => ({ changed: true })),
+        },
+      })
+      await screen.findByRole('button', { name: 'Nightly check' })
+      expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
+    } finally {
+      JSON.rawJSON = rawJSON
+    }
   })
 
   test.each(['stale', 'daemonSwitching', 'reconnecting', 'remote', 'expired', 'scoped'])(

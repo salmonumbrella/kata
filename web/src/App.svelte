@@ -1462,15 +1462,10 @@
     definition,
     expectedEventUID,
   ) => {
-    let conflict: Response | undefined
     const accepted = await runMutation({}, (context) => {
       const path = { projectId, cronUid }
       const body = context.body({ name, expected_event_uid: expectedEventUID }, requestActor)
-      const options = {
-        onResponse(response: Response) {
-          if (response.status === 409) conflict = response.clone()
-        },
-      }
+      const options = { parseJSON: parseExact }
       // The daemon validates the edited JSON against the selected definition type.
       return kind === 'job'
         ? replaceCronJob(path, { ...body, definition: definition as CronJobDefinition }, options)
@@ -1484,12 +1479,9 @@
 
     const state = mutationState
     const message = actionFailure(() => false, '', `Could not save this ${kind}.`)
-    if (state.kind === 'domain-error' && state.code === 'cron_conflict' && conflict) {
+    if (state.kind === 'domain-error' && state.code === 'cron_conflict') {
       // A replica may lag the writer. Use the exact definition the writer returned.
-      const reply = parseExact(await conflict.text()) as {
-        error?: { data?: { current?: CronDefinitionCurrent } }
-      }
-      const current = reply.error?.data?.current
+      const current = state.data?.current as CronDefinitionCurrent | undefined
       if (current) return current
     }
     throw new Error(message)
@@ -1534,6 +1526,10 @@
     // leaves authority withdrawn until the last one finishes.
     do await snapshots.settled()
     while (await invalidations.settled())
+    // The event stream can stay online through a failed post-write refresh.
+    if (!destroyed && authority?.stale && !authority.authenticationRequired) {
+      invalidations.refresh()
+    }
     return accepted && authority?.stale === false && authority.canMutate
   }
 

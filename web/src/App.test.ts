@@ -349,7 +349,7 @@ describe('App', () => {
       project_id: 1,
       name: 'Daily',
       definition_event_uid: 'base',
-      definition: { enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
+      definition: { version: 1, enabled: true, trigger: { kind: 'cron', cron: '0 9 * * *' } },
     }
     const writes: unknown[] = []
     vi.stubGlobal(
@@ -374,7 +374,7 @@ describe('App', () => {
           writes.push(await request.json())
           if (writes.length === 1)
             return new Response(
-              '{"error":{"code":"cron_conflict","message":"changed","data":{"current":{"name":"Remote","definition_event_uid":"newer","definition":{"options":[9007199254740993,1.10]}}}}}',
+              '{"error":{"code":"cron_conflict","message":"changed","data":{"current":{"name":"Remote","definition_event_uid":"newer","definition":{"version":1,"options":[9007199254740993,1.10]}}}}}',
               { status: 409, headers: { 'Content-Type': 'application/json' } },
             )
           return Response.json(
@@ -5659,7 +5659,7 @@ describe('App', () => {
     expect(await claims[0]!.json()).toEqual({ ttl_seconds: 3600 })
   })
 
-  it('reuses the comment idempotency key after an uncertain response', async () => {
+  it('reuses the comment idempotency key after an uncertain response and failed refresh', async () => {
     history.replaceState(null, '', '/kata?issue=01J00000000000000000000001#direct=1')
     sessionStorage.setItem(
       'kata.web.session.v1',
@@ -5678,6 +5678,7 @@ describe('App', () => {
         history: [],
       },
     }
+    let recoveryReads = 0
     const commentRequests: Request[] = []
     vi.stubGlobal(
       'fetch',
@@ -5687,6 +5688,14 @@ describe('App', () => {
             ? input
             : new Request(new URL(String(input), window.location.origin), init)
         const target = new URL(request.url)
+        if (target.pathname === '/api/v1/events/stream')
+          return new Response(new ReadableStream(), {
+            headers: { 'Content-Type': 'text/event-stream' },
+          })
+        if (target.pathname.endsWith('/ui/snapshot') && commentRequests.length === 1) {
+          recoveryReads++
+          if (recoveryReads === 1) return new Response(null, { status: 500 })
+        }
         if (target.pathname.endsWith('/comments') && request.method === 'POST') {
           commentRequests.push(request)
           if (commentRequests.length === 1) return new Response('', { status: 502 })
@@ -5714,6 +5723,7 @@ describe('App', () => {
     await fireEvent.input(editor, { target: { value: 'Retry-safe comment' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Add comment' }))
     await waitFor(() => expect(commentRequests).toHaveLength(1))
+    await waitFor(() => expect(recoveryReads).toBeGreaterThan(1))
     const addComment = screen.getByRole<HTMLButtonElement>('button', { name: 'Add comment' })
     await waitFor(() => expect(addComment.disabled).toBe(false))
     await fireEvent.click(addComment)

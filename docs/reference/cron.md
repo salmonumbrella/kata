@@ -1583,9 +1583,11 @@ cron, so they do not see the page.
 
 On **Jobs** or **Workflows**, select **Edit** on a row to change its **Name** and its
 **Definition**, the complete settings as JSON. **Save** replaces the whole definition.
-Large integers and decimals such as `1.10` in `options` keep their exact text. **Edit** is
-absent when your session cannot make changes, and saving follows the same
-[permissions](#permissions) as the CLI.
+Large integers and decimals such as `1.10` in `options` keep their exact text. If a JSON
+member is repeated, **Save** keeps the last value, while the CLI and `kata tui` reject it.
+**Edit** is absent when your session cannot make changes, and saving follows the same
+[permissions](#permissions) as the CLI. **Edit** also needs a browser with `JSON.rawJSON`
+(Chrome 114, Firefox 135, Safari 18.4, or later), because older ones would round large numbers.
 
 The dialog keeps your draft when a save does not go through:
 
@@ -1597,10 +1599,14 @@ The dialog keeps your draft when a save does not go through:
   first save went through, you see it as a conflict instead of overwriting anything.
 - **Deleted:** you cannot save, but you can copy your draft. Restore the definition with
   `kata cron job restore` or `kata cron workflow restore`, then open it again.
+- **Newer definition version:** if the page does not know the version, **Save** is off and the
+  dialog says to update Kata.
 
-A successful save closes the dialog. **Cancel**, Escape, or a click outside it asks before
-discarding changes. Reloading the page, leaving **Cron**, signing in again, or switching
-daemons loses the draft.
+A successful save closes the dialog. On a federated spoke, the list can show the old
+definition until the replica pulls the save. **Cancel**, Escape, or a click outside the dialog
+asks before discarding changes. A draft survives the browser signing in again by itself after a
+daemon restart, but reloading the page, leaving **Cron**, switching daemons, or reaching the
+login page loses it.
 
 Create, delete, and restore definitions, and [pause or resume](#pause-and-resume) jobs, in the
 CLI or `kata tui`. The page has no pause button, but saving a job with `"enabled": false` in its

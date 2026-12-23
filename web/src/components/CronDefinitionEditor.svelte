@@ -39,6 +39,8 @@
     text: string
     eventUID: string
     deleted: boolean
+    /** A definition version this editor would damage by saving version 1 over it. */
+    unsupported: boolean
   }
 
   // The version the draft started from, and a newer one a refused save returned.
@@ -53,27 +55,34 @@
   let saving = $state(false)
 
   const deleted = $derived((newer ?? opened)?.deleted ?? false)
+  const unsupported = $derived(Boolean(opened?.unsupported || newer?.unsupported))
+  const locked = $derived(deleted || unsupported)
   const dirty = $derived(opened !== undefined && (name !== opened.name || draft !== opened.text))
   // Over a newer version even the opened text is a change.
   const canSave = $derived(
-    !disabled && !saving && !deleted && opened !== undefined && (dirty || newer !== undefined),
+    !disabled && !saving && !locked && opened !== undefined && (dirty || newer !== undefined),
   )
   const notice = $derived(
     newer?.deleted
       ? `This ${kind} was deleted since you opened it. Your draft is kept.`
       : opened?.deleted
         ? `This ${kind} has been deleted, so it can't be saved.`
-        : newer
-          ? `This ${kind} changed since you opened it. Your draft is kept.`
-          : undefined,
+        : unsupported
+          ? `This ${kind} uses a newer definition version. Update Kata to edit it.`
+          : newer
+            ? `This ${kind} changed since you opened it. Your draft is kept.`
+            : undefined,
   )
 
   function version(value: CronDefinitionCurrent): Version {
+    const definition = value.definition as { version?: unknown }
     return {
       name: value.name,
       text: JSON.stringify(value.definition, null, 2),
       eventUID: value.definition_event_uid,
       deleted: Boolean(value.deleted_at),
+      // Compared as text: parseExact keeps numbers as raw JSON.
+      unsupported: JSON.stringify(definition.version) !== '1',
     }
   }
 
@@ -81,14 +90,8 @@
 
   async function load(): Promise<void> {
     failure = undefined
-    let reply: Response | undefined
-    // The client reads numbers as doubles, so the text is read again from a copy.
-    const options = {
-      signal: controller.signal,
-      onResponse: (response: Response) => {
-        reply = response.clone()
-      },
-    }
+    // The client reads numbers as doubles unless told otherwise.
+    const options = { signal: controller.signal, parseJSON: parseExact }
     const path = { projectId: projectID, cronUid: uid }
     try {
       const result =
@@ -105,10 +108,7 @@
         }
         return
       }
-      const body = parseExact(await reply!.text()) as Record<
-        CronDefinitionKind,
-        CronDefinitionCurrent
-      >
+      const body = result.data as unknown as Record<CronDefinitionKind, CronDefinitionCurrent>
       const read = version(body[kind])
       name = read.name
       draft = read.text
@@ -169,7 +169,7 @@
       {/if}
       <label>
         <span>Name</span>
-        <input type="text" bind:value={name} disabled={saving} readonly={deleted} />
+        <input type="text" bind:value={name} disabled={saving} readonly={locked} />
       </label>
       <label>
         <span>Definition</span>
@@ -178,7 +178,7 @@
           rows="20"
           spellcheck="false"
           disabled={saving}
-          readonly={deleted}
+          readonly={locked}
         ></textarea>
       </label>
       {#if newer}
@@ -199,7 +199,7 @@
       size="sm"
       tone="info"
       surface="solid"
-      label={saving ? 'Saving...' : newer && !newer.deleted ? 'Save over newer version' : 'Save'}
+      label={saving ? 'Saving...' : newer && !locked ? 'Save over newer version' : 'Save'}
       disabled={!canSave}
       onclick={() => void save()}
     />

@@ -410,9 +410,10 @@ a filter, or save an edit. See [Inspect cron in the web UI](../reference/cron.md
 for the tabs, filters, and run details. Credentials limited to one issue subtree
 do not see the entry.
 
-With write access, select **Edit** on a job or workflow to change its name and
-JSON definition. Your draft stays open if someone else saves first or the reply
-is lost, and Kata replaces a newer version only if you choose to. See
+With write access and a [supported browser](../reference/cron.md#edit-in-the-web-ui),
+select **Edit** on a job or workflow to change its name and JSON definition.
+Your draft stays open if someone else saves first or the reply is lost, and
+Kata replaces a newer version only if you choose to. See
 [Edit in the web UI](../reference/cron.md#edit-in-the-web-ui) for conflicts,
 deleted definitions, and what closes a draft. Create and delete definitions and
 pause jobs in the CLI or `kata tui`.

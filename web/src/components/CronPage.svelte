@@ -41,9 +41,19 @@
     /** Whether this session may write job and workflow definitions. */
     canEdit: boolean
     onSave: SaveCronDefinition
+    /** Changes when a sign-in expires; the lists are then read again. */
+    draftFenceGeneration?: number
   }
 
-  let { route, projects, onRoute, onOpenIssue, canEdit, onSave }: Props = $props()
+  let {
+    route,
+    projects,
+    onRoute,
+    onOpenIssue,
+    canEdit,
+    onSave,
+    draftFenceGeneration = 0,
+  }: Props = $props()
 
   interface JobRow {
     job: CronJob
@@ -97,6 +107,7 @@
       route.statuses,
       route.jobUID ?? '',
       route.tab === 'workflows' ? projects.map((project) => project.id) : [],
+      draftFenceGeneration,
     ]),
   )
   const filtered = $derived(
