@@ -216,6 +216,7 @@ func TestLostReplyShowFlags(t *testing.T) {
 	require.Contains(t, commentRecoveryHint("abc4", flags.Project, false, false), "rerun the same comment command")
 	hint := closeRecoveryHint("other#abc4", false, true)
 	require.Contains(t, hint, "If the issue is open, rerun the same close.")
+	require.Contains(t, hint, "kata comment 'other#abc4' --daemon remote --workspace '/example path' --project spoke-project --body-stdin")
 	require.NotContains(t, hint, "audit closes")
 	require.Contains(t, hint, "differ")
 }
@@ -228,5 +229,5 @@ func TestLostReplyClaimComment(t *testing.T) {
 	cli := cliErrorForErr(err, true)
 	require.Contains(t, cli.Message, "issue mutation succeeded")
 	require.Contains(t, cli.Hint, "kata show "+ref+" --json --project spoke-project")
-	require.Contains(t, cli.Hint, "kata comment "+ref+" --project spoke-project")
+	require.Contains(t, cli.Hint, "kata comment "+ref+" --project spoke-project --body-stdin")
 }

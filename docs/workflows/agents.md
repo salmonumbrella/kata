@@ -1010,12 +1010,11 @@ Search results include owner, priority, revision, and a short body excerpt when
 present. Run `kata show <ref> --agent` for the full record. Both `list` and
 `show` also report the revision needed for guarded writes.
 
-If creation reports `create_outcome_unknown`, the daemon may or may not have
-created the issue. Once the daemon responds, rerun the full original command
-unchanged, in the same project with the same key. Within seven days, a rerun
-returns the original issue instead of creating another. Without a key, check
-whether the issue was created before retrying. Pass `--force-new` only after
-confirming that no issue exists.
+If creation reports `create_outcome_unknown`, the issue may have been created.
+Once the daemon responds, rerun the full original command unchanged, in the same
+project with the same key. Within seven days, a rerun returns the original issue
+instead of creating another. Without a key, check whether the issue was created
+before retrying. Pass `--force-new` only after confirming that no issue exists.
 
 Update existing issues rather than opening duplicates:
 
@@ -1158,8 +1157,9 @@ kata close abc4 --done \
 ```
 
 Check each result separately: a closed issue does not prove that the findings
-were saved. If either command loses its reply, rerun that command unchanged with
-its own key. If you wrote without a key, see
+were saved. If either command loses its reply, wait until the daemon responds,
+then rerun that command unchanged, in the same project with its own key. If you
+wrote without a key, see
 [Recover from an unknown write result](../reference/cli.md#recover-from-an-unknown-write-result).
 
 To reject changes made since your last read, also pass `--if-match <revision>` to

@@ -89,7 +89,7 @@ func retryCommandArgs(cmd *cobra.Command, command string, set, keep, args []stri
 	return agenthook.BuildCommand("kata", parts...)
 }
 
-const keyedRetryHint = "Once the daemon responds, rerun your full original command unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
+const keyedRetryHint = "Once the daemon responds, rerun the full original command unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
 
 func mutationRecoveryError(err error, prefix, hint string) error {
 	cli, unknown := transportCLIError(err)
@@ -120,9 +120,9 @@ func commentRecoveryHint(ref, project string, keyed, followup bool) string {
 	}
 	retry := "rerun the same comment command"
 	if followup {
-		retry = "post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(project) + "`"
+		retry = "post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(project) + " --body-stdin`"
 	}
-	return hint + "Run `" + recoveryShowCommand(ref, project) + "` and look for it in comments. A missing comment doesn't prove the write failed. If the original request lands later, a retry can post the comment twice. Only if it is missing, " + retry + ". A new --idempotency-key can't match this attempt. If you can't check, report the comment as unconfirmed."
+	return hint + "Run `" + recoveryShowCommand(ref, project) + "` and look for it in comments. Only if it is missing, " + retry + ". Missing doesn't prove the write failed: if the original request lands later, a retry can post the comment twice. A new --idempotency-key can't match this attempt. If you can't check, report the comment as unconfirmed."
 }
 
 func closeRecoveryHint(ref string, keyed, withComment bool) string {
@@ -133,9 +133,9 @@ func closeRecoveryHint(ref string, keyed, withComment bool) string {
 	if keyed {
 		return hint + keyedRetryHint
 	}
-	hint += "Run `" + recoveryShowCommand(ref, flags.Project) + "`. If the issue is open, rerun the same close. If the issue is closed, compare issue.closed_reason and close_evidence with yours. "
+	hint += "Run `" + recoveryShowCommand(ref, flags.Project) + "`. If the issue is open, rerun the same close. If it is closed, compare issue.closed_reason and close_evidence with yours. "
 	if withComment {
-		hint += "If they match, post only the comment with `kata comment`. "
+		hint += "If they match, post only the comment with `kata comment " + shellQuote(ref) + recoveryFlags(flags.Project) + " --body-stdin`. "
 	}
 	return hint + "If they differ or you can't check, report the close as unconfirmed."
 }
