@@ -126,6 +126,9 @@ type GetFederationStatusQuery struct {
 }
 
 type ListAllIssuesQuery struct {
+	// Parent Only direct children of this issue. Without project_id, use project#short_id or a UID.
+	Parent *string `json:"parent,omitempty"`
+
 	// ProjectIds Restrict to these positive project IDs; mutually exclusive with project_id
 	ProjectIds []int64 `json:"project_ids,omitempty"`
 
@@ -550,6 +553,9 @@ type GetProjectFederationStatusQuery struct {
 }
 
 type ListIssuesQuery struct {
+	// Parent Only direct children of this issue. Without project_id, use project#short_id or a UID.
+	Parent *string `json:"parent,omitempty"`
+
 	// Cursor Opaque next_cursor from a matching stable-order page
 	Cursor *string `json:"cursor,omitempty"`
 

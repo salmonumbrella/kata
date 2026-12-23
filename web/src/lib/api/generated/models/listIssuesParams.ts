@@ -6,6 +6,10 @@ import type { ListIssuesStatus } from './listIssuesStatus.ts'
 
 export type ListIssuesParams = {
   /**
+   * Only direct children of this issue. Without project_id, use project#short_id or a UID.
+   */
+  parent?: string
+  /**
    * Opaque next_cursor from a matching stable-order page
    */
   cursor?: string

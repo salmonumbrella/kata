@@ -485,6 +485,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.153.0` | Project and global issue lists accept `parent` to select direct children. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
@@ -1043,6 +1044,11 @@ local row wins for an issue both sides return and keeps its successor; when it
 answers lexically, the higher-ranked copy wins. Requires API 0.121.0.
 
 ## Listing issues
+
+Both issue list routes accept `parent` to select direct children before
+counting and pagination. A bare short ID resolves against `project_id`.
+Without it, supply a UID or a qualified ref such as `parent=demo%23abc4`.
+The parent must be readable and does not change the project scope of the list.
 
 Both `GET /api/v1/projects/{project_id}/issues` and `GET /api/v1/issues`
 accept `sort=oldest` (creation ascending) and `sort=created` (creation

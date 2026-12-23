@@ -608,6 +608,7 @@ type LookalikeCandidate struct {
 // survives Huma's query parsing (which forbids pointer query types). Empty
 // string means no filter; otherwise parsed as 0..4.
 type ListIssuesRequest struct {
+	Parent       string `query:"parent,omitempty" doc:"Only direct children of this issue. Without project_id, use project#short_id or a UID."`
 	Cursor       string `query:"cursor,omitempty" doc:"Opaque next_cursor from a matching stable-order page"`
 	IncludeTotal bool   `query:"include_total,omitempty" doc:"Count all matching issues, ignoring cursor and limit"`
 	Compact      bool   `query:"compact,omitempty" doc:"Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read"`
@@ -634,6 +635,7 @@ type ListIssuesRequest struct {
 // that want one trip through this surface; omit it for the all-projects feed.
 // Priority/MaxPriority are encoded the same way as ListIssuesRequest.
 type ListAllIssuesRequest struct {
+	Parent     string  `query:"parent,omitempty" doc:"Only direct children of this issue. Without project_id, use project#short_id or a UID."`
 	ProjectIDs []int64 `query:"project_ids,explode" doc:"Restrict to these positive project IDs; mutually exclusive with project_id"`
 
 	Cursor       string `query:"cursor,omitempty" doc:"Opaque next_cursor from a matching stable-order page"`

@@ -115,6 +115,7 @@ type CloseIssueParams struct {
 
 // ListIssuesParams filters single-project list output.
 type ListIssuesParams struct {
+	ParentIssueID     int64                // Zero selects issues regardless of parent.
 	PriorityUnset     bool                 // only issues with no priority
 	CreatedFirst      bool                 // created_at DESC; OldestFirst selects ASC
 	ShortestBodyFirst bool                 // body length ASC, id ASC
@@ -154,6 +155,7 @@ type MetaFilter struct {
 // "every project"; >0 narrows to a single project. Status="" → all statuses.
 // All other filters use the same semantics as ListIssuesParams.
 type ListAllIssuesParams struct {
+	ParentIssueID     int64   // Zero selects issues regardless of parent.
 	AllowedProjectIDs []int64 // nil unrestricted; empty matches nothing
 
 	PriorityUnset bool                 // only issues with no priority

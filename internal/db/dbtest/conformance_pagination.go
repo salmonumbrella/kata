@@ -68,6 +68,24 @@ func checkListPagination(t *testing.T, store db.Storage) error {
 			require.Len(t, seen, 6)
 		}
 	}
+	_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: original[0].ID, ToIssueID: original[1].ID, Type: "parent", Author: "example-agent"})
+	require.NoError(t, err)
+	scoped := db.ListIssuesParams{ProjectID: p.ID, ParentIssueID: original[1].ID}
+	global := db.ListAllIssuesParams{ParentIssueID: original[1].ID}
+	rows, err := store.ListIssues(ctx, scoped)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, original[0].ID, rows[0].ID)
+	all, err := store.ListAllIssues(ctx, global)
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	require.Equal(t, rows[0].ID, all[0].ID)
+	childCount, err := store.CountIssues(ctx, scoped)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), childCount)
+	childCount, err = store.CountAllIssues(ctx, global)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), childCount)
 	var partitions int64
 	for priority := -1; priority < 5; priority++ {
 		p1 := db.ListIssuesParams{ProjectID: p.ID, PriorityUnset: priority < 0}

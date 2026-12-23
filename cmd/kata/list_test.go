@@ -555,7 +555,9 @@ func TestList_EmptyStatusHints(t *testing.T) {
 // survive this platform's shell.
 func TestList_EmptyStatusHintRetryKeepsFilters(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
+	parent := createIssue(t, env, pid, "plan")
 	hidden := createIssue(t, env, pid, "hidden match")
+	runCLI(t, env, dir, "edit", hidden, "--parent", parent)
 	runCLI(t, env, dir, "label", "add", hidden, "bug")
 	runCLI(t, env, dir, "label", "add", hidden, "ui")
 	runCLI(t, env, dir, "label", "add", hidden, "wont")
@@ -573,7 +575,7 @@ func TestList_EmptyStatusHintRetryKeepsFilters(t *testing.T) {
 	ctx := contextWithBaseURL(t.Context(), env.URL)
 
 	out, stderr, err := executeRootCapture(t, ctx, "list", "--project", "kata", "--workspace", workspace, "--json", "--quiet", "--as", "example-agent",
-		"--status", "closed", "--label", "bug", "--label", "ui", "--no-label", `"wont,fix"`, "--meta", "work.branch=needs review", "--limit", "1")
+		"--status", "closed", "--parent", parent, "--label", "bug", "--label", "ui", "--no-label", `"wont,fix"`, "--meta", "work.branch=needs review", "--limit", "1")
 	require.NoError(t, err, stderr)
 	assert.Empty(t, stderr)
 	var got struct {
@@ -581,7 +583,7 @@ func TestList_EmptyStatusHintRetryKeepsFilters(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	require.Len(t, got.Hints, 1)
-	next := "kata list --status all --project kata --workspace '" + strings.ReplaceAll(workspace, "'", `'\''`) + "' --json --quiet --limit 1 --label bug --label ui --no-label '\"wont,fix\"' --meta 'work.branch=needs review'"
+	next := "kata list --status all --project kata --workspace '" + strings.ReplaceAll(workspace, "'", `'\''`) + "' --json --quiet --limit 1 --parent " + parent + " --label bug --label ui --no-label '\"wont,fix\"' --meta 'work.branch=needs review'"
 	if runtime.GOOS == "windows" {
 		next = "& 'kata' 'list' '--status' 'all' '--project' 'kata' '--workspace' '" + strings.ReplaceAll(workspace, "'", "''") + "' '--json' '--quiet' '--limit' '1' '--label' 'bug' '--label' 'ui' '--no-label' '\"wont,fix\"' '--meta' 'work.branch=needs review'"
 	}
@@ -691,5 +693,46 @@ func TestList_EmptyStatusHintRequests(t *testing.T) {
 			}
 			assert.Equal(t, []any{map[string]any{"code": "excluded_closed", "message": "no open issues; 4 closed; see " + next, "next": next}}, got["hints"])
 		})
+	}
+}
+
+func TestList_Parent(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	parent := createIssue(t, env, pid, "plan")
+	seq := 0
+	child := func(p string) string {
+		ref := createIssue(t, env, pid, "child of "+p+" "+strconv.Itoa(seq))
+		seq++
+		runCLI(t, env, dir, "edit", ref, "--parent", p)
+		return ref
+	}
+	open := child(parent)
+	closed := child(parent)
+	runCLI(t, env, dir, "close", closed, "--done", "--message", "completed the work for this closed issue fixture", "--commit", "abc1234")
+	child(open)
+	runCLI(t, env, dir, "create", "child of "+parent+" 0", "--force-new")
+	for _, ref := range []string{parent, "kata#" + parent} {
+		for _, status := range []string{"open", "all"} {
+			args := []string{"list", "--json", "--parent", ref}
+			want := []string{open}
+			if status == "all" {
+				args = append(args, "--status", "all")
+				want = append(want, closed)
+			} else {
+				args = append(args, "--limit", "1")
+			}
+			out := runCLI(t, env, dir, args...)
+			var got struct {
+				Issues []struct {
+					ShortID string `json:"short_id"`
+				}
+			}
+			require.NoError(t, json.Unmarshal([]byte(out), &got))
+			var ids []string
+			for _, i := range got.Issues {
+				ids = append(ids, i.ShortID)
+			}
+			assert.ElementsMatch(t, want, ids)
+		}
 	}
 }

@@ -10189,7 +10189,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.152.0
+  version: 0.153.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -11300,6 +11300,13 @@ paths:
     get:
       operationId: listAllIssues
       parameters:
+        - description: Only direct children of this issue. Without project_id, use project#short_id or a UID.
+          explode: false
+          in: query
+          name: parent
+          schema:
+            description: Only direct children of this issue. Without project_id, use project#short_id or a UID.
+            type: string
         - description: Restrict to these positive project IDs; mutually exclusive with project_id
           explode: true
           in: query
@@ -14494,6 +14501,13 @@ paths:
     get:
       operationId: listIssues
       parameters:
+        - description: Only direct children of this issue. Without project_id, use project#short_id or a UID.
+          explode: false
+          in: query
+          name: parent
+          schema:
+            description: Only direct children of this issue. Without project_id, use project#short_id or a UID.
+            type: string
         - description: Opaque next_cursor from a matching stable-order page
           explode: false
           in: query

@@ -428,3 +428,27 @@ func buildLinkChanges(changes db.AtomicEditChanges) *api.LinkChanges {
 	out.RelatedRemoved = peers(changes.RelatedRemoved)
 	return out
 }
+
+func resolveListParent(ctx context.Context, store db.Storage, projectID int64, ref string) (int64, error) {
+	if ref == "" {
+		return 0, nil
+	}
+	if projectID == 0 {
+		parsed, err := shortid.Parse(ref)
+		if err != nil || (parsed.Project == "" && parsed.ULID == "") {
+			return 0, api.NewError(400, "validation", "parent requires project#short_id or a UID without project_id", "", nil)
+		}
+	}
+	issue, err := resolveLinkTargetRef(ctx, store, projectID, ref, db.IncludeDeletedNo)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := authorizeHostProjectScope(ctx, []int64{issue.ProjectID}, nil, false); err != nil {
+		return 0, err
+	}
+	parent, err := activeIssueByRef(ctx, store, issue.ProjectID, issue.UID, db.IncludeDeletedNo)
+	if err != nil {
+		return 0, err
+	}
+	return parent.ID, nil
+}

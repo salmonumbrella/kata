@@ -352,6 +352,10 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 			Meta:          metaFilters,
 			IssueScope:    issueScopeFromContext(ctx),
 		}
+		params.ParentIssueID, err = resolveListParent(ctx, cfg.DB, in.ProjectID, in.Parent)
+		if err != nil {
+			return nil, err
+		}
 		hash := listPageHash(cfg, "project-list", params)
 		params.After, err = pagination.Decode(in.Cursor, hash)
 		if err != nil {
@@ -456,6 +460,10 @@ func registerIssuesHandlers(humaAPI huma.API, cfg ServerConfig) {
 			ExcludeLabels:     in.ExcludeLabels,
 			Meta:              metaFilters,
 			IssueScope:        issueScopeFromContext(ctx),
+		}
+		params.ParentIssueID, err = resolveListParent(ctx, cfg.DB, in.ProjectID, in.Parent)
+		if err != nil {
+			return nil, err
 		}
 		hash := listPageHash(cfg, "global-list", params)
 		params.After, err = pagination.Decode(in.Cursor, hash)

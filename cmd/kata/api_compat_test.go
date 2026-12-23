@@ -182,6 +182,8 @@ func TestListSortDaemonCompatibility(t *testing.T) {
 		wantSort        string
 	}{
 		{name: "omitted sort reaches old daemon", version: "0.20.0", args: []string{"list", "--all"}, wantListCalls: 1},
+		{name: "blank parent fails locally", args: []string{"list", "--all", "--parent", " "}, wantError: "--parent must not be blank"},
+		{name: "old version rejects parent", version: "0.152.0", args: []string{"list", "--all", "--parent", "demo#abc4"}, wantError: "requires daemon API 0.153.0 or newer", wantHealthCalls: 1},
 		{name: "empty sort reaches old daemon", version: "0.20.0", args: []string{"list", "--all", "--sort="}, wantListCalls: 1},
 		{name: "missing version rejects oldest", version: "", args: []string{"list", "--all", "--sort", "oldest"}, wantError: "requires daemon API 0.21.0 or newer", wantHealthCalls: 1},
 		{name: "malformed version rejects oldest", version: "development", args: []string{"list", "--all", "--sort", "oldest"}, wantError: "requires daemon API 0.21.0 or newer", wantHealthCalls: 1},
