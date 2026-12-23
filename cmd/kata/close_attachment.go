@@ -127,7 +127,8 @@ func prepareCloseAttachments(cmd *cobra.Command, raw, reason, message string, ev
 		input.Actor = &actor
 		result, err := linkAttachmentCLI(ctx, hc, base, pid, ref.RefForAPI, input)
 		if err != nil {
-			wrapped := fmt.Errorf("docbank selector %q failed; already linked attachment IDs: [%s]; issue was not closed: %w", files[i], strings.Join(linked, ", "), err)
+			prefix := fmt.Sprintf("docbank selector %q failed; already linked attachment IDs: [%s]; issue was not closed: ", files[i], strings.Join(linked, ", "))
+			wrapped := &mutationContextError{prefix: prefix, err: err}
 			return nil, mutationRecoveryError(wrapped, "The close of "+raw+" stopped while linking a document. This command did not close the issue or send --comment. Rerun the same command; it reuses a version that is already linked.")
 		}
 		linked = append(linked, result.AttachmentID)

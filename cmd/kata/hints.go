@@ -92,13 +92,24 @@ func retryCommandArgs(cmd *cobra.Command, command string, set, keep, args []stri
 
 const keyedRetryHint = "Once the daemon responds, rerun the full command you ran, unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
 
+// Preserve command context separately from HTTP client wrappers.
+type mutationContextError struct {
+	prefix string
+	err    error
+}
+
+func (e *mutationContextError) Error() string { return e.prefix + e.err.Error() }
+func (e *mutationContextError) Unwrap() error { return e.err }
+
 func mutationRecoveryError(err error, hint string) error {
 	transport, ok := errors.AsType[*daemonTransportError](err)
 	if !ok || !transport.mutationOutcomeUnknown() {
 		return err
 	}
 	cli := cliErrorForErr(err, true)
-	cli.Message = err.Error() + "; mutation result may be unknown"
+	if wrapped, ok := errors.AsType[*mutationContextError](err); ok {
+		cli.Message = wrapped.prefix + cli.Message
+	}
 	cli.Hint = hint
 	return cli
 }

@@ -938,9 +938,9 @@ func TestLookalikeForCLIString(t *testing.T) {
 func TestCreateRequestErrorMalformedReply(t *testing.T) {
 	err := &daemonTransportError{method: http.MethodPost, possiblyTransmitted: true, cause: errors.New("malformed reply")}
 	for _, keyed := range []bool{false, true} {
-		got := cliErrorForErr(createRequestError(err, false, keyed), true)
+		got := cliErrorForErr(createRequestError(&url.Error{Op: "Post", URL: "http://daemon.example/issues", Err: err}, false, keyed), true)
 		require.Equal(t, "daemon_unavailable", got.Code)
-		assert.Contains(t, got.Message, "mutation result may be unknown")
+		assert.Equal(t, lostReplyMessage, got.Message)
 		if keyed {
 			assert.Contains(t, got.Hint, "within seven days")
 		} else {

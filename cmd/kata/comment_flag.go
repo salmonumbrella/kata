@@ -88,7 +88,7 @@ func postFollowupCommentWithKey(
 		err = externalCLIResponseError(response.StatusCode, response.Body, callErr)
 	}
 	if err != nil {
-		wrapped := fmt.Errorf("issue mutation succeeded but appending --comment failed: %w", err)
+		wrapped := &mutationContextError{prefix: "issue mutation succeeded but appending --comment failed: ", err: err}
 		if transport, ok := errors.AsType[*daemonTransportError](err); ok && transport.mutationOutcomeUnknown() {
 			return wrapped
 		}

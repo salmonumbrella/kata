@@ -37,6 +37,8 @@ func lostReplyProxy(t *testing.T, base, suffix string, save bool) (string, *atom
 	return server.URL, &attempts
 }
 
+const lostReplyMessage = "selected daemon connection closed before response headers arrived; mutation result may be unknown"
+
 func TestLostReply(t *testing.T) {
 	for _, tc := range []struct{ name, path string }{
 		{"create", "/issues"}, {"comment", "/comments"}, {"close", "/close"}, {"closeWithComment", "/close"}, {"followup", "/comments"},
@@ -107,10 +109,11 @@ func checkLostReply(t *testing.T, name, path string, keyed, save bool) {
 		if name == "closeWithComment" {
 			require.Contains(t, cli.Hint, "The --comment was not sent; rerunning the close sends it.")
 		}
+		want := lostReplyMessage
 		if name == "followup" {
-			require.NotContains(t, cli.Message, "retry with:")
-			require.Contains(t, cli.Message, "issue mutation succeeded but appending --comment failed:")
+			want = "issue mutation succeeded but appending --comment failed: " + want
 		}
+		require.Equal(t, want, cli.Message)
 		if !keyed {
 			require.Contains(t, cli.Hint, "kata show "+ref+" --json --project spoke-project")
 			require.Contains(t, cli.Hint, "unconfirmed")
@@ -183,7 +186,7 @@ func TestLostReplyCloseAttachment(t *testing.T) {
 	_, err := executeCloseAttachmentCLI(t, base, args...)
 	require.Error(t, err)
 	cli := cliErrorForErr(err, true)
-	require.Contains(t, cli.Message, "already linked attachment IDs")
+	require.Equal(t, `docbank selector "42" failed; already linked attachment IDs: []; issue was not closed: `+lostReplyMessage, cli.Message)
 	require.Contains(t, cli.Hint, "stopped while linking")
 	cursor, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
