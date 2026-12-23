@@ -303,8 +303,8 @@ API `0.102.0`. If the daemon is too old, the CLI stops before running the
 filtered query and tells the operator to upgrade. `kata mcp serve` runs the
 same check once at startup and requires API `0.11.0`, because its relationship
 tools always send the pinned-target fields. Paging `kata_audit_closes` past the
-first page relies on `event_uid`, which needs API `0.153.0`. Status-filtered `kata_search` calls also check for API `0.20.0`
-before project fanout. Paginated `kata_list` and explicit single-project
+first page relies on `event_uid`, which needs API `0.153.0`. Status-filtered
+`kata_search` calls also check for API `0.20.0` before project fanout. Paginated `kata_list` and explicit single-project
 lexical `kata_search` require API `0.27.0`, and the CLI checks that same
 version before using new list options or explicit lexical pagination.
 
@@ -1801,8 +1801,9 @@ saved cursor. Hubs, relay bindings and disabled spokes return 409.
 
 Direct spoke status includes `history.state` (`partial`, `backfilling` or
 `complete`), `after_id` and `through_id` in hub event numbers, and optional
-`starts` and `last_error` fields. Project readers don't receive `last_error`.
-The federation project event poll accepts `history=true` to read retained events across a purge gap.
+`starts` and `last_error` fields. `omit_errors=true` withholds this
+`last_error` too. The federation project event poll accepts `history=true` to
+read retained events across a purge gap.
 
 With API 0.153.0 or later, read
 `GET /api/v1/projects/{project_id}/events?issue=<uid>&backfilled=true`
