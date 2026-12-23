@@ -102,7 +102,7 @@ func TestClientIssueHistoryBackfilledBeforeLive(t *testing.T) {
 		}
 		respondJSON(t, w, body)
 	})
-	c.apiVersion = "v0.153.0"
+	c.apiVersion = "v0.154.0"
 	got, err := c.ListEvents(t.Context(), 7, uid)
 	require.NoError(t, err)
 	require.Len(t, got, 2)

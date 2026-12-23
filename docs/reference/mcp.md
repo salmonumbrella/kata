@@ -477,7 +477,7 @@ validated against the close history below it, so shared timestamps cannot skip
 or repeat rows and a project merge, issue purge, or history backfill that
 changes the rows before the cursor fails the page with a restart error instead
 of silently skewing it. Restart with a fresh cursor after upgrading from the old
-cursor format. On daemons before API `0.153.0`, paging uses the unique event
+cursor format. On daemons before API `0.154.0`, paging uses the unique event
 number. After a
 [history backfill](../operations/federation.md#backfill-project-history), a
 fetched close carries the hub's event number in `event_id`, so numbers can

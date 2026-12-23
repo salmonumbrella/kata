@@ -266,7 +266,7 @@ func TestFederationStatusProjectOlderDaemon(t *testing.T) {
 	older := *env
 	older.URL = server.URL
 	_, _, err = runCmdCapture(t, &older, "federation", "backfill", "--project", project.Name)
-	assert.ErrorContains(t, err, "0.153.0")
+	assert.ErrorContains(t, err, "0.154.0")
 	out := requireCmdOutput(t, &older, "federation", "status", "--project", project.Name, "--format", "json")
 	assert.Contains(t, out, project.Name)
 	assert.NotContains(t, out, other.Name)
