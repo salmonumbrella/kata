@@ -127,7 +127,7 @@ func checkUnlinkedFolder(cmd *cobra.Command, a daemonAPI, start string, original
 		return original
 	}
 	linked := workspaceProjectName(start) != ""
-	switch err := resolveAlias(a, alias); {
+	switch _, err := resolveAlias(a, alias); {
 	case err == nil:
 	case aliasUnregistered(err):
 		// init uses .kata.toml's name when there is one, so its restore
@@ -153,18 +153,30 @@ func aliasUnregistered(err error) bool {
 	return ok && ce.Code == "project_not_initialized" && strings.HasSuffix(ce.Message, "is not registered")
 }
 
+func derivedNamesTaken(err error) bool {
+	ce, ok := errors.AsType[*cliError](err)
+	return ok && ce.HTTPStatus == http.StatusBadRequest && ce.Code == "validation" &&
+		strings.HasPrefix(ce.Message, "every project name derived from ") && strings.HasSuffix(ce.Message, " is taken")
+}
+
 // resolveAlias reports the daemon's answer for the alias alone.
-func resolveAlias(a daemonAPI, alias config.AliasInfo) error {
+func resolveAlias(a daemonAPI, alias config.AliasInfo) (*generated.ResolveProjectResponse, error) {
 	apiClient, err := kataclient.NewWithHTTPClient(a.baseURL, a.client)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	body := generated.ResolveProjectBody{Alias: &generated.AliasInput{Identity: alias.Identity, Kind: alias.Kind}}
 	response, callErr := apiClient.ResolveProjectWithResponse(a.ctx, &generated.ResolveProjectRequestOptions{Body: &body})
 	if response == nil {
-		return externalCLITransportError(response, callErr)
+		return nil, externalCLITransportError(response, callErr)
 	}
-	return externalCLIResponseError(response.StatusCode, response.Body, callErr)
+	if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+		return nil, err
+	}
+	if response.JSON200 == nil {
+		return nil, fmt.Errorf("daemon returned no resolved project")
+	}
+	return response.JSON200, nil
 }
 
 // send runs a write once, and once more when the daemon refused it only

@@ -1661,7 +1661,7 @@ func readFederationProjectByName(a daemonAPI, name string) (projectRef, error) {
 	if callResp.JSON200 == nil {
 		return projectRef{}, errors.New("missing project lookup response")
 	}
-	return projectRef{ID: callResp.JSON200.Project.ID, Name: callResp.JSON200.Project.Name}, nil
+	return projectRef{ID: callResp.JSON200.Project.ID, UID: callResp.JSON200.Project.UID, Name: callResp.JSON200.Project.Name}, nil
 }
 
 func ensureFederationProjectByName(

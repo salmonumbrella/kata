@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -2418,6 +2418,7 @@ pass individual values to `--actor`. Quote values containing spaces in a shell.
 kata projects list
 kata projects create <name>
 kata projects show <project>
+kata projects resolve [PATH] [--json]
 kata projects meta set <project> <key> <value> [--json-value] [--if-match REV]
 kata projects meta get <project> <key>
 kata projects meta unset <project> <key> [--if-match REV]
@@ -2429,6 +2430,18 @@ kata projects purge <project> --force --confirm "PURGE <project>" [--reason TEXT
 kata projects detach <alias-identity>
 kata projects rewrite-author [<project>] --from <old-author> --to <new-author>
 ```
+
+`projects resolve` shows which project PATH (default: the current directory)
+resolves to, without attaching aliases or rewriting `.kata.toml`. It starts a
+stopped local daemon. An alias is the workspace's normalized Git remote URL or,
+without a remote, its local path. In JSON, `project` holds `id`, `uid`, and
+`name`. `source` is what selected the project: an attached `git` or `local`
+alias, otherwise `kata_toml`. `kata_toml_present` reports whether Kata found
+the file. `alias_attached` is true if the alias is attached, false if not, and
+null if Kata could not derive an alias or your credential cannot look it up.
+An unbound workspace exits 4 with `project_not_initialized`, except when
+every project name derived from the Git remote is taken and no `.kata.toml`
+names a project, in which case it exits 3 with `validation`.
 
 `projects create` creates or returns an active daemon project by name without
 writing workspace files, attaching aliases, or changing `.kata.toml`. Use it for

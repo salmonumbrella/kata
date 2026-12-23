@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -46,7 +47,7 @@ type shortIDExtensionItem struct {
 
 func newProjectsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "projects", Short: "list and inspect kata projects"}
-	cmd.AddCommand(projectsListCmd(), projectsCreateCmd(), projectsShowCmd(), projectsRenameCmd(),
+	cmd.AddCommand(projectsListCmd(), projectsCreateCmd(), projectsShowCmd(), projectsResolveCmd(), projectsRenameCmd(),
 		projectsMergeCmd(), projectsRemoveCmd(), projectsRestoreCmd(),
 		projectsDetachCmd(), projectsPurgeCmd(), projectsRewriteAuthorCmd(), projectsAccessCmd(), projectsMetaCmd())
 	return cmd
@@ -947,4 +948,83 @@ func findAliasBySelector(projects []projectRef, selector string) (int64, int64, 
 		}
 	}
 	return 0, 0, false
+}
+
+func projectsResolveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "resolve [path]",
+		Short: "show which project a workspace resolves to, read-only",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if flags.Project != "" {
+				return externalCLIValidation("projects resolve takes a path, not --project")
+			}
+			if len(args) == 1 {
+				if args[0] == "" || cmd.Flags().Changed("workspace") {
+					return externalCLIValidation("projects resolve accepts either a non-empty path or --workspace")
+				}
+				flags.Workspace = args[0]
+			}
+			start, err := resolveStartPath(flags.Workspace)
+			if err != nil {
+				return err
+			}
+			a, err := dialDaemon(cmd.Context())
+			if err != nil {
+				return err
+			}
+			ctx := context.WithValue(a.ctx, pathFreeProjectContextKey{}, true)
+			body, _, err := buildResolveRequest(ctx, start)
+			if err != nil {
+				return err
+			}
+			name, _ := body["name"].(string)
+			result := struct {
+				Project  projectRef     `json:"project"`
+				Source   string         `json:"source"`
+				Present  bool           `json:"kata_toml_present"`
+				Attached jsontext.Value `json:"alias_attached"`
+			}{Source: "kata_toml", Present: name != "", Attached: jsontext.Value("null")}
+			// Sending the name alongside the alias would register an unknown alias.
+			if input, ok := body["alias"].(map[string]any); ok {
+				identity, _ := input["identity"].(string)
+				kind, _ := input["kind"].(string)
+				resolved, lookupErr := resolveAlias(a, config.AliasInfo{Identity: identity, Kind: kind})
+				ce, _ := errors.AsType[*cliError](lookupErr)
+				switch {
+				case lookupErr == nil:
+					p := resolved.Project
+					result.Project = projectRef{ID: p.ID, UID: p.UID, Name: p.Name}
+					result.Source = kind
+					result.Attached = jsontext.Value("true")
+				case name == "":
+					return lookupErr
+				case aliasUnregistered(lookupErr), derivedNamesTaken(lookupErr):
+					result.Attached = jsontext.Value("false")
+				case ce == nil || ce.Code != "scoped_operation_forbidden":
+					return lookupErr
+				}
+			}
+			if result.Source == "kata_toml" {
+				result.Project, err = readFederationProjectByName(a, name)
+				if err != nil {
+					return err
+				}
+			}
+			out := cmd.OutOrStdout()
+			p := result.Project
+			switch currentOutputMode() {
+			case outputJSON:
+				return emitJSON(out, result)
+			case outputAgent:
+				if _, err := fmt.Fprintln(out, "OK projects count=1"); err != nil {
+					return err
+				}
+				return writeAgentKVRow(out, agentRowField("project", p.Name), agentRowField("id", fmt.Sprint(p.ID)), agentRowField("source", result.Source), agentRowField("kata_toml_present", strconv.FormatBool(result.Present)), agentRowField("alias_attached", string(result.Attached)))
+			default:
+				_, err = fmt.Fprintf(out, "#%d %s  source=%s  kata_toml_present=%t  alias_attached=%s\n", p.ID, textsafe.Line(p.Name), result.Source, result.Present, result.Attached)
+				return err
+			}
+		},
+	}
 }

@@ -1,7 +1,7 @@
 ---
 title: Workspaces and projects
 description: Understand how workspaces resolve Kata projects and configure local or remote daemon targets.
-last_edited: 2026-11-20
+last_edited: 2026-12-22
 ---
 
 # Workspaces and projects
@@ -84,7 +84,12 @@ List and inspect projects:
 ```sh
 kata projects list
 kata projects show product
+kata projects resolve ~/code/product --json
 ```
+
+Use `projects resolve` to see which project a directory (default: the current
+one) uses and why, without changing its binding. For the output fields and
+exit codes, see the [CLI reference](../reference/cli.md#projects).
 
 Create a project by name without binding the current directory:
 

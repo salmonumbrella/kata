@@ -382,3 +382,36 @@ func TestLocalProjectResolutionKeepsPathFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestProjectsResolveWorkspaceDaemon(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("fixture-token"))
+	t.Chdir(t.TempDir())
+	workspace := t.TempDir()
+	_, err := env.DB.CreateProject(t.Context(), "product")
+	require.NoError(t, err)
+	testfix.WriteKataToml(t, workspace, "product")
+	server, recorder := projectResolutionProxy(t, env, "")
+	selectProjectResolutionRemote(t, env, workspace, server.URL, "workspace")
+	_, _, err = executeRootCapture(t, t.Context(), "projects", "resolve", workspace, "--json")
+	require.NoError(t, err)
+	requests := recorder.take()
+	require.Len(t, requests, 2)
+	assert.Contains(t, requests[0].body, "alias")
+
+	target, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	scoped := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects/resolve" {
+			http.Error(w, `{"error":{"code":"scoped_operation_forbidden","message":"outside token scope"}}`, http.StatusForbidden)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(scoped.Close)
+	selectProjectResolutionRemote(t, env, workspace, scoped.URL, "workspace")
+	out, _, err := executeRootCapture(t, t.Context(), "projects", "resolve", workspace, "--json")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"source":"kata_toml"`)
+	assert.Contains(t, out, `"alias_attached":null`)
+}
