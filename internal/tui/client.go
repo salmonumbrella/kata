@@ -1252,7 +1252,7 @@ func (c *Client) listIssueEvents(ctx context.Context, projectID int64, ref strin
 	closeUID := ""
 	afterID := int64(0)
 	for {
-		resp, err := c.listEventsPage(ctx, projectID, afterID, ref, effectiveClose && afterID == 0, backfilled)
+		resp, err := c.listEventsPage(ctx, projectID, afterID, ref, effectiveClose && afterID == 0 && closeUID == "", backfilled)
 		if err != nil {
 			return nil, "", err
 		}
@@ -1263,7 +1263,7 @@ func (c *Client) listIssueEvents(ctx context.Context, projectID int64, ref strin
 		if resp.ResetRequired {
 			return nil, "", fmt.Errorf("issue history changed while loading; retry")
 		}
-		if afterID == 0 {
+		if afterID == 0 && closeUID == "" {
 			closeUID = resp.EffectiveCloseEventUID
 			if effectiveClose && closeUID == "" {
 				// An open issue has no effective close to find.

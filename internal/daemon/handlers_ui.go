@@ -1028,7 +1028,7 @@ func snapshotResponseWithClose(ctx context.Context, store db.Storage, uiStore db
 	if err != nil || out.Body.Selected == nil || data.SelectedIssue == nil || !intent.IncludeHistory || data.SelectedIssue.Status != "closed" {
 		return out, err
 	}
-	event, err := effectiveIssueCloseEvent(ctx, store, data.SelectedIssue.Issue)
+	event, err := effectiveIssueCloseEvent(ctx, store, data.SelectedIssue.Issue, true)
 	if err != nil {
 		return nil, internalAPIError(err)
 	}

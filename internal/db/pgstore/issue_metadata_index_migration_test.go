@@ -37,7 +37,7 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 // api_tokens and cron_runs steps are skipped when the table is gone.
 func stampSchemaVersion(ctx context.Context, t *testing.T, admin *sql.DB, schema, version string) {
 	if n, err := strconv.Atoi(version); err != nil || n < 66 {
-		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %[1]s.federation_history_events, %[1]s.federation_history_backfills`, schema))
+		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %[1]s.idx_events_federation_enabled; DROP TABLE IF EXISTS %[1]s.federation_history_events, %[1]s.federation_history_backfills`, schema))
 		require.NoError(t, err)
 	}
 	t.Helper()

@@ -3175,9 +3175,10 @@ kata federation backfill --project spoke-project
 kata federation status --project spoke-project
 ```
 
-A partial history shows the baseline date when available. While backfilling,
+Partial and backfilling histories show the baseline date when available. While backfilling,
 status shows progress in hub event numbers and the last error, if any. The
 daemon retries failed pages and resumes after a restart. Live sync continues.
+An open web page shows newly fetched history after its next refresh or live change.
 If a purge causes an older hub to request a reset, upgrade the hub.
 
 Complete means the spoke has fetched the history the hub still serves for

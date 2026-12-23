@@ -35,16 +35,9 @@ func RequestFederationHistory(ctx context.Context, d *sql.DB, id int64) error {
 	if !enabled {
 		return ErrNotDirectSpoke
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO federation_history_backfills(project_id) VALUES($1) ON CONFLICT DO NOTHING`, id)
+	_, err = tx.ExecContext(ctx, `INSERT INTO federation_history_backfills(project_id) VALUES($1) ON CONFLICT DO NOTHING`, id)
 	if err != nil {
 		return err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n > 0 {
-		if _, err = tx.ExecContext(ctx, `DELETE FROM federation_history_events WHERE project_id=$1`, id); err != nil {
-			return err
-		}
 	}
 	return tx.Commit()
 }
@@ -52,9 +45,8 @@ func RequestFederationHistory(ctx context.Context, d *sql.DB, id int64) error {
 func FederationHistory(ctx context.Context, d *sql.DB, id int64) (HistoryStatus, error) {
 	var h HistoryStatus
 	var requested bool
-	err := d.QueryRowContext(ctx, `SELECT b.replay_horizon_event_id, h.project_id IS NOT NULL,COALESCE(h.after_id,0),COALESCE(h.last_error,''),
- COALESCE((SELECT substr(CAST(created_at AS TEXT),1,10) FROM events WHERE project_id=b.project_id AND type='project.federation_enabled' ORDER BY id DESC LIMIT 1),'')
- FROM federation_bindings b LEFT JOIN federation_history_backfills h ON h.project_id=b.project_id WHERE b.project_id=$1`, id).Scan(&h.ThroughID, &requested, &h.AfterID, &h.LastError, &h.Starts)
+	err := d.QueryRowContext(ctx, `SELECT b.replay_horizon_event_id, h.project_id IS NOT NULL,COALESCE(h.after_id,0),COALESCE(h.last_error,'')
+ FROM federation_bindings b LEFT JOIN federation_history_backfills h ON h.project_id=b.project_id WHERE b.project_id=$1`, id).Scan(&h.ThroughID, &requested, &h.AfterID, &h.LastError)
 	h.ThroughID = max(0, h.ThroughID-1)
 	switch {
 	case h.AfterID >= h.ThroughID:
@@ -115,4 +107,19 @@ func HistoryQuery(query string, includeLive bool) string {
 		query = strings.Replace(query, "ORDER BY e.id ASC", "ORDER BY e.live ASC, e.id ASC", 1)
 	}
 	return strings.ReplaceAll(query, "FROM events e", "FROM ("+source+") e")
+}
+
+func FederationHistoryStart(ctx context.Context, d *sql.DB, id int64) (string, error) {
+	var start string
+	err := d.QueryRowContext(ctx, `SELECT substr(CAST(created_at AS TEXT),1,10) FROM events WHERE project_id=$1 AND type='project.federation_enabled' ORDER BY id DESC LIMIT 1`, id).Scan(&start)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return start, err
+}
+
+func FederationHistoryCount(ctx context.Context, d *sql.DB, uid string) (int64, error) {
+	var count int64
+	err := d.QueryRowContext(ctx, `SELECT count(*) FROM federation_history_events WHERE issue_uid=$1 OR related_issue_uid=$1`, uid).Scan(&count)
+	return count, err
 }

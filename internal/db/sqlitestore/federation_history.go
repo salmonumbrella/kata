@@ -16,7 +16,8 @@ func (s *Store) SaveFederationHistory(ctx context.Context, b db.FederationBindin
 }
 
 func (s *Store) FederationHistoryCount(ctx context.Context, uid string) (int64, error) {
-	var count int64
-	err := s.QueryRowContext(ctx, `SELECT count(*) FROM federation_history_events WHERE issue_uid=$1 OR related_issue_uid=$1`, uid).Scan(&count)
-	return count, err
+	return db.FederationHistoryCount(ctx, s.DB, uid)
+}
+func (s *Store) FederationHistoryStart(ctx context.Context, id int64) (string, error) {
+	return db.FederationHistoryStart(ctx, s.DB, id)
 }

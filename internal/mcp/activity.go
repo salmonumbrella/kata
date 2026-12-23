@@ -615,11 +615,8 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	if err != nil {
 		return nil, AuditClosesOutput{}, err
 	}
-	// Rows are ordered by immutable close-event ID. The cursor records the
-	// last returned event ID plus the number of rows at or below it, so a
-	// below-cursor change — history merged in from another project or rows
-	// removed by a purge — invalidates pagination explicitly instead of
-	// silently skipping or repeating rows.
+	// Backfilled hub IDs precede live local IDs. Resume by row count and
+	// check that the same close still ends the preceding page.
 	rows := response.Rows
 	start := 0
 	if input.Cursor != "" {
@@ -627,12 +624,10 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 		if cursorErr != nil {
 			return nil, AuditClosesOutput{}, cursorErr
 		}
-		for start < len(rows) && rows[start].EventID <= cursorEventID {
-			start++
-		}
-		if int64(start) != seen || start == 0 || rows[start-1].EventID != cursorEventID {
+		if seen > int64(len(rows)) || rows[seen-1].EventID != cursorEventID {
 			return nil, AuditClosesOutput{}, errors.New("close history below the pagination cursor changed (project merge or issue purge); restart without a cursor")
 		}
+		start = int(seen)
 	}
 	rows = rows[start:]
 	output := AuditClosesOutput{Project: project}

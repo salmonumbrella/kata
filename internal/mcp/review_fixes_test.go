@@ -388,11 +388,11 @@ func TestAuditPaginationInvalidatesWhenHistoryBelowCursorChanges(t *testing.T) {
 				projectJSON(1, "01HAAAAAAAAAAAAAAAAAAAAAAA", "spoke-project"),
 			}})
 		case "/api/v1/audit/closes":
-			rows := []any{auditRow(11, "abc1"), auditRow(14, "def2"), auditRow(15, "ghi3")}
+			rows := []any{auditRow(11, "abc1"), auditRow(14, "def2"), auditRow(3, "ghi3")}
 			if merged {
 				// A project merge rehomed an older close event whose ID
 				// falls below the first page's cursor.
-				rows = []any{auditRow(11, "abc1"), auditRow(12, "hij4"), auditRow(14, "def2"), auditRow(15, "ghi3")}
+				rows = []any{auditRow(11, "abc1"), auditRow(12, "hij4"), auditRow(14, "def2"), auditRow(3, "ghi3")}
 			}
 			writeJSON(writer, map[string]any{"rows": rows})
 		default:

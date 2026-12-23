@@ -932,13 +932,11 @@ CREATE INDEX idx_mcp_event_subscriptions_ended ON mcp_event_subscriptions(state,
 
 CREATE TABLE federation_history_events (
   id                  INTEGER NOT NULL,
-  uid                 TEXT NOT NULL UNIQUE,
+  uid                 TEXT NOT NULL PRIMARY KEY,
   origin_instance_uid TEXT NOT NULL,
   project_id          INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   project_name    TEXT NOT NULL,
-  issue_id            INTEGER,
   issue_uid           TEXT,
-  related_issue_id    INTEGER,
   related_issue_uid   TEXT,
   type                TEXT NOT NULL,
   actor               TEXT NOT NULL,
@@ -946,9 +944,10 @@ CREATE TABLE federation_history_events (
   hlc_physical_ms     INTEGER NOT NULL,
   hlc_counter         INTEGER NOT NULL,
   content_hash        TEXT NOT NULL,
-  created_at          DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  PRIMARY KEY (project_id, id)
+  created_at          DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE INDEX idx_events_federation_enabled ON events(project_id, id) WHERE type = 'project.federation_enabled';
+CREATE INDEX idx_history_project ON federation_history_events(project_id, id);
 CREATE INDEX idx_history_issue ON federation_history_events(issue_uid, id);
 CREATE INDEX idx_history_related ON federation_history_events(related_issue_uid, id);
 

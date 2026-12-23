@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
@@ -18,7 +19,7 @@ func TestFederationHistoryBackfill(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = hub.DB.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "early comment"})
 	require.NoError(t, err)
-	_, closed, _, err := hub.DB.CloseIssueWithEvents(ctx, issue.ID, "done", "worker", "finished", nil)
+	_, closed, _, err := hub.DB.CloseIssueWithEvents(ctx, issue.ID, "done", "worker", "finished", []db.Evidence{{Type: "file", File: &db.FileEvidenceRef{Source: "docs", Path: "report.txt", Origin: hub.DB.InstanceUID(), Size: new(int64)}}})
 	require.NoError(t, err)
 	removed, _, err := hub.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: p.ID, Title: "removed", Author: "worker"})
 	require.NoError(t, err)
@@ -43,11 +44,11 @@ func TestFederationHistoryBackfill(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.RequestFederationHistory(ctx, id))
 	runner := Runner{DB: s}
-	require.Error(t, runner.backfillHistory(ctx, newMoveCredentialStore(), nil))
+	require.Error(t, runner.backfillHistory(ctx, newMoveCredentialStore(), nil, make(map[int64]time.Time)))
 	h, err := s.FederationHistory(ctx, id)
 	require.NoError(t, err)
 	require.NotEmpty(t, h.LastError)
-	require.NoError(t, runner.backfillHistory(ctx, spoke.credentials, nil))
+	require.NoError(t, runner.backfillHistory(ctx, spoke.credentials, nil, make(map[int64]time.Time)))
 	events, err = s.EventsAfter(ctx, q)
 	require.NoError(t, err)
 	require.NotEmpty(t, events)
@@ -67,6 +68,41 @@ func TestFederationHistoryBackfill(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "complete", h.State)
 	require.Empty(t, h.LastError)
+	t.Run("legacy", func(t *testing.T) {
+		raw := spoke.env.RequireOK(t, fmt.Sprintf("/api/v1/projects/%d/events?issue=%s&include_effective_close_event_uid=true", id, issue.UID))
+		var live api.PollEventsBody
+		require.NoError(t, json.Unmarshal(raw, &live))
+		require.Empty(t, live.EffectiveCloseEventUID)
+	})
+	t.Run("audit", func(t *testing.T) {
+		require.Contains(t, string(spoke.env.RequireOK(t, fmt.Sprintf("/api/v1/audit/closes?project_id=%d", id))), "finished")
+	})
+	for _, suffix := range []string{"", "&event_uid=" + closed[0].UID} {
+		t.Run("file"+suffix, func(t *testing.T) {
+			require.Contains(t, string(spoke.env.RequireOK(t, fmt.Sprintf("/api/v1/projects/%d/issues/%s/file-evidence?index=0%s", id, issue.UID, suffix))), "report.txt")
+		})
+	}
+	_, err = s.LeaveFederationReplica(ctx, id)
+	require.NoError(t, err)
+	_, err = s.UpsertFederationBinding(ctx, before)
+	require.NoError(t, err)
+	require.NoError(t, s.RequestFederationHistory(ctx, id))
+	require.Error(t, runner.backfillHistory(ctx, newMoveCredentialStore(), nil, make(map[int64]time.Time)))
+	t.Run("rejoin", func(t *testing.T) {
+		rows, err := s.EventsAfter(ctx, q)
+		require.NoError(t, err)
+		require.Len(t, rows, 3)
+	})
+	_, err = s.LeaveFederationReplica(ctx, id)
+	require.NoError(t, err)
+	target, err := s.CreateProject(ctx, "merged")
+	require.NoError(t, err)
+	_, err = s.MergeProjects(ctx, db.MergeProjectsParams{SourceProjectID: id, TargetProjectID: target.ID, Actor: "worker"})
+	require.NoError(t, err)
+	rows, err := s.EventsAfter(ctx, q)
+	require.NoError(t, err)
+	require.Len(t, rows, 3)
+	require.Equal(t, target.Name, rows[0].ProjectName)
 }
 
 func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
@@ -85,16 +121,19 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	}
 	last, err := hub.DB.MaxEventID(ctx)
 	require.NoError(t, err)
-	spoke := newMoveDeliverySpoke(t, hub, projects[1:])
+	spoke := newMoveDeliverySpoke(t, hub, []db.Project{projects[1], projects[0]})
+	bad := spoke.projects[1]
+	require.NoError(t, spoke.credentials.DeleteFederationCredential(ctx, bad.UID))
+	require.NoError(t, spoke.env.DB.ResetFederatedProject(ctx, bad.ID, last+1, last))
+	require.NoError(t, spoke.env.DB.RequestFederationHistory(ctx, bad.ID))
 	s := spoke.env.DB
 	id := spoke.projects[0].ID
 	require.NoError(t, s.ResetFederatedProject(ctx, id, last+1, last))
 	require.NoError(t, s.RequestFederationHistory(ctx, id))
-	run := func() {
-		r := Runner{DB: s}
-		require.NoError(t, r.backfillHistory(ctx, spoke.credentials, nil))
-	}
-	run()
+	now := time.Now()
+	r := Runner{DB: s, refusalClock: func() time.Time { return now }, Interval: time.Minute}
+	retry := make(map[int64]time.Time)
+	require.Error(t, r.backfillHistory(ctx, spoke.credentials, nil, retry))
 	h, err := s.FederationHistory(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "backfilling", h.State)
@@ -108,10 +147,12 @@ func TestFederationHistoryBackfillResumesBetweenSyncs(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.IssueByUID(ctx, pull.UID, db.IncludeDeletedNo)
 	require.NoError(t, err)
-	run()
+	require.NoError(t, r.backfillHistory(ctx, spoke.credentials, nil, retry))
 	h, err = s.FederationHistory(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "complete", h.State)
+	now = now.Add(time.Minute)
+	require.ErrorContains(t, r.backfillHistory(ctx, spoke.credentials, nil, retry), "missing federation credential")
 	n, err := s.FederationHistoryCount(ctx, issue.UID)
 	require.NoError(t, err)
 	require.EqualValues(t, federationPollLimit+1, n)

@@ -854,7 +854,7 @@ left by purges. A spoke checks content hashes and accepts only events filed
 under the bound hub project. It commits each page and its hub cursor together.
 
 The audit tables keep hub numbers separate from local event IDs. Readers
-prefer a live event with the same UID. Issue history, effective close evidence
-and digests can read both sources. Projection, push, hooks, streams and close
-audits continue to read the live log. A spoke reset clears the older rows and
+prefer a live event with the same UID. Issue history, effective close evidence,
+digests and close audits can read both sources. Projection, push, hooks and
+streams continue to read the live log. A spoke reset clears the older rows and
 rewinds the requested backfill.

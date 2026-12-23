@@ -173,7 +173,7 @@ func checkImportedCommentPurgeAdvancesSnapshotCursor(t *testing.T, store db.Stor
 func checkFederationHistory(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	var ids []int64
-	for _, name := range []string{"first", "second"} {
+	for _, name := range []string{"first", "second", "third", "fourth"} {
 		p, err := store.CreateProject(ctx, name)
 		require.NoError(t, err)
 		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: p.ID, Title: "History", Author: "tester"})
@@ -225,6 +225,22 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 		}
 		_, err = store.LeaveFederationReplica(ctx, p.ID)
 		require.NoError(t, err)
+		if name == "third" {
+			continue
+		}
+		if name == "fourth" {
+			_, err = store.MergeProjects(ctx, db.MergeProjectsParams{SourceProjectID: p.ID, TargetProjectID: ids[2], Actor: "tester"})
+			require.NoError(t, err)
+			window.ProjectID = ids[2]
+			merged, err := store.EventsInWindow(ctx, window)
+			require.NoError(t, err)
+			require.GreaterOrEqual(t, len(merged), 2)
+			for _, row := range merged[:2] {
+				require.EqualValues(t, 10000, row.ID)
+				require.Equal(t, "third", row.ProjectName)
+			}
+			continue
+		}
 		_, err = store.PurgeIssue(ctx, issue.ID, "tester", nil)
 		require.NoError(t, err)
 		rows, err = store.EventsAfter(ctx, q)
@@ -235,5 +251,15 @@ func checkFederationHistory(t *testing.T, store db.Storage) error {
 	h, err := store.FederationHistory(ctx, ids[0])
 	require.NoError(t, err)
 	require.Zero(t, h.AfterID)
+	baseline, err := store.CreateProject(ctx, "baseline")
+	require.NoError(t, err)
+	_, err = store.EnableProjectFederation(ctx, baseline.ID, "tester")
+	require.NoError(t, err)
+	progress, err := store.FederationHistory(ctx, baseline.ID)
+	require.NoError(t, err)
+	require.Empty(t, progress.Starts)
+	start, err := store.FederationHistoryStart(ctx, baseline.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, start)
 	return nil
 }

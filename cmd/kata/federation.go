@@ -1468,11 +1468,11 @@ func federationHistoryLine(status api.FederationProjectStatus) string {
 		return ""
 	}
 	line := h.State
+	if (h.State == "partial" || h.State == "backfilling") && h.Starts != "" {
+		line += ", starts " + h.Starts
+	}
 	switch h.State {
 	case "partial":
-		if h.Starts != "" {
-			line += ", starts " + h.Starts
-		}
 		line += "; run kata federation backfill --project " + status.ProjectName
 	case "backfilling":
 		line += fmt.Sprintf(", hub event %d of %d", h.AfterID, h.ThroughID)

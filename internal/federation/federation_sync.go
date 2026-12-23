@@ -3351,13 +3351,9 @@ func (r *Runner) run(ctx context.Context, validateLease func(context.Context) er
 		credentials = config.DefaultFederationCredentialStore()
 	}
 	historyCtx, stopHistory := context.WithCancel(ctx)
-	var retryHistory time.Time
+	retryHistory := make(map[int64]time.Time)
 	waitHistory := startSyncRetryCopier(historyCtx, func(ctx context.Context) {
-		if time.Now().Before(retryHistory) {
-			return
-		}
-		if err := r.backfillHistory(ctx, credentials, validateLease); err != nil {
-			retryHistory = time.Now().Add(interval)
+		if err := r.backfillHistory(ctx, credentials, validateLease, retryHistory); err != nil {
 			if r.OnError != nil && ctx.Err() == nil {
 				r.OnError(err)
 			}

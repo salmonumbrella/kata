@@ -89,7 +89,18 @@ func TestClientIssueHistoryBackfilledBeforeLive(t *testing.T) {
 		if r.URL.Query().Get("after_id") == "" {
 			events = append(events, map[string]any{"event_id": id, "issue_uid": uid, "actor": "worker", "type": "issue.created"})
 		}
-		respondJSON(t, w, map[string]any{"events": events, "next_after_id": id, "reset_required": false})
+		if id == 1 && len(events) > 0 {
+			events[0]["type"] = "issue.closed"
+			events[0]["event_uid"] = "live"
+		}
+		body := map[string]any{"events": events, "next_after_id": id, "reset_required": false}
+		if r.URL.Query().Has("include_effective_close_event_uid") {
+			if id == 1 {
+				t.Error("second close selection")
+			}
+			body["effective_close_event_uid"] = "live"
+		}
+		respondJSON(t, w, body)
 	})
 	c.apiVersion = "v0.153.0"
 	got, err := c.ListEvents(t.Context(), 7, uid)
@@ -97,4 +108,7 @@ func TestClientIssueHistoryBackfilledBeforeLive(t *testing.T) {
 	require.Len(t, got, 2)
 	require.EqualValues(t, 99, got[0].ID)
 	require.EqualValues(t, 1, got[1].ID)
+	_, closeUID, err := c.listIssueEvents(t.Context(), 7, uid, true)
+	require.NoError(t, err)
+	require.Equal(t, "live", closeUID)
 }

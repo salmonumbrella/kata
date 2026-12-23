@@ -3854,6 +3854,7 @@ func TestFederationEnableCLIWaitsPastDefaultHTTPTimeout(t *testing.T) {
 }
 
 func TestFederationHistoryBackfill(t *testing.T) {
+	require.Contains(t, federationHistoryLine(api.FederationProjectStatus{History: &db.HistoryStatus{State: "backfilling", Starts: "2026-11-14"}}), "starts 2026-11-14")
 	env, p := setupFederationStatusCLIState(t)
 	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "history: partial")
 	for range 2 {

@@ -524,7 +524,7 @@ func printShowHuman(
 			}
 		}
 	}
-	return printShowCloseEvidence(out, b)
+	return printShowAttachmentEvidence(out, b)
 }
 
 func writeRenderedPrefixedLines(w io.Writer, prefix string, lines []string) error {
@@ -855,7 +855,7 @@ func printShowAgent(out io.Writer, b showResponseForCLI, subjectProject, operati
 			}
 		}
 	}
-	if err := printShowCloseEvidence(w, b); err != nil {
+	if err := printShowAttachmentEvidence(w, b); err != nil {
 		return err
 	}
 	if err := printShowAgentLeaseLines(w, b.Lease, b.PendingLeases, b.LeaseHubNow); err != nil {

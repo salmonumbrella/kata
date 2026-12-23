@@ -148,6 +148,9 @@ func (d *Store) mergeProjects(ctx context.Context, p db.MergeProjectsParams) (db
 	if _, err := tx.ExecContext(ctx, `UPDATE pending_claim_requests SET project_id = ? WHERE project_id = ?`, target.ID, source.ID); err != nil {
 		return db.ProjectMergeResult{}, fmt.Errorf("move pending claim requests: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE federation_history_events SET project_id = ?, project_name = ? WHERE project_id = ?`, target.ID, target.Name, source.ID); err != nil {
+		return db.ProjectMergeResult{}, fmt.Errorf("move history: %w", err)
+	}
 	// Links are project-independent edges (storage v16): they reference issues
 	// by id/uid, so moving the issues above carries every link with them. No
 	// link reproject is needed.

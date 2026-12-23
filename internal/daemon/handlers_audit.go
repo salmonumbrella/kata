@@ -66,7 +66,7 @@ func doAuditCloses(
 	// the cycle and agent-a's later close starts fresh. Filtering at
 	// SQL would hide agent-b's close and incorrectly carry the marker
 	// forward. The actor filter is applied at row-emit time below.
-	params := db.EventsInWindowParams{
+	params := db.EventsInWindowParams{IncludeHistory: true,
 		ProjectID: in.ProjectID,
 		Since:     since,
 		Until:     until,

@@ -1819,6 +1819,10 @@ func federationProjectStatus(
 		if err != nil {
 			return api.FederationProjectStatus{}, internalAPIError(err)
 		}
+		h.Starts, err = store.FederationHistoryStart(ctx, project.ID)
+		if err != nil {
+			return api.FederationProjectStatus{}, internalAPIError(err)
+		}
 		history = &h
 	}
 	return api.FederationProjectStatus{

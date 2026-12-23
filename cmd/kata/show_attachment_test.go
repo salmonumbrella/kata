@@ -23,7 +23,7 @@ func TestPrintShowAttachmentEvidenceOmitsMediaType(t *testing.T) {
 	response.CloseEvidence = []db.Evidence{{Type: "attachment", AttachmentID: attachmentID}}
 
 	var output bytes.Buffer
-	require.NoError(t, printShowCloseEvidence(&output, response))
+	require.NoError(t, printShowAttachmentEvidence(&output, response))
 	require.Equal(t, "Evidence: attachment attachment-1: report.pdf · 5 bytes\n", output.String())
 }
 
@@ -37,13 +37,13 @@ func TestPrintShowAttachmentEvidenceChangedOrigin(t *testing.T) {
 	require.True(t, valid)
 	response.CloseEvidence = []db.Evidence{{Type: "attachment", AttachmentID: attachmentID, Attachment: &frozen}}
 	var output bytes.Buffer
-	require.NoError(t, printShowCloseEvidence(&output, response))
+	require.NoError(t, printShowAttachmentEvidence(&output, response))
 	require.Equal(t, "Evidence: attachment attachment-1: report.pdf · 5 bytes (changed)\n", output.String())
 
 	withoutOrigin := jsontext.Value(`{"name":"report.pdf","media_type":"application/pdf","size":5,"docbank_version":"00000000-0000-4000-8000-000000000001"}`)
 	response.Issue.Metadata[metadata.AttachmentPrefix+attachmentID] = withoutOrigin
 	output.Reset()
-	require.NoError(t, printShowCloseEvidence(&output, response))
+	require.NoError(t, printShowAttachmentEvidence(&output, response))
 	require.Equal(t, "Evidence: attachment attachment-1: report.pdf · 5 bytes (changed)\n", output.String())
 
 	legacy, valid := metadata.Valid(withoutOrigin)
@@ -51,12 +51,12 @@ func TestPrintShowAttachmentEvidenceChangedOrigin(t *testing.T) {
 	response.CloseEvidence[0].Attachment = &legacy
 	response.Issue.Metadata[metadata.AttachmentPrefix+attachmentID] = jsontext.Value(`{"name":"report.pdf","media_type":"application/pdf","size":5,"docbank_version":"00000000-0000-4000-8000-000000000001","origin":"01ARZ3NDEKTSV4RRFFQ69G5FAW"}`)
 	output.Reset()
-	require.NoError(t, printShowCloseEvidence(&output, response))
+	require.NoError(t, printShowAttachmentEvidence(&output, response))
 	require.Equal(t, "Evidence: attachment attachment-1: report.pdf · 5 bytes (changed)\n", output.String())
 
 	response.Issue.Metadata[metadata.AttachmentPrefix+attachmentID] = withoutOrigin
 	output.Reset()
-	require.NoError(t, printShowCloseEvidence(&output, response))
+	require.NoError(t, printShowAttachmentEvidence(&output, response))
 	require.Equal(t, "Evidence: attachment attachment-1: report.pdf · 5 bytes\n", output.String())
 }
 
@@ -67,7 +67,7 @@ func TestPrintShowAttachmentEvidenceInvalidDetails(t *testing.T) {
 		Attachment: &metadata.Attachment{Name: "invalid/name"},
 	}}
 	var output bytes.Buffer
-	require.NoError(t, printShowCloseEvidence(&output, response))
+	require.NoError(t, printShowAttachmentEvidence(&output, response))
 	require.Equal(t, "Evidence: Invalid attachment details: attachment-1\n", output.String())
 }
 
@@ -223,10 +223,14 @@ func TestShowAttachmentHistoryBackfilledClose(t *testing.T) {
 			return
 		}
 		w.Header().Set("X-Kata-Events-Issue-UID", uid)
-		events := "[]"
-		if r.URL.Query().Get("backfilled") == "true" {
-			events = fmt.Sprintf(`[{"event_id":91,"event_uid":"early","type":"issue.closed","issue_uid":%q,"payload":{"evidence":[{"type":"attachment","attachment_id":"report"}]}}]`, uid)
+		if r.URL.Query().Get("backfilled") != "true" {
+			if r.URL.Query().Has("include_effective_close_event_uid") {
+				t.Error("live pass requested a second close selection")
+			}
+			_, _ = fmt.Fprint(w, `{"events":[],"next_after_id":0,"reset_required":false}`)
+			return
 		}
+		events := fmt.Sprintf(`[{"event_id":91,"event_uid":"early","type":"issue.closed","issue_uid":%q,"payload":{"evidence":[{"type":"attachment","attachment_id":"report"}]}}]`, uid)
 		_, _ = fmt.Fprintf(w, `{"events":%s,"next_after_id":91,"reset_required":false,"effective_close_event_uid":"early"}`, events)
 	}))
 	t.Cleanup(server.Close)
@@ -234,11 +238,4 @@ func TestShowAttachmentHistoryBackfilledClose(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, evidence, 1)
 	require.Equal(t, "report", evidence[0].AttachmentID)
-}
-
-func TestPrintShowCloseEvidenceTestCommand(t *testing.T) {
-	var output bytes.Buffer
-	response := showResponseForCLI{CloseEvidence: []db.Evidence{{Type: "test", Command: "make test"}}}
-	require.NoError(t, printShowCloseEvidence(&output, response))
-	require.Equal(t, "Evidence: test:make test\n", output.String())
 }

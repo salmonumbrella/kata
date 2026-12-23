@@ -3,12 +3,14 @@ package federation
 import (
 	"context"
 	"errors"
+	"time"
+
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
 )
 
 // Each pass does at most one page per active spoke, independently of live sync.
-func (r *Runner) backfillHistory(ctx context.Context, credentials config.FederationCredentialStore, validate func(context.Context) error) error {
+func (r *Runner) backfillHistory(ctx context.Context, credentials config.FederationCredentialStore, validate func(context.Context) error, retry map[int64]time.Time) error {
 	if r.DrainAdmission != nil {
 		lease, ok, _ := r.DrainAdmission()
 		if !ok {
@@ -23,13 +25,21 @@ func (r *Runner) backfillHistory(ctx context.Context, credentials config.Federat
 		return err
 	}
 	var failures []error
+	failed := func(id int64, err error) {
+		retry[id] = r.refusalNow().Add(r.effectiveInterval())
+		failures = append(failures, err)
+	}
 	for _, b := range bindings {
 		if !b.Enabled || !b.IsDirectSpoke() || b.ReplayHorizonEventID <= 1 {
 			continue
 		}
+		if r.refusalNow().Before(retry[b.ProjectID]) {
+			continue
+		}
+		delete(retry, b.ProjectID)
 		h, err := r.DB.FederationHistory(ctx, b.ProjectID)
 		if err != nil {
-			failures = append(failures, err)
+			failed(b.ProjectID, err)
 			continue
 		}
 		if h.State != "backfilling" {
@@ -40,7 +50,7 @@ func (r *Runner) backfillHistory(ctx context.Context, credentials config.Federat
 		}
 		p, err := r.DB.ProjectByID(ctx, b.ProjectID)
 		if err != nil {
-			failures = append(failures, err)
+			failed(b.ProjectID, err)
 			continue
 		}
 		if p.DeletedAt != nil {
@@ -54,7 +64,8 @@ func (r *Runner) backfillHistory(ctx context.Context, credentials config.Federat
 			err = r.DB.SaveFederationHistory(ctx, b, h.AfterID, next, page, "")
 		}
 		if err != nil {
-			failures = append(failures, err, r.DB.SaveFederationHistory(ctx, b, h.AfterID, h.AfterID, nil, err.Error()))
+			saveErr := r.DB.SaveFederationHistory(ctx, b, h.AfterID, h.AfterID, nil, err.Error())
+			failed(b.ProjectID, errors.Join(err, saveErr))
 		}
 	}
 	return errors.Join(failures...)
@@ -68,19 +79,12 @@ func (r *Runner) historyPage(ctx context.Context, credentials config.FederationC
 	if !found {
 		return nil, 0, errors.New("missing federation credential")
 	}
-	url := creds.HubURL
-	if url == "" {
-		url = b.HubURL
-	}
-	id := creds.HubProjectID
-	if id == 0 {
-		id = b.HubProjectID
-	}
-	client, err := NewClient(ctx, url, creds.Token, clientOptsForCredential(r.clientOpts(), creds))
+	creds = config.FederationTransportCredential(b.HubURL, b.HubProjectID, b.AllowInsecure, creds)
+	client, err := NewClient(ctx, creds.HubURL, creds.Token, clientOptsForCredential(r.clientOpts(), creds))
 	if err != nil {
 		return nil, 0, err
 	}
-	body, _, err := client.pollProjectEvents(ctx, id, "", after, federationPollLimit, 0, true)
+	body, _, err := client.pollProjectEvents(ctx, creds.HubProjectID, "", after, federationPollLimit, 0, true)
 	if err != nil {
 		return nil, 0, err
 	}

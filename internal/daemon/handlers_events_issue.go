@@ -35,7 +35,7 @@ func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawL
 	}
 	out := &api.PollEventsResponse{IssueUID: issue.UID}
 	if includeEffectiveCloseEventUID {
-		uid, err := effectiveIssueCloseEventUID(ctx, store, issue)
+		uid, err := effectiveIssueCloseEventUID(ctx, store, issue, backfilled)
 		if err != nil {
 			return nil, internalAPIError(err)
 		}
@@ -100,15 +100,15 @@ func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawL
 // effectiveIssueCloseEventUID uses the same HLC fold as federation to select
 // native close intent. Scoped history deliberately redacts origin identity and
 // status transitions, so clients cannot safely re-derive this choice.
-func effectiveIssueCloseEventUID(ctx context.Context, store db.Storage, issue db.Issue) (string, error) {
-	event, err := effectiveIssueCloseEvent(ctx, store, issue)
+func effectiveIssueCloseEventUID(ctx context.Context, store db.Storage, issue db.Issue, includeHistory bool) (string, error) {
+	event, err := effectiveIssueCloseEvent(ctx, store, issue, includeHistory)
 	if err != nil || event == nil {
 		return "", err
 	}
 	return event.UID, nil
 }
 
-func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Issue) (*db.Event, error) {
+func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Issue, includeHistory bool) (*db.Event, error) {
 	scope := issueScopeFromContext(ctx)
 	projectUIDs, projectRestricted := db.AuthorizedProjects(ctx)
 	visibleProjects := make(map[string]struct{}, len(projectUIDs))
@@ -152,6 +152,9 @@ func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Is
 				visible := !projectRestricted
 				if projectRestricted {
 					_, visible = visibleProjects[event.ProjectUID]
+				}
+				if backfilled && !includeHistory {
+					visible = false
 				}
 				if visible && scope != nil {
 					projected, visible = projectIssueScopedEvent(event, allowed, scope.ProjectUID)

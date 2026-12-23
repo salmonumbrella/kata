@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	canonicalColumnFingerprint     = "ebc6aa71f22c3b52a011b7bfb800f179c07dd1b751073c6a60ca4c5d2cde2244"
-	canonicalConstraintFingerprint = "2e473d7f8cc1173dc792b07c3e5b66f7571b3e47796429b146c549ee7404b773"
-	canonicalIndexFingerprint      = "afa51d5f5a0289837cdea07725a637bbdc0e0b052d2664a41bb26d5057c51e5d"
+	canonicalColumnFingerprint     = "a73cdeeb272603180c9ad181ff666feb7dcb3546d664b580d76789be3feaad29"
+	canonicalConstraintFingerprint = "7cfd95f063c14e4dede76a8f8545e73bf20cf7102965485a75fb46e720e7cd52"
+	canonicalIndexFingerprint      = "1682608a082c1a4a3bda3f1bc784ea534b81dbabf021bd1b57abc5a7136ae000"
 	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
 	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
 	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"
@@ -44,7 +44,7 @@ var canonicalTableColumns = map[string]string{
 	"api_tokens":                     "id,token_hash,actor,name,scope_kind,scope_project_uid,scope_root_issue_uid,expires_at,created_at,last_used_at,revoked_at,access",
 	"comments":                       "id,uid,issue_id,author,body,created_at,teammate,reply_to_uid,reply_kind,edited_at",
 	"events":                         "id,uid,origin_instance_uid,project_id,project_name,issue_id,issue_uid,related_issue_id,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at",
-	"federation_history_events":      "id,uid,origin_instance_uid,project_id,project_name,issue_id,issue_uid,related_issue_id,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at",
+	"federation_history_events":      "id,uid,origin_instance_uid,project_id,project_name,issue_uid,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at",
 	"federation_history_backfills":   "project_id,after_id,last_error",
 	"external_field_mappings":        "id,connector_instance,kata_field,external_field_id,external_field_name,accepted_kinds_json,nullable,writable,schema_revision,active,created_at,updated_at",
 	"external_field_states":          "binding_id,mapping_id,baseline_json,conflicted,conflict_kata,conflict_external,conflict_at,updated_at",
@@ -91,7 +91,7 @@ uniq_issues_project_short_id issues_recurrence_occurrence_uniq idx_comments_issu
 uniq_one_parent_per_child idx_links_from idx_links_to idx_links_from_uid idx_links_to_uid
 idx_issue_labels_label idx_events_project idx_events_issue idx_events_related
 idx_events_issue_uid idx_events_issue_uid_id idx_events_moved_from idx_events_moved_from_id idx_events_project_moves idx_events_reset_from idx_events_reply_to idx_events_related_issue_uid idx_events_origin_instance
-idx_history_issue idx_history_related idx_events_claim_violated idx_events_origin_project_id idx_events_hlc idx_events_content_hash idx_events_idempotency idx_events_close_idempotency
+idx_history_issue idx_history_related idx_history_project idx_events_federation_enabled idx_events_claim_violated idx_events_origin_project_id idx_events_hlc idx_events_content_hash idx_events_idempotency idx_events_close_idempotency
 idx_purge_log_reset idx_purge_log_project_reset idx_purge_log_issue idx_purge_log_issue_uid
 idx_purge_log_project_uid idx_purge_log_origin_instance idx_purge_log_short_id
 idx_project_purge_log_reset idx_project_purge_log_project_reset idx_federation_bindings_role_enabled

@@ -48,7 +48,7 @@ func closeEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid
 		if backfilled {
 			query.Backfilled = new(true)
 		}
-		if after == 0 {
+		if after == 0 && effectiveCloseEventUID == "" {
 			query.IncludeEffectiveCloseEventUID = new(true)
 		}
 		response, err := client.PollProjectEventsWithResponse(ctx, &generated.PollProjectEventsRequestOptions{PathParams: &generated.PollProjectEventsPath{ProjectID: pid}, Query: query})
@@ -69,7 +69,7 @@ func closeEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid
 		if page.ResetRequired {
 			return nil, errors.New("could not load issue history; retry")
 		}
-		if after == 0 {
+		if after == 0 && effectiveCloseEventUID == "" {
 			if page.EffectiveCloseEventUID != nil {
 				effectiveCloseEventUID = *page.EffectiveCloseEventUID
 			}
@@ -120,7 +120,7 @@ func effectiveCloseEvidence(events []generated.EventEnvelope, effectiveCloseEven
 	return nil, errors.New("close history is incomplete")
 }
 
-func printShowCloseEvidence(out io.Writer, b showResponseForCLI) error {
+func printShowAttachmentEvidence(out io.Writer, b showResponseForCLI) error {
 	fileIndex := 0
 	for _, e := range b.CloseEvidence {
 		if e.Type == "file" && e.File != nil {
@@ -136,16 +136,7 @@ func printShowCloseEvidence(out io.Writer, b showResponseForCLI) error {
 			}
 			continue
 		}
-		// Verdicts are already displayed with verification.
-		if e.Type == "confirmed" || e.Type == "refuted" {
-			continue
-		}
 		if e.Type != "attachment" {
-			if label := evidenceSummary(e); label != "" {
-				if _, err := fmt.Fprintln(out, "Evidence: "+textsafe.Line(label)); err != nil {
-					return err
-				}
-			}
 			continue
 		}
 		current, live := metadata.Valid(b.Issue.Metadata[metadata.AttachmentPrefix+e.AttachmentID])
