@@ -212,6 +212,8 @@ func registerIssueSyncHandlers(humaAPI huma.API, cfg ServerConfig) {
 				tracker = cfg.TodoistSyncProgress
 			case issueSyncProviderPlane:
 				tracker = cfg.PlaneSyncProgress
+			case issueSyncProviderJira:
+				tracker = cfg.JiraSyncProgress
 			case issueSyncProviderLinear:
 				tracker = cfg.LinearSyncProgress
 			case issueSyncProviderTwenty:
@@ -264,6 +266,8 @@ func registerIssueSyncHandlers(humaAPI huma.API, cfg ServerConfig) {
 			runner = todoistSyncRunner(cfg)
 		case issueSyncProviderPlane:
 			runner = planeSyncRunner(cfg)
+		case issueSyncProviderJira:
+			runner = jiraSyncRunner(cfg)
 		case issueSyncProviderLinear:
 			runner = linearSyncRunner(cfg)
 		case issueSyncProviderTwenty:
@@ -317,6 +321,8 @@ func upsertAndWakeIssueSync(ctx context.Context, cfg ServerConfig, provider stri
 		wake = cfg.TodoistSyncWake
 	case issueSyncProviderPlane:
 		wake = cfg.PlaneSyncWake
+	case issueSyncProviderJira:
+		wake = cfg.JiraSyncWake
 	case issueSyncProviderLinear:
 		wake = cfg.LinearSyncWake
 	case issueSyncProviderTwenty:
@@ -337,7 +343,7 @@ func validateIssueSyncProvider(provider string) (string, error) {
 	if provider == "" {
 		return "", api.NewError(http.StatusBadRequest, "validation", "issue sync provider is required", "", nil)
 	}
-	if provider != issueSyncProviderGitHub && provider != issueSyncProviderNotion && provider != issueSyncProviderPlane && provider != issueSyncProviderLinear && provider != issueSyncProviderTwenty && provider != issueSyncProviderTodoist && provider != issueSyncProviderTickTick && provider != issueSyncProviderGitLab {
+	if provider != issueSyncProviderGitHub && provider != issueSyncProviderNotion && provider != issueSyncProviderPlane && provider != issueSyncProviderJira && provider != issueSyncProviderLinear && provider != issueSyncProviderTwenty && provider != issueSyncProviderTodoist && provider != issueSyncProviderTickTick && provider != issueSyncProviderGitLab {
 		return "", api.NewError(http.StatusBadRequest, "validation", fmt.Sprintf("issue sync provider %q is not supported", provider), "", nil)
 	}
 	return provider, nil
@@ -353,6 +359,8 @@ func issueSyncEnableParams(ctx context.Context, cfg ServerConfig, provider strin
 		return todoistSyncEnableParams(ctx, cfg, in)
 	case issueSyncProviderPlane:
 		return planeSyncEnableParams(ctx, cfg, in)
+	case issueSyncProviderJira:
+		return jiraSyncEnableParams(ctx, cfg, in)
 	case issueSyncProviderLinear:
 		return linearSyncEnableParams(ctx, cfg, in)
 	case issueSyncProviderTwenty:
@@ -593,6 +601,8 @@ func issueSyncStorageError(err error, provider string) error {
 			name = "Todoist"
 		case issueSyncProviderPlane:
 			name = "Plane"
+		case issueSyncProviderJira:
+			name = "Jira"
 		case issueSyncProviderLinear:
 			name = "Linear"
 		case issueSyncProviderTwenty:

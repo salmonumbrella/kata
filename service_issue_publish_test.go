@@ -16,12 +16,12 @@ import (
 
 func TestIssuePublishServiceStartupAllProviders(t *testing.T) {
 	upstream := testenv.InstallPublicationUpstream(t)
-	service, err := New(t.Context(), Config{DSN: filepath.Join(t.TempDir(), "service.db"), Auth: AuthConfig{TrustCallerAuthentication: true}})
+	service, err := New(t.Context(), Config{JiraSync: JiraSyncConfig{BaseURL: upstream.JiraURL}, DSN: filepath.Join(t.TempDir(), "service.db"), Auth: AuthConfig{TrustCallerAuthentication: true}})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, service.Close()) })
 	server := httptest.NewServer(service.Handler())
 	t.Cleanup(server.Close)
-	for _, provider := range []string{"github", "notion", "linear", "plane", "ticktick", "todoist", "twenty"} {
+	for _, provider := range []string{"github", "jira", "notion", "linear", "plane", "ticktick", "todoist", "twenty"} {
 		t.Run(provider, func(t *testing.T) {
 			p, err := service.store.CreateProject(t.Context(), "example-"+provider)
 			require.NoError(t, err)

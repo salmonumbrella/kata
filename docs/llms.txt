@@ -128,6 +128,8 @@ prompt context:
   upstream GitHub issues into kata
 - [GitLab sync](https://katatracker.com/docs/operations/gitlab-sync.md): mirror
   one GitLab project with host-scoped credentials and optional two-way status
+- [Jira sync](https://katatracker.com/docs/operations/jira-sync.md): import a
+  Cloud or Data Center project, sync status in both directions and publish issues
 - [Linear sync](https://katatracker.com/docs/operations/linear-sync.md): team
   scope, credentials, field ownership, status sync, and recovery
 - [Notion sync](https://katatracker.com/docs/operations/notion-sync.md): mirror

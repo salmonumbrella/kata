@@ -1,0 +1,124 @@
+---
+title: Jira sync
+description: Import Jira Cloud or Data Center issues, send closes and reopens back to Jira, and publish a native Kata issue.
+last_edited: 2026-12-22
+---
+
+# Jira sync
+
+Bind one Kata project to one Jira project. The daemon imports visible issues
+every five minutes by default. Jira controls status unless you enable two-way
+sync. Publishing a new issue is always explicit.
+
+## Connect the daemon
+
+Give the daemon account Browse Projects permission and access to the issues
+you want to mirror. Add Transition Issues for two-way status and Create Issues
+for publishing. Workflow conditions and issue security still apply.
+
+Set the installation URL in the daemon's `$KATA_HOME/config.toml`. Keep any
+context path and omit `/rest/api/2`. Use HTTPS except on loopback.
+
+```toml
+[jira_sync]
+base_url = "https://jira.example/jira"
+user_env = "KATA_JIRA_USER"
+token_env = "KATA_JIRA_TOKEN"
+```
+
+Set the named variables in the daemon service environment. Keep secrets out
+of workspace files and command arguments.
+
+| Installation | Base URL | User | Token |
+| --- | --- | --- | --- |
+| Cloud | `https://example.atlassian.net` | Account email | API token |
+| Cloud service account with a scoped token | `https://api.atlassian.com/ex/jira/<cloudId>` | Account email for Basic, unset for Bearer | Service account token |
+| Data Center | Installation root including any context path | Unset | Personal access token |
+| Data Center or compatible Server with Basic enabled | Installation root | Username | Password |
+
+Restart the daemon after changing its settings. One daemon connects to one
+site. Kata asks Jira for the deployment type and browser URL. API requests
+stay on the configured site and never follow redirects. If your proxy sends
+clients to a sign-in page, configure direct REST access for the daemon.
+
+## Import the project
+
+Run these commands from the bound Kata workspace.
+
+```sh
+kata sync jira enable --jira-project ABC
+kata sync jira once
+kata sync jira status
+```
+
+The first enable resolves the Jira key or numeric project ID. Re-enable
+preserves omitted settings. You can pause polling with `kata sync jira disable`
+and resume with `kata sync jira enable`. The site and project stay fixed.
+
+To limit the initial import, set `--since` on the first enable. It takes a UTC
+date or whole-second RFC3339 timestamp. Later polls overlap the previous
+cursor by two minutes to allow for search indexing. Clearing the cutoff with
+`--since=` leaves the existing cursor in place.
+
+```sh
+kata sync jira enable --jira-project ABC --since 2026-01-01 --interval 10m --title-prefix=false
+```
+
+By default titles look like `[Jira ABC-12] Fix login`. With
+`--title-prefix=false`, Kata keeps the summary and adds the `jira` label.
+The body contains Jira's description as written and a browser link. Jira
+account IDs or user keys appear with a `jira:` prefix. A key change preserves
+the mapping because Kata tracks the numeric issue ID.
+
+A run has 25 minutes. Responses are limited to 8 MiB and the import batch
+to 64 MiB. For a large initial import, choose a more recent cutoff.
+
+## Send closes and reopens to Jira
+
+```sh
+kata sync jira enable --status-sync two-way
+kata sync jira enable --closed-status Done --open-status Ready
+```
+
+Only the Jira Done category maps to closed. Choose target statuses by exact
+name or ID. A close needs a single available transition into Done. A reopen
+needs one into an open category. Without a target, Kata selects the first
+available Done transition for a close. For a reopen it prefers the New category,
+then any open category. An issue already in the requested state stays there.
+
+If a transition requires a resolution without a default, Kata sends the first
+allowed resolution. The Kata close reason does not select a Jira resolution.
+Other required fields without defaults can block delivery. Check the pending
+count and last error in `kata sync jira status`. Fix permissions, choose a
+reachable target, or complete the transition in Jira and run sync again. A
+retry reads the current state before sending anything. Issues moved outside
+the bound project block delivery.
+
+## Publish and recover an issue
+
+```sh
+kata sync jira enable --issue-type Task
+kata sync jira publish abc4
+```
+
+The issue type defaults to Task when available. For a different workflow,
+supply an exact type name or ID. Import works without a publish type.
+Publishing sends the open native issue's title and body once. Jira receives
+the original text, including any Markdown. Later edits in Kata stay local.
+
+If Jira rejects the request, check permissions, required fields, type and
+length limits. If the reply was lost, inspect Jira before retrying. A claim
+may take up to 30 minutes to expire. When Kata saved the remote ID, repeat
+the publish command to finish linking. Otherwise link the confirmed issue by
+key or numeric ID.
+
+```sh
+kata sync jira publish abc4 --adopt ABC-57
+```
+
+Only after confirming that Jira created nothing, use the attempt ID from
+status to clear the pending attempt.
+
+```sh
+kata sync jira publish abc4 --resolve-not-created --attempt <attempt-uid> --message "Checked Jira and found no new issue"
+```

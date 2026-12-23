@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/githubsync"
+	"go.kenn.io/kata/internal/jirasync"
 	"go.kenn.io/kata/internal/linearsync"
 	"go.kenn.io/kata/internal/notionsync"
 	"go.kenn.io/kata/internal/planesync"
@@ -32,6 +34,7 @@ const publicationObject = "55555555-5555-4555-8555-555555555555"
 // PublicationUpstream exercises real startup-created provider clients without
 // external network access. Install only in nonparallel tests, before startup.
 type PublicationUpstream struct {
+	JiraURL string
 	mu      sync.Mutex
 	creates map[string]int
 	local   http.RoundTripper
@@ -44,9 +47,33 @@ func InstallPublicationUpstream(t *testing.T) *PublicationUpstream {
 	f := &PublicationUpstream{creates: map[string]int{}, local: http.DefaultTransport}
 	http.DefaultTransport = f
 	t.Cleanup(func() { http.DefaultTransport = f.local })
-	for _, provider := range []string{"GITHUB", "NOTION", "LINEAR", "PLANE", "TICKTICK", "TODOIST", "TWENTY"} {
+	for _, provider := range []string{"GITHUB", "JIRA", "NOTION", "LINEAR", "PLANE", "TICKTICK", "TODOIST", "TWENTY"} {
 		t.Setenv("KATA_"+provider+"_TOKEN", "fixture-token")
 	}
+	// Jira requires an explicit installation URL. Use a real loopback server
+	// so the daemon and embedded host exercise the configured transport.
+	jira := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rest/api/2/serverInfo":
+			fmt.Fprint(w, `{"baseUrl":"https://jira.example","deploymentType":"Cloud"}`)
+		case "/rest/api/2/issue":
+			if r.Method != "POST" {
+				http.NotFound(w, r)
+				return
+			}
+			f.mu.Lock()
+			f.creates["jira"]++
+			f.mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			fmt.Fprint(w, `{"id":"101"}`)
+		case "/rest/api/2/issue/101":
+			fmt.Fprint(w, `{"id":"101","key":"ABC-1","fields":{"project":{"id":"100"},"status":{"id":"1","statusCategory":{"key":"new"}},"updated":"2026-01-01T00:00:00Z"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(jira.Close)
+	f.JiraURL = jira.URL
 	return f
 }
 
@@ -63,6 +90,10 @@ func (f *PublicationUpstream) Binding(t *testing.T, projectID int64, provider st
 	b := db.UpsertIssueSyncBindingParams{ProjectID: projectID, Provider: provider, DisplayName: "Example source", IntervalSeconds: 3600}
 	var err error
 	switch provider {
+	case "jira":
+		c := jirasync.Config{BaseURL: f.JiraURL, ProjectID: "100", IssueTypeID: "10"}
+		b.SourceKey, b.RemoteID = c.SourceKey(), c.ProjectID
+		b.Config, err = jirasync.EncodeConfig(c)
 	case "github":
 		b.SourceKey = "github:R_example"
 		b.RemoteID = "R_example"

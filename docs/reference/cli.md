@@ -2016,7 +2016,7 @@ kata sync <provider> publish abc4 --adopt <remote-id>
 kata sync <provider> publish abc4 --resolve-not-created --attempt <attempt-uid> --message "Inspected the source and confirmed no object was created."
 ```
 
-`<provider>` is `github`, `notion`, `linear`, `plane`, `ticktick`, `todoist`,
+`<provider>` is `github`, `jira`, `notion`, `linear`, `plane`, `ticktick`, `todoist`,
 or `twenty`. Publish sends only the initial title and body of an open native
 issue through that project's existing enabled binding. Archived projects,
 federation spokes, conflicting external ownership, and a mismatched provider
@@ -2063,7 +2063,7 @@ identity. Neither exposes issue content.
    a retained claim can require waiting up to 30 minutes before recovery.
 2. If Kata retained a confirmed remote identity, rerun the plain publish command
    to read it and finish attachment. If the identity is unknown, use `--adopt`
-   with the confirmed remote identity. GitHub takes an issue number; Notion,
+   with the confirmed remote identity. GitHub takes an issue number. Jira takes a key or numeric ID. Notion,
    Linear, Plane, and Twenty take UUIDs; TickTick and Todoist take task IDs.
    Kata verifies the object belongs to the same bound source and never creates
    an object during adoption.
@@ -2160,6 +2160,24 @@ cancelled groups close with `wontfix`, and other groups map to open. When
 back to Plane, while other local fields stay in Kata. For permissions,
 self-hosting, timestamp ownership, polling limits, and recovery, see
 [Plane sync](../operations/plane-sync.md).
+
+### Jira
+
+```sh
+kata sync jira enable --jira-project ABC --status-sync two-way
+kata sync jira enable --closed-status Done --open-status Ready --issue-type Task
+kata sync jira enable --interval 5m --since 2026-01-01 --title-prefix=false
+kata sync jira once
+kata sync jira status
+kata sync jira publish abc4
+kata sync jira disable
+```
+
+The first enable needs a project key or ID. Use exact names or IDs for
+statuses and issue type. Re-enable keeps omitted settings. Pass `--since=`
+to clear the cutoff. The default is one-way with a five-minute poll interval
+and a title prefix. See [Jira sync](../operations/jira-sync.md) for Cloud and
+Data Center credentials, workflow permissions, and publication recovery.
 
 ### Linear
 

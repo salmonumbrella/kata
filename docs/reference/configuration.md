@@ -810,7 +810,7 @@ configured interval. Ordinary health probes do not renew the timeout. A running
 sends marked `GET /api/v1/ping` keepalives after applicable listener policy
 checks in both stdio and streamable-HTTP modes, so the bridge remains usable
 for its full lifetime. Scheduled backups keep an auto-started daemon running
-until backups are disabled. If GitHub, GitLab, Notion, Plane, Linear, Twenty, or
+until backups are disabled. If GitHub, GitLab, Jira, Notion, Plane, Linear, Twenty, or
 TickTick sync, federation, or timed-claim maintenance must stay continuously scheduled
 without a client present, run an explicit daemon service.
 
@@ -1762,6 +1762,13 @@ origin through `X-API-Key`, and rejects redirects. Binding requests cannot
 choose origins or credentials. Set workspace, project UUID, cutoff, interval,
 and title presentation with `kata sync plane enable`. See
 [Plane sync](../operations/plane-sync.md).
+
+## Jira credentials
+
+`[jira_sync]` sets one installation `base_url` for the daemon. Set `token_env`
+(default `KATA_JIRA_TOKEN`) and `user_env` (default `KATA_JIRA_USER`) to
+environment variable names. A username selects Basic authentication. Leave
+the username unset for Bearer. See [Jira sync](../operations/jira-sync.md).
 
 ## Linear credentials
 

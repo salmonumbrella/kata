@@ -11,6 +11,8 @@ import (
 type PublicationValidation string
 
 const (
+	// PublicationJiraCreateInvalid indicates an unavailable issue type or rejected create.
+	PublicationJiraCreateInvalid PublicationValidation = "publication_jira_create_invalid"
 	// PublicationBindingInvalid means local binding configuration cannot be decoded.
 	PublicationBindingInvalid PublicationValidation = "publication_binding_invalid"
 	// PublicationTwentyRequiredField means task creation needs an unsupported field.
@@ -55,6 +57,8 @@ func (e *publicationValidationError) Error() string {
 // covers a failure whose limits or fix differ by provider.
 func publicationValidationDetails(code, provider string) (message, hint string, ok bool) {
 	switch PublicationValidation(code) {
+	case PublicationJiraCreateInvalid:
+		return "Jira could not create the issue.", "Check --issue-type, required fields, create permissions and summary or description length.", true
 	case PublicationBindingInvalid:
 		return "Invalid sync settings.", "Check the daemon provider origin and credential account, then run sync enable with valid source and status settings and publish again.", true
 	case PublicationTwentyRequiredField:

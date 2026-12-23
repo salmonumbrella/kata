@@ -198,6 +198,8 @@ func LocalProfileEnvironment(profile LocalProfileConfig, autostart bool) ([]stri
 			profile.Config.GitHubSync.TokenEnvName(),
 			profile.Config.NotionSync.TokenEnv,
 			profile.Config.PlaneSync.TokenEnv,
+			profile.Config.JiraSync.TokenEnv,
+			profile.Config.JiraSync.UserEnv,
 			profile.Config.LinearSync.TokenEnv,
 			profile.Config.TwentySync.TokenEnv,
 			profile.Config.TodoistSync.TokenEnv,

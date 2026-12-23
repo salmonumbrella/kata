@@ -1842,6 +1842,11 @@ func runDaemonProcess(
 	planeSyncWake := startPlaneSyncRunner(
 		ctx, workers, waitableDrainAdmission, store, planeSyncFetcher, publisher, daemonLog, planeSyncProgress,
 	)
+	jiraSyncProgress := issuesync.NewProgressTracker()
+	jiraSyncProgress.OnResult = syncOutcome
+	jiraSyncWake := startJiraSyncRunner(
+		ctx, workers, waitableDrainAdmission, store, dcfg.JiraSync, publisher, daemonLog, jiraSyncProgress,
+	)
 	linearSyncFetcher := newConfiguredLinearSyncFetcher(dcfg.LinearSync)
 	linearSyncProgress := issuesync.NewProgressTracker()
 	linearSyncProgress.OnResult = syncOutcome
@@ -2038,6 +2043,9 @@ func runDaemonProcess(
 		PlaneSyncConfig:        dcfg.PlaneSync,
 		PlaneSyncWake:          planeSyncWake,
 		PlaneSyncProgress:      planeSyncProgress,
+		JiraSyncConfig:         dcfg.JiraSync,
+		JiraSyncWake:           jiraSyncWake,
+		JiraSyncProgress:       jiraSyncProgress,
 		LinearSyncFetcher:      linearSyncFetcher,
 		LinearSyncConfig:       dcfg.LinearSync,
 		LinearSyncWake:         linearSyncWake,

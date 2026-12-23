@@ -1102,10 +1102,13 @@ type daemonRuntimeRecordJSON struct {
 	Address string `json:"address"`
 }
 
-func readRuntimeRecordFromStartedDaemon(t *testing.T, listen string) (*daemonruntime.Namespace, daemonRuntimeRecordJSON) {
+func readRuntimeRecordFromStartedDaemon(t *testing.T, listen string, configBody ...string) (*daemonruntime.Namespace, daemonRuntimeRecordJSON) {
 	t.Helper()
 	resetFlags(t)
-	setupKataEnv(t)
+	home := setupKataEnv(t)
+	if len(configBody) > 0 {
+		require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(configBody[0]), 0600))
+	}
 	t.Setenv("PORT", "")
 	t.Setenv(daemonruntime.AutoStartMarkerEnv, "1")
 

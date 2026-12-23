@@ -125,14 +125,14 @@ func TestIssuePublishCLIAbsentCapability(t *testing.T) {
 
 func TestIssuePublishDaemonStartupAllProviders(t *testing.T) {
 	upstream := testenv.InstallPublicationUpstream(t)
-	_, record := readRuntimeRecordFromStartedDaemon(t, "127.0.0.1:0")
+	_, record := readRuntimeRecordFromStartedDaemon(t, "127.0.0.1:0", "[jira_sync]\nbase_url=\""+upstream.JiraURL+"\"\n")
 	env := &testenv.Env{URL: "http://" + record.Address}
 	store := openKataTestDB(t, os.Getenv("KATA_DB"))
 	defer func() { _ = store.Close() }()
 	dir := initBoundWorkspace(t, env.URL, "https://daemon.example/spoke-project.git")
 	p, err := store.ProjectByName(t.Context(), "spoke-project")
 	require.NoError(t, err)
-	for _, provider := range []string{"github", "notion", "linear", "plane", "ticktick", "todoist", "twenty"} {
+	for _, provider := range []string{"github", "jira", "notion", "linear", "plane", "ticktick", "todoist", "twenty"} {
 		t.Run(provider, func(t *testing.T) {
 			// Each provider has its own project because a project binds one source.
 			project := p

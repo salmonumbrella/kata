@@ -130,6 +130,9 @@ type ServerConfig struct {
 	GitLabSyncFetcher        gitlabsync.Fetcher
 	GitLabSyncProgress       *issuesync.ProgressTracker
 	GitLabSyncWake           func()
+	JiraSyncConfig           config.JiraSyncConfig
+	JiraSyncProgress         *issuesync.ProgressTracker
+	JiraSyncWake             func()
 	PlaneSyncConfig          config.PlaneSyncConfig
 	PlaneSyncFetcher         planesync.Fetcher
 	PlaneSyncProgress        *issuesync.ProgressTracker
@@ -388,6 +391,9 @@ func NewServer(cfg ServerConfig) *Server {
 	}
 	if cfg.PlaneSyncProgress == nil {
 		cfg.PlaneSyncProgress = issuesync.NewProgressTracker()
+	}
+	if cfg.JiraSyncProgress == nil {
+		cfg.JiraSyncProgress = issuesync.NewProgressTracker()
 	}
 	if cfg.PlaneSyncFetcher == nil {
 		cfg.PlaneSyncFetcher = planeSyncFetcher(cfg)
