@@ -101,9 +101,6 @@ it manages, and exits 1. To finish:
 2. Use Muse's own file tools to replace all of `AGENTS.md` with the `content`
    value listed for it. That value includes your existing text.
 
-Kata 0.27.0 and earlier undo the whole install instead. Uninstall still removes
-nothing if `AGENTS.md` can't be written.
-
 Keep each marker on its own line; LF or CRLF line endings and a missing final
 newline are accepted. Before writing anything, the installer stops with an error
 if it finds an existing unmarked skill or poll file, malformed markers, or a
