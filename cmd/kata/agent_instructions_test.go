@@ -1056,27 +1056,26 @@ func TestAgentInstructionsReadOnlyLegacyStillInstalls(t *testing.T) {
 		t.Skip("requires Unix permission checks")
 	}
 	resetFlags(t)
-	for _, refused := range []bool{false, true} {
+	for _, tc := range []struct{ refused, readOnly bool }{{false, true}, {true, true}, {true, false}} {
 		home := realTempHome(t)
 		skill, _ := installLegacyBundle(t, home)
-		dir := filepath.Dir(skill)
-		require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // G302: reproduce a read-only fixture directory.
-		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: restore the fixture for cleanup.
-		if refused {
-			require.NoError(t, os.Chmod(home, 0o500))       //nolint:gosec // G302: refuse staging in the fixture home.
-			t.Cleanup(func() { _ = os.Chmod(home, 0o700) }) //nolint:gosec // G302: restore for cleanup.
+		for dir, readOnly := range map[string]bool{filepath.Dir(skill): tc.readOnly, home: tc.refused} {
+			if readOnly {
+				require.NoError(t, os.Chmod(dir, 0o500))       //nolint:gosec // G302: reproduce a read-only fixture directory.
+				t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) //nolint:gosec // G302: restore for cleanup.
+			}
 		}
 		_, stderr, err := executeAgentHook(t, unreadableHookInput{}, "agent-hook", "instructions", "install", "muse", "--home", home, "--actor", "example-agent")
-		if refused {
+		if tc.refused {
 			require.ErrorContains(t, err, "AGENTS.md is unchanged")
 		} else {
 			require.NoError(t, err, stderr)
 		}
-		require.Contains(t, stderr, skill)
-		_, err = os.Stat(skill)
-		require.NoError(t, err)
-		_, err = os.Stat(filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
-		require.NoError(t, err)
+		if tc.readOnly {
+			require.FileExists(t, skill)
+		}
+		require.Contains(t, stderr, map[bool]string{true: skill, false: "moved legacy Muse instructions"}[tc.readOnly])
+		require.FileExists(t, filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
 	}
 }
 

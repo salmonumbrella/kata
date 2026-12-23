@@ -105,10 +105,10 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 			}
 			if verb != "status" && !dryRun {
 				if err := applyInstructionArtifacts(artifacts); err != nil {
-					return errors.Join(err, reportInstructionNotes(cmd, artifacts, true)) // warnings only: no "moved" note after a failed apply
+					return errors.Join(err, reportInstructionNotes(cmd, artifacts))
 				}
 			}
-			if err := reportInstructionNotes(cmd, artifacts, dryRun); err != nil {
+			if err := reportInstructionNotes(cmd, artifacts); err != nil {
 				return err
 			}
 			return printInstructionArtifacts(cmd, verb, dryRun, artifacts)
@@ -125,22 +125,22 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 	return cmd
 }
 
-func reportInstructionNotes(cmd *cobra.Command, artifacts []instructionArtifact, dryRun bool) error {
+func reportInstructionNotes(cmd *cobra.Command, artifacts []instructionArtifact) (err error) {
 	moved := false
 	for _, a := range artifacts {
 		if a.warning != nil {
 			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not remove old instructions %s: %v\n", a.Path, a.warning); err != nil {
 				return err
 			}
-		} else if a.cleanup && a.Changed && !dryRun {
-			moved = true
+		} else if a.cleanup && a.Changed && !moved {
+			_, statErr := os.Lstat(a.Path)
+			moved = errors.Is(statErr, fs.ErrNotExist)
 		}
 	}
 	if moved && !flags.Quiet {
-		_, err := fmt.Fprintln(cmd.ErrOrStderr(), "note: moved legacy Muse instructions to the selected directory")
-		return err
+		_, err = fmt.Fprintln(cmd.ErrOrStderr(), "note: moved legacy Muse instructions to the selected directory")
 	}
-	return nil
+	return err
 }
 
 // All artifacts consume the same contract as native prompt injection. Only
