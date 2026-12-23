@@ -360,13 +360,13 @@ change that Kata cannot make shows
 `Can't make changes. Refresh or check access.`
 
 Without sign-in, the local web UI records your changes under a name set when the
-daemon starts. If you run `kata daemon start` or `kata daemon restart`, it is the
-name `kata whoami` prints in that environment; if an agent runs either with its
-own `KATA_AUTHOR`, your changes carry the agent's name. A daemon Kata starts by
-itself for a command skips `KATA_AUTHOR` and uses `$USER`, then git `user.name`,
-then `anonymous`, so an agent's name never becomes yours. To change the name, run
-`kata daemon restart` from a shell where `kata whoami` prints your name. Existing
-tasks keep their authors.
+daemon starts. If you run `kata daemon start`, it is the name `kata whoami`
+prints in that environment; if an agent runs it with its own `KATA_AUTHOR`, your
+changes carry the agent's name. A daemon Kata starts by itself for a command
+skips `KATA_AUTHOR` and uses `$USER`, then git `user.name`, then `anonymous`, so
+an agent's name never becomes yours. To change the name, run `kata daemon stop`,
+then `kata daemon start` from a shell where `kata whoami` prints your name.
+Existing tasks keep their authors.
 
 ![Kata Web UI issue detail with Markdown, properties, recurrence, links, checklist, and comment](/docs/assets/screenshots/web-ui/issue-detail.png)
 
