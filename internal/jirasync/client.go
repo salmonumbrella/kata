@@ -183,13 +183,13 @@ func (c *Client) Issues(ctx context.Context, projectID string, cloud bool, since
 	token := ""
 	offset := 0
 	totalBytes := 0
+	jql := "project = " + projectID
+	if since != nil {
+		jql += fmt.Sprintf(" AND updated >= %d", max(0, since.UnixMilli()))
+	}
+	jql += " ORDER BY id ASC"
 	for {
-		jql := "project = " + projectID
-		if since != nil {
-			jql += fmt.Sprintf(" AND updated >= \"-%dm\"", max(1, int64(time.Since(*since)/time.Minute)+1))
-		}
-
-		body := map[string]any{"jql": jql + " ORDER BY id ASC", "maxResults": 100, "fields": []string{"project", "summary", "description", "created", "updated", "status", "creator", "assignee"}}
+		body := map[string]any{"jql": jql, "maxResults": 100, "fields": []string{"project", "summary", "description", "created", "updated", "status", "creator", "assignee"}}
 		path := "/rest/api/2/search/jql"
 		if cloud {
 			if token != "" {

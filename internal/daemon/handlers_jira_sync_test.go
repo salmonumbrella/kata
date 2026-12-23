@@ -25,7 +25,7 @@ func TestJiraSyncEnableAndImport(t *testing.T) {
 		case "/rest/api/2/project/10000/statuses":
 			_, _ = w.Write([]byte(`[{"id":"10","name":"Task","statuses":[{"id":"1","name":"Ready","statusCategory":{"key":"new"}},{"id":"2","name":"Done","statusCategory":{"key":"done"}}]}]`))
 		case "/rest/api/2/serverInfo":
-			_, _ = w.Write([]byte(`{"baseUrl":"https://jira.example","deploymentType":"Cloud"}`))
+			_, _ = w.Write([]byte(`{"baseUrl":"https://jira.example","deploymentType":"Cloud","serverTime":"2026-01-01T00:00:00.000+0000"}`))
 		case "/rest/api/2/issue/10100":
 			_, _ = w.Write([]byte(`{"id":"10100","key":"EXAMPLE-1","fields":{"project":{"id":"10000"},"updated":"2026-01-01T00:00:00Z","status":{"id":"1","statusCategory":{"key":"new"}}}}`))
 		case "/rest/api/2/search/jql":

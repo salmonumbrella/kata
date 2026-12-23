@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/importlabels"
@@ -34,7 +33,7 @@ func userID(u *User) string {
 }
 
 func validUserID(id string) bool {
-	if len(id) > 255 || !utf8.ValidString(id) {
+	if len(id) > 255 {
 		return false
 	}
 	return strings.IndexFunc(id, unicode.IsControl) < 0
@@ -47,21 +46,21 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 	}
 	batch := db.ImportBatchParams{Source: c.SourceKey(), Actor: "jira-sync", ReconcileLabelsForUnchanged: map[string][]string{}, Items: make([]db.ImportItem, 0, len(rows))}
 	size := 0
-	seen := map[string]bool{}
+
 	for _, row := range rows {
-		if !numericID.MatchString(row.ID) || seen[row.ID] || row.Fields.Project.ID != c.ProjectID || !projectSelector.MatchString(row.Key) {
+		if !projectSelector.MatchString(row.Key) {
 			return db.ImportBatchParams{}, errors.New("invalid Jira issue identity")
 		}
-		seen[row.ID] = true
+
 		created, err := parseTime(row.Fields.Created)
 		if err != nil {
 			return db.ImportBatchParams{}, err
 		}
 		updated, err := parseTime(row.Fields.Updated)
-		if err != nil || updated.Before(created) {
+		if err != nil {
 			return db.ImportBatchParams{}, errors.New("invalid Jira issue timestamps")
 		}
-		if row.Fields.Summary == nil || !utf8.ValidString(*row.Fields.Summary) || strings.ContainsRune(*row.Fields.Summary, '\x00') {
+		if row.Fields.Summary == nil || strings.ContainsRune(*row.Fields.Summary, '\x00') {
 			return db.ImportBatchParams{}, errors.New("invalid Jira issue summary")
 		}
 		title := *row.Fields.Summary
@@ -72,7 +71,7 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 		if row.Fields.Description != nil {
 			body = *row.Fields.Description
 		}
-		if len(body) > 1<<20 || !utf8.ValidString(body) || strings.ContainsRune(body, '\x00') {
+		if len(body) > 1<<20 || strings.ContainsRune(body, '\x00') {
 			return db.ImportBatchParams{}, errors.New("invalid Jira description")
 		}
 		body += "\n---\nImported from Jira: " + site + "/browse/" + url.PathEscape(row.Key)
@@ -87,10 +86,10 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 			item.Owner = new("jira:" + id)
 		}
 		statusID := row.Fields.Status.ID
-		if statusID == "" {
-			return db.ImportBatchParams{}, errors.New("missing Jira status ID")
+		if statusID == "" || row.Fields.Status.Category.Key == "" {
+			return db.ImportBatchParams{}, errors.New("missing Jira status ID or category")
 		}
-		if len(statusID) > 128 || !utf8.ValidString(statusID) || strings.TrimSpace(statusID) != statusID || strings.IndexFunc(statusID, unicode.IsControl) >= 0 {
+		if len(statusID) > 128 || strings.TrimSpace(statusID) != statusID || strings.IndexFunc(statusID, unicode.IsControl) >= 0 {
 			return db.ImportBatchParams{}, errors.New("invalid Jira status ID")
 		}
 		if row.Fields.Status.closed() {
@@ -103,7 +102,7 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 		} else {
 			item.Labels = importlabels.AppendNormalized(nil, map[string]struct{}{}, "jira")
 		}
-		batch.ReconcileLabelsForUnchanged[item.ExternalID] = item.Labels
+		batch.ReconcileLabelsForUnchanged[item.ExternalID] = []string{"jira"}
 		raw, err := json.Marshal(item)
 		size += len(raw)
 		if err != nil || size > 64<<20 {

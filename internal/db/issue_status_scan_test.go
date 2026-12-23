@@ -84,3 +84,9 @@ func TestTwentyStatusConfigSeparatesClassificationFromWriteTarget(t *testing.T) 
 		})
 	}
 }
+
+func TestJiraPublishTypeKeepsCursor(t *testing.T) {
+	same, err := db.IssueSyncContentConfigMatches(jsontext.Value(`{"issue_type_id":"10"}`), jsontext.Value(`{"issue_type_id":"11"}`))
+	require.NoError(t, err)
+	require.True(t, same)
+}

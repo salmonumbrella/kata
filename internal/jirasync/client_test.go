@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/config"
@@ -78,6 +79,7 @@ func TestCloudPaginationEnvelopes(t *testing.T) {
 		{"explicit final", `{"issues":[],"isLast":true}`, true},
 		{"false without token", `{"issues":[],"isLast":false}`, false},
 		{"true with token", `{"issues":[],"isLast":true,"nextPageToken":"unexpected"}`, false},
+		{"invalid UTF-8 status", `{"issues":[{"id":"101","fields":{"project":{"id":"10000"},"status":{"id":"` + "\xff" + `"}}}]}`, false},
 		{"missing issues", `{"isLast":true}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -122,6 +124,7 @@ func TestSelfManagedOffsetAndBearer(t *testing.T) {
 		var body map[string]any
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 		require.Equal(t, float64(page), body["startAt"])
+		require.Equal(t, "project = 10000 AND updated >= 1767225600000 ORDER BY id ASC", body["jql"])
 		if page == 0 {
 			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"10000"}}}],"startAt":0,"maxResults":1,"total":2}`))
 		} else {
@@ -132,7 +135,7 @@ func TestSelfManagedOffsetAndBearer(t *testing.T) {
 	defer server.Close()
 	client, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(k string) (string, bool) { return "dummy-token", k == "KATA_JIRA_TOKEN" })
 	require.NoError(t, err)
-	issues, err := client.Issues(t.Context(), "10000", false, nil)
+	issues, err := client.Issues(t.Context(), "10000", false, new(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	require.NoError(t, err)
 	require.Len(t, issues, 2)
 }

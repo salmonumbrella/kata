@@ -2,6 +2,8 @@ package jirasync
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"strings"
 	"time"
@@ -68,9 +70,9 @@ type transition struct {
 	ID     string `json:"id"`
 	To     Status `json:"to"`
 	Fields map[string]struct {
-		Required bool     `json:"required"`
-		Default  bool     `json:"hasDefaultValue"`
-		Values   []option `json:"allowedValues"`
+		Required bool           `json:"required"`
+		Default  bool           `json:"hasDefaultValue"`
+		Values   jsontext.Value `json:"allowedValues"`
 	} `json:"fields"`
 }
 
@@ -127,10 +129,11 @@ func (s *session) WriteStatus(ctx context.Context, m db.IssueStatusMapping, desi
 		if !f.Required || f.Default {
 			continue
 		}
-		if key != "resolution" || len(f.Values) == 0 || f.Values[0].ID == "" {
+		var choices []option
+		if key != "resolution" || json.Unmarshal(f.Values, &choices) != nil || len(choices) == 0 || choices[0].ID == "" {
 			return issuesync.StatusObservation{}, blocked("Jira transition needs additional required fields")
 		}
-		payload["fields"] = map[string]any{"resolution": map[string]string{"id": f.Values[0].ID}}
+		payload["fields"] = map[string]any{"resolution": map[string]string{"id": choices[0].ID}}
 	}
 	if err := s.request(ctx, "POST", path, payload, nil, admit); err != nil {
 		return issuesync.StatusObservation{}, err

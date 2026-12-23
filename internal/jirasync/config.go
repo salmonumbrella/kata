@@ -98,10 +98,7 @@ func (c *Client) ResolveOptions(ctx context.Context, cfg Config, options map[str
 		{"issue_type", &cfg.IssueTypeID, kinds}, {"closed_status", &cfg.ClosedStatusID, closed}, {"open_status", &cfg.OpenStatusID, open},
 	} {
 		value, explicit := options[field.key]
-		if !explicit {
-			value = *field.id
-		}
-		optional := field.key == "issue_type" && !explicit && value == ""
+		optional := field.key == "issue_type" && !explicit && *field.id == ""
 		if optional {
 			value = "Task"
 		}

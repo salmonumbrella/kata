@@ -27,7 +27,15 @@ func (s *session) Create(ctx context.Context, i db.Issue, admit func(context.Con
 	err := s.request(ctx, "POST", "/rest/api/2/issue", map[string]any{"fields": fields}, &created, func() error { return admit(ctx) })
 	if err != nil {
 		if status, ok := errors.AsType[*issuesync.StatusError](err); ok && status.HTTPStatus >= 400 && status.HTTPStatus < 500 {
-			return remote, &issuesync.DefinitiveCreateError{Cause: issuesync.NewPublicationValidationError(issuesync.PublicationJiraCreateInvalid)}
+			switch status.HTTPStatus {
+			case 401, 403:
+				err = issuesync.NewPublicationValidationError(issuesync.PublicationWritePermissionRequired)
+			case 429:
+			// Keep the provider error so the publisher reports a failed dispatch.
+			default:
+				err = issuesync.NewPublicationValidationError(issuesync.PublicationJiraCreateInvalid)
+			}
+			return remote, &issuesync.DefinitiveCreateError{Cause: err}
 		}
 		return remote, err
 	}
@@ -43,7 +51,7 @@ func (s *session) ReadCreated(ctx context.Context, remote db.IssuePublicationRem
 	if err != nil {
 		return remote, err
 	}
-	site, _, err := s.serverInfo(ctx)
+	site, _, _, err := s.serverInfo(ctx)
 	if err != nil {
 		return remote, err
 	}

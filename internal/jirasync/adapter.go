@@ -35,16 +35,23 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, _ ti
 	if err != nil {
 		return prepared, err
 	}
-	site, cloud, err := s.serverInfo(ctx)
+	site, cloud, serverTime, err := s.serverInfo(ctx)
+	localTime := time.Now()
 	if err != nil {
 		return prepared, err
 	}
-	since, err := timeparse.SyncSince("jira", s.cfg.Since)
+	cutoff, err := timeparse.SyncSince("jira", s.cfg.Since)
 	if err != nil {
 		return prepared, err
 	}
+	since := cutoff
 	if binding.LastCursorAt != nil {
-		overlap := binding.LastCursorAt.Add(-2 * time.Minute)
+		jiraTime, err := parseTime(serverTime)
+		if err != nil {
+			return prepared, errors.New("invalid Jira server time")
+		}
+		// The cursor is daemon time, but Jira compares updates on its own clock.
+		overlap := jiraTime.Add(binding.LastCursorAt.Sub(localTime) - 2*time.Minute)
 		if since == nil || overlap.After(*since) {
 			since = &overlap
 		}
@@ -60,7 +67,7 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, _ ti
 		if err != nil {
 			return prepared, err
 		}
-		if since == nil || !updated.Before(*since) {
+		if cutoff == nil || !updated.Before(*cutoff) {
 			eligible = append(eligible, row)
 		}
 	}
@@ -87,17 +94,21 @@ func (a *Adapter) session(b db.IssueSyncBinding) (*session, error) {
 	return &session{a.Client.ForRun(), c}, nil
 }
 
-func (c *Client) serverInfo(ctx context.Context) (string, bool, error) {
+func (c *Client) serverInfo(ctx context.Context) (string, bool, string, error) {
 	var info struct {
+		ServerTime string `json:"serverTime"`
 		BaseURL    string `json:"baseUrl"`
 		Deployment string `json:"deploymentType"`
 	}
 	if err := c.request(ctx, "GET", "/rest/api/2/serverInfo", nil, &info, nil); err != nil {
-		return "", false, err
+		return "", false, "", err
 	}
 	site, err := config.CanonicalJiraBaseURL(info.BaseURL)
-	if err != nil || info.Deployment == "" {
-		return "", false, errors.New("invalid Jira server information")
+	if err != nil {
+		site = c.config.BaseURL
 	}
-	return site, info.Deployment == "Cloud", nil
+	if info.Deployment == "" {
+		return "", false, "", errors.New("invalid Jira server information")
+	}
+	return site, info.Deployment == "Cloud", info.ServerTime, nil
 }

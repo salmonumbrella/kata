@@ -19,6 +19,8 @@ import (
 
 type fakeJira struct {
 	mu                                     sync.Mutex
+	skew                                   time.Duration
+	summary, site                          string
 	deployment, project, category, updated string
 	writes, creates, postCode, readCode    int
 	lost, unavailable, unchanged           bool
@@ -29,10 +31,12 @@ type fakeJira struct {
 func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	issue := fmt.Sprintf(`{"id":"101","key":"ABC-1","fields":{"summary":"Summary","description":"Description","creator":{"accountId":"creator"},"assignee":{"key":"worker"},"project":{"id":%q},"created":"2025-01-01T00:00:00Z","updated":%q,"status":{"id":%q,"statusCategory":{"key":%q}}}}`, f.project, f.updated, map[string]string{"new": "1", "done": "2"}[f.category], f.category)
+	issue := fmt.Sprintf(`{"id":"101","key":"ABC-1","fields":{"summary":%q,"description":"Description","creator":{"accountId":"creator"},"assignee":{"key":"worker"},"project":{"id":%q},"created":"2025-01-01T00:00:00Z","updated":%q,"status":{"id":%q,"statusCategory":{"key":%q}}}}`, f.summary, f.project, f.updated, map[string]string{"new": "1", "done": "2"}[f.category], f.category)
 	switch r.URL.Path {
 	case "/rest/api/2/serverInfo":
-		fmt.Fprintf(w, `{"deploymentType":%q,"baseUrl":"https://jira.example/context"}`, f.deployment)
+		fmt.Fprintf(w, `{"deploymentType":%q,"baseUrl":%q,"serverTime":%q}`, f.deployment, f.site, time.Now().Add(f.skew).Format(time.RFC3339Nano))
+	case "/rest/api/2/project/100/statuses":
+		fmt.Fprint(w, `[{"id":"10","statuses":[{"id":"37","name":"42","statusCategory":{"key":"done"}}]}]`)
 	case "/rest/api/2/search", "/rest/api/2/search/jql":
 		var body struct{ JQL string }
 		if json.NewDecoder(r.Body).Decode(&body) != nil || (f.deployment == "Cloud") != (r.URL.Path == "/rest/api/2/search/jql") {
@@ -81,7 +85,7 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"transitions":[
  {"id":"7","to":{"id":"3","statusCategory":{"key":"indeterminate"}}},
  {"id":"8","to":{"id":"1","statusCategory":{"key":"new"}}},
- {"id":"9","to":{"id":"2","statusCategory":{"key":"done"}},"fields":{"resolution":{"required":true,"allowedValues":[{"id":"42"},{"id":"43"}]}}}]}`)
+ {"id":"9","to":{"id":"2","statusCategory":{"key":"done"}},"fields":{"optional":{"allowedValues":["x"]},"resolution":{"required":true,"allowedValues":[{"id":"42"},{"id":"43"}]}}}]}`)
 			return
 		}
 		f.writes++
@@ -127,7 +131,7 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func fixture(t *testing.T, deployment string) (*fakeJira, *sqlitestore.Store, db.IssueSyncBinding, *Client) {
 	t.Helper()
 	t.Setenv("KATA_HOME", t.TempDir())
-	f := &fakeJira{deployment: deployment, project: "100", category: "new", updated: time.Now().UTC().Format(time.RFC3339Nano)}
+	f := &fakeJira{deployment: deployment, summary: "Summary", site: "https://jira.example/context", project: "100", category: "new", updated: time.Now().UTC().Format(time.RFC3339Nano)}
 	server := httptest.NewServer(f)
 	t.Cleanup(server.Close)
 	client, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(name string) (string, bool) { return "fixture", name == "KATA_JIRA_TOKEN" })
@@ -166,7 +170,7 @@ func TestJiraStatusRoundTrip(t *testing.T) {
 			require.NoError(t, err)
 			run()
 			require.Equal(t, "done", f.category)
-			require.Contains(t, f.jql, `updated >= "-3m"`)
+			require.Regexp(t, `updated >= [0-9]+ ORDER BY id ASC`, f.jql)
 			pending, err := store.CountPendingIssueStatuses(ctx, b.ID)
 			require.NoError(t, err)
 			require.Zero(t, pending)
@@ -183,7 +187,7 @@ func TestJiraStatusRoundTrip(t *testing.T) {
 }
 
 func TestJiraPublishRoundTrip(t *testing.T) {
-	for _, code := range []int{201, 400, 503} {
+	for _, code := range []int{201, 400, 401, 403, 429, 503} {
 		t.Run(fmt.Sprint(code), func(t *testing.T) {
 			ctx := t.Context()
 			f, store, b, client := fixture(t, "Cloud")
@@ -198,9 +202,14 @@ func TestJiraPublishRoundTrip(t *testing.T) {
 			_, err = pub.Publish(ctx, req)
 			if code != 201 {
 				require.Error(t, err)
+				if code < 500 {
+					var failure *issuesync.PublishError
+					require.ErrorAs(t, err, &failure)
+					require.Equal(t, map[int]string{400: "publication_jira_create_invalid", 401: "publication_write_permission_required", 403: "publication_write_permission_required", 429: "publication_not_dispatched"}[code], failure.Code)
+				}
 				pending, err := store.PendingIssuePublication(ctx, b.ProjectID)
 				require.NoError(t, err)
-				if code == 400 {
+				if code < 500 {
 					require.Nil(t, pending)
 					return
 				}
@@ -245,4 +254,48 @@ func TestJiraPublishSavesIDBeforeReadback(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "recovered", result.Result)
 	require.Equal(t, 1, f.creates)
+}
+
+func TestResolveOmittedStatus(t *testing.T) {
+	_, _, _, client := fixture(t, "Cloud")
+	cfg := Config{ProjectID: "100", ClosedStatusID: "42"}
+	got, err := client.ResolveOptions(t.Context(), cfg, nil)
+	require.NoError(t, err)
+	require.Equal(t, cfg, got)
+}
+
+func TestJiraInternalSite(t *testing.T) {
+	f, store, b, client := fixture(t, "Data Center")
+	f.site = "http://jira.example"
+	_, err := NewRunner(issuesync.RunnerConfig{Store: store}, client).RunOnce(t.Context(), b.ID)
+	require.NoError(t, err)
+}
+
+func TestJiraClockSkew(t *testing.T) {
+	for _, skew := range []time.Duration{-10 * time.Minute, 10 * time.Minute} {
+		t.Run(skew.String(), func(t *testing.T) {
+			ctx := t.Context()
+			f, store, b, client := fixture(t, "Cloud")
+			f.skew = skew
+			f.updated = time.Now().Add(skew - time.Minute).Format(time.RFC3339Nano)
+			runner := NewRunner(issuesync.RunnerConfig{Store: store}, client)
+			_, err := runner.RunOnce(ctx, b.ID)
+			require.NoError(t, err)
+			saved, err := store.IssueSyncBindingByID(ctx, b.ID)
+			require.NoError(t, err)
+			f.summary = "Changed"
+			f.updated = time.Now().Add(skew).Format(time.RFC3339Nano)
+			_, err = runner.RunOnce(ctx, b.ID)
+			require.NoError(t, err)
+			m, err := store.ImportMappingBySource(ctx, b.ProjectID, b.SourceKey, "issue", "issue:101")
+			require.NoError(t, err)
+			issue, err := store.IssueByID(ctx, *m.IssueID)
+			require.NoError(t, err)
+			require.Equal(t, "[Jira ABC-1] Changed", issue.Title)
+			var bound int64
+			_, err = fmt.Sscanf(f.jql, "project = 100 AND updated >= %d ORDER BY id ASC", &bound)
+			require.NoError(t, err)
+			require.WithinDuration(t, saved.LastCursorAt.Add(skew-2*time.Minute), time.UnixMilli(bound), 3*time.Second)
+		})
+	}
 }
