@@ -1447,10 +1447,8 @@ func (d *Store) materializeFederatedProjectScopedTx(
 	if err != nil {
 		return err
 	}
-	if opts.beforeRebuild != nil {
-		if err := opts.beforeRebuild(binding, destinations); err != nil {
-			return err
-		}
+	if err := opts.beforeRebuild.Capture(binding, destinations, decisions); err != nil {
+		return err
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
 		opts.reconcileLinks = true
@@ -2402,7 +2400,7 @@ FROM (
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid, e.related_issue_uid,
          e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at
     FROM events e JOIN projects p ON p.id=e.project_id
-   WHERE e.project_id=?1 AND e.type LIKE 'project.%'
+   WHERE e.project_id=?1 AND (e.type LIKE 'project.%' OR e.type IN ('recurrence.created','recurrence.updated'))
      AND (e.issue_uid IS NULL OR e.issue_uid NOT IN (SELECT uid FROM scope))` + typeFilter + `
   UNION ALL
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid, e.related_issue_uid,

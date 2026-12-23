@@ -19,7 +19,7 @@ func federationVerifyCmd() *cobra.Command {
 		Short: "check a federated project's stored data against its event log",
 		Long: "Check whether the issues, comments, labels, links, and project metadata this daemon stores for a " +
 			"federated project still match its event log, the record of every change. Prints what differs and " +
-			"changes nothing unless you pass --repair. The check can also find differences in other federated " +
+			"changes no project data unless you pass --repair. The check can also find differences in other federated " +
 			"projects on this daemon; those lines name the project. Requires daemon-owner authority.",
 		Example: "  kata federation verify --project example-project\n" +
 			"  kata federation verify --project example-project --repair",

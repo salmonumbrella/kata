@@ -19,6 +19,7 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 			q, err := s.CreateProject(ctx, role+"-other")
 			require.NoError(t, err)
 			sqlStore := s.(interface {
+				BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
 				ExecContext(context.Context, string, ...any) (sql.Result, error)
 			})
 			verify := func(t *testing.T, repair bool, want ...db.FederationDrift) {
@@ -28,8 +29,8 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 				require.NoError(t, err)
 				require.ElementsMatch(t, want, got.Drift)
 				require.Equal(t, repair && len(want) > 0, got.Repaired)
-				if repair {
-					require.Len(t, resets.Resets, len(want))
+				if got.Repaired {
+					require.Len(t, resets.Resets, 2)
 				} else {
 					require.Empty(t, resets.Resets)
 				}
@@ -48,6 +49,21 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 			}
 			requireRejoinMove(t, s, createHubIssue(t, s, p), p, q, nil)
 			a, b := createHubIssue(t, s, p), createHubIssue(t, s, q)
+			t.Run("unchecked occurrence key", func(t *testing.T) {
+				tx, err := sqlStore.BeginTx(ctx, nil)
+				require.NoError(t, err)
+				defer func() { require.NoError(t, tx.Rollback()) }()
+				group := func(context.Context, *sql.Tx, db.FederationBinding) ([]int64, error) { return nil, nil }
+				got, err := db.VerifyFederationTx(ctx, tx, false, group, func(before db.BeforeFederationRebuild) error {
+					if err := before(db.FederationBinding{ProjectID: p.ID}, nil); err != nil {
+						return err
+					}
+					_, err := tx.ExecContext(ctx, "UPDATE issues SET occurrence_key='2027-01-02' WHERE id=$1", a.ID)
+					return err
+				}, nil)
+				require.ErrorIs(t, err, db.ErrVerificationRollback)
+				require.Empty(t, got.Drift)
+			})
 			patch := map[string]jsontext.Value{"z": jsontext.Value("1"), "a": jsontext.Value("2")}
 			_, err = s.PatchProjectMetadata(ctx, db.PatchProjectMetadataIn{ProjectID: p.ID, Actor: "actor", Patch: patch})
 			require.NoError(t, err)
@@ -129,6 +145,29 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 					before := snapshot()
 					verify(t, true)
 					require.Equal(t, before, snapshot())
+					origin := mustUID(t)
+					comment := newRemoteEvent(t, p, &a.UID, "issue.commented", "actor", origin, 301, jsontext.Value(`{"comment_uid":"`+mustUID(t)+`","author":"actor","body":"remote","created_at":"2026-05-23T12:00:00Z"}`))
+					_, err = s.IngestFederationEvents(ctx, db.FederationIngestParams{ProjectID: p.ID, SpokeInstanceUID: origin, BoundActor: "actor", EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: 1, Event: comment}}})
+					require.NoError(t, err)
+					before = snapshot()
+					verify(t, true)
+					require.Equal(t, before, snapshot())
+				})
+			} else {
+				t.Run("snapshot relocation", func(t *testing.T) {
+					source, err := s.CreateProject(ctx, "holding")
+					require.NoError(t, err)
+					prepareRehomePull(t, s, source, p, "pull")
+					held := createCursorIssue(ctx, t, s, source.ID, "held")
+					event := newRemoteEvent(t, p, &held.UID, "issue.snapshot", "actor", mustUID(t), 9_000_000_000_010, jsontext.Value(`{"uid":"`+held.UID+`","short_id":"`+held.ShortID+`","title":"relocated","body":"","author":"actor","status":"open","metadata":{},"created_at":"2026-05-23T12:00:00Z"}`))
+					_, err = s.InsertRemoteEvents(ctx, p.ID, []db.RemoteEvent{event})
+					require.NoError(t, err)
+					got, err := s.VerifyFederatedProject(ctx, p.ID, true)
+					require.NoError(t, err)
+					moved, err := s.IssueByID(ctx, held.ID)
+					require.NoError(t, err)
+					require.Equal(t, p.ID, moved.ProjectID)
+					require.Contains(t, got.Drift, db.FederationDrift{Kind: "issues", Project: source.Name})
 				})
 			}
 		})

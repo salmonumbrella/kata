@@ -447,7 +447,7 @@ FROM (
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid,
          e.related_issue_uid, e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at
   FROM events e JOIN projects p ON p.id = e.project_id
-  WHERE e.project_id = $1 AND e.type LIKE 'project.%'` + typeClause + `
+  WHERE e.project_id = $1 AND (e.type LIKE 'project.%' OR e.type IN ('recurrence.created','recurrence.updated'))` + typeClause + `
   UNION ALL
   SELECT e.id, e.uid, e.origin_instance_uid, p.uid AS project_uid, e.issue_uid,
          e.related_issue_uid, e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at

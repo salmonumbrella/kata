@@ -32,7 +32,7 @@ var ErrVerificationRollback = errors.New("roll back federation verification")
 // stable identities so a rebuilt row's local ID cannot affect the digest.
 var verificationQueries = []struct{ kind, query string }{
 	{"issues", `SELECT p.id,p.uid,p.name,i.metadata,i.uid,i.short_id,i.title,i.body,i.status,i.closed_reason,i.owner,i.assignment_expires_on,
-        i.priority,i.author,i.created_at,i.closed_at,i.deleted_at,i.occurrence_key
+        i.priority,i.author,i.created_at,i.closed_at,i.deleted_at
  FROM issues i
  JOIN projects p ON p.id=i.project_id
  WHERE p.id IN (%s)
@@ -141,6 +141,21 @@ func hashVerificationRows(rows *sql.Rows, kind string, digests map[FederationDri
 // BeforeFederationRebuild captures rows after move planning and before any rehoming.
 type BeforeFederationRebuild func(FederationBinding, []int64) error
 
+// Capture includes the projects losing issues without scheduling more rebuilds.
+func (before BeforeFederationRebuild) Capture(binding FederationBinding, destinations []int64, decisions []FederatedMoveDecision) error {
+	if before == nil {
+		return nil
+	}
+	ids := slices.Clone(destinations)
+	for _, move := range decisions {
+		if move.SourceID != 0 && move.SourceID != binding.ProjectID {
+			ids = append(ids, move.SourceID)
+		}
+	}
+	slices.Sort(ids)
+	return before(binding, slices.Compact(ids))
+}
+
 // VerifyFederationTx compares a rebuild with the rows it replaces. The caller
 // must roll back on ErrVerificationRollback and return the preview to the operator.
 func VerifyFederationTx(ctx context.Context, tx *sql.Tx, repair bool, group func(context.Context, *sql.Tx, FederationBinding) ([]int64, error), rebuild func(BeforeFederationRebuild) error, reserve func() (int64, error)) (FederationVerification, error) {
@@ -148,8 +163,8 @@ func VerifyFederationTx(ctx context.Context, tx *sql.Tx, repair bool, group func
 	var scope verificationScope
 	var before map[FederationDrift]string
 	var projects map[string]Project
-	err := rebuild(func(binding FederationBinding, destinations []int64) error {
-		scope.rows = append([]int64{binding.ProjectID}, destinations...)
+	err := rebuild(func(binding FederationBinding, peers []int64) error {
+		scope.rows = append([]int64{binding.ProjectID}, peers...)
 		ids, err := group(ctx, tx, binding)
 		if err != nil {
 			return err
@@ -170,25 +185,24 @@ func VerifyFederationTx(ctx context.Context, tx *sql.Tx, repair bool, group func
 	// A group peer may only appear once its missing link is restored.
 	maps.Copy(projects, restored)
 	for _, name := range slices.Sorted(maps.Keys(projects)) {
-		start := len(result.Drift)
 		for _, q := range verificationQueries {
 			key := FederationDrift{Kind: q.kind, Project: name}
 			if before[key] != after[key] {
 				result.Drift = append(result.Drift, key)
 			}
 		}
-		if repair && len(result.Drift) > start {
-			cursor, err := reserve()
-			if err != nil {
-				return result, err
-			}
-			if err := RecordFederationProjectUIReset(ctx, tx, projects[name], cursor); err != nil {
-				return result, err
-			}
-		}
 	}
 	if !repair || len(result.Drift) == 0 {
 		return result, ErrVerificationRollback
+	}
+	for _, project := range projects {
+		cursor, err := reserve()
+		if err != nil {
+			return result, err
+		}
+		if err := RecordFederationProjectUIReset(ctx, tx, project, cursor); err != nil {
+			return result, err
+		}
 	}
 	result.Repaired = true
 	return result, nil

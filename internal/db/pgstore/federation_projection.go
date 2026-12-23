@@ -840,10 +840,8 @@ func (s *Store) materializeFederatedProjectScopedTx(
 			return err
 		}
 	}
-	if opts.beforeRebuild != nil {
-		if err := opts.beforeRebuild(binding, destinations); err != nil {
-			return err
-		}
+	if err := opts.beforeRebuild.Capture(binding, destinations, decisions); err != nil {
+		return err
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
 		if pgHasSharedProjectAccessLock(ctx) {

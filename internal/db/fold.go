@@ -135,7 +135,6 @@ func (p *FoldProjection) applyWithRecurrences(e FoldEvent, zones map[string]json
 			}
 			meta := parseRawObject(p.IssueMetadata[e.IssueUID])
 			meta["scheduled_on"] = payload["occurrence_key"]
-			// Issue-scoped history may omit the recurrence definition.
 			if zone := zones[id]; len(zone) > 0 {
 				meta["timezone"] = zone
 			}

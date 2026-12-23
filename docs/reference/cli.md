@@ -3506,7 +3506,7 @@ requires daemon-owner authority.
 `kata federation verify` checks whether the data a daemon stores for a federated
 project still matches its event log, the record of every change. Use it when an
 issue's status, parent, or labels look wrong on a hub or spoke. It reads only
-the selected daemon's database and changes nothing unless you pass `--repair`.
+the selected daemon's database and changes no project data unless you pass `--repair`.
 It requires daemon-owner authority and daemon API 0.153.0 or later.
 
 The command prints `No differences`, or the kinds of data that differ: `issues`,
@@ -3529,7 +3529,8 @@ Before you run it:
 
 - Other writes to the daemon can wait until the command finishes, even without
   `--repair`.
-- It does not check cron data or compare issue update times.
+- It does not check cron data, recurrence rules, recurrence links, or occurrence keys.
+  It also skips issue update times.
 - For a comment owned by an active [external root](#external-root-bridges), it
   ignores a wrong reply target, author, or time. If the comment's text differs
   from the event log, the command fails with a validation error and repairs
