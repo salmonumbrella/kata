@@ -26,7 +26,7 @@ describe('issue transcript', () => {
     expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBeUndefined()
     expect(readUISnapshot).not.toHaveBeenCalled()
   })
-  it('omits reopened issues without retrying', async () => {
+  it('omits reopened issues', async () => {
     vi.mocked(getCronCapabilities).mockResolvedValueOnce(ok({ usage: { source: 'agentsview' } }))
     vi.mocked(readUISnapshot).mockResolvedValue(
       ok({ selected: { issue: { uid: issue, status: 'open' } } }),
@@ -67,20 +67,12 @@ it('prefers the projected URL for the effective close and falls back to the reco
   expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(url)
 })
 
-it.each([
-  { second: event(), expected: url },
-  { second: null, expected: undefined },
-])(
-  'retries one inconclusive closed snapshot and returns $expected',
-  async ({ second, expected }) => {
-    vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
-    vi.mocked(readUISnapshot)
-      .mockResolvedValueOnce(snapshot('closed', null))
-      .mockResolvedValue(snapshot('closed', second))
-    expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBe(expected)
-    expect(readUISnapshot).toHaveBeenCalledTimes(2)
-  },
-)
+it('shows no link for a closed issue without a close event', async () => {
+  vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
+  vi.mocked(readUISnapshot).mockResolvedValue(snapshot('closed', null))
+  expect(await readIssueTranscript(1, issue, new AbortController().signal)).toBeUndefined()
+  expect(readUISnapshot).toHaveBeenCalledTimes(1)
+})
 
 it('omits the action when the effective close has no recorded locator', async () => {
   vi.mocked(getCronCapabilities).mockResolvedValue(ok({ usage: { source: 'agentsview' } }))
