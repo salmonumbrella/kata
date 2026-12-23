@@ -1671,6 +1671,7 @@ type AuditClosesRequest struct {
 	Parent     string `query:"parent,omitempty" doc:"filter to closes of children of parent <ref>"`
 	Reason     string `query:"reason,omitempty"`
 	NoEvidence bool   `query:"no_evidence,omitempty"`
+	Backfilled bool   `query:"backfilled,omitempty"`
 }
 
 // AuditCloseRow is one row in AuditClosesResponse. Flags includes
@@ -1680,8 +1681,10 @@ type AuditClosesRequest struct {
 // the close eventually succeeded. EvidenceTypes lists the typed
 // evidence items from the close event payload (e.g. "commit", "pr").
 // Message is the close message verbatim. EventUID identifies the close.
-// EventID is the hub's event number on a backfilled row, so it can repeat
-// or be out of order across rows. ParentUID is the close-time frozen parent UID when
+// By default, rows are ordered by the close event's immutable local EventID,
+// which serves as a stable pagination cursor. With backfilled=true, fetched
+// closes come first and use hub event numbers, so EventID can repeat or be
+// out of order. ParentUID is the close-time frozen parent UID when
 // the event recorded one, giving Parent's display ref immutable
 // provenance.
 type AuditCloseRow struct {

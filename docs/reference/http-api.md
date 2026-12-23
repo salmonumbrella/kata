@@ -485,7 +485,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
-| `0.154.0` | Adds `POST /api/v1/projects/{project_id}/federation/backfill`, `history` on direct spoke status, `history=true` on federation project event polls, and `backfilled=true` on issue history reads. Close-audit rows gain a required `event_uid` and include backfilled closes, so `event_id` no longer identifies a row or works as a pagination cursor. See [Federation history backfill](#federation-history-backfill). |
+| `0.154.0` | Adds `POST /api/v1/projects/{project_id}/federation/backfill`, `history` on direct spoke status, `history=true` on federation project event polls, and `backfilled=true` on issue history and close-audit reads. Close-audit rows gain a required `event_uid`. See [Federation history backfill](#federation-history-backfill). |
 | `0.153.0` | `GET /api/v1/ui/snapshot` reports `from_title` and `to_title` on `selected.links`, so a client can name a linked issue that its filters omit. Links elsewhere in the snapshot omit both fields. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
@@ -1811,6 +1811,10 @@ With API 0.154.0 or later, read
 before the ordinary issue history. Page each source independently with
 `after_id`, starting at zero. Only the backfilled pages use hub event numbers.
 
-`GET /api/v1/audit/closes` lists backfilled closes before live ones. In a
+`GET /api/v1/audit/closes` returns only local closes by default, ordered by
+`event_id`. This immutable local ID serves as a stable pagination cursor.
+
+`GET /api/v1/audit/closes?backfilled=true` lists fetched closes before local
+ones. With this option, `event_id` cannot serve as a pagination cursor. In a
 backfilled row, `event_id` is the hub's event number, so numbers can repeat or
 be out of order across the response. Use `event_uid` to identify a close.

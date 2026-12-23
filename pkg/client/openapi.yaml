@@ -9937,6 +9937,11 @@ paths:
           name: no_evidence
           schema:
             type: boolean
+        - explode: false
+          in: query
+          name: backfilled
+          schema:
+            type: boolean
       responses:
         "200":
           content:

@@ -610,7 +610,7 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	response, err := h.options.Client.AuditCloses(ctx, &generated.AuditClosesRequestOptions{Query: &generated.AuditClosesQuery{
 		ProjectID: project.ID, Since: optionalString(input.Since), Until: optionalString(input.Until),
 		Actor: optionalString(input.Actor), Parent: optionalString(input.Parent), Reason: optionalString(input.Reason),
-		NoEvidence: optionalTrue(input.NoEvidence),
+		NoEvidence: optionalTrue(input.NoEvidence), Backfilled: new(true),
 	}})
 	if err != nil {
 		return nil, AuditClosesOutput{}, err

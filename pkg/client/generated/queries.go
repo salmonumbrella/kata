@@ -22,6 +22,7 @@ type AuditClosesQuery struct {
 	Parent     *string `json:"parent,omitempty"`
 	Reason     *string `json:"reason,omitempty"`
 	NoEvidence *bool   `json:"no_evidence,omitempty"`
+	Backfilled *bool   `json:"backfilled,omitempty"`
 }
 
 type ListAllCronJobsQuery struct {

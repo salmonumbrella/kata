@@ -58,7 +58,7 @@ analysis. The text output is a wide table; pass --json for tooling.`,
 			if err != nil {
 				return err
 			}
-			response, callErr := apiClient.AuditClosesWithResponse(ctx, &generated.AuditClosesRequestOptions{Query: &generated.AuditClosesQuery{ProjectID: pid, Since: &since, Until: &until, Actor: &actor, Parent: &parent, Reason: &reason, NoEvidence: &noEvidence}})
+			response, callErr := apiClient.AuditClosesWithResponse(ctx, &generated.AuditClosesRequestOptions{Query: &generated.AuditClosesQuery{ProjectID: pid, Since: &since, Until: &until, Actor: &actor, Parent: &parent, Reason: &reason, NoEvidence: &noEvidence, Backfilled: new(true)}})
 			if err := externalCLITransportError(response, callErr); err != nil {
 				return err
 			}

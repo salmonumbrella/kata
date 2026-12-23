@@ -478,8 +478,9 @@ or repeat rows and a project merge, issue purge, or history backfill that
 changes the rows before the cursor fails the page with a restart error instead
 of silently skewing it. Restart with a fresh cursor after upgrading from the old
 cursor format. On daemons before API `0.154.0`, paging uses the unique event
-number. After a
-[history backfill](../operations/federation.md#backfill-project-history), a
+number. On newer daemons, `kata_audit_closes` requests `backfilled=true` to
+include closes fetched by a
+[history backfill](../operations/federation.md#backfill-project-history). A
 fetched close carries the hub's event number in `event_id`, so numbers can
 repeat or be out of order; use `event_uid` to identify a close. `kata_show` returns
 at most 100 comments. Create and comment calls require idempotency keys, while

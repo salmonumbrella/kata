@@ -94,7 +94,13 @@ func TestFederationHistoryBackfill(t *testing.T) {
 		require.Empty(t, live.EffectiveCloseEventUID)
 	})
 	t.Run("audit", func(t *testing.T) {
-		require.Contains(t, string(spoke.env.RequireOK(t, fmt.Sprintf("/api/v1/audit/closes?project_id=%d", id))), "finished")
+		path := fmt.Sprintf("/api/v1/audit/closes?project_id=%d", id)
+		require.JSONEq(t, `{"rows":[]}`, string(spoke.env.RequireOK(t, path)))
+		var audit api.AuditClosesResponse
+		require.NoError(t, json.Unmarshal(spoke.env.RequireOK(t, path+"&backfilled=true"), &audit.Body))
+		require.Len(t, audit.Body.Rows, 1)
+		require.Equal(t, closed[0].UID, audit.Body.Rows[0].EventUID)
+		require.Contains(t, audit.Body.Rows[0].Message, "finished")
 	})
 	for _, suffix := range []string{"", "&event_uid=" + closed[0].UID} {
 		t.Run("file"+suffix, func(t *testing.T) {
