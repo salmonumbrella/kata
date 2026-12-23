@@ -228,6 +228,20 @@ func registerFederationHandlers(humaAPI huma.API, cfg ServerConfig) {
 	})
 
 	huma.Register(humaAPI, huma.Operation{
+		OperationID: "backfillFederationHistory", Method: "POST", Path: "/api/v1/projects/{project_id}/federation/backfill",
+	}, func(ctx context.Context, in *api.BackfillFederationHistoryRequest) (*struct{}, error) {
+		if _, err := activeProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
+			return nil, err
+		}
+		if err := cfg.DB.RequestFederationHistory(ctx, in.ProjectID); err != nil {
+			if errors.Is(err, db.ErrNotDirectSpoke) {
+				return nil, api.NewError(409, "not_direct_spoke", err.Error(), "", nil)
+			}
+			return nil, internalAPIError(err)
+		}
+		return &struct{}{}, nil
+	})
+	huma.Register(humaAPI, huma.Operation{
 		OperationID: "getFederationStatus",
 		Method:      "GET",
 		Path:        "/api/v1/federation/status",
@@ -1022,7 +1036,7 @@ func registerFederationHandlers(humaAPI huma.API, cfg ServerConfig) {
 		}
 		holdUntil := time.Now().Add(wait)
 		read := func(readCtx context.Context) (db.FederationReadResult, error) {
-			result, err := cfg.DB.ReadFederation(readCtx, db.FederationReadParams{ProjectID: in.ProjectID, Features: in.EventFeatures, AfterID: in.AfterID, IssueUID: in.IssueUID, Limit: limit})
+			result, err := cfg.DB.ReadFederation(readCtx, db.FederationReadParams{ProjectID: in.ProjectID, Features: in.EventFeatures, AfterID: in.AfterID, IssueUID: in.IssueUID, History: in.History, Limit: limit})
 			if err != nil {
 				return result, federationFeatureError(err)
 			}
@@ -1709,6 +1723,9 @@ func omitFederationStatusErrors(statuses []api.FederationProjectStatus) {
 	for i := range statuses {
 		s := &statuses[i]
 		s.HasSyncError = s.LastError != nil && *s.LastError != ""
+		if s.History != nil {
+			s.History.LastError = ""
+		}
 		s.LastError = nil
 		s.LastHubErrors = nil
 		s.RelayCheckpointError = ""
@@ -1796,7 +1813,20 @@ func federationProjectStatus(
 		lastError = &formatted
 		lastHubErrors = federationStatusHubErrors(*syncStatus.LastError)
 	}
+	var history *db.HistoryStatus
+	if binding.IsDirectSpoke() {
+		h, err := store.FederationHistory(ctx, project.ID)
+		if err != nil {
+			return api.FederationProjectStatus{}, internalAPIError(err)
+		}
+		h.Starts, err = store.FederationHistoryStart(ctx, project.ID)
+		if err != nil {
+			return api.FederationProjectStatus{}, internalAPIError(err)
+		}
+		history = &h
+	}
 	return api.FederationProjectStatus{
+		History:       history,
 		ProjectID:     project.ID,
 		ProjectUID:    project.UID,
 		ProjectName:   project.Name,

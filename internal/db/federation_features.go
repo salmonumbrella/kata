@@ -461,6 +461,7 @@ func nativeProjectionRequired(ctx context.Context, q interface {
 // unsupported readers fail and roll back that write before returning any reset/cursor.
 // Features is protocol support, independent of enrollment permissions.
 type FederationReadParams struct {
+	History   bool
 	ProjectID int64
 	Features  string
 	Metadata  bool
@@ -527,7 +528,14 @@ func QuietFederationPoll(ctx context.Context, q interface {
 
 // ReadFederationTransaction supplies common decisions while each backend owns
 // its isolation/retry/fences, baseline event writer and event row decoder.
-func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationReadParams, project Project, binding FederationBinding, refresh func() (FederationBinding, error), readEvents func(int64, int) ([]Event, error), postgres bool) (FederationReadResult, error) {
+func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationReadParams, project Project, binding FederationBinding, refresh func() (FederationBinding, error), readPage func(int64, int) ([]Event, error), postgres bool) (FederationReadResult, error) {
+	// Baselines replace moves for replay, but backfill needs the original events.
+	readEvents := readPage
+	if !in.History || in.IssueUID != "" {
+		readEvents = func(afterID int64, limit int) ([]Event, error) {
+			return ReadFederationMoveHistory(ctx, tx, afterID, limit, readPage)
+		}
+	}
 	out := FederationReadResult{Project: project, Binding: binding, Events: []Event{}, NextAfterID: in.AfterID}
 	var err error
 	out.RequiredFeatures, err = ProjectRequiredEventFeatures(ctx, tx, project.UID, postgres)
@@ -583,7 +591,7 @@ func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationRea
 	// A retained issue's explicit history is independent of purge gaps for
 	// other issues in the destination stream. Ownership was checked above in
 	// this same read transaction; a purged subject cannot pass that check.
-	if reset.Int64 > 0 && in.IssueUID == "" {
+	if reset.Int64 > 0 && in.IssueUID == "" && !in.History {
 		out.ResetAfterID = reset.Int64
 		out.NextAfterID = reset.Int64
 		return out, nil

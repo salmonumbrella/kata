@@ -936,7 +936,7 @@ func pullDirectSpoke(
 	// still sent this one.
 	slog.DebugContext(ctx, "federation pass polls the hub",
 		"project_id", binding.ProjectID, "cursor", binding.PullCursorEventID, "reason", pollReason)
-	body, advertised, err := client.pollProjectEvents(ctx, hubProjectID, "", binding.PullCursorEventID, federationPollLimit, 0)
+	body, advertised, err := client.pollProjectEvents(ctx, hubProjectID, "", binding.PullCursorEventID, federationPollLimit, 0, false)
 	if err != nil {
 		return recordPullError(err)
 	}
@@ -2243,7 +2243,8 @@ type Runner struct {
 	Retries *SyncRetries
 	// refusalClock reads the time that schedules sync retries. Nil means
 	// time.Now.
-	refusalClock func() time.Time
+	refusalClock    func() time.Time
+	historyPageSize int
 	// debounceTimer starts the wait between a wake and the pass it causes. Nil
 	// means a real timer.
 	debounceTimer func(time.Duration) Timer
@@ -3350,6 +3351,16 @@ func (r *Runner) run(ctx context.Context, validateLease func(context.Context) er
 	if credentials == nil {
 		credentials = config.DefaultFederationCredentialStore()
 	}
+	historyCtx, stopHistory := context.WithCancel(ctx)
+	retryHistory := make(map[int64]time.Time)
+	waitHistory := startSyncRetryCopier(historyCtx, func(ctx context.Context) {
+		if err := r.backfillHistory(ctx, credentials, validateLease, retryHistory); err != nil {
+			if r.OnError != nil && ctx.Err() == nil {
+				r.OnError(err)
+			}
+		}
+	})
+	defer func() { stopHistory(); waitHistory() }()
 	polls := newHubLongPolls(ctx, r.DB, credentials, r.clientOpts(), interval, r.DrainAdmission, r.OnError, retries, r.refusalNow)
 	r.longPolls = polls
 	defer func() {

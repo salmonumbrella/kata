@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/textsafe"
@@ -18,10 +19,12 @@ import (
 // optionalCloseEvidenceForShow leaves ordinary issue display available when
 // scoped history is unsupported or the host does not grant history access.
 func optionalCloseEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid int64, ref string) ([]db.Evidence, error) {
-	if err := requireDaemonAPIVersion(ctx, hc, base, apiVersionEffectiveCloseEventUID, "attachment close evidence in issue history"); err != nil {
+	health, err := requireDaemonAPIVersionHealth(ctx, hc, base, apiVersionEffectiveCloseEventUID, "attachment close evidence in issue history")
+	if err != nil {
 		return nil, nil
 	}
-	evidence, err := closeEvidenceForShow(ctx, hc, base, pid, ref)
+	backfilled, _ := apiVersionAtLeast(health.APISchemaVersion, api.FederationHistoryAPIVersion)
+	evidence, err := closeEvidenceForShow(ctx, hc, base, pid, ref, backfilled)
 	var cliErr *cliError
 	if errors.As(err, &cliErr) && (cliErr.HTTPStatus == http.StatusForbidden || cliErr.HTTPStatus == http.StatusNotFound) {
 		return nil, nil
@@ -31,7 +34,7 @@ func optionalCloseEvidenceForShow(ctx context.Context, hc *http.Client, base str
 
 // closeEvidenceForShow reads subject history only for human/agent output.
 // The JSON show response remains the daemon's unmodified show payload.
-func closeEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid int64, ref string) ([]db.Evidence, error) {
+func closeEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid int64, ref string, backfilled bool) ([]db.Evidence, error) {
 	client, err := kataclient.NewWithHTTPClient(base, hc)
 	if err != nil {
 		return nil, err
@@ -42,7 +45,10 @@ func closeEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid
 	const limit = int64(1000)
 	for {
 		query := &generated.PollProjectEventsQuery{Issue: &ref, AfterID: &after, Limit: new(limit)}
-		if after == 0 {
+		if backfilled {
+			query.Backfilled = new(true)
+		}
+		if after == 0 && effectiveCloseEventUID == "" {
 			query.IncludeEffectiveCloseEventUID = new(true)
 		}
 		response, err := client.PollProjectEventsWithResponse(ctx, &generated.PollProjectEventsRequestOptions{PathParams: &generated.PollProjectEventsPath{ProjectID: pid}, Query: query})
@@ -63,7 +69,7 @@ func closeEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid
 		if page.ResetRequired {
 			return nil, errors.New("could not load issue history; retry")
 		}
-		if after == 0 {
+		if after == 0 && effectiveCloseEventUID == "" {
 			if page.EffectiveCloseEventUID != nil {
 				effectiveCloseEventUID = *page.EffectiveCloseEventUID
 			}
@@ -81,6 +87,11 @@ func closeEvidenceForShow(ctx context.Context, hc *http.Client, base string, pid
 			}
 		}
 		if len(page.Events) < int(limit) {
+			if backfilled {
+				backfilled = false
+				after = 0
+				continue
+			}
 			return effectiveCloseEvidence(events, effectiveCloseEventUID)
 		}
 		if page.NextAfterID <= after {

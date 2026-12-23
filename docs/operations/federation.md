@@ -155,9 +155,10 @@ Unrelated bindings and history covered by a standalone adoption baseline do not
 block ordinary cleanup.
 
 The first retained federation baseline after a standalone move covers that
-move, including after leaving and reenrolling in federation. Spokes can receive
-later moves without joining the former local project, and later edits and
-comments still synchronize normally.
+move for replay, including after leaving and reenrolling in federation.
+Backfill still retrieves the move and earlier issue events the hub retains.
+Spokes can receive later moves without joining the former local project,
+and later edits and comments still synchronize normally.
 
 When pushing a move batch, the spoke sends the source project's existing
 enrollment credential alongside the destination credential, and only to their
@@ -3164,3 +3165,37 @@ meaning through its hub and removes earlier shared-project vectors from its
 local index. If the hub is older or unavailable, automatic search returns word
 matches with a reason, and explicit semantic or hybrid search returns 503.
 Relay spokes keep their existing behavior.
+
+## Backfill project history
+
+A direct spoke normally starts with a snapshot. If older edits are missing
+from an issue or a monthly digest, upgrade the hub to API `0.154.0` or later,
+then run these commands on the spoke. An older hub can leave out an issue's
+history from before it moved into the project, and status still shows complete.
+
+```sh
+kata federation backfill --project spoke-project
+kata federation status --project spoke-project
+```
+
+The binding must be enabled. Partial and backfilling histories show the
+baseline date when available. While backfilling, status shows progress in hub
+event numbers and the last error, if any. The daemon retries failed pages and
+resumes after a restart. Live sync continues. An open web page shows newly
+fetched history after its next refresh or live change. If the last error says
+to upgrade the hub, the hub is too old to serve history from before a purge.
+
+A `hub project UID mismatch` error means the project joined with the wrong
+`--hub-project-uid`, and no history is fetched. Leave the project, then join
+again under a new local project name without `--hub-project-uid`, so Kata reads
+the UID from the hub. The old local name still belongs to the wrong UID.
+
+Leaving the federation discards backfill progress but keeps the rows already
+fetched. After rejoining, status can show partial again, so run
+`kata federation backfill` again.
+
+Complete means the spoke has fetched the history the hub still serves for
+that project, including earlier events the hub serves for issues that moved
+in. Purged events are gone. JSONL backups and upgrades that rebuild the
+database omit these rows and their progress. Run the command again after a
+restore or rebuild.

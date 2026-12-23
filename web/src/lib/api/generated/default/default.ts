@@ -23,6 +23,7 @@ import type {
   AttachmentContentPathParameters,
   AuditClosesParams,
   AuditClosesResponseBody,
+  BackfillFederationHistoryPathParameters,
   BeatCronRuntimeBody,
   BeatCronRuntimePathParameters,
   BeatCronRuntimeResponseBody,
@@ -4885,6 +4886,46 @@ export const getProjectFederation = async (
     {
       ...options,
       method: 'GET',
+    },
+  )
+}
+
+export type backfillFederationHistoryResponse204 = {
+  data: void
+  status: 204
+}
+
+export type backfillFederationHistoryResponseDefault = {
+  data: ErrorEnvelope
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type backfillFederationHistoryResponseSuccess = backfillFederationHistoryResponse204 & {
+  headers: Headers
+}
+export type backfillFederationHistoryResponseError = backfillFederationHistoryResponseDefault & {
+  headers: Headers
+}
+
+export type backfillFederationHistoryResponse =
+  | backfillFederationHistoryResponseSuccess
+  | backfillFederationHistoryResponseError
+
+export const getBackfillFederationHistoryUrl = ({
+  projectId,
+}: BackfillFederationHistoryPathParameters) => {
+  return `/api/v1/projects/${encodeURIComponent(String(projectId))}/federation/backfill`
+}
+
+export const backfillFederationHistory = async (
+  { projectId }: BackfillFederationHistoryPathParameters,
+  options?: Parameters<typeof orvalFetch>[1],
+): Promise<backfillFederationHistoryResponse> => {
+  return orvalFetch<backfillFederationHistoryResponse>(
+    getBackfillFederationHistoryUrl({ projectId }),
+    {
+      ...options,
+      method: 'POST',
     },
   )
 }

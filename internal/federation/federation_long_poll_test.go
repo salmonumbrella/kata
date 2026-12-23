@@ -519,7 +519,7 @@ func TestHeldPollDoesNotFollowRedirect(t *testing.T) {
 	t.Cleanup(server.Close)
 	client, err := NewClient(t.Context(), server.URL, "token", clientOptsWithDefault(clientpkg.Opts{}))
 	require.NoError(t, err)
-	_, _, err = client.pollProjectEvents(t.Context(), 1, "", 0, 1, time.Second)
+	_, _, err = client.pollProjectEvents(t.Context(), 1, "", 0, 1, time.Second, false)
 	require.Error(t, err)
 	require.Zero(t, redirected.Load())
 }

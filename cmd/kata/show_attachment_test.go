@@ -83,7 +83,7 @@ func TestShowAttachmentHistoryRequiresSubjectAcknowledgement(t *testing.T) {
 				_, _ = fmt.Fprint(w, `{"events":[],"next_after_id":0,"reset_required":false}`)
 			}))
 			defer server.Close()
-			_, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject)
+			_, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject, false)
 			require.EqualError(t, err, "history does not match issue "+subject)
 		})
 	}
@@ -102,7 +102,7 @@ func TestShowAttachmentHistoryRejectsResetAndForeignClose(t *testing.T) {
 				_, _ = fmt.Fprint(w, tc.body)
 			}))
 			defer server.Close()
-			_, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject)
+			_, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject, false)
 			require.EqualError(t, err, tc.message)
 		})
 	}
@@ -132,7 +132,7 @@ func TestShowAttachmentHistoryRequiresAcknowledgementOnEveryPage(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			evidence, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject)
+			evidence, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject, false)
 			require.Equal(t, 2, pages)
 			if ack != subject {
 				require.EqualError(t, err, "history does not match issue "+subject)
@@ -193,7 +193,7 @@ func TestShowAttachmentHistoryUsesServerSelectedCloseEvent(t *testing.T) {
 	}))
 	defer server.Close()
 
-	evidence, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject)
+	evidence, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject, false)
 	require.NoError(t, err)
 	require.True(t, <-requested, "history request should ask the daemon to select the effective close")
 	require.Len(t, evidence, 1)
@@ -209,7 +209,33 @@ func TestShowAttachmentHistorySuppressesEvidenceWithoutEffectiveCloseSelection(t
 	}))
 	defer server.Close()
 
-	evidence, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject)
+	evidence, err := closeEvidenceForShow(t.Context(), server.Client(), server.URL, 1, subject, false)
 	require.NoError(t, err)
 	require.Empty(t, evidence, "history without a server-selected effective close must not show stale evidence")
+}
+
+func TestShowAttachmentHistoryBackfilledClose(t *testing.T) {
+	const uid = "01JZ0000000000000000000001"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/health" {
+			_, _ = fmt.Fprint(w, `{"api_schema_version":"0.154.0"}`)
+			return
+		}
+		w.Header().Set("X-Kata-Events-Issue-UID", uid)
+		if r.URL.Query().Get("backfilled") != "true" {
+			if r.URL.Query().Has("include_effective_close_event_uid") {
+				t.Error("live pass requested a second close selection")
+			}
+			_, _ = fmt.Fprint(w, `{"events":[],"next_after_id":0,"reset_required":false}`)
+			return
+		}
+		events := fmt.Sprintf(`[{"event_id":91,"event_uid":"early","type":"issue.closed","issue_uid":%q,"payload":{"evidence":[{"type":"attachment","attachment_id":"report"}]}}]`, uid)
+		_, _ = fmt.Fprintf(w, `{"events":%s,"next_after_id":91,"reset_required":false,"effective_close_event_uid":"early"}`, events)
+	}))
+	t.Cleanup(server.Close)
+	evidence, err := optionalCloseEvidenceForShow(t.Context(), server.Client(), server.URL, 1, uid)
+	require.NoError(t, err)
+	require.Len(t, evidence, 1)
+	require.Equal(t, "report", evidence[0].AttachmentID)
 }

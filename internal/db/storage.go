@@ -468,6 +468,11 @@ type Storage interface {
 
 	// federation: bindings + sync status + quarantines
 	ListFederationBindings(ctx context.Context) ([]FederationBinding, error)
+	RequestFederationHistory(context.Context, int64) error
+	FederationHistoryStart(context.Context, int64) (string, error)
+	FederationHistoryCount(context.Context, string) (int64, error)
+	FederationHistory(context.Context, int64) (HistoryStatus, error)
+	SaveFederationHistory(context.Context, FederationBinding, int64, int64, []HistoryEvent, string) error
 	FederationBindingByProject(ctx context.Context, projectID int64) (FederationBinding, error)
 	RebindFederationBinding(ctx context.Context, p RebindFederationBindingParams) (FederationBinding, error)
 	FederationSyncStatusByProject(ctx context.Context, projectID int64) (FederationSyncStatus, error)

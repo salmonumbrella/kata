@@ -19,7 +19,7 @@ import (
 // returns the purge-reset envelope: a purge removes only rows naming the purged
 // issue, and the next read omits them. Project-scope reset markers stand in for
 // rows naming a private peer; history omits them rather than ending there.
-func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawLimit api.OptionalInt, issue db.Issue, includeEffectiveCloseEventUID bool) (*api.PollEventsResponse, error) {
+func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawLimit api.OptionalInt, issue db.Issue, includeEffectiveCloseEventUID, backfilled bool) (*api.PollEventsResponse, error) {
 	if afterID < 0 {
 		return nil, api.NewError(400, "validation", "after_id must be a non-negative integer", "", nil)
 	}
@@ -35,7 +35,7 @@ func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawL
 	}
 	out := &api.PollEventsResponse{IssueUID: issue.UID}
 	if includeEffectiveCloseEventUID {
-		uid, err := effectiveIssueCloseEventUID(ctx, store, issue)
+		uid, err := effectiveIssueCloseEventUID(ctx, store, issue, backfilled)
 		if err != nil {
 			return nil, internalAPIError(err)
 		}
@@ -48,7 +48,7 @@ func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawL
 		// membership read per event.
 		batchLimit := min(pollLimitMax, max(limit-len(out.Body.Events), 100))
 		rows, err := store.EventsAfter(ctx, db.EventsAfterParams{
-			AfterID: out.Body.NextAfterID, IssueUID: issue.UID, Limit: batchLimit,
+			Backfilled: backfilled, AfterID: out.Body.NextAfterID, IssueUID: issue.UID, Limit: batchLimit,
 		})
 		if err != nil {
 			return nil, internalAPIError(err)
@@ -100,15 +100,15 @@ func pollIssueHistory(ctx context.Context, store db.Storage, afterID int64, rawL
 // effectiveIssueCloseEventUID uses the same HLC fold as federation to select
 // native close intent. Scoped history deliberately redacts origin identity and
 // status transitions, so clients cannot safely re-derive this choice.
-func effectiveIssueCloseEventUID(ctx context.Context, store db.Storage, issue db.Issue) (string, error) {
-	event, err := effectiveIssueCloseEvent(ctx, store, issue)
+func effectiveIssueCloseEventUID(ctx context.Context, store db.Storage, issue db.Issue, includeHistory bool) (string, error) {
+	event, err := effectiveIssueCloseEvent(ctx, store, issue, includeHistory)
 	if err != nil || event == nil {
 		return "", err
 	}
 	return event.UID, nil
 }
 
-func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Issue) (*db.Event, error) {
+func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Issue, includeHistory bool) (*db.Event, error) {
 	scope := issueScopeFromContext(ctx)
 	projectUIDs, projectRestricted := db.AuthorizedProjects(ctx)
 	visibleProjects := make(map[string]struct{}, len(projectUIDs))
@@ -128,7 +128,6 @@ func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Is
 	}
 
 	const batchLimit = pollLimitMax
-	afterID := int64(0)
 	var foldEvents []db.FoldEvent
 	visibleCloses := make(map[string]db.Event)
 	eventIssueLookup := newProjectScopeEventIssueLookup(ctx, store)
@@ -137,55 +136,61 @@ func effectiveIssueCloseEvent(ctx context.Context, store db.Storage, issue db.Is
 	// structured references are visible may be returned to the caller.
 	// Hidden scan endpoints must not become response release dependencies.
 	historyCtx := db.WithExposedIssues(db.WithAuthorizedProjects(ctx, nil))
-	for {
-		rows, err := store.EventsAfter(historyCtx, db.EventsAfterParams{
-			AfterID: afterID, IssueUID: issue.UID, Limit: batchLimit,
-		})
-		if err != nil {
-			return nil, err
-		}
-		rows = attachResolvedIssueID(issue, rows)
-		previousAfterID := afterID
-		for _, event := range rows {
-			projected := event
-			visible := !projectRestricted
-			if projectRestricted {
-				_, visible = visibleProjects[event.ProjectUID]
-			}
-			if visible && scope != nil {
-				projected, visible = projectIssueScopedEvent(event, allowed, scope.ProjectUID)
-			}
-			if visible && event.Type == "issue.closed" {
-				requiresReset, err := db.EventRequiresProjectScopeReset(
-					ctx, event, eventIssueLookup.IssueByUID, eventIssueLookup.IssueByRef,
-					eventIssueLookup.CommentIssueByUID,
-				)
-				if err != nil {
-					return nil, err
-				}
-				visible = !requiresReset
-			}
-			foldEvents = append(foldEvents, db.FoldEvent{
-				UID: event.UID, OriginInstanceUID: event.OriginInstanceUID,
-				ProjectUID: event.ProjectUID, IssueUID: issue.UID,
-				Type: event.Type, Actor: event.Actor,
-				HLCPhysicalMS: event.HLCPhysicalMS, HLCCounter: event.HLCCounter,
-				CreatedAt: event.CreatedAt.UTC().Format(db.EventTimestampFormat),
-				Payload:   jsontext.Value(event.Payload),
+	for _, backfilled := range []bool{true, false} {
+		afterID := int64(0)
+		for {
+			rows, err := store.EventsAfter(historyCtx, db.EventsAfterParams{
+				Backfilled: backfilled, AfterID: afterID, IssueUID: issue.UID, Limit: batchLimit,
 			})
-			if visible && event.Type == "issue.closed" {
-				visibleCloses[event.UID] = projected
+			if err != nil {
+				return nil, err
 			}
-			afterID = event.ID
+			rows = attachResolvedIssueID(issue, rows)
+			previousAfterID := afterID
+			for _, event := range rows {
+				projected := event
+				visible := !projectRestricted
+				if projectRestricted {
+					_, visible = visibleProjects[event.ProjectUID]
+				}
+				if backfilled && !includeHistory {
+					visible = false
+				}
+				if visible && scope != nil {
+					projected, visible = projectIssueScopedEvent(event, allowed, scope.ProjectUID)
+				}
+				if visible && event.Type == "issue.closed" {
+					requiresReset, err := db.EventRequiresProjectScopeReset(
+						ctx, event, eventIssueLookup.IssueByUID, eventIssueLookup.IssueByRef,
+						eventIssueLookup.CommentIssueByUID,
+					)
+					if err != nil {
+						return nil, err
+					}
+					visible = !requiresReset
+				}
+				foldEvents = append(foldEvents, db.FoldEvent{
+					UID: event.UID, OriginInstanceUID: event.OriginInstanceUID,
+					ProjectUID: event.ProjectUID, IssueUID: issue.UID,
+					Type: event.Type, Actor: event.Actor,
+					HLCPhysicalMS: event.HLCPhysicalMS, HLCCounter: event.HLCCounter,
+					CreatedAt: event.CreatedAt.UTC().Format(db.EventTimestampFormat),
+					Payload:   jsontext.Value(event.Payload),
+				})
+				if visible && event.Type == "issue.closed" {
+					visibleCloses[event.UID] = projected
+				}
+				afterID = event.ID
+			}
+			if len(rows) < batchLimit {
+				break
+			}
+			if afterID <= previousAfterID {
+				return nil, fmt.Errorf("issue history cursor did not advance")
+			}
 		}
-		if len(rows) < batchLimit {
-			break
-		}
-		if afterID <= previousAfterID {
-			return nil, fmt.Errorf("issue history cursor did not advance")
-		}
-	}
 
+	}
 	state := db.FoldEvents(foldEvents).Issues[issue.UID]
 	if state.Status != "closed" || state.StatusIntentUID == "" {
 		return nil, nil

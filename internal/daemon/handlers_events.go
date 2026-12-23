@@ -58,6 +58,9 @@ func registerEventsHandlers(humaAPI huma.API, mux *http.ServeMux, cfg ServerConf
 		if _, err := activeProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
 			return nil, err
 		}
+		if in.Backfilled && in.Issue == "" {
+			return nil, api.NewError(400, "validation", "backfilled requires issue", "", nil)
+		}
 		if in.Issue != "" {
 			// Under a host access controller deleted history stays hidden, so
 			// resolve exactly as before deleted history was readable: a deleted
@@ -75,7 +78,7 @@ func registerEventsHandlers(humaAPI huma.API, mux *http.ServeMux, cfg ServerConf
 					return nil, err
 				}
 			}
-			return pollIssueHistory(ctx, cfg.DB, in.AfterID, in.Limit, issue, in.IncludeEffectiveCloseEventUID)
+			return pollIssueHistory(ctx, cfg.DB, in.AfterID, in.Limit, issue, in.IncludeEffectiveCloseEventUID, in.Backfilled)
 		}
 		return doPollEvents(ctx, cfg, in.AfterID, in.Limit, in.ProjectID)
 	})

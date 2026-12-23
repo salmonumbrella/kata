@@ -844,3 +844,23 @@ work shipped; the superseded drafts remain available in version control.
 
 Native optional signing and restricted ingress are described in
 [Native federation request signing](federation-request-signing.md).
+
+## History before the replay horizon
+
+An enabled direct spoke can request retained events below its replay horizon.
+The leader polls one page per project per pass, independently of push and pull.
+History polls keep the normal project and feature checks and can cross gaps
+left by purges. They include retained moves and earlier issue events even
+when a later baseline covers them for replay. Before the first page, a spoke
+checks that the hub project's UID matches its binding. A mismatch is saved
+as the backfill's error and the cursor stays put. A spoke checks content
+hashes and keeps the original project UID for moved issues. It files each
+event under the matching active local project or, if none exists, under the
+binding's project. It commits each page and its hub cursor together.
+
+The audit tables keep hub numbers separate from local event IDs. Readers
+prefer a live event with the same UID. Issue history, effective close evidence,
+digests and close audits can read both sources. Projection, push, hooks and
+streams continue to read the live log. A spoke reset clears the older rows and
+rewinds the requested backfill. Leaving removes the saved cursor with the
+binding and keeps the rows.

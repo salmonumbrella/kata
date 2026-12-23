@@ -2406,7 +2406,10 @@ behind a purge or sits past the daemon's current head, the stream emits a reset
 signal with `reset_after_id` and reconnects from that cursor.
 
 `kata digest` groups recent activity by actor. Use `kata audit closes` to review
-close discipline and find lazy or duplicate closes.
+close discipline and find lazy or duplicate closes. After a
+[history backfill](../operations/federation.md#backfill-project-history), fetched
+closes come first. In `--json` output their `event_id` is the hub's event number,
+so numbers can repeat or be out of order; `event_uid` identifies the close.
 
 In `--agent` output, pass an `actor_filter` from an audit row to `--actor`.
 Digest rows contain `actor_filters` as a JSON array encoded as an agent field;
@@ -3481,6 +3484,7 @@ kata federation rebind <spoke-project> --hub <catalog-name>
 kata federation rebind --all --hub <catalog-name>
 kata federation root-key repin --project <project> [--preflight] [--previous-key-file <path>] [--strand-relays]
 kata federation status [--project <project>]
+kata federation backfill --project <project>
 kata federation enrollments list
 kata federation enrollments name <spoke-instance-uid> <name>
 kata federation enrollments name <spoke-instance-uid> --clear
@@ -3493,6 +3497,10 @@ kata federation quarantine show <id>
 kata federation quarantine retry <id> --confirm "RETRY FEDERATION BATCH <id>" --reason <text>
 kata federation quarantine skip <id> --confirm "SKIP FEDERATION BATCH <id>" --reason <text>
 ```
+
+`kata federation backfill --project <project>` requests earlier history on an
+enabled direct spoke. Repeating it preserves progress. See
+[Backfill project history](../operations/federation.md#backfill-project-history).
 
 `kata federation status --project <project>` shows detailed sync status for one
 project on the selected daemon. Project readers need a CLI with scoped status

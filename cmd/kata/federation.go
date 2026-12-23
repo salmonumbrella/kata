@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -53,6 +54,7 @@ func newFederationCmd() *cobra.Command {
 		federationRevokeCmd(),
 		federationRootKeyCmd(),
 		federationStatusCmd(),
+		federationBackfillCmd(),
 		federationQuarantineCmd(),
 		newFederationLeaseCmd(),
 	)
@@ -1432,6 +1434,60 @@ func printFederationLeave(cmd *cobra.Command, bs []byte) error {
 	return err
 }
 
+func federationBackfillCmd() *cobra.Command {
+	return &cobra.Command{Use: "backfill", Short: "fetch earlier project history on a direct spoke", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		if flags.Project == "" {
+			return errors.New("specify the spoke with --project")
+		}
+		a, err := dialDaemon(cmd.Context())
+		if err != nil {
+			return err
+		}
+		if err := requireDaemonAPIVersion(a.ctx, a.client, a.baseURL, api.FederationHistoryAPIVersion, "federation backfill"); err != nil {
+			return err
+		}
+		project, err := readFederationProjectByName(a, flags.Project)
+		if err != nil {
+			return err
+		}
+		client, err := kataclient.NewWithHTTPClient(a.baseURL, a.client)
+		if err != nil {
+			return err
+		}
+		resp, callErr := client.BackfillFederationHistoryWithResponse(a.ctx, &generated.BackfillFederationHistoryRequestOptions{PathParams: &generated.BackfillFederationHistoryPath{ProjectID: project.ID}})
+		if resp == nil {
+			return externalCLITransportError(resp, callErr)
+		}
+		if err := externalCLIResponseError(resp.StatusCode, resp.Body, callErr); err != nil {
+			return err
+		}
+		return federationStatusCmd().RunE(cmd, nil)
+	}}
+}
+
+func federationHistoryLine(status api.FederationProjectStatus) string {
+	h := status.History
+	if h == nil {
+		return ""
+	}
+	line := h.State
+	if (h.State == "partial" || h.State == "backfilling") && h.Starts != "" {
+		line += ", starts " + h.Starts
+	}
+	switch h.State {
+	case "partial":
+		if status.Enabled {
+			line += "; run kata federation backfill --project " + shellQuote(status.ProjectName)
+		}
+	case "backfilling":
+		line += fmt.Sprintf(", hub event %d of %d", h.AfterID, h.ThroughID)
+		if h.LastError != "" {
+			line += "; last error: " + h.LastError
+		}
+	}
+	return textsafe.Line(line)
+}
+
 func federationStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
@@ -2415,6 +2471,9 @@ func printFederationStatus(cmd *cobra.Command, body api.FederationStatusBody) er
 			fmt.Sprintf("unresolved violations: %d", status.UnresolvedViolationCount),
 			fmt.Sprintf("recent violations: %d", status.RecentViolationCount),
 		}
+		if line := federationHistoryLine(status); line != "" {
+			lines = slices.Insert(lines, 5, "history: "+line)
+		}
 		if status.ProviderStatus != "" {
 			provider := formatProviderStatus(status.ProviderStatus)
 			if federationprovider.Status(status.ProviderStatus) == federationprovider.StatusReleased && status.Role == "spoke" {
@@ -2638,6 +2697,7 @@ func printFederationStatusAgent(cmd *cobra.Command, body api.FederationStatusBod
 			agentRowField("push_enabled", strconv.FormatBool(status.PushEnabled)),
 			agentRowField("pull_cursor", strconv.FormatInt(status.PullCursorEventID, 10)),
 			agentRowField("push_cursor", strconv.FormatInt(status.PushCursorEventID, 10)),
+			agentOptionalRowField("history", new(federationHistoryLine(status))),
 			agentRowField("pending_push", strconv.FormatInt(status.PendingPushCount, 10)),
 			agentRowField("last_sync", formatFederationStatusTime(status.LastSuccessfulSyncAt)),
 			agentRowField("last_error", formatFederationStatusError(status.LastErrorAt, status.LastError)),

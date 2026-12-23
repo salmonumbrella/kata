@@ -19,4 +19,5 @@ export type AuditClosesParams = {
   parent?: string
   reason?: string
   no_evidence?: boolean
+  backfilled?: boolean
 }

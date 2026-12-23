@@ -80,6 +80,7 @@ type EventReset struct {
 // should pass on the next request. Limit defaults to 100 and is clamped to
 // 1000 server-side; explicit zero or negative Limit returns 400 validation.
 type PollEventsRequest struct {
+	Backfilled                    bool        `query:"backfilled,omitempty"`
 	ProjectID                     int64       `path:"project_id"`
 	Issue                         string      `query:"issue,omitempty" doc:"Filter subject history by issue short ID, qualified ref, or UID."`
 	AfterID                       int64       `query:"after_id,omitempty"`

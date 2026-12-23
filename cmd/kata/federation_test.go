@@ -265,6 +265,8 @@ func TestFederationStatusProjectOlderDaemon(t *testing.T) {
 	t.Cleanup(server.Close)
 	older := *env
 	older.URL = server.URL
+	_, _, err = runCmdCapture(t, &older, "federation", "backfill", "--project", project.Name)
+	assert.ErrorContains(t, err, "0.154.0")
 	out := requireCmdOutput(t, &older, "federation", "status", "--project", project.Name, "--format", "json")
 	assert.Contains(t, out, project.Name)
 	assert.NotContains(t, out, other.Name)
@@ -3851,4 +3853,23 @@ func TestFederationEnableCLIWaitsPastDefaultHTTPTimeout(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, enabled.Load(), "enable mutation must reach the daemon")
 	assert.Contains(t, out, "hub-project")
+}
+
+func TestFederationHistoryBackfill(t *testing.T) {
+	status := api.FederationProjectStatus{ProjectName: "team backlog", Role: "spoke", History: &db.HistoryStatus{State: "partial"}}
+	assert.Equal(t, "partial", federationHistoryLine(status))
+	status.Enabled = true
+	assert.Contains(t, federationHistoryLine(status), "--project "+shellQuote(status.ProjectName))
+	require.Contains(t, federationHistoryLine(api.FederationProjectStatus{History: &db.HistoryStatus{State: "backfilling", Starts: "2026-11-14"}}), "starts 2026-11-14")
+	env, p := setupFederationStatusCLIState(t)
+	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "history: partial")
+	require.Contains(t, requireCmdOutput(t, env, "federation", "backfill", "--project", p.Name), "history: backfilling, hub event 0 of 8")
+	b, err := env.DB.FederationBindingByProject(t.Context(), p.ID)
+	require.NoError(t, err)
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 0, 3, nil, ""))
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 3, 3, nil, "offline"))
+	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "last error: offline")
+	require.Contains(t, requireCmdOutput(t, env, "federation", "backfill", "--project", p.Name), "history: backfilling, hub event 3 of 8")
+	require.NoError(t, env.DB.SaveFederationHistory(t.Context(), b, 3, 8, nil, ""))
+	require.Contains(t, requireCmdOutput(t, env, "federation", "status", "--project", p.Name), "history: complete")
 }

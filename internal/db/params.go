@@ -516,12 +516,13 @@ type AliasRow struct {
 // clamping (the polling endpoint clamps to [1, 1000]; the SSE drain passes
 // 10001).
 type EventsAfterParams struct {
-	AfterID   int64
-	ProjectID int64 // 0 = cross-project; nonzero adds AND project_id = ?
-	ThroughID int64 // 0 = no upper bound; nonzero adds AND id <= ?
-	IssueUID  string
-	Types     []string
-	Limit     int
+	Backfilled bool
+	AfterID    int64
+	ProjectID  int64 // 0 = cross-project; nonzero adds AND project_id = ?
+	ThroughID  int64 // 0 = no upper bound; nonzero adds AND id <= ?
+	IssueUID   string
+	Types      []string
+	Limit      int
 }
 
 // EventsInWindowParams selects events whose created_at lies in the closed
@@ -536,10 +537,11 @@ type EventsAfterParams struct {
 // time.Now() right after a mutation. Inclusive matches what humans typing
 // "since 24h" expect anyway.
 type EventsInWindowParams struct {
-	Since     string // string, inclusive lower bound on created_at
-	Until     string // string, inclusive upper bound on created_at
-	ProjectID int64  // 0 = cross-project
-	Actors    []string
+	IncludeHistory bool
+	Since          string // string, inclusive lower bound on created_at
+	Until          string // string, inclusive upper bound on created_at
+	ProjectID      int64  // 0 = cross-project
+	Actors         []string
 }
 
 // RemoveProjectParams identifies a project to archive (#24). Force overrides

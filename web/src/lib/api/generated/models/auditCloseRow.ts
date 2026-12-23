@@ -5,6 +5,7 @@
 export interface AuditCloseRow {
   actor: string
   event_id: number
+  event_uid: string
   evidence_types?: string[]
   flags?: string[]
   issue: string

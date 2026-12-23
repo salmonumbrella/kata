@@ -16,7 +16,7 @@ func registerFederationOperationPolicies(policies map[string]HostOperationPolicy
 	registerHostOperations(policies, HostOperationPolicy{
 		Kind: hostOperationFederationAdministration, Capability: hostCapabilityFederate,
 		Mutation: true, restricted: true,
-	}, "enableProjectFederation", "skipFederationQuarantine", "retryFederationQuarantine",
+	}, "backfillFederationHistory", "enableProjectFederation", "skipFederationQuarantine", "retryFederationQuarantine",
 		"createFederationEnrollment", "rotateFederationEnrollment",
 		"revokeFederationEnrollment", "setFederationSpokeName", "clearFederationSpokeName", "createFederationReplica",
 		"leaveFederationReplica", "rebindFederationReplica", "configureFederationSigning",

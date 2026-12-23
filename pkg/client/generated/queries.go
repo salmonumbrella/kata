@@ -22,6 +22,7 @@ type AuditClosesQuery struct {
 	Parent     *string `json:"parent,omitempty"`
 	Reason     *string `json:"reason,omitempty"`
 	NoEvidence *bool   `json:"no_evidence,omitempty"`
+	Backfilled *bool   `json:"backfilled,omitempty"`
 }
 
 type ListAllCronJobsQuery struct {
@@ -389,6 +390,8 @@ func (d DigestProjectQuery) Validate() error {
 }
 
 type PollProjectEventsQuery struct {
+	Backfilled *bool `json:"backfilled,omitempty"`
+
 	// Issue Filter subject history by issue short ID, qualified ref, or UID.
 	Issue   *string `json:"issue,omitempty"`
 	AfterID *int64  `json:"after_id,omitempty"`
@@ -453,6 +456,7 @@ type PollFederationProjectEventsQuery struct {
 
 	// IssueUID Read retained history only for an issue currently owned by this project, independently of the project cursor.
 	IssueUID *string `json:"issue_uid,omitempty"`
+	History  *bool   `json:"history,omitempty"`
 	Limit    *int64  `json:"limit,omitempty"`
 
 	// Wait Seconds the hub may hold a caught-up project poll until an event commits. The hub caps it at the value in X-Kata-Federation-Poll-Wait-Max and answers at once when it cannot hold the request.

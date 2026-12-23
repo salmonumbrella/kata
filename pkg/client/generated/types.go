@@ -315,6 +315,7 @@ func (a Attachment) Validate() error {
 type AuditCloseRow struct {
 	Actor         string   `json:"actor" validate:"required"`
 	EventID       int64    `json:"event_id"`
+	EventUID      string   `json:"event_uid" validate:"required"`
 	EvidenceTypes []string `json:"evidence_types,omitempty"`
 	Flags         []string `json:"flags,omitempty"`
 	Issue         string   `json:"issue" validate:"required"`
@@ -4225,12 +4226,13 @@ type FederationProjectStatus struct {
 	EnrollmentCount       int64                         `json:"enrollment_count"`
 
 	// HasSyncError True when a sync error was recorded and omit_errors removed its text.
-	HasSyncError  *bool      `json:"has_sync_error,omitempty"`
-	HubProjectID  *int64     `json:"hub_project_id,omitempty"`
-	HubProjectUID *string    `json:"hub_project_uid,omitempty"`
-	HubURL        *string    `json:"hub_url,omitempty"`
-	LastError     *string    `json:"last_error,omitempty"`
-	LastErrorAt   *time.Time `json:"last_error_at,omitempty"`
+	HasSyncError  *bool          `json:"has_sync_error,omitempty"`
+	History       *HistoryStatus `json:"history,omitempty"`
+	HubProjectID  *int64         `json:"hub_project_id,omitempty"`
+	HubProjectUID *string        `json:"hub_project_uid,omitempty"`
+	HubURL        *string        `json:"hub_url,omitempty"`
+	LastError     *string        `json:"last_error,omitempty"`
+	LastErrorAt   *time.Time     `json:"last_error_at,omitempty"`
 
 	// LastHubErrors Hub error responses in the last sync error, in order, with the code, message, hint, and data each hub sent. Absent when that error holds no hub error response or when omit_errors removed the error text.
 	LastHubErrors               []ErrorBody                           `json:"last_hub_errors,omitempty"`
@@ -4287,6 +4289,13 @@ func (f FederationProjectStatus) Validate() error {
 		if v, ok := any(f.Embedding).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("Embedding", err)
+			}
+		}
+	}
+	if f.History != nil {
+		if v, ok := any(f.History).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("History", err)
 			}
 		}
 	}
@@ -4740,6 +4749,18 @@ func (h HealthResponseBody) Validate() error {
 		return nil
 	}
 	return errors
+}
+
+type HistoryStatus struct {
+	AfterID   int64   `json:"after_id"`
+	LastError *string `json:"last_error,omitempty"`
+	Starts    *string `json:"starts,omitempty"`
+	State     string  `json:"state" validate:"required"`
+	ThroughID int64   `json:"through_id"`
+}
+
+func (h HistoryStatus) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(h))
 }
 
 type Hook struct {

@@ -519,6 +519,9 @@ func (p *ProjectNameHeader) SetProjectName(name string) { p.ProjectName = name }
 // accepts lookalike_body, lookalike_exclude_labels and lookalikes.
 const LookalikeOptionsAPIVersion = "0.152.0"
 
+// FederationHistoryAPIVersion is the first daemon API supporting history backfill.
+const FederationHistoryAPIVersion = "0.154.0"
+
 // CreateIssueRequest is POST /api/v1/projects/{id}/issues.
 //
 // IdempotencyKey is read from the Idempotency-Key HTTP header (spec §4.4).
@@ -1670,6 +1673,7 @@ type AuditClosesRequest struct {
 	Parent     string `query:"parent,omitempty" doc:"filter to closes of children of parent <ref>"`
 	Reason     string `query:"reason,omitempty"`
 	NoEvidence bool   `query:"no_evidence,omitempty"`
+	Backfilled bool   `query:"backfilled,omitempty"`
 }
 
 // AuditCloseRow is one row in AuditClosesResponse. Flags includes
@@ -1678,12 +1682,15 @@ type AuditClosesRequest struct {
 // throttle on this issue (sibling-burst or duplicate-message) before
 // the close eventually succeeded. EvidenceTypes lists the typed
 // evidence items from the close event payload (e.g. "commit", "pr").
-// Message is the close message verbatim. EventID is the close event's
-// immutable ID; rows are ordered by it, so it serves as a stable
-// pagination cursor. ParentUID is the close-time frozen parent UID when
+// Message is the close message verbatim. EventUID identifies the close.
+// By default, rows are ordered by the close event's immutable local EventID,
+// which serves as a stable pagination cursor. With backfilled=true, fetched
+// closes come first and use hub event numbers, so EventID can repeat or be
+// out of order. ParentUID is the close-time frozen parent UID when
 // the event recorded one, giving Parent's display ref immutable
 // provenance.
 type AuditCloseRow struct {
+	EventUID      string   `json:"event_uid"`
 	Time          string   `json:"time"`
 	Actor         string   `json:"actor"`
 	Issue         string   `json:"issue"`

@@ -140,6 +140,13 @@ func (s *Store) MergeProjects(ctx context.Context, params db.MergeProjectsParams
 		if err := rebindProjectEmbeddingArtifactsTx(ctx, tx, source.UID, target.UID); err != nil {
 			return mapSQLError(err, nil)
 		}
+		historyUIDs, err := db.MoveFederationHistory(ctx, tx, source, target)
+		if err != nil {
+			return err
+		}
+		if err := recomputeEventContentHashesTx(ctx, tx, historyUIDs); err != nil {
+			return err
+		}
 		rows, err := tx.QueryContext(ctx,
 			`UPDATE events SET project_id = $1, project_name = $2 WHERE project_id = $3 RETURNING id`,
 			target.ID, target.Name, source.ID)

@@ -203,34 +203,31 @@ func registerFileEvidenceHandlers(humaAPI huma.API, cfg ServerConfig) {
 			return nil, err
 		}
 		var event *db.Event
-		eventUID := in.EventUID
-		if eventUID == "" {
-			effective, effectiveErr := effectiveCloseEventForShow(ctx, cfg.DB, issue)
-			if effectiveErr != nil {
-				return nil, internalAPIError(effectiveErr)
-			}
-			if effective != nil {
-				eventUID = effective.UID
-			}
-		}
-		if eventUID != "" {
-			query := db.EventsAfterParams{IssueUID: issue.UID, Types: []string{"issue.closed"}, Limit: 100}
-			for {
-				events, readErr := cfg.DB.EventsAfter(ctx, query)
-				if readErr != nil {
-					err = readErr
-					break
-				}
-				for _, e := range events {
-					if e.UID == eventUID && e.Type == "issue.closed" && e.IssueUID != nil && *e.IssueUID == issue.UID {
-						selected := e
-						event = &selected
+		if in.EventUID == "" {
+			event, err = effectiveCloseEventForShow(ctx, cfg.DB, issue)
+		} else {
+			for _, backfilled := range []bool{false, true} {
+				query := db.EventsAfterParams{Backfilled: backfilled, IssueUID: issue.UID, Types: []string{"issue.closed"}, Limit: 100}
+				for {
+					events, readErr := cfg.DB.EventsAfter(ctx, query)
+					if readErr != nil {
+						err = readErr
+						break
 					}
+					for _, e := range events {
+						if e.UID == in.EventUID && e.Type == "issue.closed" && e.IssueUID != nil && *e.IssueUID == issue.UID {
+							selected := e
+							event = &selected
+						}
+					}
+					if event != nil || len(events) < query.Limit {
+						break
+					}
+					query.AfterID = events[len(events)-1].ID
 				}
-				if event != nil || len(events) < query.Limit {
+				if event != nil || err != nil {
 					break
 				}
-				query.AfterID = events[len(events)-1].ID
 			}
 		}
 		if err != nil {
@@ -293,5 +290,5 @@ func effectiveCloseEventForShow(ctx context.Context, store db.Storage, issue db.
 	if issue.Status != "closed" {
 		return nil, nil
 	}
-	return effectiveIssueCloseEvent(ctx, store, issue)
+	return effectiveIssueCloseEvent(ctx, store, issue, true)
 }

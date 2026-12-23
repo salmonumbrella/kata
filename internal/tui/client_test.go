@@ -1037,6 +1037,7 @@ func TestClient_ListEvents_FiltersByIssueShortID(t *testing.T) {
 			"reset_required": false,
 		})
 	})
+	c.apiVersion = "v0.152.0"
 	got, err := c.ListEvents(t.Context(), 7, "abc4")
 	require.NoError(t, err)
 	if len(got) != 2 {
@@ -1086,6 +1087,7 @@ func TestClient_ListEvents_MatchesByIssueUID(t *testing.T) {
 			"reset_required": false,
 		})
 	})
+	c.apiVersion = "v0.152.0"
 	got, err := c.ListEvents(t.Context(), 7, wantUID)
 	require.NoError(t, err)
 	require.Len(t, got, 1, "events tab must populate when the ref is the issue UID")
@@ -1128,6 +1130,8 @@ func TestClient_ListEvents_PaginatesProjectEventStream(t *testing.T) {
 			t.Fatalf("unexpected after_id: %q", r.URL.Query().Get("after_id"))
 		}
 	})
+
+	c.apiVersion = "v0.152.0"
 
 	got, err := c.ListEvents(t.Context(), 7, "abc4")
 	require.NoError(t, err)

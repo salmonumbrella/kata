@@ -610,36 +610,31 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	response, err := h.options.Client.AuditCloses(ctx, &generated.AuditClosesRequestOptions{Query: &generated.AuditClosesQuery{
 		ProjectID: project.ID, Since: optionalString(input.Since), Until: optionalString(input.Until),
 		Actor: optionalString(input.Actor), Parent: optionalString(input.Parent), Reason: optionalString(input.Reason),
-		NoEvidence: optionalTrue(input.NoEvidence),
+		NoEvidence: optionalTrue(input.NoEvidence), Backfilled: new(true),
 	}})
 	if err != nil {
 		return nil, AuditClosesOutput{}, err
 	}
-	// Rows are ordered by immutable close-event ID. The cursor records the
-	// last returned event ID plus the number of rows at or below it, so a
-	// below-cursor change — history merged in from another project or rows
-	// removed by a purge — invalidates pagination explicitly instead of
-	// silently skipping or repeating rows.
+	// Backfilled hub IDs precede live local IDs. Resume by row count and
+	// check that the same close still ends the preceding page.
 	rows := response.Rows
 	start := 0
 	if input.Cursor != "" {
-		cursorEventID, seen, cursorErr := parseAuditCursor(input.Cursor)
+		cursorKey, seen, cursorErr := parseAuditCursor(input.Cursor)
 		if cursorErr != nil {
 			return nil, AuditClosesOutput{}, cursorErr
 		}
-		for start < len(rows) && rows[start].EventID <= cursorEventID {
-			start++
+		if seen > int64(len(rows)) || auditCursorKey(rows[seen-1]) != cursorKey {
+			return nil, AuditClosesOutput{}, errAuditRestart
 		}
-		if int64(start) != seen || start == 0 || rows[start-1].EventID != cursorEventID {
-			return nil, AuditClosesOutput{}, errors.New("close history below the pagination cursor changed (project merge or issue purge); restart without a cursor")
-		}
+		start = int(seen)
 	}
 	rows = rows[start:]
 	output := AuditClosesOutput{Project: project}
 	if int64(len(rows)) > limit {
 		rows = rows[:limit]
 		output.Truncated = true
-		next := encodeAuditCursor(rows[len(rows)-1].EventID, int64(start+len(rows)))
+		next := encodeAuditCursor(auditCursorKey(rows[len(rows)-1]), int64(start+len(rows)))
 		output.NextCursor = &next
 	}
 	rows, err = h.redactAuditParentsOutsideScope(ctx, project, rows)
@@ -655,24 +650,32 @@ func (h toolHandlers) auditCloses(ctx context.Context, _ *sdkmcp.CallToolRequest
 	return successResult(), output, nil
 }
 
-func encodeAuditCursor(eventID, seen int64) string {
-	return fmt.Sprintf("v1:%d:%d", eventID, seen)
+var errAuditRestart = errors.New("close history below the pagination cursor changed (project merge or issue purge); restart without a cursor")
+
+func auditCursorKey(row generated.AuditCloseRow) string {
+	if row.EventUID != "" {
+		return row.EventUID
+	}
+	// Older daemons have no backfilled closes, so event numbers are unique.
+	return strconv.FormatInt(row.EventID, 10)
 }
 
-func parseAuditCursor(raw string) (eventID, seen int64, err error) {
-	var version string
+func encodeAuditCursor(key string, seen int64) string {
+	return fmt.Sprintf("v2:%s:%d", key, seen)
+}
+
+func parseAuditCursor(raw string) (string, int64, error) {
 	parts := strings.Split(raw, ":")
 	if len(parts) == 3 {
-		version = parts[0]
-		eventID, err = strconv.ParseInt(parts[1], 10, 64)
-		if err == nil {
-			seen, err = strconv.ParseInt(parts[2], 10, 64)
+		if parts[0] == "v1" {
+			return "", 0, errAuditRestart
+		}
+		seen, err := strconv.ParseInt(parts[2], 10, 64)
+		if parts[0] == "v2" && parts[1] != "" && err == nil && seen > 0 {
+			return parts[1], seen, nil
 		}
 	}
-	if version != "v1" || err != nil || eventID < 1 || seen < 1 {
-		return 0, 0, errors.New("cursor is not a value returned in next_cursor")
-	}
-	return eventID, seen, nil
+	return "", 0, errors.New("cursor is not a value returned in next_cursor")
 }
 
 // validateAuditParentFilter stops fixed scopes from probing foreign refs

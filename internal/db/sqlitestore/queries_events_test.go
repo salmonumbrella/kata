@@ -2,12 +2,14 @@ package sqlitestore_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/sqlitestore"
 )
 
 func TestMaxEventID_EmptyTable(t *testing.T) {
@@ -298,4 +300,20 @@ func TestRecentSiblingCloses_ExcludesArchivedProjectSiblings(t *testing.T) {
 	require.Len(t, got, 1, "archived-project sibling close must not count")
 	require.NotNil(t, got[0].IssueID)
 	assert.Equal(t, localSibling.ID, *got[0].IssueID)
+}
+
+func TestEventsInWindowWithoutFetchedHistory(t *testing.T) {
+	d := openTestDB(t)
+	ctx := t.Context()
+	p := createProject(ctx, t, d, "plain")
+	capture := &beforeQueryConnector{path: d.Path(), contains: "UNION ALL"}
+	raw := sql.OpenDB(capture)
+	t.Cleanup(func() { require.NoError(t, raw.Close()) })
+	store := &sqlitestore.Store{DB: raw}
+	for _, id := range []int64{0, p.ID} {
+		capture.beforeQuery = func() { t.Errorf("empty history should use the plain event query for project %d", id) }
+		rows, err := store.EventsInWindow(ctx, db.EventsInWindowParams{IncludeHistory: true, ProjectID: id, Since: "1970-01-01T00:00:00.000Z", Until: "3000-01-01T00:00:00.000Z"})
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+	}
 }

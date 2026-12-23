@@ -33,6 +33,7 @@ const (
 )
 
 type normalizedUISnapshotIntent struct {
+	HistoryCount       int64    `json:"history_count,omitempty"`
 	View               string   `json:"view"`
 	ProjectUID         string   `json:"project_uid,omitempty"`
 	Statuses           []string `json:"statuses,omitempty"`
@@ -207,6 +208,10 @@ func registerUIHandlers(humaAPI huma.API, cfg ServerConfig) {
 				policy.ProjectAccessEpoch = decision.PolicyRevision
 			}
 			if intent.IncludeHistory && intent.SelectedIssueUID != "" {
+				intent.HistoryCount, err = cfg.DB.FederationHistoryCount(ctx, intent.SelectedIssueUID)
+				if err != nil {
+					return nil, internalAPIError(err)
+				}
 				policy.HistoryTargets = cfg.AgentsView.HistoryTargets()
 				policy.historyService = cfg.AgentsView
 			}
@@ -1023,7 +1028,7 @@ func snapshotResponseWithClose(ctx context.Context, store db.Storage, uiStore db
 	if err != nil || out.Body.Selected == nil || data.SelectedIssue == nil || !intent.IncludeHistory || data.SelectedIssue.Status != "closed" {
 		return out, err
 	}
-	event, err := effectiveIssueCloseEvent(ctx, store, data.SelectedIssue.Issue)
+	event, err := effectiveIssueCloseEvent(ctx, store, data.SelectedIssue.Issue, true)
 	if err != nil {
 		return nil, internalAPIError(err)
 	}
