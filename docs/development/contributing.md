@@ -256,6 +256,25 @@ does not use an installed daemon or a developer database.
 Install PowerShell (`pwsh`) to run the copied PowerShell diagnostic in the
 project sync browser test. The Bash diagnostic runs without it.
 
+In browser tests, use `getByTestId` to navigate and to find parts of the layout.
+Use `getByRole` to check the text, headings, and accessible names people rely on.
+
+Add a `data-testid` when a test would otherwise find an element by a CSS class,
+or by text the test isn't checking:
+
+- Put it on a container or a main action, not on every cell or span.
+- Start the name with `kata-` and say what the element is, such as
+  `kata-issue-list`. A fixed set takes a suffix, such as `kata-nav-inbox`.
+- Give other repeated elements the same id, then narrow by `data-uid` or text.
+  Every issue row is `kata-issue-row`.
+- Older ids, such as `daemon-chip` and `daemon-row-<id>`, predate these naming
+  rules.
+- A test id also matches hidden elements. At phone widths the navigation drawer
+  adds a second sidebar, so look inside
+  `getByRole('dialog', { name: 'Navigation' })` there.
+- Keep the visible label and ARIA attributes. A test id does not give an element
+  an accessible name.
+
 Before release packaging, run:
 
 ```sh

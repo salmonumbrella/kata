@@ -79,8 +79,8 @@ test('issue list columns stay in place when clearing a search makes the list scr
   await expect(filler).toBeHidden()
 
   await expectNoShiftWhenScrollbarAppears(
-    page.locator('.table-body'),
-    page.locator('.table-header .col-updated'),
+    page.getByTestId('kata-issue-scroll'),
+    page.getByTestId('kata-sort-updated'),
     async () => {
       await search.fill('')
       await expect(filler).toBeVisible()
@@ -110,10 +110,14 @@ for (const viewport of [
     await expect(page.getByRole('heading', { name: 'Scrollbar short detail' })).toBeVisible()
 
     await expectNoShiftWhenScrollbarAppears(
-      page.locator('.kata-detail'),
+      page.getByTestId('kata-issue-detail'),
       page.getByRole('button', { name: 'Edit title' }),
       async () => {
-        await page.locator(`button.row[data-uid="${long.uid}"] .title-text`).click()
+        await page
+          .getByTestId('kata-issue-row')
+          .and(page.locator(`[data-uid="${long.uid}"]`))
+          .getByText('Scrollbar long detail', { exact: true })
+          .click()
         await expect(page.getByRole('heading', { name: 'Scrollbar long detail' })).toBeVisible()
       },
     )
@@ -171,20 +175,23 @@ test('move picker counts stay in place when clearing its search makes the list s
   await addCatalogProjects(page)
   await page.goto(`${kata.origin}/kata?issue=${issue.uid}`)
   await page.getByRole('button', { name: 'Project: example-project', exact: true }).click()
-  const search = page.getByRole('searchbox', { name: 'Find project' })
+  const search = page.getByTestId('kata-move-picker').getByRole('searchbox')
   const picker = page.getByRole('dialog', { name: 'Move task' })
   await expect(picker).toBeVisible()
   const bounds = await picker.boundingBox()
   expect(bounds).not.toBeNull()
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(page.viewportSize()!.height)
   await search.fill('example-extra-39')
-  const options = page.locator('.move-options')
+  const options = picker.getByTestId('kata-move-options')
   const filler = options.getByRole('button', { name: /example-extra-0/ })
   await expect(filler).toBeHidden()
 
   await expectNoShiftWhenScrollbarAppears(
     options,
-    options.getByRole('button', { name: /example-extra-39/ }).locator('.move-project-count'),
+    options
+      .getByTestId('kata-move-project')
+      .filter({ has: page.getByText('example-extra-39', { exact: true }) })
+      .getByTestId('kata-move-project-count'),
     async () => {
       await search.fill('')
       await expect(filler).toBeVisible()
