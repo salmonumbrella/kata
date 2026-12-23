@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -87,4 +88,17 @@ func retryCommandArgs(cmd *cobra.Command, command string, set, keep, args []stri
 		parts = append(parts, args...)
 	}
 	return agenthook.BuildCommand("kata", parts...)
+}
+
+const keyedRetryHint = "Once the daemon responds, rerun the same command unchanged, in the same project, with the same --idempotency-key; within seven days this does not write twice."
+
+func mutationRecoveryError(err error, hint string) error {
+	transport, ok := errors.AsType[*daemonTransportError](err)
+	if !ok || !transport.mutationOutcomeUnknown() {
+		return err
+	}
+	cli := cliErrorForErr(err, true)
+	cli.Message = err.Error() + "; mutation result may be unknown"
+	cli.Hint = hint
+	return cli
 }

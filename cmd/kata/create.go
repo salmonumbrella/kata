@@ -251,7 +251,7 @@ stays unset.
 			return response.HTTPResponse, response.Body, callErr
 		})
 		if err != nil {
-			return createRequestError(err, forceNew)
+			return createRequestError(err, forceNew, strings.TrimSpace(idempotencyKey) != "")
 		}
 		// The /issues create response doesn't carry a `changes` block (it
 		// lives on the PATCH path). Synthesize one from the resolved
@@ -266,7 +266,7 @@ stays unset.
 	return cmd
 }
 
-func createRequestError(err error, forceNew bool) error {
+func createRequestError(err error, forceNew, keyed bool) error {
 	if err == nil {
 		return err
 	}
@@ -285,12 +285,20 @@ func createRequestError(err error, forceNew bool) error {
 	case connectionDroppedBeforeResponse(err):
 		reason = "the connection dropped before the response arrived"
 	default:
-		return err
+		if keyed {
+			return mutationRecoveryError(err, keyedRetryHint)
+		}
+		return mutationRecoveryError(err, "check whether the issue was created before retrying")
 	}
-	message := "create outcome unknown: " + reason +
-		"; check whether the issue was created before retrying"
-	if !forceNew {
-		message += "; use --force-new only after confirming no issue exists"
+	message := "create outcome unknown: " + reason
+	hint := ""
+	if keyed {
+		hint = keyedRetryHint
+	} else {
+		message += "; check whether the issue was created before retrying"
+		if !forceNew {
+			message += "; use --force-new only after confirming no issue exists"
+		}
 	}
 	kind := kindInternal
 	exitCode := ExitInternal
@@ -302,6 +310,7 @@ func createRequestError(err error, forceNew bool) error {
 		Message:  message,
 		Kind:     kind,
 		Code:     "create_outcome_unknown",
+		Hint:     hint,
 		ExitCode: exitCode,
 	}
 }

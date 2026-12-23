@@ -19,7 +19,7 @@ func TestConnectionDroppedErrnosUnix(t *testing.T) {
 		err := &url.Error{Op: http.MethodPost, URL: "https://daemon.example/issues", Err: &net.OpError{
 			Op: "write", Net: "tcp", Err: errno,
 		}}
-		got := createRequestError(err, false)
+		got := createRequestError(err, false, false)
 		var cliErr *cliError
 		require.ErrorAs(t, got, &cliErr)
 		assert.Equal(t, "create_outcome_unknown", cliErr.Code)
@@ -29,5 +29,5 @@ func TestConnectionDroppedErrnosUnix(t *testing.T) {
 	refused := &url.Error{Op: http.MethodPost, URL: "https://daemon.example/issues", Err: &net.OpError{
 		Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED),
 	}}
-	assert.Same(t, refused, createRequestError(refused, false))
+	assert.Same(t, refused, createRequestError(refused, false, false))
 }
