@@ -518,20 +518,6 @@ it('reads at most six projects’ workflows at once and completes them all', asy
   expect(peak).toBe(6)
 })
 
-it('shows the linked issue transcript in the run drawer', async () => {
-  vi.mocked(listAllCronRuns).mockResolvedValue(
-    ok({ runs: [run('run-1', 1, 'failed', { issue_uid: alpha.uid })], projects: [alpha] }),
-  )
-  vi.mocked(readIssueTranscript).mockResolvedValueOnce(
-    'https://agentsview.example/sessions/pi/example',
-  )
-  renderPage({ route: runsRoute })
-  await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
-  const link = await screen.findByRole('link', { name: 'Open in AgentsView' })
-  expect(link.getAttribute('href')).toBe('https://agentsview.example/sessions/pi/example')
-  expect(screen.getByText('Issue transcript')).toBeTruthy()
-})
-
 it('ignores the first run’s late transcript after switching runs', async () => {
   vi.mocked(listAllCronRuns).mockResolvedValue(
     ok({
@@ -547,12 +533,15 @@ it('ignores the first run’s late transcript after switching runs', async () =>
   vi.mocked(readIssueTranscript).mockReturnValueOnce(first.promise).mockResolvedValueOnce(second)
   renderPage({ route: runsRoute })
   await fireEvent.click(await screen.findByRole('button', { name: 'Nightly check' }))
+  expect(readIssueTranscript).toHaveBeenNthCalledWith(1, 1, alpha.uid, expect.any(AbortSignal))
   const signal = vi.mocked(readIssueTranscript).mock.calls[0]![2]
   await fireEvent.keyDown(document, { key: 'Escape' })
   expect(signal.aborted).toBe(true)
   await fireEvent.click(screen.getByRole('button', { name: 'Second check' }))
+  expect(readIssueTranscript).toHaveBeenNthCalledWith(2, 1, beta.uid, expect.any(AbortSignal))
   const link = { name: 'Open in AgentsView' }
   expect((await screen.findByRole('link', link)).getAttribute('href')).toBe(second)
+  expect(screen.getByText('Issue transcript')).toBeTruthy()
   first.resolve('https://agentsview.example/sessions/pi/first')
   await first.promise
   await tick()
