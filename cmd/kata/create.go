@@ -708,7 +708,7 @@ func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *mutationCh
 	}
 	b.Issue.ShortID = displayRef
 	var occurrence string
-	if verb == "close" && b.CreatedOccurrence != nil {
+	if b.CreatedOccurrence != nil {
 		occurrence = createdOccurrenceText(b.CreatedOccurrence)
 	}
 	if mode == outputAgent {

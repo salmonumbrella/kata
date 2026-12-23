@@ -494,14 +494,10 @@ func (s *Store) closeIssueWithEvents(
 			lastEventID = auditEvents[len(auditEvents)-1].ID
 		}
 		if p.Reason == "done" && current.RecurrenceID != nil && current.OccurrenceKey != nil {
-			createdOccurrence, err := s.materializeNextTx(
+			if _, err := s.materializeNextTx(
 				db.WithoutEventTeammate(ctx), tx, *current.RecurrenceID, *current.OccurrenceKey, p.Actor,
-			)
-			if err != nil {
+			); err != nil {
 				return fmt.Errorf("materialize next recurrence: %w", err)
-			}
-			if createdOccurrence.NewIssueID > 0 {
-				events[0].CreatedOccurrence = &createdOccurrence
 			}
 			generated, err := eventsAfterTx(ctx, tx, lastEventID)
 			if err != nil {

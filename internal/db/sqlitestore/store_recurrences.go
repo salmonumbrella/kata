@@ -905,7 +905,6 @@ func (d *Store) materializeNextTx(
 	}
 
 	out.NewIssueID = newIssueID
-	out.NewIssueShortID = newShortID
 	out.NewIssueUID = newUID
 	out.OccurrenceKey = nextKey
 	return out, nil

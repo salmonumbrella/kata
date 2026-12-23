@@ -342,11 +342,19 @@ func registerActionsHandlers(humaAPI huma.API, cfg ServerConfig) {
 		out.Body.Issue = updated
 		out.Body.Event = evt
 		out.Body.Changed = changed
-		if changed && evt != nil && evt.CreatedOccurrence != nil {
-			created := evt.CreatedOccurrence
-			out.Body.CreatedOccurrence = &api.CreatedOccurrence{
-				QualifiedID:   evt.ProjectName + "#" + created.NewIssueShortID,
-				OccurrenceKey: created.OccurrenceKey,
+		if changed && evt != nil {
+			for _, event := range events {
+				if event.Type != "issue.created" {
+					continue
+				}
+				var created db.IssueDocumentPayload
+				if json.Unmarshal([]byte(event.Payload), &created) == nil {
+					out.Body.CreatedOccurrence = &api.CreatedOccurrence{
+						QualifiedID:   qualifiedID(event.ProjectName, created.ShortID),
+						OccurrenceKey: created.OccurrenceKey,
+					}
+				}
+				break
 			}
 		}
 		return out, nil

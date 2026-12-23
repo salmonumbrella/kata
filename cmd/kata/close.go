@@ -448,25 +448,6 @@ func runActionWithHeaders(
 	commentErr := postFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
-	if commentErr != nil && createdOccurrence != nil && currentOutputMode() == outputAgent {
-		// A failed command gets one ERR block, even though the close committed.
-		cli := *cliErrorForErr(commentErr, true)
-		if transport, ok := errors.AsType[*daemonTransportError](commentErr); ok && transport.mutationOutcomeUnknown() {
-			cli.Message = "close succeeded but --comment was interrupted: " + cli.Message + ". Check the issue before retrying --comment."
-		} else {
-			cli.Message = commentErr.Error()
-		}
-		cli.cause = commentErr
-		hint := "Created occurrence: " + agentValue(createdOccurrenceText(createdOccurrence))
-		if parentRef != "" && !flags.Quiet {
-			hint += ". " + parentReadyHint(parentRef).Message
-		}
-		if cli.Hint != "" {
-			hint += ". " + cli.Hint
-		}
-		cli.Hint = hint
-		return &cli
-	}
 	if commentErr != nil && parentRef == "" && createdOccurrence == nil {
 		return commentErr
 	}
