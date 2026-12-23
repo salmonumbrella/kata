@@ -23,6 +23,11 @@ func WithWebLocal(ctx context.Context) context.Context {
 	return context.WithValue(ctx, webLocalKey{}, true)
 }
 
+// IsWebLocal reports whether the unsigned local browser initiated the write.
+func IsWebLocal(ctx context.Context) bool {
+	return ctx.Value(webLocalKey{}) == true
+}
+
 // StampEventTeammate appends the display field before native event hashing.
 // Existing payload spelling is retained; imported events never call this helper.
 func StampEventTeammate(ctx context.Context, kind, payload string) (string, error) {
@@ -30,7 +35,7 @@ func StampEventTeammate(ctx context.Context, kind, payload string) (string, erro
 	if ctx.Value(recurringWriteKey{}) == true {
 		return payload, nil
 	}
-	if ctx.Value(webLocalKey{}) == true {
+	if IsWebLocal(ctx) {
 		switch kind {
 		case "issue.created", "issue.metadata_updated", "issue.assigned", "recurrence.materialized":
 			var err error

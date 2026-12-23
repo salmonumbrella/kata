@@ -23,6 +23,7 @@ func Address(actor, teammate string) string {
 // of the comment currently referenced in their slot.
 type LinkInput struct {
 	Sender, Target                                Identity
+	WebLocal                                      bool
 	ReplyUID, TargetUID, Kind, Owner, ParentOwner string
 	PriorLinkers                                  []Identity
 	Current                                       map[string]jsontext.Value
@@ -55,20 +56,25 @@ func LinkValue(sender Identity, replyUID, kind string) (jsontext.Value, error) {
 	})
 }
 
+// IsSelfReply suppresses self-notifications except when the unsigned page
+// shares its default actor with the agent waiting for a reply.
+func (in LinkInput) IsSelfReply() bool {
+	sender := RecipientOf(in.Sender)
+	return !in.WebLocal && (in.Sender == in.Target || (sender != "" && sender == RecipientOf(in.Target)))
+}
+
 // LinkPatch computes one explicit metadata patch. Replay never calls it.
 func LinkPatch(in LinkInput) (map[string]jsontext.Value, error) {
 	patch := map[string]jsontext.Value{}
-	sender := RecipientOf(in.Sender)
-	// Unaddressable identities all normalize to "", so only a real address
-	// can match the target's.
-	if in.Sender == in.Target || (sender != "" && sender == RecipientOf(in.Target)) {
+	if in.IsSelfReply() {
 		return patch, nil
 	}
 	value, err := LinkValue(in.Sender, in.ReplyUID, in.Kind)
 	if err != nil {
 		return nil, err
 	}
-	recipients := []string{RecipientOf(in.Target)}
+	sender, target := RecipientOf(in.Sender), RecipientOf(in.Target)
+	recipients := []string{target}
 	if in.Kind == "confirm" {
 		recipients = append(recipients, RecipientOf(Identity{Actor: in.Owner}), RecipientOf(Identity{Actor: in.ParentOwner}))
 		seen := map[string]bool{}
@@ -85,7 +91,7 @@ func LinkPatch(in LinkInput) (map[string]jsontext.Value, error) {
 		}
 	}
 	for _, recipient := range recipients {
-		if recipient == "" || recipient == sender {
+		if recipient == "" || (recipient == sender && recipient != target) {
 			continue
 		}
 		key := MetadataKey(recipient)

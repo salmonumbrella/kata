@@ -31,7 +31,7 @@ func commentNotificationHook() db.CommentMetadataHook {
 		if err := notificationCommentTx(ctx, tx, issue, reply.ReplyToUID, allowed); err != nil {
 			return nil, err
 		}
-		in := notification.LinkInput{Sender: notification.Identity{Actor: reply.Author, Teammate: reply.Teammate}, ReplyUID: reply.UID, TargetUID: reply.ReplyToUID, Kind: reply.ReplyKind, PendingTargets: map[string]string{}}
+		in := notification.LinkInput{WebLocal: db.IsWebLocal(ctx), Sender: notification.Identity{Actor: reply.Author, Teammate: reply.Teammate}, ReplyUID: reply.UID, TargetUID: reply.ReplyToUID, Kind: reply.ReplyKind, PendingTargets: map[string]string{}}
 		err = tx.QueryRowContext(ctx, `SELECT c.author,COALESCE(c.teammate,'') FROM comments c JOIN issues i ON i.id=c.issue_id WHERE c.uid=$1 AND i.project_id=$2 AND i.deleted_at IS NULL`, reply.ReplyToUID, issue.ProjectID).Scan(&in.Target.Actor, &in.Target.Teammate)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -131,14 +131,7 @@ func commentNotificationHook() db.CommentMetadataHook {
 				}
 			}
 		}
-		patch, err := notification.LinkPatch(in)
-		if err != nil {
-			return nil, err
-		}
 		patchesByIssue := map[int64]map[string]jsontext.Value{}
-		if len(patch) > 0 {
-			patchesByIssue[issue.ID] = patch
-		}
 		link, err := notification.LinkValue(in.Sender, reply.UID, reply.ReplyKind)
 		if err != nil {
 			return nil, err
@@ -172,10 +165,7 @@ func commentNotificationHook() db.CommentMetadataHook {
 			if len(settled) == 0 {
 				continue
 			}
-			if patchesByIssue[issueID] == nil {
-				patchesByIssue[issueID] = map[string]jsontext.Value{}
-			}
-			maps.Copy(patchesByIssue[issueID], settled)
+			patchesByIssue[issueID] = settled
 		}
 		err = rows.Err()
 		closeErr := rows.Close()
@@ -184,6 +174,24 @@ func commentNotificationHook() db.CommentMetadataHook {
 		}
 		if closeErr != nil {
 			return nil, closeErr
+		}
+		// Settle first so a page reply can fill the slot it just cleared.
+		settled := patchesByIssue[issue.ID]
+		for key, value := range settled {
+			if string(value) == "null" {
+				delete(in.Current, key)
+			}
+		}
+		patch, err := notification.LinkPatch(in)
+		if err != nil {
+			return nil, err
+		}
+		if len(patch) > 0 {
+			if settled == nil {
+				patchesByIssue[issue.ID] = patch
+			} else {
+				maps.Copy(settled, patch)
+			}
 		}
 		updates := make([]db.CommentMetadataUpdate, 0, len(patchesByIssue))
 		for issueID, issuePatch := range patchesByIssue {
@@ -194,9 +202,5 @@ func commentNotificationHook() db.CommentMetadataHook {
 }
 
 func commentConfirmationUsesParent(in notification.LinkInput) bool {
-	if in.Kind != "confirm" || in.Sender == in.Target {
-		return false
-	}
-	sender := notification.RecipientOf(in.Sender)
-	return sender == "" || sender != notification.RecipientOf(in.Target)
+	return in.Kind == "confirm" && !in.IsSelfReply()
 }

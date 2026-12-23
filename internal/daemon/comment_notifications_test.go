@@ -373,13 +373,59 @@ func checkBroadcastHistoryBoundary(t *testing.T, second uint8) {
 	checkBroadcastHistoryBoundaryBackend(t, second, false)
 }
 
-func checkBroadcastHistoryBoundaryBackend(t *testing.T, second uint8, postgres bool) {
-	t.Helper()
-	var store interface {
-		db.Storage
-		ExecContext(context.Context, string, ...any) (sql.Result, error)
-		BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+func TestSharedActorReply(t *testing.T) {
+	for _, backend := range []string{"SQLite", "Postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			t.Parallel()
+			store := openNotificationStore(t, backend == "Postgres")
+			ctx := t.Context()
+			project, err := store.CreateProject(ctx, "example-project")
+			require.NoError(t, err)
+			key := notification.MetadataKey("worker")
+			for _, name := range []string{"cli", "page", "page with request"} {
+				t.Run(name, func(t *testing.T) {
+					issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: name, Author: "worker"})
+					require.NoError(t, err)
+					target, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Question"})
+					require.NoError(t, err)
+					if name == "page with request" {
+						raw, err := json.Marshal(notification.Value{From: "worker", Message: "Please answer", Re: target.UID})
+						require.NoError(t, err)
+						_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "worker", Patch: map[string]jsontext.Value{key: raw}})
+						require.NoError(t, err)
+					}
+					var events []db.Event
+					write := db.WithCommentMetadataHook(ctx, commentNotificationHook(), &events)
+					if name != "cli" {
+						write = db.WithWebLocal(write)
+					}
+					reply, _, err := store.CreateComment(write, db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Answer", ReplyToUID: target.UID, ReplyKind: "reply"})
+					require.NoError(t, err)
+					current, err := store.IssueByID(ctx, issue.ID)
+					require.NoError(t, err)
+					var slots map[string]notification.Value
+					require.NoError(t, json.Unmarshal([]byte(current.Metadata), &slots))
+					if name == "cli" {
+						require.NotContains(t, slots, key)
+						return
+					}
+					require.Equal(t, reply.UID, slots[key].Re)
+					require.Equal(t, "reply", slots[key].Kind)
+				})
+			}
+		})
 	}
+}
+
+type notificationStore interface {
+	db.Storage
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+}
+
+func openNotificationStore(t *testing.T, postgres bool) notificationStore {
+	t.Helper()
+	var store notificationStore
 	if postgres {
 		dsn := os.Getenv("KATA_TEST_POSTGRES_DSN")
 		if dsn == "" {
@@ -405,6 +451,12 @@ func checkBroadcastHistoryBoundaryBackend(t *testing.T, second uint8, postgres b
 		store = opened
 	}
 	t.Cleanup(func() { _ = store.Close() })
+	return store
+}
+
+func checkBroadcastHistoryBoundaryBackend(t *testing.T, second uint8, postgres bool) {
+	t.Helper()
+	store := openNotificationStore(t, postgres)
 	p, err := store.CreateProject(t.Context(), "example-project")
 	require.NoError(t, err)
 	issue, _, err := store.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: p.ID, Title: "Broadcast", Author: "sender"})
