@@ -29,7 +29,7 @@ and body and stores the resulting vectors in backend-native derived storage.
 Long text is chunked instead of truncated, so long issues get full coverage. A
 search then runs two legs and merges their results:
 
-- **Lexical leg.** The existing full-text search, unchanged.
+- **Lexical leg.** The existing full-text search.
 - **Vector leg.** Embeds your query and finds issues whose vectors are closest
   to it.
 
