@@ -1539,3 +1539,65 @@ func TestHydrateVectorHitsStopsAfterLabeledBatch(t *testing.T) {
 	require.Equal(t, target.UID, got[0].Issue.UID)
 	require.Equal(t, []int{1}, store.batchSizes)
 }
+
+func TestHybridSearchCommentOutsideLexicalWindow(t *testing.T) {
+	ctx := t.Context()
+	store := newReconcilerTestStore(t)
+	project, err := store.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	create := func(title, comment string) db.Issue {
+		t.Helper()
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
+			ProjectID: project.ID, Title: title, Author: "tester",
+		})
+		require.NoError(t, err)
+		if comment != "" {
+			_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: comment, Author: "tester"})
+			require.NoError(t, err)
+		}
+		return issue
+	}
+	meaning := create("aviation", "")
+	// Keep the first vector hit below the 50-row lexical cutoff.
+	comment := create("aircraft", "plane "+strings.Repeat("details ", 200))
+	for i := range 54 {
+		create(fmt.Sprintf("notes %d", i), "plane plane plane")
+	}
+	for i := range 3 {
+		create(fmt.Sprintf("plane inventory %d", i), "")
+	}
+
+	idx := openTestVectorIndex(t)
+	emb := mappedVectorEmbedClient(t, "m", 4, func(text string) []float32 {
+		switch {
+		case text == "plane", strings.Contains(text, "aircraft"):
+			return []float32{1, 0, 0, 0}
+		case strings.Contains(text, "aviation"):
+			return []float32{0.8, 0.6, 0, 0}
+		default:
+			return []float32{0, 1, 0, 0}
+		}
+	})
+	fillGeneration(ctx, t, store, idx, emb)
+	res, err := hybridSearch(ctx, store, idx, emb, hybridParams{
+		ProjectID: project.ID, Query: "plane", Limit: 6, Requested: "hybrid",
+	})
+	require.NoError(t, err)
+	require.Len(t, res.Hits, 6)
+	// Vector rank two ties lexical rank two and follows the newer title.
+	require.Equal(t, meaning.ID, res.Hits[3].Issue.ID)
+	require.Equal(t, []string{"semantic"}, res.Hits[3].MatchedIn)
+	pos := slices.IndexFunc(res.Hits, func(hit db.SearchCandidate) bool { return hit.Issue.ID == comment.ID })
+	require.NotEqual(t, -1, pos)
+	titlesBefore := 0
+	for _, hit := range res.Hits[:pos] {
+		if slices.Contains(hit.MatchedIn, "title") {
+			titlesBefore++
+		}
+	}
+	if titlesBefore != 3 {
+		t.Errorf("comment-only hit %q at rank %d with matched_in=%v outranks a title: %q",
+			comment.Title, pos+1, res.Hits[pos].MatchedIn, hitTitles(res.Hits))
+	}
+	require.Contains(t, res.Hits[pos].MatchedIn, "comments")
+}

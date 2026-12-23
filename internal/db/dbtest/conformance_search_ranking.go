@@ -131,22 +131,29 @@ func checkSearchRanking(t *testing.T, store db.Storage) error {
 		}
 		return issue
 	}
-	search := func(limit int) []db.SearchCandidate {
-		got, err := store.SearchFTS(ctx, db.SearchFTSParams{ProjectID: project.ID, Query: "plane", Limit: limit})
+	search := func(query string, limit int) []db.SearchCandidate {
+		got, err := store.SearchFTS(ctx, db.SearchFTSParams{ProjectID: project.ID, Query: query, Limit: limit})
 		require.NoError(t, err)
 		return got
 	}
 	title := create("plane inventory", "")
 	comment := create("other", "plane plane plane")
-	first := search(1)
+	first := search("plane", 1)
 	require.Len(t, first, 1)
 	require.Equal(t, title.ID, first[0].Issue.ID)
-	got := search(20)
+	got := search("plane", 20)
 	require.Len(t, got, 2)
 	require.Equal(t, comment.ID, got[1].Issue.ID)
 
+	split := create("airport inventory", "runway")
+	comments := create("notes", "airport runway")
+	got = search("airport runway", 20)
+	require.Len(t, got, 2)
+	require.Equal(t, split.ID, got[0].Issue.ID)
+	require.Equal(t, comments.ID, got[1].Issue.ID)
+
 	both := create("plane comparison", "plane")
-	got = search(20)
+	got = search("plane", 20)
 	require.Len(t, got, 3)
 	require.Equal(t, comment.ID, got[2].Issue.ID)
 	for _, hit := range got[:2] {

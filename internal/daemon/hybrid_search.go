@@ -103,12 +103,7 @@ func hybridSearch(ctx context.Context, store db.Storage, idx *vector.Index, emb 
 	lexErrCh := make(chan error, 1)
 	if mode != modeSemantic {
 		go func() {
-			c, e := store.SearchFTS(ctx, db.SearchFTSParams{
-				ProjectID: p.ProjectID, Query: p.Query, Limit: fetch, IncludeDeleted: p.IncludeDeleted,
-				Labels: p.Labels, ExcludeLabels: p.ExcludeLabels, Status: p.Status,
-				AllowedIssueIDs: p.AllowedIssueIDs,
-				IssueScope:      p.IssueScope,
-			})
+			c, e := store.SearchFTS(ctx, p.lexicalParams(fetch))
 			lexical = c
 			lexErrCh <- e
 		}()
@@ -172,6 +167,9 @@ func hybridSearch(ctx context.Context, store db.Storage, idx *vector.Index, emb 
 			res = hybridResult{Mode: modeLexical, Hits: mergeLexical(lexical, vector, probeLimit)}
 			break
 		}
+		if err := matchCutFields(ctx, store, p.lexicalParams(fetch), lexical, vector); err != nil {
+			return hybridResult{}, &modeError{status: 500, msg: err.Error()}
+		}
 		hits, err := mergeRRF(lexical, vector, probeLimit)
 		if err != nil {
 			return hybridResult{}, err
@@ -190,6 +188,51 @@ func hybridSearch(ctx context.Context, store db.Storage, idx *vector.Index, emb 
 		res.DegradedReason = filterCeilingReason
 	}
 	return res, nil
+}
+
+func (p hybridParams) lexicalParams(fetch int) db.SearchFTSParams {
+	return db.SearchFTSParams{
+		ProjectID: p.ProjectID, Query: p.Query, Limit: fetch, IncludeDeleted: p.IncludeDeleted,
+		Labels: p.Labels, ExcludeLabels: p.ExcludeLabels, Status: p.Status,
+		AllowedIssueIDs: p.AllowedIssueIDs,
+		IssueScope:      p.IssueScope,
+	}
+}
+
+// matchCutFields covers word matches that a full lexical window cut off but the
+// vector leg returned. It gives those hits the matched fields and the local row
+// they describe, but no lexical rank. Replacing AllowedIssueIDs loses no caller
+// restriction: hybridSearch never reaches hybrid mode with one set.
+func matchCutFields(ctx context.Context, store db.Storage, fts db.SearchFTSParams, lexical, vector []db.SearchCandidate) error {
+	if len(lexical) < fts.Limit {
+		return nil
+	}
+	cut := make(map[string]int, len(vector))
+	for i, hit := range vector {
+		if hit.Issue.ID != 0 {
+			cut[hit.Issue.UID] = i
+		}
+	}
+	for _, hit := range lexical {
+		delete(cut, hit.Issue.UID)
+	}
+	if len(cut) == 0 {
+		return nil
+	}
+	fts.AllowedIssueIDs = make([]int64, 0, len(cut))
+	for _, i := range cut {
+		fts.AllowedIssueIDs = append(fts.AllowedIssueIDs, vector[i].Issue.ID)
+	}
+	matches, err := store.SearchFTS(ctx, fts)
+	if err != nil {
+		return err
+	}
+	for _, match := range matches {
+		hit := &vector[cut[match.Issue.UID]]
+		hit.Issue, hit.Remote = match.Issue, match.Remote
+		hit.MatchedIn = append(hit.MatchedIn, match.MatchedIn...)
+	}
+	return nil
 }
 
 func (p hybridParams) retrievalLimit() int {
