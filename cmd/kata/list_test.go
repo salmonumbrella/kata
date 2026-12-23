@@ -706,10 +706,10 @@ func TestList_Parent(t *testing.T) {
 		runCLI(t, env, dir, "edit", ref, "--parent", p)
 		return ref
 	}
-	other, err := env.DB.CreateProject(t.Context(), "other-project")
+	other, err := env.DB.CreateProject(t.Context(), "Other Project")
 	require.NoError(t, err)
 	foreign := createIssue(t, env, other.ID, "foreign child")
-	runCLI(t, env, dir, "edit", "other-project#"+foreign, "--parent", "kata#"+parent)
+	runCLI(t, env, dir, "edit", "Other Project#"+foreign, "--parent", "kata#"+parent)
 	out := runCLI(t, env, dir, "list", "--parent", parent, "--json")
 	assert.Contains(t, out, "--all --parent kata#"+parent)
 	assert.NotContains(t, out, "foreign child")
@@ -747,4 +747,10 @@ func TestList_Parent(t *testing.T) {
 			assert.ElementsMatch(t, want, ids)
 		}
 	}
+	plan := "Other Project#" + createIssue(t, env, other.ID, "other plan")
+	runCLI(t, env, dir, "edit", "Other Project#"+foreign, "--parent", plan)
+	out = runCLI(t, env, dir, "list", "--parent", plan, "--status", "all", "--json")
+	assert.Contains(t, out, "--all --parent '"+plan+"'")
+	assert.Contains(t, out, "same filters")
+	assert.Contains(t, out, "without --project or --workspace")
 }
