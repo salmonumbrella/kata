@@ -1699,23 +1699,18 @@ omit unsupported values for these keys, but the template keeps them.
 If the issue already belongs to a
 recurrence, the same command changes its rule, start, and zone, printing the new
 rule, start, and zone and noting that the issue's own date and zone did not
-change, so its `timezone` can differ from the recurrence's.
+change, so its `timezone` can differ from the recurrence's. If the recurrence
+changed after the CLI read it, Kata writes nothing and the error reports the
+recurrence's current rule.
 
-To change or stop the recurrence only if it still matches what you reviewed,
-pass `recurrence.revision` from `kata show <ref> --json` as
-`--if-recurrence-match 7` or `--if-recurrence-match rev-7`. Kata compares
-that revision with the active recurrence and refuses to start a new one
-if none is active. Changing a rule can leave the issue revision unchanged.
-
-You can also pass `--if-match` with `issue.revision`. When changing or
-stopping a recurrence, Kata checks the issue revision only on the initial
-read. It checks the issue first, so if both revisions are stale, it reports
-only the issue conflict. If only the recurrence revision is stale, Kata
-reports the current rule and revision. Either conflict prevents the write.
-
-For both changes (`PATCH`) and stops (`DELETE`), the daemon checks the
-recurrence revision again at write time. If the recurrence has changed
-since the CLI read it, the write fails even without `--if-recurrence-match`.
+To change or stop a recurrence only if it hasn't changed since you read it, pass
+`recurrence.revision` from `kata show <ref> --json` to `--if-recurrence-match`
+(accepting `7` or `rev-7`). If the revision is out of date, Kata writes nothing
+and the error reports the current rule and revision. If the issue has no active
+recurrence, the command fails instead of starting one. Creating the next
+occurrence also raises the revision, so a conflict can show the rule you already
+read. `--if-match` can miss a rule change, because changing the rule does not
+change the issue revision.
 
 Kata sends the rule as written; the daemon is the only validator, and the CLI
 prints its error. Kata picks the timezone from `--timezone` first. If you omit
