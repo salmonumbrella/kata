@@ -241,6 +241,12 @@ func TestNext_FullUsesEffectiveOwnerBeforeCleanup(t *testing.T) {
 	assert.NotContains(t, out.String(), "owner: worker")
 
 	runCLIAs(t, env, dir, "replacement", "claim", ref, "--if-unowned", "--ttl", "1h")
+
+	// A timed claim made after selection is still active.
+	out.Reset()
+	require.NoError(t, runShow(cmd, ref, "next", showRunOptions{Next: &selected.Issue}))
+	assert.Contains(t, out.String(), "owner: replacement")
+
 	active := runCLI(t, env, dir, "next", "--full", "--agent")
 	assert.Contains(t, active, "Owner: replacement\n")
 	assert.Contains(t, active, "Assignment-Expires-On:")

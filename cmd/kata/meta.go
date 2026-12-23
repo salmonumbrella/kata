@@ -161,6 +161,7 @@ type metaIssueWire struct {
 	Metadata            map[string]jsontext.Value `json:"metadata"`
 	Revision            int64                     `json:"revision"`
 	RecurrenceID        *int64                    `json:"recurrence_id"`
+	UpdatedAt           time.Time                 `json:"updated_at"`
 }
 
 type metaShowResponse struct {

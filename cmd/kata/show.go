@@ -205,9 +205,8 @@ func runShow(cmd *cobra.Command, issueRef, agentOperation string, opts showRunOp
 			return err
 		}
 	}
-	// Only timed assignments can have expired at selection.
 	next := opts.Next
-	unowned := next != nil && next.Owner == nil && detail.AssignmentExpiresOn != nil
+	unowned := next.assignmentExpired(detail)
 	mode := currentOutputMode()
 	if mode == outputJSON {
 		if recurrence != nil || packet != nil || unowned {
