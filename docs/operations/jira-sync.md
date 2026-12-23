@@ -97,10 +97,10 @@ needs one directly into an open category. Without a target, Kata selects the fir
 available Done transition for a close. For a reopen it prefers the New category,
 then any open category. An issue already in the requested state stays there.
 
-Status changes made in Jira arrive through a separate sweep. Each run checks at
-most 100 imported issues and sends at most 100 pending closes and reopens. A
-project with 1,000 imported issues needs ten runs for a full sweep, or about
-50 minutes at the default interval.
+With two-way sync, status changes made in Jira arrive through a separate sweep.
+Each run checks at most 100 imported issues and sends at most 100 pending closes
+and reopens. A project with 1,000 imported issues needs ten runs for a full
+sweep, or about 50 minutes at the default interval.
 
 If a transition requires a resolution without a default, Kata sends the first
 allowed resolution. The Kata close reason does not select a Jira resolution.
