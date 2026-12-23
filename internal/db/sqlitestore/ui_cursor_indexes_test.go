@@ -31,7 +31,7 @@ func TestUICursorIndexesUpgradeVersion65InPlace(t *testing.T) {
 	require.Equal(t, int64(23), cursor)
 	rows, err := store.QueryContext(ctx, "EXPLAIN QUERY PLAN "+db.UIEventCursorSQL)
 	require.NoError(t, err)
-	defer rows.Close()
+	defer func() { require.NoError(t, rows.Close()) }()
 	var plan string
 	for rows.Next() {
 		var detail string

@@ -117,7 +117,7 @@ func TestCronReservationRelay(t *testing.T) {
 	job, _, err := hub.store.PutCronJob(t.Context(), db.PutCronJob{ProjectID: root.ID, Actor: "member", Name: "Review", Definition: cronHTTPDefinition(t)})
 	require.NoError(t, err)
 	store := openReplicaServiceStore(t)
-	token, _, err := store.CreateAPIToken(t.Context(), db.CreateAPITokenParams{Actor: "local-member", AdminActor: "admin", PlaintextToken: "local-member-test-token"})
+	token, _, err := store.CreateAPIToken(t.Context(), db.CreateAPITokenParams{Actor: "local-member", AdminActor: "admin", PlaintextToken: cronHTTPUID(t)})
 	require.NoError(t, err)
 	server := daemon.NewServer(forwardingTestConfig(daemon.ServerConfig{DB: store, Auth: config.AuthConfig{Token: "local-owner-test-token", RequireTokenIdentity: true}, FederationCredentials: config.DefaultFederationCredentialStore(), FederationCatalog: hub.catalog(hub.root.Server.URL)}))
 	t.Cleanup(func() { require.NoError(t, server.Close()) })

@@ -36,9 +36,10 @@ func TestUICursorIndexesMigrationUpgradesVersion65(t *testing.T) {
 	require.Equal(t, db.CurrentSchemaVersion(), version)
 	conn, err := admin.Conn(ctx)
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { require.NoError(t, conn.Close()) }()
 	_, err = conn.ExecContext(ctx, "SET search_path TO cursor_upgrade")
 	require.NoError(t, err)
+	//nolint:kennlint // benchtest: PostgreSQL needs enough unrelated rows to choose the partial indexes over a sequential scan.
 	_, err = conn.ExecContext(ctx, `INSERT INTO meta(key,value) SELECT 'cron_reservation.' || n, '{}' FROM generate_series(1,10000) n`)
 	require.NoError(t, err)
 	_, err = conn.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES ('attribution_ui_reset.a','17'),('project_stream_reset.b','23')`)
@@ -50,7 +51,7 @@ func TestUICursorIndexesMigrationUpgradesVersion65(t *testing.T) {
 	require.Equal(t, int64(23), cursor)
 	rows, err := conn.QueryContext(ctx, "EXPLAIN "+db.UIEventCursorSQL)
 	require.NoError(t, err)
-	defer rows.Close()
+	defer func() { require.NoError(t, rows.Close()) }()
 	var plan string
 	for rows.Next() {
 		var detail string
