@@ -528,8 +528,6 @@ issue-field or relationship changes separate from metadata changes in distinct
 
 For issue-field edits, pass `expected_content_revision` from `kata_show` to reject the entire edit if the title or body changed since that read. Zero is valid; omit the field for an unconditional edit. The guard requires daemon API 0.53.0 or newer and cannot guard metadata edits. MCP issue reads include `content_revision`, but on older daemons it appears as 0 and is not meaningful. A guarded edit that resolves to no issue-field or relationship write is refused rather than checked. After a conflict, re-read and compare the issue before retrying; a previous attempt may have succeeded even if its response was lost.
 
-To guard a comment edit, pass the comment's `version` from `kata_show` as `expected_version` to `kata_edit_comment`. If the comment has been edited since that read, the call returns `revision_conflict` and writes nothing. Omit the field for an unconditional edit. The guard requires daemon API `0.154.0` or newer. See [Comment endpoints](http-api.md#comment-endpoints) for what changes the version.
-
 `kata_create` and `kata_set_label` reject labels `p0` through `p4` and labels beginning with `priority:`. Set the priority field with `kata_create` or `kata_edit`.
 
 ### Startup sections

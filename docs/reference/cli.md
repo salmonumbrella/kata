@@ -1394,14 +1394,14 @@ was posted. Use `kata comment edit` for pre-federation content redaction; it
 does not rewrite historical events that have already been shared.
 
 To avoid overwriting a newer correction, pass the comment's `version` from
-`kata show <ref> --json` as `--expected-version`. If the comment has been edited
-since you read it, even if its earlier text was restored, Kata keeps the current
-text and returns `revision_conflict` (exit 6). Reload the comment and reapply
-your edit. If you lose the response to an edit, reread the comment before
-retrying, since the edit may have been saved. Omitting the flag leaves the edit
-unconditional. The flag requires daemon API `0.154.0` or newer. See
-[Comment endpoints](http-api.md#comment-endpoints) for what changes the version
-and how the check works with federation.
+`kata show <ref> --json` as `--expected-version`. If the comment's text now
+differs from what you read, Kata keeps the current text and returns
+`revision_conflict` (exit 6). Reload the comment and reapply your edit. If you
+lose the response to an edit, reread the comment before retrying, since the edit
+may have been saved. Omitting the flag leaves the edit unconditional. The flag
+requires daemon API `0.154.0` or newer. See
+[Comment endpoints](http-api.md#comment-endpoints) for what the version
+identifies and how the check works with federation.
 
 You can redact a confirmation or refutation. If the edited body has fewer
 than 40 Unicode characters after whitespace normalization, it no longer
