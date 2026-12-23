@@ -403,7 +403,7 @@ func TestEvents_NegativeLastEventIDRejected(t *testing.T) {
 }
 
 func TestEvents_TailRejectedToken(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	t.Cleanup(server.Close)
@@ -416,7 +416,7 @@ func TestEvents_TailRejectedToken(t *testing.T) {
 }
 
 func TestEvents_TailRejectedTokenDetails(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"error":{"code":"token_invalid","message":"token invalid","hint":"renew token"}}`))
 	}))
