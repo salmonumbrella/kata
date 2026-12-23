@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,9 +16,7 @@ import (
 
 func lostReplyProxy(t *testing.T, base, suffix string, save bool) (string, *atomic.Int32) {
 	t.Helper()
-	target, err := url.Parse(base)
-	require.NoError(t, err)
-	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
+	proxy := daemonTestProxy(t, base)
 	var attempts atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !strings.HasSuffix(r.URL.Path, suffix) {
@@ -107,7 +103,7 @@ func checkLostReply(t *testing.T, name, path string, keyed, save bool) {
 			require.Contains(t, cli.Hint, "may have been applied")
 		}
 		if name == "closeWithComment" {
-			require.Contains(t, cli.Hint, "The --comment was not sent; rerunning the close sends it.")
+			require.Contains(t, cli.Hint, "The --comment was not sent.")
 		}
 		want := lostReplyMessage
 		if name == "followup" {
@@ -187,7 +183,8 @@ func TestLostReplyCloseAttachment(t *testing.T) {
 	require.Error(t, err)
 	cli := cliErrorForErr(err, true)
 	require.Equal(t, `docbank selector "42" failed; already linked attachment IDs: []; issue was not closed: `+lostReplyMessage, cli.Message)
-	require.Contains(t, cli.Hint, "stopped while linking")
+	require.Contains(t, cli.Hint, "current version")
+	require.Contains(t, cli.Hint, "unchanged")
 	cursor, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
 	out, err := executeCloseAttachmentCLI(t, env.URL, args...)
@@ -212,5 +209,21 @@ func TestLostReplyShowFlags(t *testing.T) {
 	flags.Daemon = "remote"
 	flags.Project = "spoke-project"
 	flags.Workspace = "/example path"
-	require.Contains(t, commentRecoveryHint("abc4", false), "kata show abc4 --json --daemon remote --workspace '/example path' --project spoke-project")
+	require.Contains(t, commentRecoveryHint("abc4", false, false), "kata show abc4 --json --daemon remote --workspace '/example path' --project spoke-project")
+	require.Contains(t, commentRecoveryHint("abc4", false, false), "rerun the same comment command")
+	hint := closeRecoveryHint("other#abc4", false, true)
+	require.Contains(t, hint, "kata audit closes --daemon remote --workspace '/example path' --project other")
+	require.Contains(t, hint, "reopened")
+	require.Contains(t, hint, "differ")
+}
+
+func TestLostReplyClaimComment(t *testing.T) {
+	env, _, ref := attachmentCLIEnv(t)
+	base, _ := lostReplyProxy(t, env.URL, "/comments", true)
+	_, err := executeCloseAttachmentCLI(t, base, "claim", ref, "--comment", "starting work")
+	require.Error(t, err)
+	cli := cliErrorForErr(err, true)
+	require.Contains(t, cli.Message, "issue mutation succeeded")
+	require.Contains(t, cli.Hint, "kata show "+ref)
+	require.Contains(t, cli.Hint, "post only the comment")
 }

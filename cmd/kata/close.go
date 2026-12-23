@@ -388,7 +388,7 @@ func runActionWithHeaders(
 			if extra["dry_run"] == true {
 				return err
 			}
-			return mutationRecoveryError(err, closeRecoveryHint(raw, headers["Idempotency-Key"] != "", comment != ""))
+			return mutationRecoveryError(err, "", closeRecoveryHint(raw, headers["Idempotency-Key"] != "", comment != ""))
 		}
 		if err := externalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
 			return err
@@ -449,7 +449,7 @@ func runActionWithHeaders(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
 	if commentErr != nil {
-		commentErr = mutationRecoveryError(commentErr, commentRecoveryHint(raw, commentKey != ""))
+		commentErr = mutationRecoveryError(commentErr, followupFailure, commentRecoveryHint(raw, commentKey != "", true))
 		if parentRef == "" {
 			return commentErr
 		}

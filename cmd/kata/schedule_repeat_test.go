@@ -301,11 +301,7 @@ func proxyBefore(t *testing.T, env *testenv.Env, match func(*http.Request) bool,
 // request itself and returns true.
 func interceptingProxy(t *testing.T, env *testenv.Env, intercept func(http.ResponseWriter, *http.Request) bool) string {
 	t.Helper()
-	target, err := url.Parse(env.URL)
-	require.NoError(t, err)
-	// Rewrite, unlike the default director, adds no X-Forwarded-For header,
-	// which the daemon would read as a remote caller.
-	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
+	proxy := daemonTestProxy(t, env.URL)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !intercept(w, r) {
 			proxy.ServeHTTP(w, r)
@@ -313,6 +309,15 @@ func interceptingProxy(t *testing.T, env *testenv.Env, intercept func(http.Respo
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL
+}
+
+func daemonTestProxy(t *testing.T, base string) http.Handler {
+	t.Helper()
+	target, err := url.Parse(base)
+	require.NoError(t, err)
+	// Rewrite, unlike the default director, adds no X-Forwarded-For header,
+	// which the daemon would read as a remote caller.
+	return &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 }
 
 func runCLIAgainst(t *testing.T, baseURL, dir string, args ...string) (stdout, stderr string, err error) {

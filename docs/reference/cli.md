@@ -2829,9 +2829,9 @@ state before retrying.
 | Uncertain write | With `--idempotency-key` | Without a key |
 | --- | --- | --- |
 | Create | Rerun the full command unchanged. | Check whether the issue exists before retrying. |
-| Comment | Rerun the full command unchanged. | Run `kata show <ref> --json` and look in `comments`. Post the comment only if it is missing. |
-| Close | Rerun the full command unchanged. | Run `kata show <ref> --json`. If `issue.status` is `open`, run the close again. If it is `closed`, compare `issue.closed_reason` and `close_evidence` with yours. |
-| Document link from `close --docbank` | Not available. | Rerun the same command. That attempt did not close the issue, and the rerun reuses a version that is already linked. |
+| Comment | Rerun the full command unchanged. | Run `kata show <ref> --json` and look in `comments`. If missing, rerun the original comment command, including any `--reply`, `--confirm`, `--refute`, or `--supersede` flag. |
+| Close | Rerun the full command unchanged. | Run `kata show <ref> --json`. If open, check `kata audit closes` in the issue’s project. Retry only if your close is absent. If listed, report the reopen and leave the issue open. If closed, compare `issue.closed_reason` and `close_evidence` with yours. Report the close as unconfirmed if they differ or you cannot check. |
+| Document link from `close --docbank` | Not available. | The attempt did not close the issue. Rerunning links the current version and reuses the previous link only if the document is unchanged. |
 
 A keyed rerun must use the same project and key within seven days. Adding a key
 after an unkeyed attempt cannot match that attempt. If you cannot check an

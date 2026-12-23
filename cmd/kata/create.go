@@ -286,9 +286,9 @@ func createRequestError(err error, forceNew, keyed bool) error {
 		reason = "the connection dropped before the response arrived"
 	default:
 		if keyed {
-			return mutationRecoveryError(err, keyedRetryHint)
+			return mutationRecoveryError(err, "", keyedRetryHint)
 		}
-		return mutationRecoveryError(err, "Check whether the issue was created before retrying.")
+		return mutationRecoveryError(err, "", "Check whether the issue was created before retrying.")
 	}
 	message := "create outcome unknown: " + reason
 	hint := ""

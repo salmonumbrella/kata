@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json/v2"
-	"errors"
+
 	"fmt"
 	"slices"
 	"strings"
@@ -92,55 +92,55 @@ func retryCommandArgs(cmd *cobra.Command, command string, set, keep, args []stri
 
 const keyedRetryHint = "Once the daemon responds, rerun the full command you ran, unchanged, in the same project with the same --idempotency-key. A rerun within seven days does not write twice."
 
-// Preserve command context separately from HTTP client wrappers.
-type mutationContextError struct {
-	prefix string
-	err    error
-}
-
-func (e *mutationContextError) Error() string { return e.prefix + e.err.Error() }
-func (e *mutationContextError) Unwrap() error { return e.err }
-
-func mutationRecoveryError(err error, hint string) error {
-	transport, ok := errors.AsType[*daemonTransportError](err)
-	if !ok || !transport.mutationOutcomeUnknown() {
+func mutationRecoveryError(err error, prefix, hint string) error {
+	cli, unknown := transportCLIError(err)
+	if !unknown {
 		return err
 	}
-	cli := cliErrorForErr(err, true)
-	if wrapped, ok := errors.AsType[*mutationContextError](err); ok {
-		cli.Message = wrapped.prefix + cli.Message
-	}
+	cli.Message = prefix + cli.Message
 	cli.Hint = hint
 	return cli
 }
 
-func recoveryShowCommand(ref string) string {
-	command := "kata show " + shellQuote(ref) + " --json" + moveBatchRecoveryFlags()
-	if flags.Project != "" {
-		command += " --project " + shellQuote(flags.Project)
+func recoveryFlags(project string) string {
+	args := moveBatchRecoveryFlags()
+	if project != "" {
+		args += " --project " + shellQuote(project)
 	}
-	return command
+	return args
 }
 
-func commentRecoveryHint(ref string, keyed bool) string {
+func recoveryShowCommand(ref string) string {
+	return "kata show " + shellQuote(ref) + " --json" + recoveryFlags(flags.Project)
+}
+
+func commentRecoveryHint(ref string, keyed, followup bool) string {
 	hint := "The comment on " + ref + " may have been saved. "
 	if keyed {
 		return hint + keyedRetryHint
 	}
-	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for it in comments. Only if it is missing, post it with `kata comment`; a new key can't match this attempt. If you can't check, report the comment as unconfirmed."
+	retry := "rerun the same comment command"
+	if followup {
+		retry = "post only the comment with `kata comment`"
+	}
+	return hint + "Run `" + recoveryShowCommand(ref) + "` and look for it in comments. Only if missing, " + retry + ". A new key can't match this attempt. If you can't check, report the comment as unconfirmed."
 }
 
 func closeRecoveryHint(ref string, keyed, withComment bool) string {
 	hint := "The close of " + ref + " may have been applied. "
 	if withComment {
-		hint += "The --comment was not sent; rerunning the close sends it. "
+		hint += "The --comment was not sent. "
 	}
 	if keyed {
 		return hint + keyedRetryHint
 	}
-	hint += "Run `" + recoveryShowCommand(ref) + "`. If issue.status is open, run the same close again. If it is closed, compare issue.closed_reason and close_evidence with yours. "
+	project := flags.Project
+	if qualified, _, ok := strings.Cut(ref, "#"); ok {
+		project = qualified
+	}
+	hint += "Run `" + recoveryShowCommand(ref) + "`. If open, check `kata audit closes" + recoveryFlags(project) + "`. If your close is listed, report that the issue was reopened and leave it open. Rerun the same close only if yours is absent. If closed, compare issue.closed_reason and close_evidence with yours. "
 	if withComment {
 		hint += "If they match, post only the comment with `kata comment`. "
 	}
-	return hint + "If you can't check, report the close as unconfirmed."
+	return hint + "If they differ or you can't check, report the close as unconfirmed."
 }
