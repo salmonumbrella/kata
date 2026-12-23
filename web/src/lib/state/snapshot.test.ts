@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import type { UISnapshotResponseBody } from '../api/generated'
 import { parseRoute } from '../router'
 import {
   createUISnapshotRequest,
@@ -524,6 +525,34 @@ describe('projectUISnapshot', () => {
 })
 
 describe('createUISnapshotRequest', () => {
+  it.each([
+    { list: undefined, expected: [{ uid: 'old', body: 'Description' }] },
+    { list: [{ uid: 'new' }], expected: [{ uid: 'new' }] },
+  ])('uses list rows when supplied ($list)', async ({ list, expected }) => {
+    const request = createUISnapshotRequest(async () => ({
+      status: 200 as const,
+      headers: new Headers(),
+      data: {
+        capabilities: { writable: true, updates: 'poll' },
+        collection: list === undefined ? [{ uid: 'old', body: 'Description' }] : [],
+        list_collection: list,
+      } as unknown as UISnapshotResponseBody,
+    }))
+    const result = await request(
+      {
+        view: 'all-open',
+        statuses: [],
+        owners: [],
+        labels: [],
+        relationships: [],
+        includeGraph: false,
+        includeHistory: false,
+      },
+      { signal: new AbortController().signal, full: false },
+    )
+    expect(result.status === 200 && result.snapshot.collection).toEqual(expected)
+  })
+
   it('delegates snapshot transport and query serialization to the generated client', async () => {
     const generatedRequest = vi.fn(async () => ({
       status: 200 as const,
@@ -531,7 +560,7 @@ describe('createUISnapshotRequest', () => {
       data: {
         cursor: 9,
         capabilities: { writable: true, updates: 'poll' },
-      } as UISnapshot,
+      } as UISnapshotResponseBody,
     }))
     const request = createUISnapshotRequest(generatedRequest)
     const signal = new AbortController().signal
@@ -558,6 +587,7 @@ describe('createUISnapshotRequest', () => {
         owner: ['agent-a'],
         label: ['urgent'],
         relationship: ['blocks'],
+        fields: 'list',
         include_graph: true,
         include_history: false,
         time_zone: 'America/New_York',
@@ -632,7 +662,7 @@ describe('createUISnapshotRequest', () => {
         collection_links: [],
         origin: 'https://daemon.example',
         origin_stable: true,
-      } as unknown as UISnapshot,
+      } as unknown as UISnapshotResponseBody,
     }))
     const request = createUISnapshotRequest(generatedRequest)
 

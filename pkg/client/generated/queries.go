@@ -835,6 +835,8 @@ type ReadUIReferencesQuery struct {
 }
 
 type ReadUISnapshotQuery struct {
+	// Fields When list, list_collection holds the collection issues without their bodies and collection is empty. Omit it to get full issues in collection.
+	Fields           *ReadUISnapshotQueryFields        `json:"fields,omitempty"`
 	View             *string                           `json:"view,omitempty"`
 	ProjectUID       *string                           `json:"project_uid,omitempty"`
 	Status           []string                          `json:"status,omitempty"`
@@ -858,6 +860,13 @@ type ReadUISnapshotQuery struct {
 
 func (r ReadUISnapshotQuery) Validate() error {
 	var errors runtime.ValidationErrors
+	if r.Fields != nil {
+		if v, ok := any(r.Fields).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Fields", err)
+			}
+		}
+	}
 	for i, item := range r.Relationship {
 		if v, ok := any(item).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {

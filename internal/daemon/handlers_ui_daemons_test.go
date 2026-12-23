@@ -355,54 +355,61 @@ func TestAnonymousReadonlyRosterHidesConfiguredCredentialTargetsBeforeProbing(t 
 }
 
 func TestWebDaemonProxyPinsTargetAndStripsBrowserCredentials(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "web", r.Header.Get("X-Kata-Surface"))
-		assert.Equal(t, "/api/v1/ui/snapshot", r.URL.Path)
-		assert.Equal(t, "view=all-open", r.URL.RawQuery)
-		assert.Equal(t, "Bearer target-token", r.Header.Get("Authorization"))
-		assert.Empty(t, r.Header.Get("Origin"))
-		assert.Empty(t, r.Header.Get("Cookie"))
-		assert.Empty(t, r.Header.Get("X-Kata-Web-Session"))
-		assert.Empty(t, r.Header.Get("X-Kata-CSRF"))
-		assert.Empty(t, r.Header.Get("X-Kata-Web-Daemon"))
-		assert.Empty(t, r.Header.Get("X-Kata-Actor"))
-		assert.Empty(t, r.Header.Get("X-Example-Proxy"))
-		assert.Equal(t, "application/json", r.Header.Get("Accept"))
-		w.Header().Set("Set-Cookie", "upstream=secret")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = fmt.Fprintf(w, `{"contract_version":%q,"cursor":7,"capabilities":{"attachments":true,"writable":true,"updates":"sse","actor_policy":"request"}}`,
-			api.UISnapshotContractVersion)
-	}))
-	t.Cleanup(upstream.Close)
+	for name, rows := range map[string]string{
+		"list":   `"collection":[],"list_collection":[{"uid":"example"}]`,
+		"legacy": `"collection":[{"uid":"example","body":"Description"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, "web", r.Header.Get("X-Kata-Surface"))
+				assert.Equal(t, "/api/v1/ui/snapshot", r.URL.Path)
+				assert.Equal(t, "view=all-open&fields=list", r.URL.RawQuery)
+				assert.Equal(t, "Bearer target-token", r.Header.Get("Authorization"))
+				assert.Empty(t, r.Header.Get("Origin"))
+				assert.Empty(t, r.Header.Get("Cookie"))
+				assert.Empty(t, r.Header.Get("X-Kata-Web-Session"))
+				assert.Empty(t, r.Header.Get("X-Kata-CSRF"))
+				assert.Empty(t, r.Header.Get("X-Kata-Web-Daemon"))
+				assert.Empty(t, r.Header.Get("X-Kata-Actor"))
+				assert.Empty(t, r.Header.Get("X-Example-Proxy"))
+				assert.Equal(t, "application/json", r.Header.Get("Accept"))
+				w.Header().Set("Set-Cookie", "upstream=secret")
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = fmt.Fprintf(w, `{"contract_version":%q,"cursor":7,%s,"capabilities":{"attachments":true,"writable":true,"updates":"sse","actor_policy":"request"}}`,
+					api.UISnapshotContractVersion, rows)
+			}))
+			t.Cleanup(upstream.Close)
 
-	d := openTestDB(t)
-	server := startTestServer(t, daemon.ServerConfig{
-		DB: d.db, StartedAt: d.now,
-		WebDaemons: []config.CatalogDaemonConfig{{
-			Name: "example-remote", URL: upstream.URL, Token: "target-token", AllowInsecure: true,
-		}},
-	})
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-		server.URL+"/api/v1/ui/proxy/api/v1/ui/snapshot?view=all-open", nil)
-	require.NoError(t, err)
-	request.Header.Set("X-Kata-Web-Daemon", "example-remote")
-	request.Header.Set("Authorization", "Bearer browser-token")
-	request.Header.Set("Cookie", "kata=browser-cookie")
-	request.Header.Set("X-Kata-Web-Session", "browser-session")
-	request.Header.Set("X-Kata-CSRF", "browser-csrf")
-	request.Header.Set("X-Kata-Actor", "user-a")
-	request.Header.Set("X-Example-Proxy", "user-a")
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("X-Kata-Surface", "web")
-	response, err := http.DefaultClient.Do(request)
-	require.NoError(t, err)
-	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(response.Body)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, response.StatusCode, string(body))
-	assert.JSONEq(t, fmt.Sprintf(`{"contract_version":%q,"cursor":7,"capabilities":{"attachments":true,"writable":true,"updates":"poll","actor_policy":"request"}}`,
-		api.UISnapshotContractVersion), string(body))
-	assert.Empty(t, response.Header.Get("Set-Cookie"))
+			d := openTestDB(t)
+			server := startTestServer(t, daemon.ServerConfig{
+				DB: d.db, StartedAt: d.now,
+				WebDaemons: []config.CatalogDaemonConfig{{
+					Name: "example-remote", URL: upstream.URL, Token: "target-token", AllowInsecure: true,
+				}},
+			})
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+				server.URL+"/api/v1/ui/proxy/api/v1/ui/snapshot?view=all-open&fields=list", nil)
+			require.NoError(t, err)
+			request.Header.Set("X-Kata-Web-Daemon", "example-remote")
+			request.Header.Set("Authorization", "Bearer browser-token")
+			request.Header.Set("Cookie", "kata=browser-cookie")
+			request.Header.Set("X-Kata-Web-Session", "browser-session")
+			request.Header.Set("X-Kata-CSRF", "browser-csrf")
+			request.Header.Set("X-Kata-Actor", "user-a")
+			request.Header.Set("X-Example-Proxy", "user-a")
+			request.Header.Set("Accept", "application/json")
+			request.Header.Set("X-Kata-Surface", "web")
+			response, err := http.DefaultClient.Do(request)
+			require.NoError(t, err)
+			defer func() { _ = response.Body.Close() }()
+			body, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+			assert.JSONEq(t, fmt.Sprintf(`{"contract_version":%q,"cursor":7,%s,"capabilities":{"attachments":true,"writable":true,"updates":"poll","actor_policy":"request"}}`,
+				api.UISnapshotContractVersion, rows), string(body))
+			assert.Empty(t, response.Header.Get("Set-Cookie"))
+		})
+	}
 }
 
 func TestWebDaemonProxyRestrictsDownstreamOperations(t *testing.T) {

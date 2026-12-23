@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/svelte'
+import { tick } from 'svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 vi.mock('../lib/kata/projection', async (importOriginal) => {
@@ -13,6 +14,7 @@ import { TaskDrafts } from '../lib/kata/taskDrafts'
 import type { MutationContext, MutationResult } from '../lib/mutations/controller'
 import type { KataRoute, SettingsSection, ShareableFilters } from '../lib/router'
 import { defaultPreferences, type Preferences } from '../lib/state/preferences'
+import type { UISnapshotResponseBody } from '../lib/api/generated'
 import type { UISnapshot } from '../lib/state/snapshot'
 import AppShell from './AppShell.svelte'
 import { requestJSON, requestURL } from '../test/fetch'
@@ -4577,7 +4579,7 @@ function mutationProps(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function snapshot(): UISnapshot {
+function snapshot(): UISnapshotResponseBody {
   return {
     contract_version: '2',
     cursor: 12,
@@ -4781,86 +4783,64 @@ describe('AppShell task selection', () => {
     return current
   }
 
-  test('shows a clicked task in the same frame, before its snapshot arrives', async () => {
-    const onNavigate = vi.fn<(route: AppRoute) => void>()
-    const props = {
-      route: { ...listRoute, issueUID: firstUID },
-      snapshot: twoTaskSnapshot(),
-      loading: false,
-      ...mutationProps(),
-      onNavigate,
-      onCreateProject: vi.fn(async () => ({ changed: true })),
-    }
-    const { rerender } = render(AppShell, { props })
-    expect(shownTitle()).toContain('Example issue')
+  test.each(['full', 'bodyless'])(
+    'shows a clicked task in the same frame, before its snapshot arrives (%s rows)',
+    async (rows) => {
+      sessionStorage.clear()
+      const current = (uid: string) =>
+        rows === 'bodyless' ? bodylessSnapshot(uid) : twoTaskSnapshot()
+      const onNavigate = vi.fn<(route: AppRoute) => void>()
+      const props = {
+        route: { ...listRoute, issueUID: firstUID },
+        snapshot: current(firstUID),
+        loading: false,
+        ...mutationProps(),
+        onNavigate,
+        onCreateProject: vi.fn(async () => ({ changed: true })),
+      }
+      const { rerender } = render(AppShell, { props })
+      expect(shownTitle()).toContain('Example issue')
 
-    await fireEvent.click(screen.getByRole('button', { name: /Second issue/ }))
-    expect(onNavigate).toHaveBeenLastCalledWith({ ...listRoute, issueUID: secondUID })
-    // App keeps the accepted route and snapshot until the new snapshot lands.
-    await rerender({ ...props, loading: true, requestedRoute: onNavigate.mock.lastCall![0] })
+      await fireEvent.click(screen.getByRole('button', { name: /Second issue/ }))
+      expect(onNavigate).toHaveBeenLastCalledWith({ ...listRoute, issueUID: secondUID })
+      // App keeps the accepted route and snapshot until the new snapshot lands.
+      await rerender({ ...props, loading: true, requestedRoute: onNavigate.mock.lastCall![0] })
 
-    expect(shownTitle()).toContain('Second issue')
-    expect(await screen.findAllByText('Second body')).not.toHaveLength(0)
-    expect(screen.queryAllByText('First comment')).toHaveLength(0)
-    expect(screen.queryByText('No comments.')).toBeNull()
-    expect(screen.queryByText('No events')).toBeNull()
-    expect(screen.getByRole('status', { name: 'Loading comments' })).not.toBeNull()
-    expect(screen.getByRole('button', { name: 'Edit title' })).toHaveProperty('disabled', true)
+      expect(shownTitle()).toContain('Second issue')
+      if (rows === 'bodyless') {
+        expect(loadingDescription()?.textContent.trim()).toBe('Loading description…')
+        expect(screen.queryByText('No description')).toBeNull()
+        expect(screen.getByRole('button', { name: 'Edit description' })).toHaveProperty(
+          'disabled',
+          true,
+        )
+      } else {
+        expect(await screen.findAllByText('Second body')).not.toHaveLength(0)
+      }
+      expect(screen.queryAllByText('First comment')).toHaveLength(0)
+      expect(screen.queryByText('No comments.')).toBeNull()
+      expect(screen.queryByText('No events')).toBeNull()
+      expect(screen.getByRole('status', { name: 'Loading comments' })).not.toBeNull()
+      expect(screen.getByRole('button', { name: 'Edit title' })).toHaveProperty('disabled', true)
 
-    const arrived = twoTaskSnapshot()
-    arrived.selected = {
-      ...arrived.selected!,
-      issue: { ...arrived.collection[1]!, body: 'Second body' },
-      comments: [{ ...arrived.selected!.comments[0]!, body: 'Second comment' }],
-    }
-    await rerender({
-      ...props,
-      route: { ...listRoute, issueUID: secondUID },
-      snapshot: arrived,
-      requestedRoute: undefined,
-    })
-    expect(await screen.findAllByText('Second comment')).not.toHaveLength(0)
-    expect(screen.queryByRole('status', { name: 'Loading comments' })).toBeNull()
-  })
-
-  test('keeps an unsaved description while another task is open, until authority renews', async () => {
-    const props = {
-      route: { ...listRoute, issueUID: firstUID },
-      snapshot: twoTaskSnapshot(),
-      loading: false,
-      draftFenceGeneration: 0,
-      ...mutationProps(),
-      onNavigate: vi.fn(),
-      onCreateProject: vi.fn(async () => ({ changed: true })),
-    }
-    const { rerender } = render(AppShell, { props })
-    const openSecond = async () => {
-      const arrived = twoTaskSnapshot()
+      const arrived = current(secondUID)
       arrived.selected = {
         ...arrived.selected!,
         issue: { ...arrived.collection[1]!, body: 'Second body' },
+        comments: [{ ...arrived.selected!.comments[0]!, body: 'Second comment' }],
       }
-      await rerender({ ...props, route: { ...listRoute, issueUID: secondUID }, snapshot: arrived })
-    }
-    const description = () =>
-      screen.queryByRole<HTMLTextAreaElement>('textbox', { name: 'Edit description' })
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Edit description' }))
-    await fireEvent.input(screen.getByLabelText('Edit description'), {
-      target: { value: 'Half typed' },
-    })
-    await openSecond()
-    expect(description()).toBeNull()
-    await rerender(props)
-    expect(description()?.value).toBe('Half typed')
-
-    await openSecond()
-    // App advances the stored draft epoch before passing the new fence to the shell.
-    new TaskDrafts().renewed()
-    await rerender({ draftFenceGeneration: 1 })
-    await rerender({ ...props, draftFenceGeneration: 1 })
-    expect(description()).toBeNull()
-  })
+      await rerender({
+        ...props,
+        route: { ...listRoute, issueUID: secondUID },
+        snapshot: arrived,
+        requestedRoute: undefined,
+      })
+      expect(await screen.findAllByText('Second body')).not.toHaveLength(0)
+      expect(loadingDescription()).toBeNull()
+      expect(await screen.findAllByText('Second comment')).not.toHaveLength(0)
+      expect(screen.queryByRole('status', { name: 'Loading comments' })).toBeNull()
+    },
+  )
 
   test('keeps a half-typed comment when the open task moves from the board to the list', async () => {
     const props = {
@@ -4895,6 +4875,141 @@ describe('AppShell task selection', () => {
     })
     expect(shownTitle()).toContain('Example issue')
     expect(await screen.findAllByText('First comment')).not.toHaveLength(0)
+  })
+
+  // A daemon that honors fields=list sends the rows without bodies.
+  function bodylessSnapshot(openUID: string): UISnapshot {
+    const current = twoTaskSnapshot()
+    current.collection = current.collection.map((full) => {
+      const row = { ...full }
+      delete row.body
+      return row
+    })
+    const open = current.collection.find((row) => row.uid === openUID)!
+    current.selected = {
+      ...current.selected!,
+      issue: { ...open, body: openUID === firstUID ? 'First body' : 'Second body' },
+    }
+    return current
+  }
+
+  function renderBodyless(overrides: Record<string, unknown> = {}) {
+    const onNavigate = vi.fn<(route: AppRoute) => void>()
+    const shared = {
+      loading: false,
+      ...mutationProps(overrides),
+      onNavigate,
+      onCreateProject: vi.fn(async () => ({ changed: true })),
+    }
+    // The props once the snapshot that selects this task has arrived.
+    const arrived = (uid: string) => ({
+      ...shared,
+      route: { ...listRoute, issueUID: uid },
+      snapshot: bodylessSnapshot(uid),
+      requestedRoute: undefined,
+    })
+    const open = (uid: string) => render(AppShell, { props: arrived(uid) })
+    let view = open(firstUID)
+    return {
+      arrive: (uid: string) => view.rerender(arrived(uid)),
+      renew: () => {
+        new TaskDrafts().renewed()
+        return view.rerender({ draftFenceGeneration: 1 })
+      },
+      click: async (title: RegExp) => {
+        await fireEvent.click(screen.getByRole('button', { name: title }))
+        await view.rerender({ loading: true, requestedRoute: onNavigate.mock.lastCall![0] })
+      },
+      reload: (uid: string) => {
+        view.unmount()
+        view = open(uid)
+      },
+    }
+  }
+
+  const loadingDescription = () => screen.queryByRole('status', { name: 'Loading description' })
+  const descriptionDraft = () =>
+    screen.queryByRole<HTMLTextAreaElement>('textbox', { name: 'Edit description' })
+
+  async function typeDescription(text: string): Promise<void> {
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit description' }))
+    await fireEvent.input(screen.getByLabelText('Edit description'), { target: { value: text } })
+  }
+
+  test.each(['memory', 'session storage'] as const)(
+    'holds an unsaved description kept in %s until the description arrives',
+    async (held) => {
+      sessionStorage.clear()
+      const view = renderBodyless()
+      await typeDescription('Half typed')
+      if (held === 'session storage') view.reload(secondUID)
+      else await view.arrive(secondUID)
+      expect(descriptionDraft()).toBeNull()
+
+      await view.click(/Example issue/)
+      expect(loadingDescription()).not.toBeNull()
+      expect(descriptionDraft()).toBeNull()
+
+      // Leaving before the description arrives keeps the draft.
+      await view.click(/Second issue/)
+      await view.click(/Example issue/)
+      await view.arrive(firstUID)
+      await tick()
+
+      expect(descriptionDraft()?.value).toBe('Half typed')
+      expect(loadingDescription()).toBeNull()
+      expect(screen.queryByText(/Someone changed this task/)).toBeNull()
+
+      if (held === 'memory') {
+        await view.arrive(secondUID)
+        await view.renew()
+        await view.arrive(firstUID)
+        expect(descriptionDraft()).toBeNull()
+      }
+    },
+  )
+
+  test('ignores title conflicts while the description is loading', async () => {
+    sessionStorage.clear()
+    let finishSave!: (saved: boolean) => void
+    const view = renderBodyless({
+      onEditIssue: vi.fn(() => new Promise<boolean>((resolve) => (finishSave = resolve))),
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    const title = screen.getByRole('textbox', { name: 'Edit title' })
+    await fireEvent.input(title, { target: { value: 'New title' } })
+    await fireEvent.blur(title)
+    await view.arrive(secondUID)
+    await view.click(/Example issue/)
+
+    finishSave(false)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(loadingDescription()).not.toBeNull()
+    expect(screen.queryByText(/Someone changed this task/)).toBeNull()
+  })
+
+  test('holds a failed description save until the description arrives', async () => {
+    sessionStorage.clear()
+    let finishSave!: (saved: boolean) => void
+    const view = renderBodyless({
+      onEditIssue: vi.fn(() => new Promise<boolean>((resolve) => (finishSave = resolve))),
+    })
+    await typeDescription('Half typed')
+    await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await view.arrive(secondUID)
+    await view.arrive(firstUID)
+    await view.arrive(secondUID)
+
+    await view.click(/Example issue/)
+    finishSave(false)
+    await tick()
+    expect(loadingDescription()).not.toBeNull()
+    expect(descriptionDraft()).toBeNull()
+
+    await view.arrive(firstUID)
+    await tick()
+    expect(descriptionDraft()?.value).toBe('Half typed')
+    expect(screen.queryByText(/Someone changed this task/)).toBeNull()
   })
 
   test.each(['authority loss', 'arrival', 'another selection', 'different route'] as const)(

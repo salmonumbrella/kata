@@ -13010,6 +13010,7 @@ func (c *Client) ReadUISnapshot(ctx context.Context, options *ReadUISnapshotRequ
 
 	queryEncoding := map[string]runtime.QueryEncoding{
 		"closed_limit":        {Style: "form", Explode: &[]bool{false}[0]},
+		"fields":              {Style: "form", Explode: &[]bool{false}[0]},
 		"include_descendants": {Style: "form", Explode: &[]bool{false}[0]},
 		"include_graph":       {Style: "form", Explode: &[]bool{false}[0]},
 		"include_history":     {Style: "form", Explode: &[]bool{false}[0]},

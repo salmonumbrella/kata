@@ -991,3 +991,59 @@ func TestUISnapshotClosedTotalSurvivesAuthorityReuse(t *testing.T) {
 	require.NotNil(t, envelope.ClosedTotal)
 	require.Equal(t, 12, *envelope.ClosedTotal)
 }
+
+func TestUISnapshotListFields(t *testing.T) {
+	issue := db.UIIssue{
+		UID: "01J00000000000000000000000", Body: "Description",
+		Metadata: `{"work.attention_msg":"Review","notify.text":"Ready"}`,
+	}
+	ts := newUISnapshotServer(t, &countingUIStore{
+		cursor: 5, snapshotCursor: 5,
+		snapshot: db.UISnapshotData{Issues: []db.UIIssue{issue}, SelectedIssue: &issue, SelectedState: "available"},
+	}, true)
+	type envelope struct {
+		Collection     []map[string]any `json:"collection"`
+		ListCollection []map[string]any `json:"list_collection"`
+		Selected       struct {
+			Issue db.UIIssue `json:"issue"`
+		} `json:"selected"`
+	}
+	query := url.Values{"view": {"all-open"}, "selected_issue_uid": {issue.UID}}
+	full, body := getUISnapshot(t, ts, query, "")
+	require.Equal(t, http.StatusOK, full.StatusCode, string(body))
+	require.NotEmpty(t, full.Header.Get("ETag"))
+	var original envelope
+	require.NoError(t, json.Unmarshal(body, &original))
+	require.Nil(t, original.ListCollection)
+	require.Len(t, original.Collection, 1)
+	require.Equal(t, "Description", original.Collection[0]["body"])
+
+	query.Set("fields", "list")
+	list, body := getUISnapshot(t, ts, query, full.Header.Get("ETag"))
+	require.Equal(t, http.StatusOK, list.StatusCode, string(body))
+	require.NotEmpty(t, list.Header.Get("ETag"))
+	require.NotEqual(t, full.Header.Get("ETag"), list.Header.Get("ETag"))
+	var result envelope
+	require.NoError(t, json.Unmarshal(body, &result))
+	require.Equal(t, []map[string]any{}, result.Collection)
+	delete(original.Collection[0], "body")
+	require.Equal(t, original.Collection, result.ListCollection)
+	require.Equal(t, map[string]any{"work.attention_msg": "Review", "notify.text": "Ready"}, result.ListCollection[0]["metadata"])
+	require.Equal(t, "Description", result.Selected.Issue.Body)
+
+	query.Del("fields")
+	again, _ := getUISnapshot(t, ts, query, list.Header.Get("ETag"))
+	require.Equal(t, http.StatusOK, again.StatusCode)
+	query.Set("fields", "other")
+	invalid, _ := getUISnapshot(t, ts, query, "")
+	require.Equal(t, http.StatusBadRequest, invalid.StatusCode)
+
+	t.Run("empty", func(t *testing.T) {
+		ts := newUISnapshotServer(t, &countingUIStore{}, true)
+		resp, body := getUISnapshot(t, ts, url.Values{"view": {"all-open"}, "fields": {"list"}}, "")
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+		var result envelope
+		require.NoError(t, json.Unmarshal(body, &result))
+		require.Equal(t, []map[string]any{}, result.ListCollection)
+	})
+}

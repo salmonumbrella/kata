@@ -40,6 +40,7 @@
     docbankMissing,
     selectedCommentUID,
     pending = false,
+    bodyLoading = false,
     navigationActive = true,
     mutationError = undefined,
     events = [],
@@ -219,14 +220,16 @@
 
   function bodyFailed(uid: string): (draft: BodyDraft) => boolean {
     return (draft) => {
-      if (disposed || issue.issue.uid !== uid || editingBody) return false
+      if (disposed || lastIssueUID !== uid || editingBody) return false
       restoreBody(draft)
       return true
     }
   }
 
+  // A task is open once its description is here, so no draft is compared with a
+  // missing one.
   $effect(() => {
-    const uid = issue.issue.uid
+    const uid = bodyLoading ? null : issue.issue.uid
     if (uid === lastIssueUID) return
     untrack(() => {
       if (lastIssueUID !== null) parkBody(lastIssueUID)
@@ -244,6 +247,7 @@
       pendingBodyResetUID = null
       pendingBodyResetGeneration = null
       pendingBodyResetValue = undefined
+      if (uid === null) return
       const draft = drafts.bodies.take(uid, bodyFailed(uid))
       if (draft) restoreBody(draft)
     })
@@ -435,7 +439,7 @@
       } else {
         await tick()
         if (
-          issue.issue.uid === mutationUID &&
+          lastIssueUID === mutationUID &&
           (issue.issue.content_revision !== titleRevision ||
             issue.issue.title !== titleStart ||
             issue.issue.body !== titleBodyStart)
@@ -697,7 +701,7 @@
     <fieldset class="mutation-controls">
       <DetailSection
         title="Description"
-        empty={editingBody || issue.issue.body ? undefined : 'No description'}
+        empty={editingBody || bodyLoading || issue.issue.body ? undefined : 'No description'}
       >
         {#snippet actions()}
           {#if !editingBody}
@@ -754,6 +758,10 @@
               </button>
             </div>
           </div>
+        {:else if bodyLoading}
+          <p class="body-loading" role="status" aria-label="Loading description">
+            Loading description…
+          </p>
         {:else}
           <Markdown source={issue.issue.body} class="body-display" />
         {/if}
@@ -1050,6 +1058,12 @@
   .kata-detail :global(.body-display) {
     font-size: var(--font-size-md);
   }
+  .body-loading {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--font-size-sm);
+  }
+
   .body-edit {
     box-sizing: border-box;
     display: block;

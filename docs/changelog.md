@@ -76,11 +76,12 @@ All notable changes to kata, grouped by release. Versioned releases start with
   `[agentsview].former_urls` (restart required). See
   [Cron reference](reference/cron.md#latest-run-per-job).
 - **Web UI improvements.** **Logbook** now pages 100 closed tasks at a time so
-  large workspaces open fast, **New task** and Board **Add card** show matching
-  tasks on duplicate titles with an option to add anyway, **Today** was folded
-  into **Scheduled** (`?view=today` links still work), and connection, folder,
-  and sign-in errors now offer a retry button. See
-  [Web UI](guide/web-ui.md#navigate-projects-and-collections).
+  large workspaces open fast, task lists download without descriptions so they
+  load less data (a description loads when you open its task), **New task** and
+  Board **Add card** show matching tasks on duplicate titles with an option to
+  add anyway, **Today** was folded into **Scheduled** (`?view=today` links
+  still work), and connection, folder, and sign-in errors now offer a retry
+  button. See [Web UI](guide/web-ui.md#navigate-projects-and-collections).
 
 **Bug fixes**
 

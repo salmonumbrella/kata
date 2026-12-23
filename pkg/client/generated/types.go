@@ -10358,6 +10358,86 @@ func (u UILink) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(u))
 }
 
+type UIListIssue struct {
+	AccountableActor    *string                  `json:"accountable_actor,omitempty"`
+	AssignmentExpiresOn *time.Time               `json:"assignment_expires_on,omitempty"`
+	Author              string                   `json:"author" validate:"required"`
+	AuthorityUID        *string                  `json:"authority_uid,omitempty"`
+	ClosedAt            *time.Time               `json:"closed_at,omitempty"`
+	ClosedReason        *string                  `json:"closed_reason,omitempty"`
+	CommentCount        *int64                   `json:"comment_count,omitempty"`
+	ContentRevision     int64                    `json:"content_revision"`
+	CreatedAt           time.Time                `json:"created_at" validate:"required"`
+	DeadlineOnDate      *string                  `json:"deadline_on_date,omitempty"`
+	DeletedAt           *time.Time               `json:"deleted_at,omitempty"`
+	ID                  int64                    `json:"id"`
+	Labels              []string                 `json:"labels" validate:"required"`
+	Metadata            map[string]any           `json:"metadata"`
+	OccurrenceKey       *string                  `json:"occurrence_key,omitempty"`
+	Owner               *string                  `json:"owner,omitempty"`
+	Priority            *int64                   `json:"priority,omitempty"`
+	ProjectID           int64                    `json:"project_id"`
+	ProjectName         string                   `json:"project_name" validate:"required"`
+	ProjectUID          *string                  `json:"project_uid,omitempty"`
+	QualifiedID         string                   `json:"qualified_id" validate:"required"`
+	RecurrenceID        *int64                   `json:"recurrence_id,omitempty"`
+	Revision            int64                    `json:"revision"`
+	ScheduledOnDate     *string                  `json:"scheduled_on_date,omitempty"`
+	ShortID             string                   `json:"short_id" validate:"required"`
+	SourceActor         *string                  `json:"source_actor,omitempty"`
+	Status              string                   `json:"status" validate:"required"`
+	Teammate            *string                  `json:"teammate,omitempty"`
+	Title               string                   `json:"title" validate:"required"`
+	UID                 string                   `json:"uid" validate:"required"`
+	UpdatedAt           time.Time                `json:"updated_at" validate:"required"`
+	Verification        *UIListIssueVerification `json:"verification,omitempty"`
+}
+
+func (u UIListIssue) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(u.Author, "required"); err != nil {
+		errors = errors.Append("Author", err)
+	}
+	if err := typesValidator.Var(u.CreatedAt, "required"); err != nil {
+		errors = errors.Append("CreatedAt", err)
+	}
+	if err := typesValidator.Var(u.Labels, "required"); err != nil {
+		errors = errors.Append("Labels", err)
+	}
+	if err := typesValidator.Var(u.ProjectName, "required"); err != nil {
+		errors = errors.Append("ProjectName", err)
+	}
+	if err := typesValidator.Var(u.QualifiedID, "required"); err != nil {
+		errors = errors.Append("QualifiedID", err)
+	}
+	if err := typesValidator.Var(u.ShortID, "required"); err != nil {
+		errors = errors.Append("ShortID", err)
+	}
+	if err := typesValidator.Var(u.Status, "required"); err != nil {
+		errors = errors.Append("Status", err)
+	}
+	if err := typesValidator.Var(u.Title, "required"); err != nil {
+		errors = errors.Append("Title", err)
+	}
+	if err := typesValidator.Var(u.UID, "required"); err != nil {
+		errors = errors.Append("UID", err)
+	}
+	if err := typesValidator.Var(u.UpdatedAt, "required"); err != nil {
+		errors = errors.Append("UpdatedAt", err)
+	}
+	if u.Verification != nil {
+		if v, ok := any(u.Verification).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Verification", err)
+			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type UIProject struct {
 	Project ProjectOut    `json:"project"`
 	Stats   *ProjectStats `json:"stats,omitempty"`
@@ -10535,14 +10615,17 @@ type UISnapshotResponseBody struct {
 	Collection  []UIIssue `json:"collection" validate:"required"`
 
 	// CollectionLinks Every link between two issues the principal can read (non-deleted issues in non-archived projects) that has at least one endpoint in collection, regardless of the collection's view, project_uid, status, owner, label, relationship, text, local_date, time_zone, or limit parameters. Count parent links whose to_issue_uid is a collection issue to get its children: from_status gives each child's status, and the open and total counts equal child_counts from GET /api/v1/issues for the same principal at the same cursor (an absent child_counts means zero).
-	CollectionLinks []UILink             `json:"collection_links" validate:"required"`
-	ContractVersion string               `json:"contract_version" validate:"required"`
-	Cursor          int64                `json:"cursor"`
-	Descendants     *UIDescendants       `json:"descendants,omitempty"`
-	Graph           *UIGraph             `json:"graph,omitempty"`
-	Origin          string               `json:"origin" validate:"required"`
-	OriginStable    bool                 `json:"origin_stable"`
-	Selected        *UISelectedAuthority `json:"selected,omitempty"`
+	CollectionLinks []UILink       `json:"collection_links" validate:"required"`
+	ContractVersion string         `json:"contract_version" validate:"required"`
+	Cursor          int64          `json:"cursor"`
+	Descendants     *UIDescendants `json:"descendants,omitempty"`
+	Graph           *UIGraph       `json:"graph,omitempty"`
+
+	// ListCollection The collection issues without their bodies, present only when fields is list.
+	ListCollection []UIListIssue        `json:"list_collection,omitempty"`
+	Origin         string               `json:"origin" validate:"required"`
+	OriginStable   bool                 `json:"origin_stable"`
+	Selected       *UISelectedAuthority `json:"selected,omitempty"`
 }
 
 func (u UISnapshotResponseBody) Validate() error {
@@ -10596,6 +10679,13 @@ func (u UISnapshotResponseBody) Validate() error {
 		if v, ok := any(u.Graph).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("Graph", err)
+			}
+		}
+	}
+	for i, item := range u.ListCollection {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("ListCollection[%d]", i), err)
 			}
 		}
 	}

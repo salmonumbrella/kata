@@ -1147,6 +1147,24 @@ func (u UILaunchTargetResponseBodyReason) Validate() error {
 	}
 }
 
+type UIListIssueVerification string
+
+const (
+	UIListIssueVerificationLegacy   UIListIssueVerification = "legacy"
+	UIListIssueVerificationPending  UIListIssueVerification = "pending"
+	UIListIssueVerificationVerified UIListIssueVerification = "verified"
+)
+
+// Validate checks if the UIListIssueVerification value is valid
+func (u UIListIssueVerification) Validate() error {
+	switch u {
+	case UIListIssueVerificationLegacy, UIListIssueVerificationPending, UIListIssueVerificationVerified:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid UIListIssueVerification value, got: %v", u))
+	}
+}
+
 type ListAllCronJobsQueryStatus string
 
 const (
@@ -1505,6 +1523,23 @@ func (r ReadyIssuesGlobalQuerySort) Validate() error {
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ReadyIssuesGlobalQuerySort value, got: %v", r))
+	}
+}
+
+// ReadUISnapshotQueryFields When list, list_collection holds the collection issues without their bodies and collection is empty. Omit it to get full issues in collection.
+type ReadUISnapshotQueryFields string
+
+const (
+	List ReadUISnapshotQueryFields = "list"
+)
+
+// Validate checks if the ReadUISnapshotQueryFields value is valid
+func (r ReadUISnapshotQueryFields) Validate() error {
+	switch r {
+	case List:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ReadUISnapshotQueryFields value, got: %v", r))
 	}
 }
 

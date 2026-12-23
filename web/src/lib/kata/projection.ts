@@ -1,4 +1,4 @@
-import type { UIIssue, UILink } from '../api/generated'
+import type { UILink } from '../api/generated'
 import type { KataCreationAttributionWire } from '@kenn-io/kata-ui'
 import type { UISnapshot } from '../state/snapshot'
 import { graphDistanceByUID } from '../graph/distance'
@@ -38,6 +38,7 @@ export interface KataUISnapshotProjection {
   // True while selected_detail is the loaded list's copy of the task, before the
   // snapshot carrying its comments, links, and history arrives.
   readonly selected_pending?: boolean
+  readonly selected_body_pending?: boolean
 }
 
 export function normalizeKataUISnapshot(
@@ -93,7 +94,7 @@ export function normalizeKataUISnapshot(
 }
 
 // Shows a task picked from the loaded list at once: the list already holds its
-// title, body, properties, parent, and children. Comments, links, history, and
+// title, any available body, properties, parent, and children. Comments, links, history, and
 // recurrences stay empty and selected_pending stays true until the snapshot
 // for that task arrives. Returns undefined when the list does not hold the task.
 export function withPendingSelection(
@@ -120,6 +121,7 @@ export function withPendingSelection(
     selected_recurrences: Object.freeze([]),
     selected_history: Object.freeze([]),
     selected_pending: true,
+    selected_body_pending: issue.body === undefined,
   })
 }
 
@@ -460,7 +462,7 @@ function normalizeLinkType(value: string): KataTaskLink['type'] | undefined {
 }
 
 function normalizeIssue(
-  issue: UIIssue,
+  issue: UISnapshot['collection'][number],
   projectsByID: ReadonlyMap<number, KataProjectSummary>,
 ): KataTaskSummary {
   if (issue.status !== 'open' && issue.status !== 'closed') {
