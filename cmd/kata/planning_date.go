@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -58,15 +56,11 @@ func newScheduleCmd() *cobra.Command {
 			}
 			opts := scheduleRepeatOptions{Rule: repeat, Timezone: timezone, IfMatch: ifMatch}
 			if cmd.Flags().Changed("if-recurrence-match") {
-				revision, err := strconv.ParseUint(strings.TrimPrefix(ifRecurrenceMatch, "rev-"), 10, 63)
+				revision, err := parseRevisionFlag("--if-recurrence-match", ifRecurrenceMatch)
 				if err != nil {
-					return &cliError{
-						Message:  "--if-recurrence-match must be a revision like 7 or rev-7",
-						Kind:     kindValidation,
-						ExitCode: ExitValidation,
-					}
+					return err
 				}
-				opts.IfRecurrenceMatch = new(int64(revision))
+				opts.IfRecurrenceMatch = &revision
 			}
 			return runScheduleRepeat(cmd, args, opts)
 		},

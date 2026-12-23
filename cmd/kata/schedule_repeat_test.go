@@ -495,7 +495,7 @@ func TestScheduleRepeatHonorsIfRecurrenceMatch(t *testing.T) {
 			assert.Equal(t, current, listRecurrencesViaHTTP(t, env, pid))
 			assert.Equal(t, reviewed.Issue.Revision, fetchMetaIssueViaHTTP(t, env, pid, ref).Issue.Revision)
 
-			runCLI(t, env, dir, append(args, "--if-recurrence-match", tc.prefix+itoa(current[0].Revision))...)
+			runCLI(t, env, dir, append(args, "--if-recurrence-match", ` "`+tc.prefix+"+"+itoa(current[0].Revision)+`" `)...)
 			after := listRecurrencesViaHTTP(t, env, pid)
 			if tc.name == "stop" {
 				assert.Empty(t, after)
@@ -530,11 +530,7 @@ func TestScheduleRepeatRejectsInvalidIfRecurrenceMatch(t *testing.T) {
 	before := listRecurrencesViaHTTP(t, env, pid)
 	require.Len(t, before, 1)
 
-	rev := itoa(before[0].Revision)
-	for _, value := range []string{
-		"", "  ", "rev-bad", "-1", "-0", " " + rev, rev + " ", "9223372036854775808",
-		"rev-" + rev + `"`, `"` + rev, `"rev-` + rev + `"`, "+" + rev, "rev-+" + rev,
-	} {
+	for _, value := range []string{"", "  ", "rev-bad", "-1", "9223372036854775808"} {
 		_, stderr, err := runCLIWithErr(t, env, dir, "schedule", ref, "--repeat", "-", "--if-recurrence-match", value)
 		require.Equalf(t, before, listRecurrencesViaHTTP(t, env, pid), "--if-recurrence-match %q changed the series", value)
 		_ = requireCLIError(t, err, ExitValidation)
