@@ -12,6 +12,11 @@ export interface CloseActionRequestBody {
   actor?: string
   dry_run?: boolean
   evidence?: Evidence[]
+  /**
+   * Content revision read before verifying the title and body; a mismatch returns 412 revision_conflict.
+   * @minimum 0
+   */
+  expected_content_revision?: number
   message?: string
   reason?: CloseActionRequestBodyReason
   retry_protocol?: CloseActionRequestBodyRetryProtocol

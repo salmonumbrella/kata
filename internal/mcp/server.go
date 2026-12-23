@@ -424,6 +424,10 @@ func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
 		schema.If, schema.Then, schema.Else = condition.If, condition.Then, condition.Else
 	}
 
+	if field := property("expected_content_revision"); field != nil {
+		minimum := float64(0)
+		field.Type, field.Types, field.Minimum = "integer", nil, &minimum
+	}
 	switch toolName {
 	case "kata.search_tools":
 		setStringBounds("query", 1, toolSearchQueryBytes)
@@ -515,10 +519,6 @@ func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
 		setNumberBounds("priority", 0, 4)
 		setEnum("lookalike_body", "ignore")
 	case "kata.edit":
-		if field := property("expected_content_revision"); field != nil {
-			minimum := float64(0)
-			field.Type, field.Types, field.Minimum = "integer", nil, &minimum
-		}
 		setStringBounds("ref", 1, 256)
 		setNumberBounds("priority", 0, 4)
 		forbidTrueWith("clear_owner", "owner")
@@ -1014,13 +1014,14 @@ type Evidence struct {
 // CloseInput makes the completion assertion explicit.
 type CloseInput struct {
 	ContributionInput
-	Ref            string     `json:"ref" jsonschema:"Issue reference; use project#ref in multi-project mode"`
-	Reason         string     `json:"reason" jsonschema:"Close reason: done, wontfix, duplicate, superseded, or audit-no-change"`
-	Message        string     `json:"message" jsonschema:"Substantive completion message"`
-	Evidence       []Evidence `json:"evidence" jsonschema:"Typed evidence that supports the close"`
-	DryRun         bool       `json:"dry_run,omitempty" jsonschema:"Validate the close without changing the issue"`
-	IdempotencyKey string     `json:"idempotency_key,omitempty" jsonschema:"Stable unique key for safe retries"`
-	Revision       *int64     `json:"revision,omitempty" jsonschema:"Expected current issue revision for a conditional close"`
+	Ref                     string     `json:"ref" jsonschema:"Issue reference; use project#ref in multi-project mode"`
+	Reason                  string     `json:"reason" jsonschema:"Close reason: done, wontfix, duplicate, superseded, or audit-no-change"`
+	Message                 string     `json:"message" jsonschema:"Substantive completion message"`
+	Evidence                []Evidence `json:"evidence" jsonschema:"Typed evidence that supports the close"`
+	DryRun                  bool       `json:"dry_run,omitempty" jsonschema:"Validate the close without changing the issue"`
+	IdempotencyKey          string     `json:"idempotency_key,omitempty" jsonschema:"Stable unique key for safe retries"`
+	Revision                *int64     `json:"revision,omitempty" jsonschema:"Expected current issue revision for a conditional close"`
+	ExpectedContentRevision *int64     `json:"expected_content_revision,omitempty" jsonschema:"Content revision read before closing (API 0.154.0+)"`
 }
 
 // ReopenInput reactivates closed work.

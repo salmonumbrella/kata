@@ -549,3 +549,55 @@ func TestClose_ReplayRejectsArchivedCurrentProject(t *testing.T) {
 	retry := postWithHeader(t, ts, path, headers, body)
 	assertAPIError(t, retry.status, retry.body, http.StatusNotFound, "project_not_found")
 }
+
+func TestClose_ExpectedContentRevisionRejectsEditedIssue(t *testing.T) {
+	h, ts, projectID, issueID := bootstrapProjectWithIssue(t)
+	path := issueURL(projectID, issueID, "actions/close")
+	body := map[string]any{"actor": "agent-one", "reason": "wontfix", "message": "Reviewed the request and recorded why the work should stop here.", "retry_protocol": "close-v1", "expected_content_revision": 0}
+	value := "updated requirements"
+	_, _, _, err := h.DB().EditIssue(t.Context(), db.EditIssueParams{IssueID: issueID, Actor: "agent-one", Body: &value})
+	require.NoError(t, err)
+	for _, dry := range []bool{true, false} {
+		body["dry_run"] = dry
+		response := postWithHeader(t, ts, path, map[string]string{"If-Match": `"rev-1"`}, body)
+		assertAPIError(t, response.status, response.body, http.StatusPreconditionFailed, "revision_conflict")
+	}
+	_, err = h.DB().PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{IssueID: issueID, Actor: "agent-one", Patch: map[string]jsontext.Value{"work.state": jsontext.Value(`"ready"`)}})
+	require.NoError(t, err)
+	for _, dry := range []bool{true, false} {
+		body["dry_run"] = dry
+		response := postWithHeader(t, ts, path, map[string]string{"If-Match": `"rev-1"`}, body)
+		assertAPIError(t, response.status, response.body, http.StatusPreconditionFailed, "revision_conflict")
+		assert.Contains(t, string(response.body), "issue content revision is 1")
+		assert.Contains(t, string(response.body), "reread the issue and check the evidence")
+	}
+	current, err := h.DB().IssueByID(t.Context(), issueID)
+	require.NoError(t, err)
+	assert.Equal(t, "open", current.Status)
+	body["dry_run"] = false
+	body["expected_content_revision"] = 1
+	headers := map[string]string{"Idempotency-Key": "content-close"}
+	requireOK(t, postWithHeader(t, ts, path, headers, body))
+	value = "changed again"
+	_, _, _, err = h.DB().EditIssue(t.Context(), db.EditIssueParams{IssueID: issueID, Actor: "agent-one", Body: &value})
+	require.NoError(t, err)
+	replay := postWithHeader(t, ts, path, headers, body)
+	requireOK(t, replay)
+	var out api.MutationResponse
+	require.NoError(t, json.Unmarshal(replay.body, &out.Body))
+	require.True(t, out.Body.Reused)
+	body["expected_content_revision"] = 0
+	mismatch := postWithHeader(t, ts, path, headers, body)
+	assertAPIError(t, mismatch.status, mismatch.body, http.StatusConflict, "idempotency_mismatch")
+	stale := postWithHeader(t, ts, path, map[string]string{"Idempotency-Key": "new-key"}, body)
+	assertAPIError(t, stale.status, stale.body, http.StatusPreconditionFailed, "revision_conflict")
+	events, err := h.DB().EventsAfter(t.Context(), db.EventsAfterParams{ProjectID: projectID, Limit: 100})
+	require.NoError(t, err)
+	count := 0
+	for _, event := range events {
+		if event.Type == "issue.closed" && event.IssueID != nil && *event.IssueID == issueID {
+			count++
+		}
+	}
+	assert.Equal(t, 1, count)
+}

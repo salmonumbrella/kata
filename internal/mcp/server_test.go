@@ -1668,6 +1668,22 @@ func TestEditContentPrecondition(t *testing.T) {
 	require.Equal(t, "reconciled", issue["title"])
 	require.Equal(t, "2", fmt.Sprint(issue["content_revision"]))
 	require.False(t, call("kata_edit", map[string]any{"ref": ref, "body": "unconditional"}).IsError)
+	closeArgs := map[string]any{
+		"ref": ref, "reason": "done", "expected_content_revision": 0,
+		"message":  "Implemented the requested behavior and ran the focused tests.",
+		"evidence": []any{map[string]any{"type": "test", "command": "go test ./example"}},
+	}
+	staleClose := call("kata_close", closeArgs)
+	require.True(t, staleClose.IsError)
+	require.Contains(t, string(mustJSON(t, staleClose.Content)), "revision_conflict")
+	for _, invalid := range []any{nil, -1} {
+		closeArgs["expected_content_revision"] = invalid
+		result := call("kata_close", closeArgs)
+		require.True(t, result.IsError)
+		require.Contains(t, string(mustJSON(t, result.Content)), "expected_content_revision")
+	}
+	closeArgs["expected_content_revision"] = 3
+	require.False(t, call("kata_close", closeArgs).IsError)
 }
 
 func TestEditContentPreconditionOldDaemon(t *testing.T) {

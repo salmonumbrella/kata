@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -762,4 +763,44 @@ func TestParentReadyHint_QuotesRefAndCarriesDaemonSelection(t *testing.T) {
 			assert.Equal(t, tc.want, hint.Message)
 		})
 	}
+}
+
+func TestCloseContentPrecondition(t *testing.T) {
+	env, dir, pid, issue := setupWorkspaceWithIssue(t, "subject")
+	ctx := contextWithBaseURL(t.Context(), env.URL)
+	runCLI(t, env, dir, "edit", issue, "--body", "Release requires CSV and JSON")
+	_, _, err := executeRootCapture(t, ctx, "--workspace", dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "0")
+	cliErr := requireCLIError(t, err, ExitConfirm)
+	assert.Equal(t, "revision_conflict", cliErr.Code)
+	runCLI(t, env, dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "1")
+	fresh := createIssue(t, env, pid, "fresh")
+	_, _, err = executeRootCapture(t, ctx, "--workspace", dir, "close", fresh, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "-1")
+	assert.Contains(t, requireCLIError(t, err, ExitValidation).Message, "must be non-negative")
+}
+
+func TestCloseContentPreconditionOldDaemon(t *testing.T) {
+	env, dir, _, issue := setupWorkspaceWithIssue(t, "subject")
+	var closes atomic.Int32
+	baseURL := interceptingProxy(t, env, func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/api/v1/health" {
+			_, _ = w.Write([]byte(`{"ok":true,"api_schema_version":"0.153.0"}`))
+			return true
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/actions/close") {
+			closes.Add(1)
+		}
+		return false
+	})
+	_, _, err := runCLIAgainst(t, baseURL, dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "0")
+	require.ErrorContains(t, err, "requires daemon API 0.154.0")
+	assert.Zero(t, closes.Load())
+}
+
+func TestCloseContentPreconditionDecimal(t *testing.T) {
+	env, dir, _, issue := setupWorkspaceWithIssue(t, "subject")
+	for i := range 8 {
+		runCLI(t, env, dir, "edit", issue, "--body", fmt.Sprint(i))
+	}
+	_, _, err := runCLIAgainst(t, env.URL, dir, "close", issue, "--done", "--message", "Implemented the requested behavior and ran the focused tests.", "--test", "go test ./example", "--expected-content-revision", "010")
+	assert.Equal(t, "revision_conflict", requireCLIError(t, err, ExitConfirm).Code)
 }
