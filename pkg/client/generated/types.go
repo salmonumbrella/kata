@@ -10615,7 +10615,7 @@ type UISnapshotResponseBody struct {
 	Descendants     *UIDescendants `json:"descendants,omitempty"`
 	Graph           *UIGraph       `json:"graph,omitempty"`
 
-	// ListCollection Collection rows without bodies, present only for fields=list.
+	// ListCollection The collection issues without their bodies, present only when fields is list.
 	ListCollection []UIListIssue        `json:"list_collection,omitempty"`
 	Origin         string               `json:"origin" validate:"required"`
 	OriginStable   bool                 `json:"origin_stable"`

@@ -835,7 +835,7 @@ type ReadUIReferencesQuery struct {
 }
 
 type ReadUISnapshotQuery struct {
-	// Fields Use list to return collection rows without bodies in list_collection and an empty collection.
+	// Fields When list, list_collection holds the collection issues without their bodies and collection is empty. Omit it to get full issues in collection.
 	Fields           *ReadUISnapshotQueryFields        `json:"fields,omitempty"`
 	View             *string                           `json:"view,omitempty"`
 	ProjectUID       *string                           `json:"project_uid,omitempty"`

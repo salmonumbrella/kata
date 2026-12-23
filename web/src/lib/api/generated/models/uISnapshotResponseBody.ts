@@ -23,7 +23,7 @@ export interface UISnapshotResponseBody {
   /** Present only when include_descendants is true. */
   descendants?: UIDescendants
   graph?: UIGraph
-  /** Collection rows without bodies, present only for fields=list. */
+  /** The collection issues without their bodies, present only when fields is list. */
   list_collection?: UIListIssue[]
   origin: string
   origin_stable: boolean

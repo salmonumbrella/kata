@@ -6,7 +6,7 @@ import type { ReadUISnapshotRelationshipItem } from './readUISnapshotRelationshi
 
 export type ReadUISnapshotParams = {
   /**
-   * Use list to return collection rows without bodies in list_collection and an empty collection.
+   * When list, list_collection holds the collection issues without their bodies and collection is empty. Omit it to get full issues in collection.
    */
   fields?: ReadUISnapshotFields
   view?: string

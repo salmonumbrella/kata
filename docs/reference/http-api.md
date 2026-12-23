@@ -485,6 +485,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.153.0` | `GET /api/v1/ui/snapshot` accepts `fields=list` and returns `list_collection`, so a client can load a list without downloading each issue's body. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |
@@ -1172,6 +1173,14 @@ endpoint there:
   closed issues. The today, upcoming, deadlines, and delegated views reject
   `closed_limit` with a `validation` error. Each collection issue carries
   `comment_count`, omitted when the issue has no comments.
+  `fields=list` returns the collection's issues in `list_collection` without
+  their `body` and leaves `collection` empty. Every other field, `metadata`
+  included, is unchanged, and `text` still searches bodies. Selected, graph,
+  and descendant issues keep their bodies. Where this page describes the issues
+  in `collection`, the same applies to `list_collection`. `list` is the only
+  accepted value. Daemons older than API `0.153.0` ignore the parameter and
+  return full issues in `collection`, so read `collection` when
+  `list_collection` is absent.
   `include_descendants=true` adds `descendants`: `issues` holds every issue
   below a collection issue through parent links, at any depth and in any
   project the caller can read, and `links` holds the parent link of each one.

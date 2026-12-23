@@ -1526,7 +1526,7 @@ func (r ReadyIssuesGlobalQuerySort) Validate() error {
 	}
 }
 
-// ReadUISnapshotQueryFields Use list to return collection rows without bodies in list_collection and an empty collection.
+// ReadUISnapshotQueryFields When list, list_collection holds the collection issues without their bodies and collection is empty. Omit it to get full issues in collection.
 type ReadUISnapshotQueryFields string
 
 const (

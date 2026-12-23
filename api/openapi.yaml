@@ -10174,7 +10174,7 @@ components:
         graph:
           $ref: "#/components/schemas/UIGraph"
         list_collection:
-          description: Collection rows without bodies, present only for fields=list.
+          description: The collection issues without their bodies, present only when fields is list.
           items:
             $ref: "#/components/schemas/UIListIssue"
           type: array
@@ -17398,12 +17398,12 @@ paths:
       description: Returns 304 without projection reads when If-None-Match matches the current durable cursor, normalized intent, and effective capabilities.
       operationId: readUISnapshot
       parameters:
-        - description: Use list to return collection rows without bodies in list_collection and an empty collection.
+        - description: When list, list_collection holds the collection issues without their bodies and collection is empty. Omit it to get full issues in collection.
           explode: false
           in: query
           name: fields
           schema:
-            description: Use list to return collection rows without bodies in list_collection and an empty collection.
+            description: When list, list_collection holds the collection issues without their bodies and collection is empty. Omit it to get full issues in collection.
             enum:
               - list
             type: string
