@@ -306,6 +306,7 @@ func acknowledgeImportStatusObservationTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	mappingID int64,
+	item *db.ImportItem,
 	incoming db.IssueStatusObservation,
 ) (bool, error) {
 	var raw, observedAt *string
@@ -316,14 +317,14 @@ func acknowledgeImportStatusObservationTx(
 	if err != nil {
 		return false, err
 	}
-	newer, err := db.IsNewImportStatusObservation(state.Observed, incoming)
-	if err != nil || !newer {
+	save, apply, err := item.PlanImportStatusObservation(state.Observed, incoming)
+	if err != nil || save == nil {
 		return false, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=?,observed_status_at=? WHERE id=?`, incoming.Raw, incoming.Version.UTC().Format(time.RFC3339Nano), mappingID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=?,observed_status_at=? WHERE id=?`, save.Raw, save.Version.UTC().Format(time.RFC3339Nano), mappingID); err != nil {
 		return false, fmt.Errorf("save import status observation: %w", err)
 	}
-	return true, nil
+	return apply, nil
 }
 
 func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchParams, item db.ImportItem, projectName, projectUID string) (*importIssueState, *db.Event, error) {
@@ -340,8 +341,12 @@ func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchPar
 		if err != nil {
 			return nil, nil, err
 		}
-		if observation, ok := p.ImportStatusObservations[item.ExternalID]; ok {
-			if _, err := acknowledgeImportStatusObservationTx(ctx, tx, createdMapping.ID, observation); err != nil {
+		observation, ok := p.ImportStatusObservations[item.ExternalID]
+		if p.ManageStatusSeparately && item.InitialStatusObservation != nil {
+			observation, ok = *item.InitialStatusObservation, true
+		}
+		if ok {
+			if _, err := acknowledgeImportStatusObservationTx(ctx, tx, createdMapping.ID, &item, observation); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -359,8 +364,8 @@ func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchPar
 	}
 	newStatusObservation := false
 	observation, hasStatusObservation := p.ImportStatusObservations[item.ExternalID]
-	if hasStatusObservation {
-		newStatusObservation, err = acknowledgeImportStatusObservationTx(ctx, tx, mapping.ID, observation)
+	if hasStatusObservation || (p.ManageStatusSeparately && item.LegacyStatusRaw != nil) {
+		newStatusObservation, err = acknowledgeImportStatusObservationTx(ctx, tx, mapping.ID, &item, observation)
 		if err != nil {
 			return nil, nil, err
 		}

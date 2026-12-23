@@ -306,6 +306,11 @@ func (p *statusPass) service(m db.IssueStatusMapping, pending bool) error {
 	}
 	obs, err := p.run.WriteStatus(p.statusCtx, m, desired, p.admission(m))
 	if err != nil {
+		if failure, ok := errors.AsType[*StatusError](err); ok && failure.Observed != nil && blockedStatusError(err) {
+			if saveErr := p.observe(m, *failure.Observed, ""); saveErr != nil {
+				return errors.Join(err, saveErr)
+			}
+		}
 		return err
 	}
 	return p.observe(m, obs, m.PendingEvent.UID)
@@ -340,7 +345,7 @@ func (p *statusPass) observe(m db.IssueStatusMapping, obs StatusObservation, ser
 	if err != nil {
 		return err
 	}
-	params := db.IssueStatusObservationParams{Guard: p.guard, MappingID: m.Mapping.ID, ExternalID: m.Mapping.ExternalID, IssueUID: issue.UID, Observation: db.IssueStatusObservation{Raw: obs.RawStatus, Version: obs.Version}, Status: obs.Status, ClosedReason: obs.ClosedReason, ClosedAt: obs.ClosedAt, ServicedEventUID: serviced}
+	params := db.IssueStatusObservationParams{Guard: p.guard, MappingID: m.Mapping.ID, ExternalID: m.Mapping.ExternalID, IssueUID: issue.UID, Observation: db.IssueStatusObservation{Raw: obs.RawStatus, Version: obs.Version}, Status: obs.Status, ClosedReason: obs.ClosedReason, ClosedAt: obs.ClosedAt, ServicedEventUID: serviced, SupersedesPending: obs.SupersedesPending}
 	// Notion's page UUID is already external_id. Only an additional provider
 	// API identifier, such as the GitHub issue number, belongs in the locator.
 	if p.binding.Provider == "github" && obs.Locator != "" {

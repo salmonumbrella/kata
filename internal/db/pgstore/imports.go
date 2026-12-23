@@ -271,6 +271,7 @@ func acknowledgeImportStatusObservationTx(
 	ctx context.Context,
 	tx *sql.Tx,
 	mappingID int64,
+	item *db.ImportItem,
 	incoming db.IssueStatusObservation,
 ) (bool, error) {
 	var raw, observedAt *string
@@ -281,15 +282,15 @@ func acknowledgeImportStatusObservationTx(
 	if err != nil {
 		return false, err
 	}
-	newer, err := db.IsNewImportStatusObservation(state.Observed, incoming)
-	if err != nil || !newer {
+	save, apply, err := item.PlanImportStatusObservation(state.Observed, incoming)
+	if err != nil || save == nil {
 		return false, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1,observed_status_at=$2 WHERE id=$3`, incoming.Raw, incoming.Version.UTC().Format(time.RFC3339Nano), mappingID)
+	_, err = tx.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1,observed_status_at=$2 WHERE id=$3`, save.Raw, save.Version.UTC().Format(time.RFC3339Nano), mappingID)
 	if err != nil {
 		return false, mapSQLError(err, nil)
 	}
-	return true, nil
+	return apply, nil
 }
 
 func (s *Store) importIssue(
@@ -317,8 +318,12 @@ func (s *Store) importIssue(
 		if err != nil {
 			return nil, nil, err
 		}
-		if observation, ok := params.ImportStatusObservations[item.ExternalID]; ok {
-			if _, err := acknowledgeImportStatusObservationTx(ctx, tx, createdMapping.ID, observation); err != nil {
+		observation, ok := params.ImportStatusObservations[item.ExternalID]
+		if params.ManageStatusSeparately && item.InitialStatusObservation != nil {
+			observation, ok = *item.InitialStatusObservation, true
+		}
+		if ok {
+			if _, err := acknowledgeImportStatusObservationTx(ctx, tx, createdMapping.ID, &item, observation); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -329,8 +334,8 @@ func (s *Store) importIssue(
 	}
 	newStatusObservation := false
 	observation, hasStatusObservation := params.ImportStatusObservations[item.ExternalID]
-	if hasStatusObservation {
-		newStatusObservation, err = acknowledgeImportStatusObservationTx(ctx, tx, mapping.ID, observation)
+	if hasStatusObservation || (params.ManageStatusSeparately && item.LegacyStatusRaw != nil) {
+		newStatusObservation, err = acknowledgeImportStatusObservationTx(ctx, tx, mapping.ID, &item, observation)
 		if err != nil {
 			return nil, nil, err
 		}

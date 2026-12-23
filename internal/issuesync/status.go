@@ -11,6 +11,9 @@ type StatusObservation struct {
 	ClosedAt     *time.Time
 	Version      time.Time
 	Locator      string
+	// SupersedesPending marks a fresh read of the next open occurrence
+	// when servicing a close for the previous occurrence.
+	SupersedesPending bool
 }
 
 // StatusError classifies delivery failures without displaying remote response
@@ -25,6 +28,9 @@ type StatusError struct {
 	Ambiguous   bool
 	Blocked     bool
 	Cause       error
+	// Observed is a verified read made before a blocked write. It updates the
+	// provider checkpoint without acknowledging the pending local event.
+	Observed *StatusObservation
 }
 
 func (e *StatusError) Error() string { return e.Message }

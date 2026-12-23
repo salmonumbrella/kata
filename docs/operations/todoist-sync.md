@@ -1,7 +1,7 @@
 ---
 title: Todoist sync
 description: Import one Todoist project and optionally synchronize standalone task completion and reopening.
-last_edited: 2026-12-10
+last_edited: 2026-12-19
 ---
 
 # Todoist sync
@@ -128,9 +128,20 @@ reopen event replaces older queued intent. Kata's existing claim and admission
 checks fence disabled bindings, changed settings, and superseded intent before
 dispatch.
 
-Kata still imports recurring tasks, and it blocks their outbound completion
-because Todoist's close operation moves them to their next date. Complete
-recurring tasks in Todoist instead. Kata also blocks closing tasks that have
+Complete recurring tasks in Todoist. Kata blocks outbound changes to these
+tasks because closing one can advance its due date. In either sync mode, Kata
+reopens the same issue for the next active occurrence, even if completing it
+early moves the date backwards. In two-way mode this clears only the queued
+close for the previous occurrence.
+
+Kata uses Todoist's completion and postponement counts to distinguish a
+completion from a reschedule or undo. When both counts are zero or absent
+on both reads, Kata treats a changed due date as a new occurrence. In that
+case a manual reschedule can also reopen the issue. For an older mapping
+without a recorded due date, the first sync saves a baseline and keeps any
+local close. Kata can detect subsequent changes from that baseline.
+
+Kata also blocks closing tasks that have
 active subtasks, reopening subtasks, and reopening tasks in an archived section,
 because Todoist applies those operations to the subtasks, parent tasks, or
 section as well. Todoist offers no atomic conditional status operation, so

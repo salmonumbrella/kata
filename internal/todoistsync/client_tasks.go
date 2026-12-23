@@ -17,11 +17,13 @@ const pageLimit = 200
 // other known timestamps, and to floor when none are known.
 func taskFrom(v todoistapi.ItemSyncView, floor time.Time) Task {
 	t := Task{
+		CompletedCount: v.CompletedCount, PostponedCount: v.PostponedCount,
 		ID: v.ID, ProjectID: v.ProjectID, ParentID: v.ParentID, SectionID: v.SectionID,
 		Content: v.Content, Description: v.Description, AddedBy: v.AddedByUID, Assignee: v.ResponsibleUID,
 		Labels: v.Labels, Priority: v.Priority, Checked: v.Checked, Deleted: v.IsDeleted,
 	}
 	t.Recurring, _ = v.Due["is_recurring"].(bool)
+	t.DueDate, _ = v.Due["date"].(string)
 	if _, err := time.Parse(time.RFC3339Nano, v.UpdatedAt); err != nil {
 		t.UpdatedAtUnknown = true
 	}
