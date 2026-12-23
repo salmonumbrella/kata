@@ -40,6 +40,14 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, _ ti
 	if err != nil {
 		return prepared, err
 	}
+	// Anonymous searches can succeed with an empty result.
+	project, err := s.Project(ctx, s.cfg.ProjectID)
+	if err != nil {
+		return prepared, err
+	}
+	if project.ID != s.cfg.ProjectID {
+		return prepared, errors.New("Jira project identity changed")
+	}
 	cutoff, err := timeparse.SyncSince("jira", s.cfg.Since)
 	if err != nil {
 		return prepared, err

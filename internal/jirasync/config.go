@@ -9,12 +9,14 @@ import (
 
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/issuesync"
 )
 
 // Config holds a non-secret binding identity.
 type Config struct {
 	StatusSync     string `json:"status_sync"`
 	TitlePrefix    bool   `json:"title_prefix"`
+	Resolution     string `json:"resolution,omitempty"`
 	Since          string `json:"since,omitempty"`
 	IssueTypeID    string `json:"issue_type_id,omitempty"`
 	ClosedStatusID string `json:"closed_status_id,omitempty"`
@@ -68,6 +70,24 @@ func DecodeConfig(raw jsontext.Value) (Config, error) {
 	return c, nil
 }
 
+func optionID(choices []option, value string) (string, bool) {
+	for _, choice := range choices {
+		if choice.ID == value {
+			return value, true
+		}
+	}
+	id := ""
+	for _, choice := range choices {
+		if choice.Name == value {
+			if id != "" && id != choice.ID {
+				return "", false
+			}
+			id = choice.ID
+		}
+	}
+	return id, true
+}
+
 // ResolveOptions translates names to stable IDs. A project without Task can
 // still import and transition issues until a publish type is selected.
 func (c *Client) ResolveOptions(ctx context.Context, cfg Config, options map[string]string) (Config, error) {
@@ -77,6 +97,9 @@ func (c *Client) ResolveOptions(ctx context.Context, cfg Config, options map[str
 	}
 	var types []issueType
 	if err := c.request(ctx, "GET", "/rest/api/2/project/"+cfg.ProjectID+"/statuses", nil, &types, nil); err != nil {
+		if _, ok := errors.AsType[*issuesync.StatusError](err); !ok {
+			err = &issuesync.StatusError{Message: "Jira project statuses lookup failed", Cause: err}
+		}
 		return cfg, err
 	}
 	var kinds, open, closed []option
@@ -103,20 +126,14 @@ func (c *Client) ResolveOptions(ctx context.Context, cfg Config, options map[str
 			value = "Task"
 		}
 		if value == "" {
+			if explicit {
+				*field.id = ""
+			}
 			continue
 		}
-		id := ""
-		for _, choice := range field.choices {
-			if choice.ID == value {
-				id = value
-				break
-			}
-			if choice.Name == value {
-				if id != "" && id != choice.ID {
-					return cfg, fmt.Errorf("ambiguous Jira %s, use an ID", field.key)
-				}
-				id = choice.ID
-			}
+		id, unique := optionID(field.choices, value)
+		if !unique {
+			return cfg, fmt.Errorf("ambiguous Jira %s, use an ID", field.key)
 		}
 		if id == "" && !optional {
 			return cfg, fmt.Errorf("unknown Jira %s or wrong status category", field.key)

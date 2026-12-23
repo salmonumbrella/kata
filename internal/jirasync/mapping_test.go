@@ -2,6 +2,7 @@ package jirasync
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -59,4 +60,23 @@ func TestBuildImportBatchRejectsInvalidStatusID(t *testing.T) {
 			require.Empty(t, batch.Items, "a bad status must reject the entire batch")
 		})
 	}
+}
+
+func TestBuildImportBatchExpanded(t *testing.T) {
+	c := Config{BaseURL: "https://jira.example", ProjectID: "10000"}
+	rows := make([]Issue, 64)
+	description := strings.Repeat("x", (1<<20)-1024)
+	for i := range rows {
+		row := &rows[i]
+		row.ID = strconv.Itoa(i + 1)
+		row.Key = "ABC-" + row.ID
+		row.Fields.Summary = &row.Key
+		row.Fields.Description = &description
+		row.Fields.Created = "2026-01-01T00:00:00Z"
+		row.Fields.Updated = row.Fields.Created
+		row.Fields.Status.ID = "1"
+		row.Fields.Status.Category.Key = "new"
+	}
+	_, err := BuildImportBatch(c, c.BaseURL+"/"+strings.Repeat("a", 1024), rows)
+	require.NoError(t, err)
 }

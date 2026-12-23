@@ -18,6 +18,8 @@ import (
 )
 
 type fakeJira struct {
+	denied                                 bool
+	resolutions                            string
 	mu                                     sync.Mutex
 	skew                                   time.Duration
 	summary, site                          string
@@ -35,9 +37,19 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/rest/api/2/serverInfo":
 		fmt.Fprintf(w, `{"deploymentType":%q,"baseUrl":%q,"serverTime":%q}`, f.deployment, f.site, time.Now().Add(f.skew).Format(time.RFC3339Nano))
+	case "/rest/api/2/project/100":
+		if f.denied {
+			w.WriteHeader(403)
+			return
+		}
+		fmt.Fprint(w, `{"id":"100","key":"ABC"}`)
 	case "/rest/api/2/project/100/statuses":
-		fmt.Fprint(w, `[{"id":"10","statuses":[{"id":"37","name":"42","statusCategory":{"key":"done"}}]}]`)
+		fmt.Fprint(w, `[{"id":"10","statuses":[{"id":"38","name":"42","statusCategory":{"key":"done"}},{"id":"37","name":"42","statusCategory":{"key":"done"}},{"id":"42","name":"Done","statusCategory":{"key":"done"}}]}]`)
 	case "/rest/api/2/search", "/rest/api/2/search/jql":
+		if f.denied {
+			fmt.Fprint(w, `{"issues":[],"isLast":true}`)
+			return
+		}
 		var body struct{ JQL string }
 		if json.NewDecoder(r.Body).Decode(&body) != nil || (f.deployment == "Cloud") != (r.URL.Path == "/rest/api/2/search/jql") {
 			w.WriteHeader(400)
@@ -82,10 +94,14 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(400)
 				return
 			}
-			fmt.Fprint(w, `{"transitions":[
+			choices := f.resolutions
+			if choices == "" {
+				choices = `[{"id":"43","name":"Duplicate"},{"id":"42","name":"Fixed"}]`
+			}
+			fmt.Fprintf(w, `{"transitions":[
  {"id":"7","to":{"id":"3","statusCategory":{"key":"indeterminate"}}},
  {"id":"8","to":{"id":"1","statusCategory":{"key":"new"}}},
- {"id":"9","to":{"id":"2","statusCategory":{"key":"done"}},"fields":{"optional":{"allowedValues":["x"]},"resolution":{"required":true,"allowedValues":[{"id":"42"},{"id":"43"}]}}}]}`)
+ {"id":"9","to":{"id":"2","statusCategory":{"key":"done"}},"fields":{"optional":{"allowedValues":["x"]},"resolution":{"required":true,"allowedValues":%s}}}]}`, choices)
 			return
 		}
 		f.writes++
@@ -141,7 +157,7 @@ func fixture(t *testing.T, deployment string) (*fakeJira, *sqlitestore.Store, db
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	p, err := store.CreateProject(t.Context(), "example-project")
 	require.NoError(t, err)
-	cfg := Config{BaseURL: server.URL, ProjectID: "100", IssueTypeID: "10", TitlePrefix: true, StatusSync: "two-way", Since: "2025-01-02"}
+	cfg := Config{BaseURL: server.URL, ProjectID: "100", IssueTypeID: "10", Resolution: "42", TitlePrefix: true, StatusSync: "two-way", Since: "2025-01-02"}
 	raw, err := EncodeConfig(cfg)
 	require.NoError(t, err)
 	b, err := store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: p.ID, Provider: "jira", SourceKey: cfg.SourceKey(), RemoteID: "100", DisplayName: "Example", Config: raw, IntervalSeconds: 300})
@@ -256,10 +272,13 @@ func TestJiraPublishSavesIDBeforeReadback(t *testing.T) {
 	require.Equal(t, 1, f.creates)
 }
 
-func TestResolveOmittedStatus(t *testing.T) {
+func TestResolveStatusOverride(t *testing.T) {
 	_, _, _, client := fixture(t, "Cloud")
 	cfg := Config{ProjectID: "100", ClosedStatusID: "42"}
 	got, err := client.ResolveOptions(t.Context(), cfg, nil)
+	require.NoError(t, err)
+	require.Equal(t, cfg, got)
+	got, err = client.ResolveOptions(t.Context(), cfg, map[string]string{"closed_status": "42"})
 	require.NoError(t, err)
 	require.Equal(t, cfg, got)
 }
@@ -298,4 +317,33 @@ func TestJiraClockSkew(t *testing.T) {
 			require.WithinDuration(t, saved.LastCursorAt.Add(skew-2*time.Minute), time.UnixMilli(bound), 3*time.Second)
 		})
 	}
+}
+
+func TestJiraUnreadableProject(t *testing.T) {
+	f, _, b, c := fixture(t, "Cloud")
+	f.denied = true
+	_, err := (&Adapter{Client: c}).Prepare(t.Context(), b, time.Now())
+	require.Error(t, err)
+}
+
+func TestJiraResolution(t *testing.T) {
+	f, _, b, c := fixture(t, "Cloud")
+	s, err := (&Adapter{Client: c}).session(b)
+	require.NoError(t, err)
+	s.cfg.Resolution = ""
+	m := db.IssueStatusMapping{Mapping: db.ImportMapping{ExternalID: "issue:101"}}
+	write := func() error {
+		_, err := s.WriteStatus(t.Context(), m, "closed", func() error { return nil })
+		return err
+	}
+	require.ErrorContains(t, write(), "--resolution")
+	require.Zero(t, f.writes)
+	s.cfg.Resolution = "Fixed"
+	require.NoError(t, write())
+	require.Equal(t, 1, f.writes)
+	f.category = "new"
+	f.resolutions = `[{"id":"42"}]`
+	s.cfg.Resolution = ""
+	require.NoError(t, write())
+	require.Equal(t, 2, f.writes)
 }

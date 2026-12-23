@@ -39,7 +39,7 @@ func TestJiraSyncEnableAndImport(t *testing.T) {
 	p, err := d.db.CreateProject(t.Context(), "example-project")
 	require.NoError(t, err)
 	server := startTestServer(t, daemon.ServerConfig{DB: d.db, JiraSyncConfig: config.JiraSyncConfig{BaseURL: remote.URL}})
-	resp, raw := postJSON(t, server, issueSyncEndpoint(p.ID, "jira", "enable"), map[string]any{"status_sync": "two-way", "config": map[string]any{"project": "EXAMPLE", "closed_status": "Done", "open_status": "1", "title_prefix": false}})
+	resp, raw := postJSON(t, server, issueSyncEndpoint(p.ID, "jira", "enable"), map[string]any{"status_sync": "two-way", "config": map[string]any{"project": "EXAMPLE", "closed_status": "Done", "open_status": "1", "resolution": "Fixed", "title_prefix": false}})
 	require.Equal(t, 200, resp.StatusCode, string(raw))
 	resp, raw = postJSON(t, server, issueSyncEndpoint(p.ID, "jira", "once"), map[string]any{})
 	require.Equal(t, 200, resp.StatusCode, string(raw))
@@ -50,9 +50,17 @@ func TestJiraSyncEnableAndImport(t *testing.T) {
 	require.Equal(t, 200, resp.StatusCode, string(raw))
 	require.Contains(t, string(raw), `"status_sync":"two-way"`)
 	require.Contains(t, string(raw), "\"closed_status_id\":\"2\"")
+	require.Contains(t, string(raw), `"resolution":"Fixed"`)
 	require.Contains(t, string(raw), "\"issue_type_id\":\"10\"")
 	resp, raw = postJSON(t, server, issueSyncEndpoint(p.ID, "jira", "enable"), map[string]any{"config": map[string]any{"closed_status": "Ready"}})
 	require.Equal(t, 400, resp.StatusCode, string(raw))
+	resp, raw = postJSON(t, server, issueSyncEndpoint(p.ID, "jira", "enable"), map[string]any{"config": map[string]any{"closed_status": "", "open_status": "", "resolution": ""}})
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	saved, err := d.db.IssueSyncBindingByProject(t.Context(), p.ID)
+	require.NoError(t, err)
+	require.NotContains(t, string(saved.Config), "closed_status_id")
+	require.NotContains(t, string(saved.Config), "open_status_id")
+	require.NotContains(t, string(saved.Config), "resolution")
 	resp, raw = getStatusBody(t, server, issueSyncEndpoint(p.ID, "jira", "status"))
 	require.Equal(t, 200, resp.StatusCode, string(raw))
 	resp, raw = postJSON(t, server, issueSyncEndpoint(p.ID, "jira", "disable"), map[string]any{})
@@ -71,12 +79,17 @@ func TestJiraEnableLookupErrors(t *testing.T) {
 		{"forbidden", "EXAMPLE", "dummy-token", "jira_auth", 403, 502, false},
 		{"missing project", "EXAMPLE", "dummy-token", "validation", 404, 400, false},
 		{"rate limit", "EXAMPLE", "dummy-token", "jira_rate_limited", 429, 429, true},
+		{"statuses", "EXAMPLE", "dummy-token", "jira_unavailable", 200, 502, false},
 		{"unavailable", "EXAMPLE", "dummy-token", "jira_unavailable", 503, 502, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("KATA_JIRA_TOKEN", tc.token)
 			t.Setenv("KATA_JIRA_USER", "dummy@example.invalid")
-			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.name == "statuses" && r.URL.Path == "/rest/api/2/project/EXAMPLE" {
+					_, _ = w.Write([]byte(`{"id":"10000","key":"EXAMPLE"}`))
+					return
+				}
 				w.Header().Set("Retry-After", "23")
 				http.Error(w, "private synthetic response body", tc.upstream)
 			}))

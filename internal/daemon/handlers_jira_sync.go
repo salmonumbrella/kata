@@ -31,9 +31,9 @@ func jiraSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.EnableI
 			if _, ok := v.(bool); !ok {
 				return empty, invalid("title_prefix must be a boolean")
 			}
-		case "project", "since", "closed_status", "open_status", "issue_type":
+		case "project", "since", "closed_status", "open_status", "issue_type", "resolution":
 			value, ok := v.(string)
-			if !ok || key != "since" && strings.TrimSpace(value) == "" {
+			if !ok || (key == "project" || key == "issue_type") && strings.TrimSpace(value) == "" {
 				return empty, invalid("invalid Jira " + key)
 			}
 			options[key] = strings.TrimSpace(value)
@@ -73,6 +73,9 @@ func jiraSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.EnableI
 	if prefix, ok := in.Body.Config["title_prefix"].(bool); ok {
 		previous.TitlePrefix = prefix
 	}
+	if resolution, ok := options["resolution"]; ok {
+		previous.Resolution = resolution
+	}
 	if since, ok := options["since"]; ok {
 		cutoff, err := timeparse.SyncSince("jira", since)
 		if err != nil {
@@ -99,9 +102,6 @@ func jiraSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.EnableI
 	client = client.ForRun()
 	project, err := client.Project(ctx, selector)
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return empty, context.Canceled
-		}
 		return empty, jiraProjectLookupError(err)
 	}
 	if expected.ID != 0 && previous.ProjectID != project.ID {
@@ -127,6 +127,9 @@ func jiraSyncEnableParams(ctx context.Context, cfg ServerConfig, in *api.EnableI
 }
 
 func jiraProjectLookupError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
 	if errors.Is(err, jirasync.ErrInvalidProjectSelector) {
 		return api.NewError(http.StatusBadRequest, "validation", "invalid Jira project selector", "", nil)
 	}

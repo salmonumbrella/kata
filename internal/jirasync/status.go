@@ -126,14 +126,27 @@ func (s *session) WriteStatus(ctx context.Context, m db.IssueStatusMapping, desi
 	}
 	payload := map[string]any{"transition": map[string]string{"id": move.ID}}
 	for key, f := range move.Fields {
-		if !f.Required || f.Default {
+		want := ""
+		if key == "resolution" && desired == "closed" {
+			want = s.cfg.Resolution
+		}
+		if want == "" && (!f.Required || f.Default) {
 			continue
 		}
 		var choices []option
-		if key != "resolution" || json.Unmarshal(f.Values, &choices) != nil || len(choices) == 0 || choices[0].ID == "" {
+		if key != "resolution" || json.Unmarshal(f.Values, &choices) != nil {
 			return issuesync.StatusObservation{}, blocked("Jira transition needs additional required fields")
 		}
-		payload["fields"] = map[string]any{"resolution": map[string]string{"id": choices[0].ID}}
+		id := ""
+		if want != "" {
+			id, _ = optionID(choices, want)
+		} else if len(choices) == 1 {
+			id = choices[0].ID
+		}
+		if id == "" {
+			return issuesync.StatusObservation{}, blocked("Jira transition needs a resolution, choose an allowed one with --resolution")
+		}
+		payload["fields"] = map[string]any{"resolution": map[string]string{"id": id}}
 	}
 	if err := s.request(ctx, "POST", path, payload, nil, admit); err != nil {
 		return issuesync.StatusObservation{}, err

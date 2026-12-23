@@ -221,6 +221,10 @@ func (c *Client) Issues(ctx context.Context, projectID string, cloud bool, since
 		if totalBytes > 64<<20 {
 			return nil, errors.New("the Jira collection exceeds size limit")
 		}
+		// Offset searches can shift when earlier matches disappear.
+		if !cloud && offset > 0 && (len(*page.Issues) < 2 || (*page.Issues)[0].ID != issues[len(issues)-1].ID) {
+			return nil, errors.New("Jira search page shifted or made no progress")
+		}
 		for _, item := range *page.Issues {
 			if !numericID.MatchString(item.ID) || item.Fields.Project.ID != projectID {
 				return nil, errors.New("invalid Jira issue identity")
@@ -257,9 +261,10 @@ func (c *Client) Issues(ctx context.Context, projectID string, cloud bool, since
 			if offset >= *page.Total {
 				return issues, nil
 			}
-			if len(*page.Issues) == 0 {
+			if len(*page.Issues) < 2 {
 				return nil, errors.New("incomplete Jira page")
 			}
+			offset-- // Recheck the last row on the next page.
 		}
 	}
 }

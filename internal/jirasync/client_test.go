@@ -126,9 +126,9 @@ func TestSelfManagedOffsetAndBearer(t *testing.T) {
 		require.Equal(t, float64(page), body["startAt"])
 		require.Equal(t, "project = 10000 AND updated >= 1767225600000 ORDER BY id ASC", body["jql"])
 		if page == 0 {
-			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"10000"}}}],"startAt":0,"maxResults":1,"total":2}`))
+			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"10000"}}},{"id":"102","fields":{"project":{"id":"10000"}}}],"startAt":0,"maxResults":2,"total":3}`))
 		} else {
-			_, _ = w.Write([]byte(`{"issues":[{"id":"102","fields":{"project":{"id":"10000"}}}],"startAt":1,"maxResults":1,"total":2}`))
+			_, _ = w.Write([]byte(`{"issues":[{"id":"102","fields":{"project":{"id":"10000"}}},{"id":"103","fields":{"project":{"id":"10000"}}}],"startAt":1,"maxResults":2,"total":3}`))
 		}
 		page++
 	}))
@@ -137,7 +137,7 @@ func TestSelfManagedOffsetAndBearer(t *testing.T) {
 	require.NoError(t, err)
 	issues, err := client.Issues(t.Context(), "10000", false, new(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
 	require.NoError(t, err)
-	require.Len(t, issues, 2)
+	require.Len(t, issues, 3)
 }
 
 func TestCloudRejectsRepeatedPageToken(t *testing.T) {
@@ -162,4 +162,27 @@ func TestRedirectDoesNotForwardCredentials(t *testing.T) {
 	_, err = client.Project(t.Context(), "EXAMPLE")
 	require.Error(t, err)
 	require.False(t, forwarded)
+}
+
+func TestSelfManagedShift(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ StartAt int }
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		switch body.StartAt {
+		case 0:
+			_, _ = w.Write([]byte(`{"issues":[{"id":"101","fields":{"project":{"id":"100"}}},{"id":"102","fields":{"project":{"id":"100"}}}],"startAt":0,"maxResults":2,"total":4}`))
+		case 1:
+			_, _ = w.Write([]byte(`{"issues":[{"id":"103","fields":{"project":{"id":"100"}}},{"id":"104","fields":{"project":{"id":"100"}}}],"startAt":1,"maxResults":2,"total":3}`))
+		case 2:
+			_, _ = w.Write([]byte(`{"issues":[{"id":"104","fields":{"project":{"id":"100"}}}],"startAt":2,"maxResults":2,"total":3}`))
+		}
+	}))
+	defer server.Close()
+	c, err := NewClient(config.JiraSyncConfig{BaseURL: server.URL}, func(string) (string, bool) { return "dummy", true })
+	require.NoError(t, err)
+	_, err = c.Issues(t.Context(), "100", false, nil)
+	require.Error(t, err)
 }

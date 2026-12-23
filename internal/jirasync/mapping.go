@@ -1,7 +1,6 @@
 package jirasync
 
 import (
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/url"
@@ -45,7 +44,6 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 		return db.ImportBatchParams{}, err
 	}
 	batch := db.ImportBatchParams{Source: c.SourceKey(), Actor: "jira-sync", ReconcileLabelsForUnchanged: map[string][]string{}, Items: make([]db.ImportItem, 0, len(rows))}
-	size := 0
 
 	for _, row := range rows {
 		if !projectSelector.MatchString(row.Key) {
@@ -103,11 +101,6 @@ func BuildImportBatch(c Config, site string, rows []Issue) (db.ImportBatchParams
 			item.Labels = importlabels.AppendNormalized(nil, map[string]struct{}{}, "jira")
 		}
 		batch.ReconcileLabelsForUnchanged[item.ExternalID] = []string{"jira"}
-		raw, err := json.Marshal(item)
-		size += len(raw)
-		if err != nil || size > 64<<20 {
-			return db.ImportBatchParams{}, errors.New("Jira import exceeds 64 MiB")
-		}
 		batch.Items = append(batch.Items, item)
 	}
 	if err := db.ValidateImportBatch(batch); err != nil {

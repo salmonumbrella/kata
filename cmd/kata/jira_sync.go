@@ -16,7 +16,7 @@ func newJiraSyncCmd() *cobra.Command {
 
 func newJiraSyncEnableCmd() *cobra.Command {
 	var prefix bool
-	var project, closed, open, kind, since, interval, statusSync string
+	var project, closed, open, kind, resolution, since, interval, statusSync string
 	cmd := &cobra.Command{Use: "enable", Short: "enable daemon-side Jira sync", Args: cobra.NoArgs}
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		config := map[string]any{}
@@ -26,7 +26,7 @@ func newJiraSyncEnableCmd() *cobra.Command {
 			}
 			config["project"] = strings.TrimSpace(project)
 		}
-		for flag, value := range map[string]string{"closed-status": closed, "open-status": open, "issue-type": kind, "since": since} {
+		for flag, value := range map[string]string{"resolution": resolution, "closed-status": closed, "open-status": open, "issue-type": kind, "since": since} {
 			if cmd.Flags().Changed(flag) {
 				config[strings.ReplaceAll(flag, "-", "_")] = value
 			}
@@ -53,7 +53,7 @@ func newJiraSyncEnableCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if body.StatusSync != nil || cmd.Flags().Changed("closed-status") || cmd.Flags().Changed("open-status") {
+		if body.StatusSync != nil || cmd.Flags().Changed("closed-status") || cmd.Flags().Changed("open-status") || cmd.Flags().Changed("resolution") {
 			if err := requireIssueStatusSync(a); err != nil {
 				return err
 			}
@@ -75,8 +75,9 @@ func newJiraSyncEnableCmd() *cobra.Command {
 		}
 		return issueSyncPrintBinding(cmd.OutOrStdout(), response.Body, "jira", "enabled")
 	}
-	cmd.Flags().StringVar(&closed, "closed-status", "", "closed Jira status ID or exact name")
-	cmd.Flags().StringVar(&open, "open-status", "", "open Jira status ID or exact name")
+	cmd.Flags().StringVar(&resolution, "resolution", "", "Jira resolution ID or exact name for all close reasons when offered (empty clears the override)")
+	cmd.Flags().StringVar(&closed, "closed-status", "", "closed Jira status ID or exact name (empty clears the override)")
+	cmd.Flags().StringVar(&open, "open-status", "", "open Jira status ID or exact name (empty clears the override)")
 	cmd.Flags().StringVar(&kind, "issue-type", "", "Jira issue type ID or exact name for publishing (default Task)")
 	cmd.Flags().StringVar(&since, "since", "", "updated since UTC date or whole-second RFC3339, empty clears")
 	cmd.Flags().BoolVar(&prefix, "title-prefix", true, "prefix titles with [Jira KEY], false adds the jira label instead")
