@@ -8,6 +8,13 @@ All notable changes to kata, grouped by release. Versioned releases start with
 0.5.0; earlier entries are a retroactive project history grouped by ISO week.
 
 ## Unreleased
+- Carry on with a batch `kata move` when the daemon is slow. Kata continues,
+  one unsent move at a time, only if every unconfirmed move timed out and is
+  in its source or target. Each row shows available
+  project IDs and whether a requested comment was sent. Timeout hints
+  suggest raising `KATA_HTTP_TIMEOUT`. See
+  [Move many issues](reference/cli.md#move-many-issues).
+
 - Preview a close, move, or agent hook or instruction change with `--dry-run`.
   Existing scripts can keep using `--dry`. Conflicting values stop the command
   before it makes changes. This restores the spelling removed in
