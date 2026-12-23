@@ -121,6 +121,19 @@ func reservationOwner(ctx context.Context, tx *sql.Tx, p Project) (bool, error) 
 	return owner, err
 }
 
+// Deleted and disabled jobs, paused projects and discarded instants get no new grant.
+func reservationBlocked(job CronJob, metadata JSONBlob, key string) bool {
+	if job.DeletedAt != nil || !job.Definition.Enabled || CronProjectPauseFromMetadata(metadata) != nil {
+		return true
+	}
+	c := CronPassoverFromMetadata(metadata, job.UID)
+	if c == nil {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339Nano, key)
+	return c.Invalid || err == nil && !at.After(c.Through)
+}
+
 // Reservation serializes lookup and first grant with job edits and project moves.
 func (a CronSQL) Reservation(ctx context.Context, in CronReservationParams, write bool) (CronReservationResult, error) {
 	var out CronReservationResult
@@ -172,7 +185,7 @@ func (a CronSQL) Reservation(ctx context.Context, in CronReservationParams, writ
 		if err != nil {
 			return err
 		}
-		if job.DeletedAt != nil || !job.Definition.Enabled || CronProjectPauseFromMetadata(p.Metadata) != nil {
+		if reservationBlocked(job, p.Metadata, in.OccurrenceKey) {
 			return ErrCronReservationPending
 		}
 		out.Winner = CronWinner{in.RunUID, in.Actor, time.Now().UTC()}

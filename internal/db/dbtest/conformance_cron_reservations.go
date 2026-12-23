@@ -1,7 +1,9 @@
 package dbtest
 
 import (
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/cron"
@@ -60,6 +62,48 @@ func checkCronReservations(t *testing.T, store db.Storage, backend Backend) erro
 		_, e = store.SetCronProjectPause(ctx, db.SetCronProjectPauseIn{ProjectID: project.ID, Actor: "operator"})
 		require.NoError(t, e)
 	})
+	for _, scope := range []string{"job", "project"} {
+		t.Run("discard "+scope, func(t *testing.T) {
+			p, j, _ := requestJobFixture(t, store, "discard-"+scope)
+			next := in
+			next.ProjectID, next.JobUID, next.OccurrenceKey = p.ID, j.UID, "2000-01-01T00:00:00Z"
+			first, e := store.ReserveCronOccurrence(ctx, next)
+			require.NoError(t, e)
+			if scope == "job" {
+				j.Definition.Enabled = false
+				paused, _, e := store.PutCronJob(ctx, db.PutCronJob{ProjectID: p.ID, UID: j.UID, Name: j.Name, Definition: j.Definition, ExpectedEventUID: j.DefinitionEventUID, Actor: "operator"})
+				require.NoError(t, e)
+				_, e = store.ResumeCronJob(ctx, db.ResumeCronJobIn{ProjectID: p.ID, UID: j.UID, ExpectedEventUID: paused.DefinitionEventUID, Actor: "operator", DiscardMissed: true})
+				require.NoError(t, e)
+			} else {
+				paused, e := store.SetCronProjectPause(ctx, db.SetCronProjectPauseIn{ProjectID: p.ID, Actor: "operator", Paused: true})
+				require.NoError(t, e)
+				_, e = store.SetCronProjectPause(ctx, db.SetCronProjectPauseIn{ProjectID: p.ID, Actor: "operator", ExpectedRevision: &paused.NewRevision, DiscardMissed: true})
+				require.NoError(t, e)
+			}
+			again, e := store.ReserveCronOccurrence(ctx, next)
+			require.NoError(t, e)
+			require.True(t, again.Replayed)
+			held, e := store.CronReservation(ctx, next)
+			require.NoError(t, e)
+			require.Equal(t, first.Winner, held.Winner)
+			p, e = store.ProjectByID(ctx, p.ID)
+			require.NoError(t, e)
+			pass := db.CronPassoverFromMetadata(p.Metadata, j.UID)
+			require.NotNil(t, pass)
+			for _, key := range []string{pass.Through.Add(time.Nanosecond).Format(time.RFC3339Nano), "request:" + next.RunUID} {
+				next.OccurrenceKey = key
+				_, e = store.ReserveCronOccurrence(ctx, next)
+				require.NoError(t, e)
+			}
+			for _, at := range []time.Time{pass.Through.Add(-time.Nanosecond), pass.Through} {
+				next.OccurrenceKey = at.Format(time.RFC3339Nano)
+				if grant, e := store.ReserveCronOccurrence(ctx, next); !errors.Is(e, db.ErrCronReservationPending) {
+					t.Errorf("discarded %s: winner %q, err %v, want ErrCronReservationPending", next.OccurrenceKey, grant.Winner.RunUID, e)
+				}
+			}
+		})
+	}
 	other, _, err := store.PutCronJob(ctx, db.PutCronJob{ProjectID: project.ID, Name: "Enabled", Actor: "worker", Definition: jobDef})
 	require.NoError(t, err)
 	for _, deleted := range []bool{false, true} {

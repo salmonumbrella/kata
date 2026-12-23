@@ -1596,7 +1596,8 @@ execution policy for a new launch. Lookup remains available after opting out.
 
 A job edit, executor change, job deletion or run pruning cannot replace the
 winner. An archived or disabled job accepts no new grants. A project pause
-also blocks new grants. You can still look up or replay an existing winner.
+also blocks new grants, as do discarded missed occurrences, at or before the
+discard cutoff. You can still look up or replay an existing winner.
 The root also returns a stored winner after a merge or restore, even when
 it cannot grant a new reservation. There is no expiry or takeover. See
 [Restoring cron reservations](../operations/backup-restore.md#restoring-cron-reservations).
