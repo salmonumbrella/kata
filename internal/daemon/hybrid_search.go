@@ -199,9 +199,8 @@ func (p hybridParams) lexicalParams(fetch int) db.SearchFTSParams {
 	}
 }
 
-// matchCutFields covers word matches that a full lexical window cut off but the
-// vector leg returned. It gives those hits the matched fields and the local row
-// they describe, but no lexical rank. Replacing AllowedIssueIDs loses no caller
+// matchCutFields adds matched fields without lexical rank to local vector hits
+// outside a full lexical window. Replacing AllowedIssueIDs loses no caller
 // restriction: hybridSearch never reaches hybrid mode with one set.
 func matchCutFields(ctx context.Context, store db.Storage, fts db.SearchFTSParams, lexical, vector []db.SearchCandidate) error {
 	if len(lexical) < fts.Limit || len(vector) == 0 {
@@ -209,7 +208,7 @@ func matchCutFields(ctx context.Context, store db.Storage, fts db.SearchFTSParam
 	}
 	cut := make(map[string]int, len(vector))
 	for i, hit := range vector {
-		if hit.Issue.ID != 0 {
+		if hit.Issue.ID != 0 && !hit.Remote {
 			cut[hit.Issue.UID] = i
 		}
 	}
@@ -229,7 +228,6 @@ func matchCutFields(ctx context.Context, store db.Storage, fts db.SearchFTSParam
 	}
 	for _, match := range matches {
 		hit := &vector[cut[match.Issue.UID]]
-		hit.Issue, hit.Remote = match.Issue, match.Remote
 		hit.MatchedIn = append(hit.MatchedIn, match.MatchedIn...)
 	}
 	return nil
