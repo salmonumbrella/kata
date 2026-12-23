@@ -1399,7 +1399,7 @@ since you read it, Kata keeps the newer text and returns `revision_conflict`
 (exit 6). Reload the comment and reapply your edit. If you lose the response to
 an edit, reread the comment before retrying, since the edit may have been saved.
 Omitting the flag leaves the edit unconditional. The flag requires daemon API
-`0.153.0` or newer. See [Comment endpoints](http-api.md#comment-endpoints) for
+`0.154.0` or newer. See [Comment endpoints](http-api.md#comment-endpoints) for
 what the version covers and how the check works with federation.
 
 You can redact a confirmation or refutation. If the edited body has fewer
