@@ -197,19 +197,14 @@ For what to work on next, use kata ready or kata next instead.`,
 				}
 				bs = response.Body
 				empty = response.JSON200 != nil && len(response.JSON200.Issues) == 0
-				if page := response.JSON200; showHints && parent != "" && page != nil {
+				if showHints && parent != "" {
 					probe := allQuery
-					if ref, err := shortid.Parse(parent); err == nil && ref.Project == "" && ref.ULID == "" {
+					if ref, err := shortid.Parse(parent); err == nil && ref.ULID == "" {
 						probe.Parent = new(qualifiedIssueRef(parent, projectName))
 					}
 					global := countMatches(probe)
-					local := page.Total
-					if page.Complete {
-						local = new(int64(len(page.Issues)))
-					} else if local == nil && global != nil && *global > int64(len(page.Issues)) {
-						probe.ProjectID = &pid
-						local = countMatches(probe)
-					}
+					probe.ProjectID = &pid
+					local := countMatches(probe)
 					if global != nil && local != nil && *global > *local {
 						hints = append(hints, cliHint{Code: "other_projects", Message: fmt.Sprintf("More children match in other projects. Rerun with the same filters using --all --parent %s, without --project or --workspace", shellQuoteArg(*probe.Parent))})
 					}
