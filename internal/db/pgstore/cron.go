@@ -74,6 +74,7 @@ func (s *Store) ListRecurringCronJobs(ctx context.Context, after string, limit i
 func (s *Store) DispatchRecurringCron(ctx context.Context, in db.DispatchRecurringCronIn) (db.DispatchRecurringCronOut, error) {
 	return s.cronSQL().DispatchRecurring(ctx, in)
 }
+
 // ExplainRecurringCron evaluates one consistent read without mutation fences.
 func (s *Store) ExplainRecurringCron(ctx context.Context, projectID int64, jobUID string, now time.Time) (db.RecurringExplanation, error) {
 	return s.cronSQL().ExplainRecurring(ctx, projectID, jobUID, now)
@@ -118,6 +119,7 @@ func (s *Store) CronJobControlRead(ctx context.Context, pid int64, id string) (d
 func (s *Store) ListCronJobControlReads(ctx context.Context, pid int64, includeDeleted bool) ([]db.CronJobControlRead, error) {
 	return s.cronSQL().JobControlReads(ctx, pid, includeDeleted)
 }
+
 // ListAllCronJobs lists jobs across active authorized projects.
 func (s *Store) ListAllCronJobs(ctx context.Context, in db.CronAllList) ([]db.CronFleetJob, error) {
 	return s.cronSQL().AllJobs(ctx, in)
@@ -164,4 +166,11 @@ func recurringChildQuery(ctx context.Context, parentID int64, jobUID string) (st
 	//nolint:gosec // The authorization predicate is generated from fixed SQL and bound parameters.
 	query := `SELECT i.id, i.uid, i.metadata::jsonb ->> 'cron.occurrence' FROM links l JOIN issues i ON i.id=l.from_issue_id JOIN projects p ON p.id=i.project_id WHERE l.to_issue_id=$1 AND l.type='parent' AND i.deleted_at IS NULL AND p.deleted_at IS NULL AND (i.metadata::jsonb -> 'cron.occurrence' ->> 'job_uid')=$2 AND ` + authorizedLinkPredicate(ctx, "l.", &args) + ` ORDER BY i.id DESC`
 	return query, args
+}
+
+func (s *Store) ReserveCronOccurrence(ctx context.Context, in db.CronReservationParams) (db.CronReservationResult, error) {
+	return s.cronSQL().Reservation(ctx, in, true)
+}
+func (s *Store) CronReservation(ctx context.Context, in db.CronReservationParams) (db.CronReservationResult, error) {
+	return s.cronSQL().Reservation(ctx, in, false)
 }

@@ -31,6 +31,8 @@ type Storage interface {
 	SetCronAccessPolicy(context.Context, ProjectCronAccessPolicy, string) (ProjectCronAccessPolicy, Event, error)
 	CronActorAccess(context.Context, string, string) (CronAccess, error)
 	// Shared definitions, native recurring delivery and independently attributed execution evidence.
+	ReserveCronOccurrence(context.Context, CronReservationParams) (CronReservationResult, error)
+	CronReservation(context.Context, CronReservationParams) (CronReservationResult, error)
 	ObserveCronRun(context.Context, ObserveCronRun) (CronRunObservationResult, error)
 	ReapCronRun(context.Context, ReapCronRun) (CronRunObservationResult, error)
 	CronRun(context.Context, int64, string) (CronRunView, error)

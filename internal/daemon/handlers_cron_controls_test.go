@@ -74,7 +74,7 @@ func TestCronProjectPauseHTTP(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(raw, &read))
 			require.Equal(t, out.Pause, read.Pause)
-			require.Equal(t, []string{"job_pause", "project_pause", "run_request", "cancel_request", "resume_discard_missed"}, read.Controls)
+			require.Equal(t, []string{"job_pause", "reserve_occurrence", "project_pause", "run_request", "cancel_request", "resume_discard_missed"}, read.Controls)
 			require.Contains(t, string(raw), `"project_pause":`)
 		}
 	}
@@ -99,7 +99,7 @@ func TestCronControlsOnReplicaAreForwardableOnly(t *testing.T) {
 			Controls []string `json:"controls"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &read))
-		require.Equal(t, []string{"job_pause"}, read.Controls)
+		require.Equal(t, []string{"job_pause", "reserve_occurrence"}, read.Controls)
 	}
 }
 

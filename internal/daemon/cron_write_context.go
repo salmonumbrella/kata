@@ -15,9 +15,13 @@ func cronWriteContext(ctx context.Context, requested string) (context.Context, s
 	if err != nil {
 		return ctx, "", err
 	}
+	return cronCredentialFence(ctx), actor, nil
+}
+
+func cronCredentialFence(ctx context.Context) context.Context {
 	principal, ok := PrincipalFromContext(ctx)
 	if !ok || principal.Kind != PrincipalDBToken {
-		return ctx, actor, nil
+		return ctx
 	}
 	fence := db.ActorTokenTransactionFence(db.APIToken{ID: principal.TokenID, Actor: principal.Actor, Scope: principal.Scope, ExpiresAt: principal.ExpiresAt})
 	ctx = db.WithAdditionalTransactionFence(ctx, func(ctx context.Context, tx db.Transaction) error {
@@ -29,5 +33,5 @@ func cronWriteContext(ctx context.Context, requested string) (context.Context, s
 		}
 		return nil
 	})
-	return ctx, actor, nil
+	return ctx
 }

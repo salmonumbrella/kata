@@ -1567,6 +1567,34 @@ An adapter can start date-driven work from the event stream instead of polling. 
 
 `kata events --tail` and hooks subscribed to the event type, `issue.*`, or `*` receive it.
 
+## Reserve an occurrence
+
+When several adapters can launch the same job, have **every launcher** check
+for `reserve_occurrence` in the project's cron controls and reserve before
+launching. This requires the observe grant. A replica also checks its local
+execution policy for a new launch. Lookup remains available after opting out.
+
+1. Agree on the due instant. Use UTC RFC3339 with up to nine fractional digits.
+   Kata converts offsets to UTC, so `2026-12-23T10:00:00+01:00` and
+   `2026-12-23T09:00:00Z` compete for one slot. For a shared run request,
+   use `request:<uid>` with the request's uppercase ULID. Keep triggers without
+   a shared instant or request on one runtime.
+2. Generate a fresh run UID with `kata cron new-uid` and save it durably with
+   the project, job and key before calling the daemon. Each competitor needs
+   its own UID. Never reuse one for another occurrence.
+3. Run `kata cron job reserve <job-uid> --occurrence-key <key> --run-uid <run-uid>`.
+   Launch only if `winner.run_uid` matches your saved UID and you know you
+   have never launched that run. Keep durable launch evidence.
+4. After a lost response, use `kata cron job reservation <job-uid> --occurrence-key <key>`
+   or retry the original reserve unchanged. An absent reservation grants
+   nothing. If the authority is offline, unsupported or uncertain, leave
+   the occurrence pending. Never fall back to a local grant.
+
+A job edit, executor change, job deletion or run pruning cannot replace the
+winner. An archived job accepts no new grants. There is no expiry or takeover.
+Recording a run alone provides no coordination. The reservation launches
+nothing and cannot guarantee exactly-once external effects.
+
 ## Adapter responsibilities
 
 Adapters must exclude `notify` jobs with `issue.kind: "per-run"` from their schedulers; those jobs belong to the native hub. Existing strict decoders reject the new `parent_uid` shape instead of scheduling it.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"go.kenn.io/kata/internal/cron"
 	"go.kenn.io/kata/internal/uid"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
@@ -23,7 +24,7 @@ func newCronRequestWriteCmd(cancel bool) *cobra.Command {
 	cmd.Flags().StringVar(&requestUID, "request-uid", "", "request ULID to retry; generated when omitted")
 	cmd.Flags().Int64Var(&ttl, "ttl", 600, "request lifetime in seconds (60..86400)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		return runCronProjectCommand(cmd, true, true, func(ctx context.Context, c *kataclient.Client, projectID int64, actor string) ([]byte, error) {
+		return runCronProjectCommand(cmd, cron.APIVersionControls, true, true, func(ctx context.Context, c *kataclient.Client, projectID int64, actor string) ([]byte, error) {
 			target := strings.ToUpper(strings.TrimSpace(args[0]))
 			id := strings.ToUpper(strings.TrimSpace(requestUID))
 			if id == "" {
@@ -79,7 +80,7 @@ func newCronRequestListCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "list", Short: "inspect retained runtime requests and their current answer state", Args: cobra.NoArgs}
 	cmd.Flags().StringVar(&state, "state", "", "filter pending, answered or expired requests")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		return runCronProjectCommand(cmd, false, false, func(ctx context.Context, c *kataclient.Client, projectID int64, _ string) ([]byte, error) {
+		return runCronProjectCommand(cmd, cron.APIVersionControls, false, false, func(ctx context.Context, c *kataclient.Client, projectID int64, _ string) ([]byte, error) {
 			query := &generated.ListCronRequestsQuery{}
 			if state != "" {
 				query.State = new(generated.ListCronRequestsQueryState(state))

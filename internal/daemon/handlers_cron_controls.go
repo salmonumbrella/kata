@@ -16,7 +16,7 @@ import (
 // Job pause and resume forward from a replica to the hub. The rest are root
 // policy, so a replica does not offer them.
 func cronControls(ctx context.Context, cfg ServerConfig, projectID int64) ([]string, error) {
-	controls := []string{"job_pause"}
+	controls := []string{"job_pause", "reserve_occurrence"}
 	binding, err := cfg.DB.FederationBindingByProject(ctx, projectID)
 	if err != nil && !errors.Is(err, db.ErrNotFound) {
 		return nil, err

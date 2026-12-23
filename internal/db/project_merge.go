@@ -406,6 +406,7 @@ func PrepareProjectMergeRecords(
 			Seq:  eventSequenceFloor,
 		})
 	}
+	out = append(out, &MetaKV{Key: CronReservationCopyPrefix + project.UID, Value: "1"})
 	return out, nil
 }
 

@@ -25,7 +25,7 @@ func IsFederationLocalMetaKey(key string) bool {
 		strings.HasPrefix(key, DisplacedRelayReceiptPrefix) ||
 		strings.HasPrefix(key, FederationAcceptedCommentPrefix) ||
 		strings.HasPrefix(key, FederationLeaveFencePrefix) ||
-		strings.HasPrefix(key, CronPrunedEventMetadataPrefix)
+		strings.HasPrefix(key, reservationPrefix) || strings.HasPrefix(key, CronReservationCopyPrefix) || strings.HasPrefix(key, CronPrunedEventMetadataPrefix)
 }
 
 // IsFederationRetainedProject reports whether the identity is a placeholder.

@@ -22,6 +22,12 @@ type cronEventQuery interface {
 
 // DeleteCronProject removes the project's cron projections during purge.
 func DeleteCronProject(ctx context.Context, q cronLifecycleQuery, projectID int64) error {
+	if _, err := q.ExecContext(ctx, `DELETE FROM meta
+ WHERE key=$2 || (SELECT uid FROM projects WHERE id=$1)
+ OR (substr(key,1,length($3))=$3 AND substr(key,length($3)+1,26) IN
+     (SELECT uid FROM cron_jobs WHERE project_id=$1))`, projectID, CronReservationCopyPrefix, reservationPrefix); err != nil {
+		return err
+	}
 	for _, table := range []string{"cron_runs", "cron_jobs", "cron_workflows"} {
 		if _, err := q.ExecContext(ctx, "DELETE FROM "+table+" WHERE project_id=$1", projectID); err != nil {
 			return err
@@ -41,6 +47,25 @@ func (a CronSQL) MergeProjects(ctx context.Context, tx *sql.Tx, source, target P
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT metadata,revision FROM projects WHERE id=$1`, project.ID).Scan(&project.Metadata, &project.Revision); err != nil {
 			return nil, err
+		}
+	}
+	for _, p := range []Project{source, target} {
+		var jobs bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM cron_jobs WHERE project_id=$1)", p.ID).Scan(&jobs); err != nil {
+			return nil, err
+		}
+		if !jobs {
+			continue
+		}
+		owner, err := reservationOwner(ctx, tx, p)
+		if err != nil {
+			return nil, err
+		}
+		if !owner {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO meta(key,value) VALUES($1,'1') ON CONFLICT DO NOTHING", CronReservationCopyPrefix+target.UID); err != nil {
+				return nil, err
+			}
+			break
 		}
 	}
 	patch, err := mergedCronPassovers(ctx, tx, source, target)

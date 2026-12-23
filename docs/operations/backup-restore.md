@@ -584,3 +584,17 @@ prevent duplicates after a rollback that erased a publication or its mapping.
 
 A live unresolved attempt also blocks destructive in-place JSONL replay.
 Resolve that attempt before replay; do not discard the journal to bypass it.
+
+## Restoring cron reservations
+
+A full owner backup includes permanent winners. Stop the original authority
+before starting its replacement. Two daemons running the same full backup
+share an identity and can independently grant the same occurrence. Reconcile
+launches since the backup before restarting adapters.
+
+Project exports omit reservation records. Projects restored from those
+exports, imported with `--merge`, copied with `--new-instance` or
+`--as-standalone`, or detached by leaving federation stay pending permanently.
+Merging jobs from such a project into a native project also blocks reservations
+for the target's own jobs. A replica that left before 0.24 without a hub root
+key may have no evidence of the old authority. Keep its launchers disabled.

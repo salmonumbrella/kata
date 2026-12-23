@@ -240,6 +240,10 @@ func TestCronExecutionExistingRun(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(raw, &replay))
 	require.True(t, replay.Replayed)
+	reservation := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s/reservation", project.ID, job.UID)
+	res, raw := envDoRaw(t, env, http.MethodPut, reservation, map[string]string{"actor": "observer", "run_uid": id, "occurrence_key": "request:" + id}, nil)
+	require.Equal(t, 403, res.StatusCode, string(raw))
+	require.Contains(t, string(raw), "cron_execution_not_enabled")
 	after, err := env.DB.MaxEventID(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, before, after, "replaying after opt-out creates no event")

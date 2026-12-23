@@ -23,6 +23,7 @@ func registerCronDefinitionHandlers(h huma.API, cfg ServerConfig) {
 	registerCronVersionHandlers(h, cfg)
 	registerCronControlHandlers(h, cfg)
 	registerCronRequestHandlers(h, cfg)
+	registerCronReservationHandlers(h, cfg)
 }
 
 func cronAPIError(ctx context.Context, cfg ServerConfig, err error, projectID int64, uid string, job bool) error {
@@ -140,7 +141,7 @@ func checkCronLifecycleState(current db.CronDefinition, expected string, deletin
 }
 
 // cronJobWriteContext preserves ordinary attribution while narrowing enrollment
-// authority to direct project-scoped push credentials and their bound actor.
+// authority to project-scoped push credentials. Only reservations cross relays.
 func cronJobWriteContext(ctx context.Context, cfg ServerConfig, projectID int64, authz, actor, operationID string) (context.Context, string, bool, error) {
 	ctx, principal, err := resolveCapabilityPrincipal(ctx, cfg, projectID, authz,
 		api.ClaimActionBody{Holder: actor}, federationTransportOperation(operationID), true, "push", false)
@@ -149,7 +150,9 @@ func cronJobWriteContext(ctx context.Context, cfg ServerConfig, projectID int64,
 	}
 	fed := principal.Federation
 	if principal.Enrollment {
-		if fed.ScopedProjectID != projectID || fed.RelayBindingUID != "" || fed.RelayProtocolVersion != 0 {
+		relay := fed.RelayBindingUID != "" || fed.RelayProtocolVersion != 0
+		reservation := operationID == "reserveCronOccurrence" || operationID == "getCronReservation"
+		if fed.ScopedProjectID != projectID || relay && !reservation {
 			return ctx, "", true, federationCredentialDenied()
 		}
 		if strings.TrimSpace(actor) != "" && strings.TrimSpace(actor) != fed.Actor {
@@ -163,6 +166,9 @@ func cronJobWriteContext(ctx context.Context, cfg ServerConfig, projectID int64,
 		ctx = context.WithValue(ctx, cronAccessContextKey{}, db.CronAccessCheck{})
 	}
 	ctx = attachCronRootAttribution(ctx, cfg, principal)
+	if operationID == "getCronReservation" {
+		return cronCredentialFence(ctx), "", principal.Enrollment, nil
+	}
 	ctx, actor, err = cronWriteContext(ctx, actor)
 	return ctx, actor, principal.Enrollment, err
 }

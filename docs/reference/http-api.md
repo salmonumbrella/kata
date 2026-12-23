@@ -15,6 +15,21 @@ To find the endpoint and transport with the same selection rules as the CLI, use
 generated [Go client](go-client.md), which includes discovery. For job and
 workflow resources, see [Cron](cron.md).
 
+## Cron occurrence reservations
+
+Use `PUT /api/v1/projects/{project_id}/cron/jobs/{cron_uid}/reservation` with
+`occurrence_key`, `run_uid` and the usual write `actor` in JSON. Use `GET` on
+the same path with the URL-encoded `occurrence_key` query parameter to recover
+the winner. Both require observe access. Replicas forward synchronously to
+the root using their push enrollment.
+
+A 200 response includes `job_uid`, the canonical `occurrence_key`, `winner`
+(with `run_uid`, `actor` and `reserved_at`) and `replayed`, true for a repeated
+winning PUT. A competing PUT returns 409 `cron_occurrence_reserved` with
+`error.data.winner`. Only the root can report 404 `cron_reservation_absent`
+for a known job. A 503 `cron_reservation_pending` means wait. See the
+[adapter recovery rules](cron.md#reserve-an-occurrence).
+
 ## Cron run usage
 
 `GET /api/v1/projects/{project_id}/cron/runs/{run_uid}/usage` reads live
@@ -474,6 +489,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.153.0` | Adds cron occurrence reservation and lookup. |
 | `0.152.0` | Issue create accepts `lookalike_body: "ignore"`, which compares titles only with order-preserving unstemmed word overlap, and `lookalike_exclude_labels`, which leaves issues with those labels out of the look-alike check. An existing issue with the same normalized title, as the linked reference defines it, now matches whatever the bodies say, though a closed one does not cause a conflict unless its text is similar too, and a single ASCII word no longer matches without body overlap unless `lookalike_body` is `ignore`. A `duplicate_candidates` conflict lists its `candidates` by score, then last update, and each one adds `exact_title`, `status`, `closed_reason`, `owner`, `metadata`, `labels`, `holder`, and `close_message`. With `lookalikes: "report"` the create succeeds and returns the same list as `lookalikes`; combining it with `force_new` is a `validation` error. See [issue lifecycle](cli.md#issue-lifecycle) for the rule, including what counts as a word, and the fields. |
 | `0.151.0` | Adds the token access level: `POST /api/v1/tokens` accepts `access: "read"`, token listings report `access`, and `GET /api/v1/instance` reports `auth.access`. Mutations made with a read-only token return `403 token_read_only`. See [Read-only tokens](#read-only-tokens). |
 | `0.146.0` | Health diagnostics report Docbank configuration separately from key health. |

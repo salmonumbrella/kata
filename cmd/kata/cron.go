@@ -62,6 +62,7 @@ Agents: run kata cron guide before writing a job.`,
 			group.AddCommand(newCronOperationCmd(resource, action))
 		}
 		if resource == "job" {
+			group.AddCommand(newCronReservationCmd(true), newCronReservationCmd(false))
 			group.AddCommand(newCronOperationCmd("job", "inputs"), newCronRequestWriteCmd(false), newCronOperationCmd(resource, "pause"), newCronOperationCmd(resource, "resume"))
 		}
 		command.AddCommand(group)

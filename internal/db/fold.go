@@ -123,7 +123,7 @@ func (p *FoldProjection) apply(e FoldEvent) {
 		}
 	case "project.author_rewritten":
 		p.applyAuthorRewritten(e, payload)
-	case "project.cron_runs_pruned":
+	case "project.cron_occurrence_reserved", "project.cron_runs_pruned":
 		// Local retention audit record, not replicated projection state.
 		return
 	case "project.federation_enabled":

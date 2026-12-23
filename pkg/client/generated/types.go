@@ -2270,6 +2270,42 @@ func (c CronRequestResponseBody) Validate() error {
 	return errors
 }
 
+type CronReservationBody struct {
+	Actor         *string `json:"actor,omitempty"`
+	OccurrenceKey string  `json:"occurrence_key" validate:"required"`
+	RunUID        string  `json:"run_uid" validate:"required"`
+}
+
+func (c CronReservationBody) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
+type CronReservationResult struct {
+	JobUID        string     `json:"job_uid" validate:"required"`
+	OccurrenceKey string     `json:"occurrence_key" validate:"required"`
+	Replayed      bool       `json:"replayed"`
+	Winner        CronWinner `json:"winner"`
+}
+
+func (c CronReservationResult) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := typesValidator.Var(c.JobUID, "required"); err != nil {
+		errors = errors.Append("JobUID", err)
+	}
+	if err := typesValidator.Var(c.OccurrenceKey, "required"); err != nil {
+		errors = errors.Append("OccurrenceKey", err)
+	}
+	if v, ok := any(c.Winner).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Winner", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type CronResolvedInput struct {
 	Description *string                  `json:"description,omitempty"`
 	Max         *int64                   `json:"max,omitempty"`
@@ -2711,6 +2747,16 @@ type CronValidationWarning struct {
 }
 
 func (c CronValidationWarning) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
+type CronWinner struct {
+	Actor      string    `json:"actor" validate:"required"`
+	ReservedAt time.Time `json:"reserved_at" validate:"required"`
+	RunUID     string    `json:"run_uid" validate:"required"`
+}
+
+func (c CronWinner) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(c))
 }
 
