@@ -304,6 +304,10 @@ more cleanly as event actors and owner tokens than display names with spaces suc
 as `Wes McKinney`. In shared identity mode the daemon derives the actor from the
 bearer token and ignores any body-supplied actor.
 
+A browser cannot read `$USER`, so the local web UI without sign-in writes as the
+actor the daemon resolves from its own environment, by the same precedence
+without `--as`. The daemon resolves it once, at startup.
+
 Actors are free-form snapshots stored on each event, not foreign keys into a user
 table. kata has no global user registry; nodes in a federated deployment are
 disambiguated by their instance UID. Storing snapshots keeps historical audit

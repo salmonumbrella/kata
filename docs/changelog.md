@@ -90,6 +90,10 @@ All notable changes to kata, grouped by release. Versioned releases start with
 - **Linked tasks always show their title.** The web UI's **Links** section now
   names closed tasks and any others that the current filter leaves out of the
   list.
+- **Your changes in the local web UI carry your name.** Without sign-in, tasks
+  you create or edit in the browser now show the name `kata whoami` gives in the
+  daemon's environment instead of `kata-web`. See
+  [Manage an issue](guide/web-ui.md#manage-an-issue).
 - **SQLite reads stay responsive while writes wait.** Local reads and exports
   no longer time out when queued writers fill the write pool.
 - **Federated sync recovers cleanly after restores and migrations.** Relays

@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1664,7 +1664,7 @@ behavior as the metadata commands.
 Use `scheduled_on` to keep an issue out of `ready` and `next` until a date or
 time, or set `someday=true` to park it with no date. A deadline value is only a
 deadline and does not park the issue. When either date is reached (other than a
-`scheduled_on` last changed as `kata-web`, the web UI without sign-in; setting
+`scheduled_on` last changed in the web UI without sign-in; setting
 the same date again doesn't restore the reminder), the daemon
 writes an ordinary inbox request for the current owner, or for the author when
 the issue is unowned. If a request is already in that recipient's slot, it takes
@@ -1845,8 +1845,8 @@ OS account supplies a default recipient. Recipient filtering is not access
 control: the existing daemon trust boundary applies.
 
 The daemon also uses these same request slots when `scheduled_on` or
-`deadline_on` is reached, except for a `scheduled_on` last changed as
-`kata-web`, the web UI's actor without sign-in; setting the same date again
+`deadline_on` is reached, except for a `scheduled_on` last changed in the
+web UI without sign-in; setting the same date again
 doesn't restore the reminder. These requests come from `system`, keep the planning
 field and its original value in the message, and work with the same inbox and
 clear commands. Clearing a generated request acknowledges that exact field value

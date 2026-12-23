@@ -137,7 +137,9 @@ grouped by urgency:
   browser has no account and shows requests to anyone. Requests the browser
   sent and comment-reply reports, which tell an agent that someone answered its
   comment, are left out; a request from a teammate who shares your account
-  still shows.
+  still shows. In the owner-local browser, an agent's request under your name to
+  someone else is also left out unless the agent sets `KATA_AUTHOR` or
+  `KATA_TEAMMATE`.
 - **Needs review**: the task carries the `needs-review` label, which the
   default agent contract asks agents to add when they stop before the work is
   done. The agent's `work.attention_msg` appears with the reason when present.
@@ -357,6 +359,12 @@ loading, while you lack write access, or while another change is saving. A
 change that Kata cannot make shows
 `Can't make changes. Refresh or check access.`
 
+Without sign-in, the local web UI records your changes under the name
+`kata whoami` prints in the environment the daemon started with. If an agent
+started the daemon with its own `KATA_AUTHOR`, your changes carry the agent's
+name. To change it, restart the daemon from a shell where `kata whoami` prints
+your name. Existing tasks keep their authors.
+
 ![Kata Web UI issue detail with Markdown, properties, recurrence, links, checklist, and comment](/docs/assets/screenshots/web-ui/issue-detail.png)
 
 ## Explore relationships
@@ -435,7 +443,7 @@ proxy, and anonymous labels:
 
 When a configured target's `[[daemon]]` token belongs to an account, changes
 you make through the switcher are recorded as that account, the same as
-`kata --daemon <name>`.
+`kata --daemon <name>`. Without an account, they are recorded as `kata-web`.
 
 Switching daemons or losing current authority clears the previous account
 while reconnection is pending. Finite credentials show **Credential expired**
