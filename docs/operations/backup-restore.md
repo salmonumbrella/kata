@@ -203,7 +203,9 @@ backups releases it to shut down when idle.
 
 For `[backup].dir` and `KATA_BACKUP_DIR`, use an absolute path or a path starting
 with `~/`. The daemon expands `~/` to its user’s home directory. Other relative
-paths prevent the daemon from starting.
+paths prevent the daemon from starting. Earlier versions wrote backups for
+`~/` and other relative paths under the directory where the daemon started,
+so move any backups there to the new location by hand.
 
 Set `KATA_BACKUP_DIR=/data/backups` to configure scheduled backups through the
 environment. The daemon takes a full JSONL snapshot shortly after startup (or

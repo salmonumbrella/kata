@@ -13,6 +13,18 @@ import (
 	"strings"
 )
 
+// expandHomePath expands a leading ~/ and reports whether the result is absolute.
+func expandHomePath(path string) (string, bool, error) {
+	if suffix, ok := strings.CutPrefix(path, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", false, err
+		}
+		path = filepath.Join(home, suffix)
+	}
+	return path, filepath.IsAbs(path), nil
+}
+
 // KataHome returns the resolved data directory honoring $KATA_HOME, falling back
 // to $HOME/.kata. The directory is not created here; callers materialize it.
 func KataHome() (string, error) {
