@@ -174,7 +174,7 @@
         <span>Definition</span>
         <textarea
           bind:value={draft}
-          rows="20"
+          rows={newer ? 10 : 20}
           spellcheck="false"
           disabled={saving}
           readonly={locked}

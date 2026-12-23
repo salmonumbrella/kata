@@ -386,12 +386,14 @@
 </script>
 
 {#snippet actionsHeader()}
-  {#if canEdit}<th><span class="kit-sr-only">Actions</span></th>{/if}
+  {#if canEdit}<th class="actions"><span class="kit-sr-only">Actions</span></th>{/if}
 {/snippet}
 
 {#snippet editCell(kind: CronDefinitionKind, row: { project_id: number; uid: string })}
   {#if canEdit}
-    <td><button type="button" class="link" onclick={() => edit(kind, row)}>Edit</button></td>
+    <td class="actions">
+      <button type="button" class="link" onclick={() => edit(kind, row)}>Edit</button>
+    </td>
   {/if}
 {/snippet}
 
@@ -760,6 +762,11 @@
   @media (max-width: 640px) {
     .cron-page {
       padding: var(--space-3);
+    }
+    .actions {
+      position: sticky;
+      right: 0;
+      background: var(--bg-primary);
     }
   }
 </style>
