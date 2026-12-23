@@ -105,10 +105,10 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 			}
 			if verb != "status" && !dryRun {
 				if err := applyInstructionArtifacts(artifacts); err != nil {
-					return err
+					return errors.Join(err, reportInstructionNotes(cmd, artifacts))
 				}
 			}
-			if err := reportInstructionNotes(cmd, artifacts, dryRun); err != nil {
+			if err := reportInstructionNotes(cmd, artifacts); err != nil {
 				return err
 			}
 			return printInstructionArtifacts(cmd, verb, dryRun, artifacts)
@@ -125,22 +125,22 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 	return cmd
 }
 
-func reportInstructionNotes(cmd *cobra.Command, artifacts []instructionArtifact, dryRun bool) error {
+func reportInstructionNotes(cmd *cobra.Command, artifacts []instructionArtifact) (err error) {
 	moved := false
 	for _, a := range artifacts {
 		if a.warning != nil {
 			if _, err := fmt.Fprintf(cmd.ErrOrStderr(), "warning: could not remove old instructions %s: %v\n", a.Path, a.warning); err != nil {
 				return err
 			}
-		} else if a.cleanup && a.Changed && !dryRun {
-			moved = true
+		} else if a.cleanup && a.Changed && !moved {
+			_, statErr := os.Lstat(a.Path)
+			moved = errors.Is(statErr, fs.ErrNotExist)
 		}
 	}
 	if moved && !flags.Quiet {
-		_, err := fmt.Fprintln(cmd.ErrOrStderr(), "note: moved legacy Muse instructions to the selected directory")
-		return err
+		_, err = fmt.Fprintln(cmd.ErrOrStderr(), "note: moved legacy Muse instructions to the selected directory")
 	}
-	return nil
+	return err
 }
 
 // All artifacts consume the same contract as native prompt injection. Only
@@ -515,6 +515,8 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			return fmt.Errorf("instruction file changed during planning: %s", a.Path)
 		}
 	}
+	var refused error
+	var refusedPath string
 	for i, a := range artifacts {
 		if !a.Changed {
 			continue
@@ -524,8 +526,18 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 				artifacts[i].warning, artifacts[i].State, artifacts[i].Changed = err, "retained", false
 				continue
 			}
+			changed := errors.Is(err, atomicfile.ErrPublished) || errors.Is(err, errWrittenInPlace)
+			// A runtime-managed AGENTS.md can be placed by hand after the skill installs.
+			if a.exists && a.retainEmpty && a.State == "installed" && !changed && errors.Is(err, fs.ErrPermission) {
+				refusedPath, refused = a.Path, err
+				artifacts[i].Changed = false
+				continue
+			}
+			if refused != nil {
+				err = fmt.Errorf("%w; %s is unchanged: %w", err, refusedPath, refused)
+			}
 			rollbackEnd := i
-			if errors.Is(err, atomicfile.ErrPublished) || errors.Is(err, errWrittenInPlace) {
+			if changed {
 				rollbackEnd++
 			}
 			for j := rollbackEnd - 1; j >= 0; j-- {
@@ -535,6 +547,9 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			}
 			return err
 		}
+	}
+	if refused != nil {
+		return fmt.Errorf("%s is unchanged, but the skill files Kata manages are in place; to finish, rerun with --dry-run --json instead of --agent and use your harness's own file tools to replace the whole file with its content value: %w", refusedPath, refused)
 	}
 	return nil
 }
@@ -579,7 +594,10 @@ func newInstructionWriter(replace func(string, []byte, os.FileMode) error) func(
 		}
 		inPlace[path] = true
 		if inPlaceErr := writeInstructionInPlace(path, []byte(content)); inPlaceErr != nil {
-			return errors.Join(err, inPlaceErr)
+			// Keep nested cleanup errors on one line for --agent. %.0w
+			// preserves both causes without printing their original text.
+			causes := errors.Join(err, inPlaceErr)
+			return fmt.Errorf("%.0w%s", causes, strings.ReplaceAll(causes.Error(), "\n", "; "))
 		}
 		return nil
 	}
@@ -625,9 +643,13 @@ func writeInstructionInPlace(path string, data []byte) error {
 }
 
 // overwriteInstructionFile replaces the contents of an open file and closes
-// it. Any failure wraps errWrittenInPlace, since the file may be truncated.
+// it. Only a permission refusal at truncate leaves the file known unchanged.
 func overwriteInstructionFile(file *os.File, data []byte) error {
 	err := file.Truncate(0)
+	if errors.Is(err, fs.ErrPermission) {
+		_ = file.Close()
+		return err
+	}
 	if err == nil {
 		_, err = file.Write(data)
 	}

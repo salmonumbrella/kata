@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-18
+last_edited: 2026-12-22
 ---
 
 # Agent workflows
@@ -90,16 +90,26 @@ keeping its owner and mode. That works only for a writable regular file with no
 other hard links, and it is not atomic, so Muse could briefly read a partial
 file. If a later file fails, either command tries to restore the earlier files.
 If an in-place restore finds a new hard link or a symlink at the path, the
-command reports the failure; check that file before retrying. Keep each marker
-on its own line; LF or CRLF line endings and a missing final newline are
-accepted. Before writing anything, the installer stops with an error if it finds
-an existing unmarked skill or poll file, malformed markers, or a symlink at the
-home directory or inside its managed tree. Parent aliases such as macOS's `/var`
-are resolved before planning, and reported artifact paths use that resolved
-prefix. Uninstalling removes the managed blocks while keeping foreign text. It
-deletes the skill and poll files if they become empty, but keeps `AGENTS.md`
-even when empty. It does not remove directories, poll state, credentials, or any
-task created in Muse, so cancel that task in Muse first.
+command reports the failure; check that file before retrying.
+
+On unreleased main, if Muse refuses both ways of writing an existing
+`AGENTS.md`, install leaves that file unchanged, still installs the skill files
+it manages, and exits 1. To finish:
+
+1. Remove any `--agent` or `--format` flag and rerun the install command
+   with `--dry-run --json`.
+2. Use Muse's own file tools to replace all of `AGENTS.md` with the `content`
+   value listed for it. That value includes your existing text.
+
+Keep each marker on its own line; LF or CRLF line endings and a missing final
+newline are accepted. Before writing anything, the installer stops with an error
+if it finds an existing unmarked skill or poll file, malformed markers, or a
+symlink at the home directory or inside its managed tree. Parent aliases such as
+macOS's `/var` are resolved before planning, and reported artifact paths use
+that resolved prefix. Uninstalling removes the managed blocks while keeping
+foreign text. It deletes the skill and poll files if they become empty, but
+keeps `AGENTS.md` even when empty. It does not remove directories, poll state,
+credentials, or any task created in Muse, so cancel that task in Muse first.
 
 These files are instruction-following prompts, not enforcement. Muse must read
 its instructions and skill at the start of a conversation and before claiming
