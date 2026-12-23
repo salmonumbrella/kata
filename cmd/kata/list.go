@@ -60,8 +60,10 @@ For what to work on next, use kata ready or kata next instead.`,
 				return &cliError{Message: "--max-priority must be between 0 and 4", Kind: kindValidation, ExitCode: ExitValidation}
 			}
 			parent = strings.TrimSpace(parent)
-			if cmd.Flags().Changed("parent") && parent == "" {
-				return &cliError{Message: "--parent must not be blank", Kind: kindValidation, ExitCode: ExitValidation}
+			if cmd.Flags().Changed("parent") {
+				if _, err := refToWire(parent, "--parent", ""); err != nil {
+					return err
+				}
 			}
 			if unowned && owner != "" {
 				return &cliError{Message: "--unowned and --owner are mutually exclusive", Kind: kindValidation, ExitCode: ExitValidation}
