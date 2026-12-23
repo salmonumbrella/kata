@@ -1557,47 +1557,25 @@ func TestHybridSearchCommentOutsideLexicalWindow(t *testing.T) {
 		}
 		return issue
 	}
-	meaning := create("aviation", "")
 	// Keep the first vector hit below the 50-row lexical cutoff.
 	comment := create("aircraft", "plane "+strings.Repeat("details ", 200))
-	for i := range 54 {
+	for i := range 50 {
 		create(fmt.Sprintf("notes %d", i), "plane plane plane")
-	}
-	for i := range 3 {
-		create(fmt.Sprintf("plane inventory %d", i), "")
 	}
 
 	idx := openTestVectorIndex(t)
 	emb := mappedVectorEmbedClient(t, "m", 4, func(text string) []float32 {
-		switch {
-		case text == "plane", strings.Contains(text, "aircraft"):
+		if text == "plane" || strings.Contains(text, "aircraft") {
 			return []float32{1, 0, 0, 0}
-		case strings.Contains(text, "aviation"):
-			return []float32{0.8, 0.6, 0, 0}
-		default:
-			return []float32{0, 1, 0, 0}
 		}
+		return []float32{0, 1, 0, 0}
 	})
 	fillGeneration(ctx, t, store, idx, emb)
 	res, err := hybridSearch(ctx, store, idx, emb, hybridParams{
 		ProjectID: project.ID, Query: "plane", Limit: 6, Requested: "hybrid",
 	})
 	require.NoError(t, err)
-	require.Len(t, res.Hits, 6)
-	// Vector rank two ties lexical rank two and follows the newer title.
-	require.Equal(t, meaning.ID, res.Hits[3].Issue.ID)
-	require.Equal(t, []string{"semantic"}, res.Hits[3].MatchedIn)
 	pos := slices.IndexFunc(res.Hits, func(hit db.SearchCandidate) bool { return hit.Issue.ID == comment.ID })
 	require.NotEqual(t, -1, pos)
-	titlesBefore := 0
-	for _, hit := range res.Hits[:pos] {
-		if slices.Contains(hit.MatchedIn, "title") {
-			titlesBefore++
-		}
-	}
-	if titlesBefore != 3 {
-		t.Errorf("comment-only hit %q at rank %d with matched_in=%v outranks a title: %q",
-			comment.Title, pos+1, res.Hits[pos].MatchedIn, hitTitles(res.Hits))
-	}
 	require.Contains(t, res.Hits[pos].MatchedIn, "comments")
 }

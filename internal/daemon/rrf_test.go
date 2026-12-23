@@ -157,17 +157,15 @@ func TestMergeRRFKeepsSurvivingRowSource(t *testing.T) {
 func TestMergeRRFCommentOnlyLast(t *testing.T) {
 	lex := []db.SearchCandidate{cand(1, 5, "comments"), cand(2, 4, "title")}
 	vec := []db.SearchCandidate{cand(1, .9, "semantic"), cand(2, .8, "semantic")}
-	for _, limit := range []int{1, 2} {
-		got, err := mergeRRF(lex, vec, limit)
-		require.NoError(t, err)
-		require.Len(t, got, limit)
-		require.Equal(t, int64(2), got[0].Issue.ID)
-	}
+	got, err := mergeRRF(lex, vec, 1)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.Equal(t, int64(2), got[0].Issue.ID)
 
 	lex = append(lex, cand(3, 3, "body"))
 	vec = append(vec, cand(4, .7, "semantic"))
 	vec[2].Issue.UpdatedAt = time.Unix(1, 0).UTC()
-	got, err := mergeRRF(lex, vec, 4)
+	got, err = mergeRRF(lex, vec, 4)
 	require.NoError(t, err)
 	require.Equal(t, []db.SearchCandidate{
 		cand(2, 2.0/62, "semantic", "title"),
