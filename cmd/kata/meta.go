@@ -451,18 +451,26 @@ func fetchMetaIssue(ctx context.Context, client *http.Client, baseURL string, pi
 }
 
 func normalizeMetaIfMatch(raw string) (string, error) {
+	n, err := parseRevisionFlag("--if-match", raw)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(`"rev-%d"`, n), nil
+}
+
+func parseRevisionFlag(flag, raw string) (int64, error) {
 	raw = strings.TrimSpace(raw)
 	raw = strings.Trim(raw, `"`)
 	raw = strings.TrimPrefix(raw, "rev-")
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < 0 {
-		return "", &cliError{
-			Message:  "--if-match must be a revision like 7 or rev-7",
+		return 0, &cliError{
+			Message:  flag + " must be a revision like 7 or rev-7",
 			Kind:     kindValidation,
 			ExitCode: ExitValidation,
 		}
 	}
-	return fmt.Sprintf(`"rev-%d"`, n), nil
+	return n, nil
 }
 
 func metaAPIError(status int, bs []byte) *cliError {

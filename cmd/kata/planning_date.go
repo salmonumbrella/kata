@@ -33,7 +33,7 @@ When it is reached, the owner (or author if unowned) gets an inbox request.`
 }
 
 func newScheduleCmd() *cobra.Command {
-	var ifMatch, repeat, timezone string
+	var ifMatch, ifRecurrenceMatch, repeat, timezone string
 	cmd := &cobra.Command{
 		Use:   "schedule <issue-ref> [<date-or-time|->]",
 		Short: "park an issue until a date (hidden from ready until then)",
@@ -43,6 +43,9 @@ func newScheduleCmd() *cobra.Command {
 				return err
 			}
 			if !cmd.Flags().Changed("repeat") {
+				if cmd.Flags().Changed("if-recurrence-match") {
+					return scheduleRepeatUsage("--if-recurrence-match only applies with --repeat")
+				}
 				if timezone != "" {
 					return scheduleRepeatUsage("--timezone only applies with --repeat")
 				}
@@ -51,7 +54,15 @@ func newScheduleCmd() *cobra.Command {
 				}
 				return runPlanningDate(cmd, args, "scheduled_on", ifMatch)
 			}
-			return runScheduleRepeat(cmd, args, scheduleRepeatOptions{Rule: repeat, Timezone: timezone, IfMatch: ifMatch})
+			opts := scheduleRepeatOptions{Rule: repeat, Timezone: timezone, IfMatch: ifMatch}
+			if cmd.Flags().Changed("if-recurrence-match") {
+				revision, err := parseRevisionFlag("--if-recurrence-match", ifRecurrenceMatch)
+				if err != nil {
+					return err
+				}
+				opts.IfRecurrenceMatch = &revision
+			}
+			return runScheduleRepeat(cmd, args, opts)
 		},
 		Long: `Set scheduled_on. Until that time the issue is left out of kata ready and
 kata next. "-" clears it. For no date at all: kata meta set <ref> someday
@@ -73,6 +84,10 @@ Starting rewrites scheduled_on to the first occurrence, so a future date
 takes the issue out of kata ready until then. --repeat - stops the
 recurrence; occurrences already created stay, and the issue cannot start a
 new recurrence afterwards: start it from a new issue.
+To change or stop a recurrence only if it has not changed since you read
+it, pass recurrence.revision from kata show <ref> --json to
+--if-recurrence-match. --if-match can miss a rule change, because changing
+the rule does not change the issue revision.
 An issue that parents a recurring cron job (cron.progress.* metadata) is
 refused: closing it as done would pause the job. Use kata cron job create
 --parent for work that repeats under an issue.`,
@@ -83,6 +98,7 @@ refused: closing it as done would pause the job. Use kata cron job create
   kata schedule abc4 --repeat - --agent`,
 	}
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
+	cmd.Flags().StringVar(&ifRecurrenceMatch, "if-recurrence-match", "", "expected recurrence revision (N or rev-N), only with --repeat")
 	cmd.Flags().StringVar(&repeat, "repeat", "", "RRULE to repeat on from <date>, or - to stop repeating")
 	cmd.Flags().StringVar(&timezone, "timezone", "", "IANA zone for --repeat (default: the recurrence's zone, issue timezone metadata, then your zone)")
 	return cmd

@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -1636,8 +1636,8 @@ unconditionally.
 
 ```sh
 kata schedule <ref> <date-or-time|-> [--if-match <rev>]
-kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-match <rev>]
-kata schedule <ref> --repeat - [--if-match <rev>]
+kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-match <rev>] [--if-recurrence-match <rev>]
+kata schedule <ref> --repeat - [--if-match <rev>] [--if-recurrence-match <rev>]
 kata deadline <ref> <date-or-time|-> [--if-match <rev>]
 kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>]
 kata meta unset <ref> <key> [--if-match <rev>]
@@ -1702,6 +1702,15 @@ rule, start, and zone and noting that the issue's own date and zone did not
 change, so its `timezone` can differ from the recurrence's. If the recurrence
 changed after the CLI read it, Kata writes nothing and the error reports the
 recurrence's current rule.
+
+To change or stop a recurrence only if it hasn't changed since you read it, pass
+`recurrence.revision` from `kata show <ref> --json` to `--if-recurrence-match`
+(accepting `7` or `rev-7`). If the revision is out of date, Kata writes nothing
+and the error reports the current rule and revision. If the issue has no active
+recurrence, the command fails instead of starting one. Creating the next
+occurrence also raises the revision, so a conflict can show the rule you already
+read. `--if-match` can miss a rule change, because changing the rule does not
+change the issue revision.
 
 Kata sends the rule as written; the daemon is the only validator, and the CLI
 prints its error. Kata picks the timezone from `--timezone` first. If you omit

@@ -52,9 +52,10 @@ type scheduleRepeatResult struct {
 // scheduleRepeatOptions carries the flags of `kata schedule` that only apply
 // to a recurrence.
 type scheduleRepeatOptions struct {
-	Rule     string
-	Timezone string
-	IfMatch  string
+	Rule              string
+	Timezone          string
+	IfMatch           string
+	IfRecurrenceMatch *int64
 }
 
 func scheduleRepeatUsage(message string) error {
@@ -119,6 +120,14 @@ func runScheduleRepeat(cmd *cobra.Command, args []string, opts scheduleRepeatOpt
 	current, err := recurrenceclient.Active(ctx, api.Client, pid, issue.RecurrenceID)
 	if err != nil {
 		return recurrenceCLIError(err)
+	}
+	if expected := opts.IfRecurrenceMatch; expected != nil {
+		if current == nil {
+			return errNoActiveRecurrence()
+		}
+		if *expected != current.Revision {
+			return recurrenceConflictWithRule(*current)
+		}
 	}
 	var terms recurrenceclient.Terms
 	if !stop {
@@ -273,21 +282,26 @@ func stopRecurrence(ctx context.Context, api *kataclient.Client, pid int64, curr
 	return recurrenceCLIError(err)
 }
 
+const recurrenceConflictMessage = "revision conflict: the recurrence changed since it was read; nothing was written"
+
+func recurrenceConflictWithRule(rec recurrenceView) error {
+	return errRevisionConflict(recurrenceConflictMessage + fmt.Sprintf(" (it now repeats %s from %s in %s, rev-%d)",
+		textsafe.Line(rec.RRule), textsafe.Line(rec.DTStart), textsafe.Line(rec.Timezone), rec.Revision))
+}
+
 // recurrenceConflict reports a write that lost to a concurrent one, with the
 // recurrence as it stands now so the caller can decide again.
 func recurrenceConflict(ctx context.Context, api *kataclient.Client, pid int64, uid string) error {
-	message := "revision conflict: the recurrence changed since it was read; nothing was written"
 	recs, err := recurrenceclient.List(ctx, api.Client, pid)
 	if err != nil {
-		return errRevisionConflict(message)
+		return errRevisionConflict(recurrenceConflictMessage)
 	}
 	for _, rec := range recs {
 		if rec.UID == uid {
-			return errRevisionConflict(message + fmt.Sprintf(" (it now repeats %s from %s in %s, rev-%d)",
-				textsafe.Line(rec.RRule), textsafe.Line(rec.DTStart), textsafe.Line(rec.Timezone), rec.Revision))
+			return recurrenceConflictWithRule(rec)
 		}
 	}
-	return errRevisionConflict(message + " (the recurrence was stopped meanwhile)")
+	return errRevisionConflict(recurrenceConflictMessage + " (the recurrence was stopped meanwhile)")
 }
 
 func printScheduleRepeat(cmd *cobra.Command, r scheduleRepeatResult) error {

@@ -452,6 +452,92 @@ func TestScheduleRepeatHonorsIfMatch(t *testing.T) {
 	require.Len(t, listRecurrencesViaHTTP(t, env, pid), 1, "a stale --if-match must not stop the recurrence")
 }
 
+func TestScheduleRepeatHonorsIfRecurrenceMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		prefix string
+		args   []string
+	}{
+		{"change", "", []string{"2027-01-04", "--repeat", "FREQ=DAILY;COUNT=6"}},
+		{"stop", "rev-", []string{"--repeat", "-"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, dir, pid, ref := setupWorkspaceWithIssue(t, "conditional repeat")
+			runCLI(t, env, dir, "schedule", ref, "2027-01-04", "--repeat", "FREQ=DAILY;COUNT=4", "--timezone", "America/Chicago")
+			var reviewed struct {
+				metaIssueResponse
+				Recurrence recurrenceView `json:"recurrence"`
+			}
+			raw := runCLI(t, env, dir, "--json", "show", ref)
+			require.NoError(t, json.Unmarshal([]byte(raw), &reviewed))
+			require.Positive(t, reviewed.Recurrence.Revision)
+
+			runCLI(t, env, dir, "schedule", ref, "2027-01-11", "--repeat", "FREQ=WEEKLY;COUNT=5", "--timezone", "Europe/London", "--as", "reviewer")
+			current := listRecurrencesViaHTTP(t, env, pid)
+			require.Len(t, current, 1)
+			require.Greater(t, current[0].Revision, reviewed.Recurrence.Revision)
+			require.Equal(t, reviewed.Issue.Revision, fetchMetaIssueViaHTTP(t, env, pid, ref).Issue.Revision)
+
+			args := append([]string{"schedule", ref, "--as", "writer"}, tc.args...)
+			stale := tc.prefix + itoa(reviewed.Recurrence.Revision)
+			if tc.name == "change" {
+				staleIssue := itoa(reviewed.Issue.Revision - 1)
+				_, stderr, err := runCLIWithErr(t, env, dir, append(args, "--if-match", staleIssue, "--if-recurrence-match", stale)...)
+				_ = requireCLIError(t, err, ExitConfirm)
+				assert.Contains(t, stderr, "issue revision")
+				args = append(args, "--if-match", itoa(reviewed.Issue.Revision))
+			}
+			_, stderr, err := runCLIWithErr(t, env, dir, append(args, "--if-recurrence-match", stale)...)
+			_ = requireCLIError(t, err, ExitConfirm)
+			assert.Contains(t, stderr, "revision conflict")
+			assert.Contains(t, stderr, "FREQ=WEEKLY;COUNT=5")
+			assert.Contains(t, stderr, "rev-"+itoa(current[0].Revision))
+			assert.Equal(t, current, listRecurrencesViaHTTP(t, env, pid))
+			assert.Equal(t, reviewed.Issue.Revision, fetchMetaIssueViaHTTP(t, env, pid, ref).Issue.Revision)
+
+			runCLI(t, env, dir, append(args, "--if-recurrence-match", ` "`+tc.prefix+"+"+itoa(current[0].Revision)+`" `)...)
+			after := listRecurrencesViaHTTP(t, env, pid)
+			if tc.name == "stop" {
+				assert.Empty(t, after)
+			} else {
+				require.Len(t, after, 1)
+				assert.Equal(t, "FREQ=DAILY;COUNT=6", after[0].RRule)
+			}
+		})
+	}
+}
+
+func TestScheduleRepeatIfRecurrenceMatchRequiresActiveRecurrence(t *testing.T) {
+	env, dir, pid, ref := setupWorkspaceWithIssue(t, "one-off")
+	before := fetchMetaIssueViaHTTP(t, env, pid, ref).Issue
+
+	for _, args := range [][]string{
+		{"2027-01-04", "--repeat", "FREQ=DAILY", "--timezone", "UTC"},
+		{"--repeat", "-"},
+	} {
+		cmd := append([]string{"schedule", ref, "--if-recurrence-match", "1"}, args...)
+		_, stderr, err := runCLIWithErr(t, env, dir, cmd...)
+		_ = requireCLIError(t, err, ExitNotFound)
+		assert.Contains(t, stderr, "no active recurrence")
+	}
+	assert.Empty(t, listRecurrencesViaHTTP(t, env, pid))
+	assert.Equal(t, before.Revision, fetchMetaIssueViaHTTP(t, env, pid, ref).Issue.Revision)
+}
+
+func TestScheduleRepeatRejectsInvalidIfRecurrenceMatch(t *testing.T) {
+	env, dir, pid, ref := setupWorkspaceWithIssue(t, "guarded repeat")
+	runCLI(t, env, dir, "schedule", ref, "2027-01-04", "--repeat", "FREQ=DAILY", "--timezone", "UTC")
+	before := listRecurrencesViaHTTP(t, env, pid)
+	require.Len(t, before, 1)
+
+	for _, value := range []string{"", "  ", "rev-bad", "-1", "9223372036854775808"} {
+		_, stderr, err := runCLIWithErr(t, env, dir, "schedule", ref, "--repeat", "-", "--if-recurrence-match", value)
+		require.Equalf(t, before, listRecurrencesViaHTTP(t, env, pid), "--if-recurrence-match %q changed the series", value)
+		_ = requireCLIError(t, err, ExitValidation)
+		assert.Contains(t, stderr, "--if-recurrence-match")
+	}
+}
+
 func TestScheduleRepeatUsageErrors(t *testing.T) {
 	isolateCallerZone(t)
 	env, dir, pid := setupCLIWorkspace(t)
@@ -465,6 +551,9 @@ func TestScheduleRepeatUsageErrors(t *testing.T) {
 	_ = requireCLIError(t, err, ExitUsage)
 	_, _, err = runCLIWithErr(t, env, dir, "schedule", ref, "2026-11-02", "--timezone", "UTC")
 	_ = requireCLIError(t, err, ExitUsage)
+	_, stderr, err := runCLIWithErr(t, env, dir, "schedule", ref, "2026-11-02", "--if-recurrence-match", "1")
+	_ = requireCLIError(t, err, ExitUsage)
+	assert.Contains(t, stderr, "--if-recurrence-match only applies with --repeat")
 	_, _, err = runCLIWithErr(t, env, dir, "schedule", ref)
 	_ = requireCLIError(t, err, ExitUsage)
 	assert.Empty(t, listRecurrencesViaHTTP(t, env, pid))
