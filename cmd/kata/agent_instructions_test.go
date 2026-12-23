@@ -690,7 +690,13 @@ func TestAgentInstructionsFallbackOpenFailureKeepsRenameError(t *testing.T) {
 	require.NoError(t, os.WriteFile(instructions, []byte("# Read only\n"), 0o400))
 	artifacts, err := planInstructionArtifacts(home, "", "example-agent", "install")
 	require.NoError(t, err)
-	err = applyInstructionArtifactsWithWriter(artifacts, newInstructionWriter(refuseRenameOver("AGENTS.md")))
+	replace := refuseRenameOver("AGENTS.md")
+	err = applyInstructionArtifactsWithWriter(artifacts, newInstructionWriter(func(path string, data []byte, mode os.FileMode) error {
+		if err := replace(path, data, mode); err != nil {
+			return errors.Join(err, errors.New("staging cleanup failed"))
+		}
+		return nil
+	}))
 	var linkErr *os.LinkError
 	require.ErrorAs(t, err, &linkErr)
 	require.ErrorIs(t, err, syscall.EACCES)
@@ -702,8 +708,24 @@ func TestAgentInstructionsFallbackOpenFailureKeepsRenameError(t *testing.T) {
 	require.Equal(t, "# Read only\n", string(data))
 	require.ErrorContains(t, err, "rename")
 	require.ErrorContains(t, err, "open ")
-	require.ErrorContains(t, err, "--dry-run")
+	require.ErrorContains(t, err, "staging cleanup failed")
 	require.NotContains(t, err.Error(), "\n")
+}
+
+func TestAgentInstructionsRefusedUninstallKeepsSkills(t *testing.T) {
+	home := t.TempDir()
+	skill, poll := installLegacyBundle(t, home)
+	artifacts, err := planInstructionArtifacts(home, "", "", "uninstall")
+	require.NoError(t, err)
+	err = applyInstructionArtifactsWithWriter(artifacts, func(path, content string, keepEmpty bool, mode os.FileMode) error {
+		if filepath.Base(path) == "AGENTS.md" {
+			return os.ErrPermission
+		}
+		return writeInstructionArtifact(path, content, keepEmpty, mode)
+	})
+	require.ErrorIs(t, err, os.ErrPermission)
+	require.FileExists(t, skill)
+	require.FileExists(t, poll)
 }
 
 func TestAgentInstructionsRollbackAfterRefusedAgentsFile(t *testing.T) {
@@ -723,7 +745,8 @@ func TestAgentInstructionsRollbackAfterRefusedAgentsFile(t *testing.T) {
 		}
 		return write(path, content, keepEmpty, mode)
 	})
-	require.ErrorContains(t, err, "injected poll failure")
+	require.ErrorContains(t, err, "injected poll failure; ")
+	require.ErrorContains(t, err, "AGENTS.md is unchanged")
 	require.Equal(t, 1, attempts)
 	require.NoFileExists(t, filepath.Join(home, "workspace", "custom-skills", "kata", "SKILL.md"))
 }

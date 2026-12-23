@@ -105,10 +105,7 @@ func newAgentInstructionsActionCmd(verb string) *cobra.Command {
 			}
 			if verb != "status" && !dryRun {
 				if err := applyInstructionArtifacts(artifacts); err != nil {
-					if slices.ContainsFunc(artifacts, func(a instructionArtifact) bool { return a.warning != nil }) {
-						return errors.Join(err, reportInstructionNotes(cmd, artifacts, dryRun))
-					}
-					return err
+					return errors.Join(err, reportInstructionNotes(cmd, artifacts, dryRun))
 				}
 			}
 			if err := reportInstructionNotes(cmd, artifacts, dryRun); err != nil {
@@ -136,7 +133,9 @@ func reportInstructionNotes(cmd *cobra.Command, artifacts []instructionArtifact,
 				return err
 			}
 		} else if a.cleanup && a.Changed && !dryRun {
-			moved = true
+			if _, err := os.Lstat(a.Path); errors.Is(err, fs.ErrNotExist) {
+				moved = true
+			}
 		}
 	}
 	if moved && !flags.Quiet {
@@ -530,10 +529,13 @@ func applyInstructionArtifactsWithWriter(artifacts []instructionArtifact, write 
 			}
 			changed := errors.Is(err, atomicfile.ErrPublished) || errors.Is(err, errWrittenInPlace)
 			// A runtime-managed AGENTS.md can be placed by hand after the skill installs.
-			if a.retainEmpty && a.exists && a.State == "installed" && !changed && errors.Is(err, fs.ErrPermission) {
-				refused = fmt.Errorf("%s is unchanged, but the skill files Kata manages are in place; to finish, rerun with --dry-run --json and use your harness's own file tools to replace the whole file with its content value: %w", a.Path, err)
+			if a.retainEmpty && a.State == "installed" && !changed && errors.Is(err, fs.ErrPermission) {
+				refused = fmt.Errorf("%s is unchanged: %w", a.Path, err)
 				artifacts[i].Changed = false
 				continue
+			}
+			if refused != nil {
+				err = fmt.Errorf("%w; %w", err, refused)
 			}
 			rollbackEnd := i
 			if changed {
@@ -590,7 +592,10 @@ func newInstructionWriter(replace func(string, []byte, os.FileMode) error) func(
 		}
 		inPlace[path] = true
 		if inPlaceErr := writeInstructionInPlace(path, []byte(content)); inPlaceErr != nil {
-			return fmt.Errorf("%w; %w", err, inPlaceErr)
+			// Keep nested cleanup errors on one line for --agent. %.0w
+			// preserves both causes without printing their original text.
+			causes := errors.Join(err, inPlaceErr)
+			return fmt.Errorf("%.0w%s", causes, strings.ReplaceAll(causes.Error(), "\n", "; "))
 		}
 		return nil
 	}

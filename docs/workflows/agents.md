@@ -96,11 +96,10 @@ On unreleased main, if Muse refuses both ways of writing an existing
 `AGENTS.md`, install leaves that file unchanged, still installs the skill files
 it manages, and exits 1. To finish:
 
-1. Rerun the install command with `--dry-run --json`.
+1. Remove any `--agent` or `--format` flag and rerun the install command
+   with `--dry-run --json`.
 2. Use Muse's own file tools to replace all of `AGENTS.md` with the `content`
    value listed for it. That value includes your existing text.
-3. Run `status` with the same `--home` and any `--skills-dir`. It should list
-   `AGENTS.md` as `installed`.
 
 Kata 0.27.0 and earlier undo the whole install instead. Uninstall still removes
 nothing if `AGENTS.md` can't be written.
