@@ -12,7 +12,6 @@ import (
 )
 
 func checkFederationVerify(t *testing.T, s db.Storage) error {
-	t.Run("import", func(t *testing.T) { checkFederationVerifyImport(t, s) })
 	for _, role := range []string{"hub", "spoke"} {
 		t.Run(role, func(t *testing.T) {
 			ctx := t.Context()
@@ -176,6 +175,7 @@ func checkFederationVerify(t *testing.T, s db.Storage) error {
 			}
 		})
 	}
+	t.Run("import", func(t *testing.T) { checkFederationVerifyImport(t, s) })
 	return nil
 }
 
