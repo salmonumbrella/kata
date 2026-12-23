@@ -268,3 +268,31 @@ func TestHTTPPaginationAuthorizationScope(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, status)
 	}
 }
+
+func TestHTTPListParentPagination(t *testing.T) {
+	env, pid, issues := paginationFixture(t, 1)
+	project, err := env.DB.CreateProject(t.Context(), "other-project")
+	require.NoError(t, err)
+	parent := createScopedHTTPTestIssue(t, env, project.ID, "Plan", nil)
+	older := createScopedHTTPTestIssue(t, env, pid, "Older child", &parent)
+	newer := createScopedHTTPTestIssue(t, env, pid, "Newer child", &parent)
+	for _, route := range []string{fmt.Sprintf("/api/v1/projects/%d/issues", pid), "/api/v1/issues"} {
+		path := route + "?sort=created&limit=1&include_total=true&parent="
+		first := getDiscoveryPage(t, env, path+url.QueryEscape(project.Name+"#"+parent.ShortID))
+		require.Equal(t, new(int64(2)), first.Total)
+		require.Len(t, first.Issues, 1)
+		require.Equal(t, newer.UID, first.Issues[0].UID)
+		require.NotEmpty(t, first.NextCursor)
+		cursor := "&cursor=" + url.QueryEscape(first.NextCursor)
+		second := getDiscoveryPage(t, env, path+parent.UID+cursor)
+		require.Len(t, second.Issues, 1)
+		require.Equal(t, older.UID, second.Issues[0].UID)
+		resp, body := envGetRaw(t, env, path+issues[0].UID+cursor)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
+		resp, body = envGetRaw(t, env, path)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
+	}
+	resp, body := envGetRaw(t, env, "/api/v1/issues?parent="+parent.ShortID)
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
+	require.Contains(t, string(body), "across projects")
+}

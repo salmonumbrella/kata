@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"go.kenn.io/kata/internal/shortid"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
 )
@@ -22,7 +23,7 @@ func newListCmd() *cobra.Command {
 	var priority int
 	var maxPriority int
 	var unowned bool
-	var owner string
+	var owner, parent string
 	var labels []string
 	var noLabels []string
 	var meta []string
@@ -36,6 +37,7 @@ project, newest created first, with no default row limit.
 --meta key or key=value filters metadata, for example work.attention=stuck.
 For what to work on next, use kata ready or kata next instead.`,
 		Example: `  kata list --agent
+  kata list --parent demo#abc4 --agent
   kata list --status all --label bug --owner alice --agent
   kata list --meta work.attention=stuck --all --agent`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -57,6 +59,12 @@ For what to work on next, use kata ready or kata next instead.`,
 			if cmd.Flags().Changed("max-priority") && (maxPriority < 0 || maxPriority > 4) {
 				return &cliError{Message: "--max-priority must be between 0 and 4", Kind: kindValidation, ExitCode: ExitValidation}
 			}
+			parent = strings.TrimSpace(parent)
+			if cmd.Flags().Changed("parent") {
+				if _, err := refToWire(parent, "--parent", ""); err != nil {
+					return err
+				}
+			}
 			if unowned && owner != "" {
 				return &cliError{Message: "--unowned and --owner are mutually exclusive", Kind: kindValidation, ExitCode: ExitValidation}
 			}
@@ -71,6 +79,11 @@ For what to work on next, use kata ready or kata next instead.`,
 			client, err := httpClientFor(ctx, baseURL)
 			if err != nil {
 				return err
+			}
+			if parent != "" {
+				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionListParent, "list --parent"); err != nil {
+					return err
+				}
 			}
 			if cursor != "" || includeTotal || priorityUnset || sortOrder == "created" {
 				if err := requireDaemonAPIVersion(ctx, client, baseURL, apiVersionDiscoveryPagination, "paginated list"); err != nil {
@@ -130,6 +143,9 @@ For what to work on next, use kata ready or kata next instead.`,
 			if unowned {
 				params.Unowned = &unowned
 			}
+			if parent != "" {
+				params.Parent = &parent
+			}
 			if owner != "" {
 				params.Owner = &owner
 			}
@@ -137,9 +153,19 @@ For what to work on next, use kata ready or kata next instead.`,
 			var countProjectID *int64
 			allQuery := generated.ListAllIssuesQuery{
 				Status: new(generated.ListAllIssuesQueryStatus(apiStatus)), Priority: params.Priority, MaxPriority: params.MaxPriority,
-				Limit: params.Limit, Sort: allSort, Cursor: params.Cursor, IncludeTotal: params.IncludeTotal, Unowned: params.Unowned, Owner: params.Owner, Label: labels, ExcludeLabel: noLabels, Meta: meta,
+				Limit: params.Limit, Sort: allSort, Cursor: params.Cursor, IncludeTotal: params.IncludeTotal, Unowned: params.Unowned, Owner: params.Owner, Parent: params.Parent, Label: labels, ExcludeLabel: noLabels, Meta: meta,
 			}
 			var bs []byte
+			var hints []cliHint
+			showHints := cursor == "" && (!flags.Quiet || currentOutputMode() == outputJSON)
+			countMatches := func(probe generated.ListAllIssuesQuery) *int64 {
+				probe.Limit, probe.IncludeTotal = new(int64(1)), new(true)
+				count, err := apiClient.ListAllIssuesWithResponse(ctx, &generated.ListAllIssuesRequestOptions{Query: &probe})
+				if err != nil || count.JSON200 == nil {
+					return nil
+				}
+				return count.JSON200.Total
+			}
 			if all {
 				response, callErr := apiClient.ListAllIssuesWithResponse(ctx, &generated.ListAllIssuesRequestOptions{Query: &allQuery})
 				if err := externalCLITransportError(response, callErr); err != nil {
@@ -155,7 +181,7 @@ For what to work on next, use kata ready or kata next instead.`,
 				if err != nil {
 					return err
 				}
-				pid, err := resolveProjectID(ctx, baseURL, start)
+				pid, projectName, err := resolveProjectIDAndName(ctx, baseURL, start)
 				if err != nil {
 					return err
 				}
@@ -171,15 +197,26 @@ For what to work on next, use kata ready or kata next instead.`,
 				}
 				bs = response.Body
 				empty = response.JSON200 != nil && len(response.JSON200.Issues) == 0
+				if showHints && parent != "" {
+					probe := allQuery
+					if ref, err := shortid.Parse(parent); err == nil && ref.ULID == "" {
+						probe.Parent = new(qualifiedIssueRef(parent, projectName))
+					}
+					global := countMatches(probe)
+					probe.ProjectID = &pid
+					local := countMatches(probe)
+					if global != nil && local != nil && *global > *local {
+						hints = append(hints, cliHint{Code: "other_projects", Message: fmt.Sprintf("More children match in other projects. Rerun with the same filters using --all --parent %s, without --project or --workspace", shellQuoteArg(*probe.Parent))})
+					}
+				}
 			}
 			opposite := map[string]string{"open": "closed", "closed": "open"}[status]
-			if empty && cursor == "" && opposite != "" && (!flags.Quiet || currentOutputMode() == outputJSON) {
+			if empty && showHints && opposite != "" {
 				probe := allQuery
-				probe.ProjectID, probe.Status, probe.Limit, probe.IncludeTotal = countProjectID, new(generated.ListAllIssuesQueryStatus(opposite)), new(int64(1)), new(true)
-				count, err := apiClient.ListAllIssuesWithResponse(ctx, &generated.ListAllIssuesRequestOptions{Query: &probe})
-				if err == nil && count.JSON200 != nil && count.JSON200.Total != nil && *count.JSON200.Total > 0 {
+				probe.ProjectID, probe.Status = countProjectID, new(generated.ListAllIssuesQueryStatus(opposite))
+				if total := countMatches(probe); total != nil && *total > 0 {
 					commands, err := retryCommand(cmd, "list", []string{"--status", "all"}, []string{"all", "sort", "limit", "include-total",
-						"priority", "max-priority", "priority-unset", "unowned", "owner", "label", "no-label", "meta"})
+						"priority", "max-priority", "priority-unset", "unowned", "owner", "parent", "label", "no-label", "meta"})
 					if err != nil {
 						return err
 					}
@@ -187,16 +224,17 @@ For what to work on next, use kata ready or kata next instead.`,
 					if runtime.GOOS == "windows" {
 						next = commands.PowerShell
 					}
-					message := fmt.Sprintf("no %s issues; %d %s; see %s", status, *count.JSON200.Total, opposite, next)
+					message := fmt.Sprintf("no %s issues; %d %s; see %s", status, *total, opposite, next)
 					// The count applies the same filters, so it says nothing about
 					// issues outside them.
-					if params.Priority != nil || params.MaxPriority != nil || unowned || owner != "" || len(labels)+len(noLabels)+len(meta) > 0 {
-						message = fmt.Sprintf("no %s issues match the filters; %d %s match; see %s", status, *count.JSON200.Total, opposite, next)
+					if parent != "" || params.Priority != nil || params.MaxPriority != nil || unowned || owner != "" || len(labels)+len(noLabels)+len(meta) > 0 {
+						message = fmt.Sprintf("no %s issues match the filters; %d %s match; see %s", status, *total, opposite, next)
 					}
-					if bs, err = reportHint(cmd, bs, cliHint{Code: "excluded_" + opposite, Message: message, Next: next}); err != nil {
-						return err
-					}
+					hints = append(hints, cliHint{Code: "excluded_" + opposite, Message: message, Next: next})
 				}
+			}
+			if bs, err = reportHint(cmd, bs, hints...); err != nil {
+				return err
 			}
 			mode := currentOutputMode()
 			if mode == outputJSON {
@@ -349,6 +387,7 @@ For what to work on next, use kata ready or kata next instead.`,
 	cmd.Flags().IntVar(&priority, "priority", 0, "exact priority filter (0..4); 0 = highest")
 	cmd.Flags().IntVar(&maxPriority, "max-priority", 0, "include only priority <= this value (0..4); excludes unset")
 	cmd.Flags().BoolVar(&unowned, "unowned", false, "only issues with no owner")
+	cmd.Flags().StringVar(&parent, "parent", "", "only direct children of this issue (use project#short_id or UID with --all)")
 	cmd.Flags().StringVar(&owner, "owner", "", "only issues owned by this actor")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")

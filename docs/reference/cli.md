@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-21
+last_edited: 2026-12-22
 ---
 
 # CLI reference
@@ -922,9 +922,9 @@ List and inspect:
 
 ```sh
 kata list [--status open|closed|all] [--sort oldest|created] [--limit N]
-kata list [--label LABEL] [--no-label LABEL] [--owner NAME] [--unowned]
+kata list [--parent REF] [--label LABEL] [--no-label LABEL] [--owner NAME] [--unowned]
 kata list [--meta key[=value]] [--cursor CURSOR] [--include-total]
-kata list --all [--status open|closed|all] [--sort oldest|created] [--limit N]
+kata list --all [--parent REF] [--status open|closed|all] [--sort oldest|created] [--limit N]
               [--priority N | --max-priority N | --priority-unset]
               [--owner NAME | --unowned]
               [--label LABEL] [--no-label LABEL] [--meta key[=value]]
@@ -1096,6 +1096,15 @@ Human and agent rows use qualified refs such as `example-project#abc4`, and JSON
 rows include `project_name`. A scoped list defaults to 200 rows, while
 `list --all` defaults to no limit; passing `--limit 0` also means no limit. You
 cannot combine `--all` with `--project` or `--workspace`.
+
+`kata list --parent abc4` lists open direct children in the selected project.
+Add `--status all` to include closed children. A qualified parent such as
+`demo#abc4` can belong to another project without changing which projects
+supply the children. To search all accessible projects, use
+`kata list --all --parent demo#abc4` or supply the parent UID.
+The first page hints when more direct children in other projects match the
+same filters. The list and its total stay scoped to the selected project.
+The filter requires daemon API 0.154.0.
 
 When `--sort` is omitted or empty, human `kata list` output groups fetched
 children beneath their fetched parents with box-drawing connectors. If a parent

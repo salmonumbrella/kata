@@ -7,11 +7,27 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
+// Resolve distinguishes an empty parent filter from an omitted one.
+func (*ListIssuesRequest) Resolve(ctx huma.Context) []error {
+	u := ctx.URL()
+	return validateListParent(u.Query())
+}
+
+func validateListParent(q url.Values) []error {
+	if q.Has("parent") && q.Get("parent") == "" {
+		return []error{NewError(400, "validation", "parent must not be blank", "", nil)}
+	}
+	return nil
+}
+
 // Resolve preserves the complete explicit project set and rejects empty sets
 // before they can accidentally become an unrestricted global query.
 func (in *ListAllIssuesRequest) Resolve(ctx huma.Context) []error {
 	u := ctx.URL()
 	q := u.Query()
+	if errs := validateListParent(q); errs != nil {
+		return errs
+	}
 	if !q.Has("project_ids") {
 		return nil
 	}

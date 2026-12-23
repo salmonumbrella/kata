@@ -555,7 +555,9 @@ func TestList_EmptyStatusHints(t *testing.T) {
 // survive this platform's shell.
 func TestList_EmptyStatusHintRetryKeepsFilters(t *testing.T) {
 	env, dir, pid := setupCLIWorkspace(t)
+	parent := createIssue(t, env, pid, "plan")
 	hidden := createIssue(t, env, pid, "hidden match")
+	runCLI(t, env, dir, "edit", hidden, "--parent", parent)
 	runCLI(t, env, dir, "label", "add", hidden, "bug")
 	runCLI(t, env, dir, "label", "add", hidden, "ui")
 	runCLI(t, env, dir, "label", "add", hidden, "wont")
@@ -573,7 +575,7 @@ func TestList_EmptyStatusHintRetryKeepsFilters(t *testing.T) {
 	ctx := contextWithBaseURL(t.Context(), env.URL)
 
 	out, stderr, err := executeRootCapture(t, ctx, "list", "--project", "kata", "--workspace", workspace, "--json", "--quiet", "--as", "example-agent",
-		"--status", "closed", "--label", "bug", "--label", "ui", "--no-label", `"wont,fix"`, "--meta", "work.branch=needs review", "--limit", "1")
+		"--status", "closed", "--parent", parent, "--label", "bug", "--label", "ui", "--no-label", `"wont,fix"`, "--meta", "work.branch=needs review", "--limit", "1")
 	require.NoError(t, err, stderr)
 	assert.Empty(t, stderr)
 	var got struct {
@@ -581,9 +583,9 @@ func TestList_EmptyStatusHintRetryKeepsFilters(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(out), &got))
 	require.Len(t, got.Hints, 1)
-	next := "kata list --status all --project kata --workspace '" + strings.ReplaceAll(workspace, "'", `'\''`) + "' --json --quiet --limit 1 --label bug --label ui --no-label '\"wont,fix\"' --meta 'work.branch=needs review'"
+	next := "kata list --status all --project kata --workspace '" + strings.ReplaceAll(workspace, "'", `'\''`) + "' --json --quiet --limit 1 --parent " + parent + " --label bug --label ui --no-label '\"wont,fix\"' --meta 'work.branch=needs review'"
 	if runtime.GOOS == "windows" {
-		next = "& 'kata' 'list' '--status' 'all' '--project' 'kata' '--workspace' '" + strings.ReplaceAll(workspace, "'", "''") + "' '--json' '--quiet' '--limit' '1' '--label' 'bug' '--label' 'ui' '--no-label' '\"wont,fix\"' '--meta' 'work.branch=needs review'"
+		next = "& 'kata' 'list' '--status' 'all' '--project' 'kata' '--workspace' '" + strings.ReplaceAll(workspace, "'", "''") + "' '--json' '--quiet' '--limit' '1' '--parent' '" + parent + "' '--label' 'bug' '--label' 'ui' '--no-label' '\"wont,fix\"' '--meta' 'work.branch=needs review'"
 	}
 	assert.Equal(t, cliHint{Code: "excluded_open", Message: "no closed issues match the filters; 1 open match; see " + next, Next: next}, got.Hints[0])
 
@@ -692,4 +694,45 @@ func TestList_EmptyStatusHintRequests(t *testing.T) {
 			assert.Equal(t, []any{map[string]any{"code": "excluded_closed", "message": "no open issues; 4 closed; see " + next, "next": next}}, got["hints"])
 		})
 	}
+}
+
+func TestList_Parent(t *testing.T) {
+	env, dir, pid := setupCLIWorkspace(t)
+	parent := createIssue(t, env, pid, "plan")
+	child := func(title string) string {
+		ref := createIssue(t, env, pid, title)
+		runCLI(t, env, dir, "edit", ref, "--parent", parent)
+		return ref
+	}
+	other, err := env.DB.CreateProject(t.Context(), "Other Project")
+	require.NoError(t, err)
+	foreign := createIssue(t, env, other.ID, "foreign child")
+	runCLI(t, env, dir, "edit", "Other Project#"+foreign, "--parent", "kata#"+parent)
+	out := runCLI(t, env, dir, "list", "--parent", parent, "--json")
+	assert.Contains(t, out, "--all --parent kata#"+parent)
+	assert.NotContains(t, out, "foreign child")
+	open := child("open child")
+	closed := child("closed child")
+	runCLI(t, env, dir, "close", closed, "--done", "--message", "completed the work for this closed issue fixture", "--commit", "abc1234")
+	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "all")
+	assert.Contains(t, out, "--all --parent kata#"+parent)
+	var got struct {
+		Issues []struct {
+			ShortID string `json:"short_id"`
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	var ids []string
+	for _, i := range got.Issues {
+		ids = append(ids, i.ShortID)
+	}
+	assert.ElementsMatch(t, []string{open, closed}, ids)
+	out = runCLI(t, env, dir, "list", "--parent", parent, "--json", "--status", "closed")
+	assert.NotContains(t, out, "other_projects")
+	plan := "Other Project#" + createIssue(t, env, other.ID, "other plan")
+	runCLI(t, env, dir, "edit", "Other Project#"+foreign, "--parent", plan)
+	out = runCLI(t, env, dir, "list", "--parent", plan, "--status", "all", "--json")
+	assert.Contains(t, out, "--all --parent '"+plan+"'")
+	assert.Contains(t, out, "same filters")
+	assert.Contains(t, out, "without --project or --workspace")
 }

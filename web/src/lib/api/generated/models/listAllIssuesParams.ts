@@ -6,6 +6,10 @@ import type { ListAllIssuesStatus } from './listAllIssuesStatus.ts'
 
 export type ListAllIssuesParams = {
   /**
+   * Only direct children of this issue. Without project_id, use project#short_id or a UID.
+   */
+  parent?: string
+  /**
    * Restrict to these positive project IDs; mutually exclusive with project_id
    */
   project_ids?: number[]

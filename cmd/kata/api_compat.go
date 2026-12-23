@@ -18,6 +18,7 @@ const (
 	apiVersionCronValidate              = api.CronValidateAPIVersion
 	apiVersionCronDelivery              = "0.119.0"
 	apiVersionSearchStatus              = "0.20.0"
+	apiVersionListParent                = "0.154.0"
 	apiVersionListSort                  = "0.21.0"
 	apiVersionDiscoveryPagination       = "0.27.0"
 	apiVersionMoveDryRun                = "0.23.0"

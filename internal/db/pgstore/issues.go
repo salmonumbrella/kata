@@ -354,6 +354,14 @@ SELECT candidate.* FROM issues candidate WHERE candidate.project_id = p.id AND `
 	return issues, mapSQLError(rows.Err(), nil)
 }
 
+func appendParentFilter(ctx context.Context, conditions *[]string, args *[]any, parentID int64) {
+	if parentID != 0 {
+		*args = append(*args, parentID)
+		slot := len(*args)
+		*conditions = append(*conditions, fmt.Sprintf("i.id IN (SELECT l.from_issue_id FROM links l WHERE l.type = 'parent' AND l.to_issue_id = $%d AND %s)", slot, authorizedLinkPredicate(ctx, "l.", args)))
+	}
+}
+
 func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count bool) (string, []any) {
 	conditions := []string{"i.project_id = $1", "i.deleted_at IS NULL"}
 	args := []any{params.ProjectID}
@@ -362,6 +370,7 @@ func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count
 		conditions = append(conditions, fmt.Sprintf(predicate, len(args)))
 	}
 	appendAllowedIssueIDsPostgres(&conditions, &args, params.AllowedIssueIDs)
+	appendParentFilter(ctx, &conditions, &args, params.ParentIssueID)
 	var scopeFilter strings.Builder
 	scopeFilter.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&scopeFilter, &args, params.IssueScope)
@@ -476,6 +485,7 @@ func buildListAllIssuesQuery(ctx context.Context, params db.ListAllIssuesParams,
 		conditions = append(conditions, fmt.Sprintf(predicate, len(args)))
 	}
 	appendAllowedIssueIDsPostgres(&conditions, &args, params.AllowedIssueIDs)
+	appendParentFilter(ctx, &conditions, &args, params.ParentIssueID)
 	var scopeFilter strings.Builder
 	scopeFilter.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&scopeFilter, &args, params.IssueScope)
