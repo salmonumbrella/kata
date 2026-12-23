@@ -18,6 +18,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
@@ -292,7 +293,7 @@ func TestMoveBatchNumericSourceName(t *testing.T) {
 }
 
 func TestMoveBatchDuplicateUIDAndLookupOutage(t *testing.T) {
-	for _, scenario := range []string{"duplicate", "conflict", "transport", "timeout", "projects timeout", "version timeout"} {
+	for _, scenario := range []string{"duplicate", "conflict", "transport", "timeout", "projects timeout", "version timeout", "workspace timeout"} {
 		t.Run(scenario, func(t *testing.T) {
 			env, dir, source, target, issue := setupMoveCLIProjects(t)
 			other, err := env.DB.CreateProject(t.Context(), "other-project")
@@ -308,7 +309,11 @@ func TestMoveBatchDuplicateUIDAndLookupOutage(t *testing.T) {
 			baseURL := interceptingProxy(t, env, func(w http.ResponseWriter, r *http.Request) bool {
 				if r.URL.Path == "/api/v1/issues/"+issue.UID && scenario == "timeout" ||
 					r.URL.Path == "/api/v1/projects" && scenario == "projects timeout" ||
-					r.URL.Path == "/api/v1/health" && scenario == "version timeout" {
+					r.URL.Path == "/api/v1/health" && scenario == "version timeout" ||
+					r.URL.Path == "/api/v1/projects/resolve" && scenario == "workspace timeout" {
+					// The server notices a client giving up only after the body is read.
+					_, err := io.Copy(io.Discard, r.Body)
+					assert.NoError(t, err)
 					<-r.Context().Done()
 					return true
 				}
@@ -325,7 +330,11 @@ func TestMoveBatchDuplicateUIDAndLookupOutage(t *testing.T) {
 				return false
 			})
 			path := filepath.Join(t.TempDir(), "refs")
-			input := issue.UID + "\t" + target.Name + "\n" + source.Name + "#" + issue.ShortID + "\t" + secondTarget + "\n"
+			first, second := issue.UID, source.Name+"#"+issue.ShortID
+			if scenario == "workspace timeout" {
+				first, second = issue.ShortID, issue.ShortID
+			}
+			input := first + "\t" + target.Name + "\n" + second + "\t" + secondTarget + "\n"
 			require.NoError(t, os.WriteFile(path, []byte(input), 0600))
 			out, _, err := executeRootCapture(t, contextWithBaseURL(t.Context(), baseURL), "--workspace", dir, "move", "--refs-from", path, "--json")
 			require.Error(t, err)
@@ -342,6 +351,13 @@ func TestMoveBatchDuplicateUIDAndLookupOutage(t *testing.T) {
 				for _, row := range reply.Results {
 					require.Equal(t, "unattempted", row.Result)
 					require.Contains(t, row.Hint, "KATA_HTTP_TIMEOUT")
+				}
+			case "workspace timeout":
+				require.Zero(t, posts.Load())
+				for _, row := range reply.Results {
+					require.Equal(t, "refused", row.Result)
+					require.Equal(t, "invalid_ref", row.Code)
+					require.Equal(t, moveBatchTimeoutAdvice, row.Hint)
 				}
 			case "transport", "timeout":
 				require.Zero(t, posts.Load())
@@ -424,46 +440,51 @@ func TestMoveBatchCommentFailureVisibleInRowAndQuiet(t *testing.T) {
 }
 
 func TestMoveBatchCommentsRunWithBoundedConcurrency(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		release := make(chan struct{})
-		requests := make(chan *http.Request, 8)
-		bodies := make(chan string, 8)
-		client := &http.Client{Transport: runtimeNotionRoundTripper(func(r *http.Request) (*http.Response, error) {
-			body, err := io.ReadAll(r.Body)
-			if err != nil {
-				return nil, err
+	run := func(t *testing.T, timedOut bool, want int) {
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan struct{})
+			requests := make(chan *http.Request, 8)
+			bodies := make(chan string, 8)
+			client := &http.Client{Transport: runtimeNotionRoundTripper(func(r *http.Request) (*http.Response, error) {
+				body, err := io.ReadAll(r.Body)
+				if err != nil {
+					return nil, err
+				}
+				requests <- r
+				bodies <- string(body)
+				<-release
+				return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+			})}
+			results := make([]moveBatchResult, 8)
+			for i := range results {
+				results[i] = moveBatchResult{Result: "moved", UID: fmt.Sprintf("issue-%d", i), TargetID: 42}
 			}
-			requests <- r
-			bodies <- string(body)
-			<-release
-			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
-		})}
-		results := make([]moveBatchResult, 8)
-		for i := range results {
-			results[i] = moveBatchResult{Result: "moved", UID: fmt.Sprintf("issue-%d", i), TargetID: 42}
-		}
-		done := make(chan error, 1)
-		go func() {
-			done <- postMoveBatchComments(newMoveCmd(), daemonAPI{ctx: t.Context(), baseURL: "http://daemon.example", client: client}, results, "tester", "moved", "")
-		}()
-		synctest.Wait()
-		if got := len(requests); got != 6 {
-			t.Errorf("comments in flight = %d, want 6", got)
-		}
-		close(release)
-		require.NoError(t, <-done)
-		require.Len(t, requests, 8)
-		seen := make(map[string]bool)
-		for range results {
-			r := <-requests
-			require.Equal(t, http.MethodPost, r.Method)
-			seen[r.URL.Path] = true
-			require.JSONEq(t, `{"actor":"tester","body":"moved"}`, <-bodies)
-		}
-		for i := range results {
-			require.True(t, seen[fmt.Sprintf("/api/v1/projects/42/issues/issue-%d/comments", i)])
-		}
-	})
+			results[7].timedOut = timedOut
+			done := make(chan error, 1)
+			go func() {
+				done <- postMoveBatchComments(newMoveCmd(), daemonAPI{ctx: t.Context(), baseURL: "http://daemon.example", client: client}, results, "tester", "moved", "")
+			}()
+			synctest.Wait()
+			if got := len(requests); got != want {
+				t.Errorf("comments in flight = %d, want %d", got, want)
+			}
+			close(release)
+			require.NoError(t, <-done)
+			require.Len(t, requests, 8)
+			seen := make(map[string]bool)
+			for range results {
+				r := <-requests
+				require.Equal(t, http.MethodPost, r.Method)
+				seen[r.URL.Path] = true
+				require.JSONEq(t, `{"actor":"tester","body":"moved"}`, <-bodies)
+			}
+			for i := range results {
+				require.True(t, seen[fmt.Sprintf("/api/v1/projects/42/issues/issue-%d/comments", i)])
+			}
+		})
+	}
+	t.Run("healthy", func(t *testing.T) { run(t, false, 6) })
+	t.Run("after move timeout", func(t *testing.T) { run(t, true, 1) })
 }
 
 func TestMoveBatchInvalidDefaultTargetWithRowOverrides(t *testing.T) {
@@ -841,30 +862,52 @@ func TestMoveBatchUnconfirmed(t *testing.T) {
 }
 
 func TestMoveBatchTimeoutBeforeSend(t *testing.T) {
-	env, _, source, target, issue := setupMoveCLIProjects(t)
-	var calls atomic.Int32
-	a := daemonAPI{ctx: t.Context(), baseURL: env.URL, client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(r.URL.Path, "/actions/move") && calls.Add(1) == 1 {
-			_ = r.Body.Close()
-			return nil, &daemonTransportError{method: r.Method, phase: "connect", cause: context.DeadlineExceeded}
+	run := func(t *testing.T, timeouts int32) {
+		env, _, source, target, issue := setupMoveCLIProjects(t)
+		var calls atomic.Int32
+		a := daemonAPI{ctx: t.Context(), baseURL: env.URL, client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/actions/move") && calls.Add(1) <= timeouts {
+				if err := r.Body.Close(); err != nil {
+					return nil, err
+				}
+				return nil, &daemonTransportError{method: r.Method, phase: "connect", cause: context.DeadlineExceeded}
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		})}}
+		client, err := kataclient.NewWithHTTPClient(env.URL, a.client)
+		require.NoError(t, err)
+		projects, err := loadProjectRefs(a)
+		require.NoError(t, err)
+		var halt atomic.Bool
+		results := []moveBatchResult{{Result: "unattempted"}}
+		p := resolveMoveBatchOne(a, client, projects, flags.Project, nil, moveBatchRow{Ref: source.Name + "#" + issue.ShortID, Target: target.Name}, &results[0], &halt)
+		require.NotNil(t, p)
+		moveBatchOne(a, client, p, &results[0], "tester", false, &halt)
+		require.Equal(t, "unattempted", results[0].Result)
+		require.Contains(t, results[0].Hint, "KATA_HTTP_TIMEOUT")
+		if !halt.Load() {
+			t.Error("connect timeout did not halt parallel moves")
 		}
-		return http.DefaultTransport.RoundTrip(r)
-	})}}
-	client, err := kataclient.NewWithHTTPClient(env.URL, a.client)
-	require.NoError(t, err)
-	projects, err := loadProjectRefs(a)
-	require.NoError(t, err)
-	var halt atomic.Bool
-	results := []moveBatchResult{{Result: "unattempted"}}
-	p := resolveMoveBatchOne(a, client, projects, flags.Project, nil, moveBatchRow{Ref: source.Name + "#" + issue.ShortID, Target: target.Name}, &results[0], &halt)
-	require.NotNil(t, p)
-	moveBatchOne(a, client, p, &results[0], "tester", false, &halt)
-	require.Equal(t, "unattempted", results[0].Result)
-	require.Contains(t, results[0].Hint, "KATA_HTTP_TIMEOUT")
-	if !halt.Load() {
-		t.Error("connect timeout did not halt parallel moves")
+		prepared := []*moveBatchPrepared{p}
+		if timeouts == 2 {
+			next, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: source.ID, Title: "next", Author: "tester"})
+			require.NoError(t, err)
+			results = append(results, moveBatchResult{Result: "unattempted"})
+			var resolveHalt atomic.Bool
+			q := resolveMoveBatchOne(a, client, projects, flags.Project, nil, moveBatchRow{Ref: source.Name + "#" + next.ShortID, Target: target.Name}, &results[1], &resolveHalt)
+			require.NotNil(t, q)
+			prepared = append(prepared, q)
+		}
+		recoverMoveBatch(a, client, prepared, results, "tester", false)
+		if timeouts == 2 {
+			require.Equal(t, "unattempted", results[0].Result)
+			require.EqualValues(t, 2, calls.Load(), "recovery sent the next row after a second connect timeout")
+			require.Equal(t, "unattempted", results[1].Result)
+			return
+		}
+		require.Equal(t, "moved", results[0].Result)
+		require.EqualValues(t, 2, calls.Load())
 	}
-	recoverMoveBatch(a, client, []*moveBatchPrepared{p}, results, "tester", false)
-	require.Equal(t, "moved", results[0].Result)
-	require.EqualValues(t, 2, calls.Load())
+	t.Run("retry succeeds", func(t *testing.T) { run(t, 1) })
+	t.Run("retry times out before send", func(t *testing.T) { run(t, 2) })
 }

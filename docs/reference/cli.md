@@ -1312,6 +1312,7 @@ still in its source stays `unknown` because the move may still complete. An
 issue found in the target is reported as `moved` without an `event_id`.
 Kata continues, one unsent move at a time, only if every unconfirmed move
 timed out and is in its source or target. It never resends a move.
+After a move times out, comments also go out one at a time.
 Kata 0.27.0 stops at the first unconfirmed move.
 
 If a request times out, the hint on an unresolved row suggests raising

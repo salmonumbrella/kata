@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -259,7 +260,7 @@ func recoverMoveBatch(a daemonAPI, client *kataclient.Client, prepared []*moveBa
 		r.Message, r.Hint = "", "not sent; safe to rerun"
 		var halt atomic.Bool
 		moveBatchOne(a, client, p, r, actor, subtreeSupported, &halt)
-		if r.Result == "unknown" && (!confirmMoveBatchOne(a, client, r) || !r.timedOut) {
+		if halt.Load() && (r.Result != "unknown" || !confirmMoveBatchOne(a, client, r) || !r.timedOut) {
 			return
 		}
 	}
@@ -319,7 +320,7 @@ func postMoveBatchComments(cmd *cobra.Command, a daemonAPI, results []moveBatchR
 	errs := make([]error, len(results))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
-	for range moveBatchWorkers {
+	for range moveBatchCommentWorkers(results) {
 		wg.Go(func() {
 			for i := range jobs {
 				r := &results[i]
@@ -358,6 +359,14 @@ func postMoveBatchComments(cmd *cobra.Command, a daemonAPI, results []moveBatchR
 	close(jobs)
 	wg.Wait()
 	return errors.Join(errs...)
+}
+
+// moveBatchCommentWorkers drops to one after a move timed out, so comments do not queue behind each other.
+func moveBatchCommentWorkers(results []moveBatchResult) int {
+	if slices.ContainsFunc(results, func(r moveBatchResult) bool { return r.timedOut }) {
+		return 1
+	}
+	return moveBatchWorkers
 }
 
 func refuseDuplicateMoveBatchRows(prepared []*moveBatchPrepared, results []moveBatchResult) {
@@ -422,6 +431,9 @@ func resolveMoveBatchOne(a daemonAPI, client *kataclient.Client, projects []proj
 	refuse := func(code string, err error) {
 		if a.ctx.Err() == nil {
 			result.Result, result.Code, result.Message, result.Hint = "refused", code, err.Error(), ""
+			if requestTimedOut(err) {
+				result.Hint = moveBatchTimeoutAdvice
+			}
 		}
 	}
 	parsed, err := shortid.Parse(row.Ref)
