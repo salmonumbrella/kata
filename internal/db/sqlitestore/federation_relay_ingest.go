@@ -410,6 +410,8 @@ func (d *Store) materializeRelayAcceptedEventsTx(
 	if len(issueScope) == 0 && cronAffected {
 		return materializeCronOnlyTx(ctx, tx, projectID, cronValidator)
 	}
+	// A relay refuses moves (db.ValidateRelaySourceEventType), so this scope
+	// never holds one.
 	linkScope, _ := db.FederationLinkScopeForStored(insertedEvents)
 	return d.materializeFederatedProjectScopedTx(ctx, tx, projectID, federatedMaterializeOptions{
 		issueScope:        issueScope,

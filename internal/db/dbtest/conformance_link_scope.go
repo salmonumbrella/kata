@@ -198,7 +198,7 @@ func (h *linkScopeHub) peerFor(project db.Project) string {
 	switch roll := h.random.IntN(10); {
 	case roll < 2:
 		return h.pick(h.absent)
-	case roll < 5 || project.ID == h.relayed.ID:
+	case (roll < 5 || project.ID == h.relayed.ID) && len(h.issuesIn(project)) > 0:
 		// A relay refuses a link whose other end it knows in another project.
 		return h.pick(h.issuesIn(project))
 	default:
@@ -315,6 +315,10 @@ func (h *linkScopeHub) arrived(issueUID string, project db.Project) {
 func (h *linkScopeHub) push(size int) bool {
 	h.t.Helper()
 	project := h.pushed[h.random.IntN(len(h.pushed))]
+	if len(h.issuesIn(project)) == 0 {
+		// Moves have emptied the project, so no event can name one of its issues.
+		return false
+	}
 	var events []db.FederationIngestEvent
 	arrivals := map[string]db.Project{}
 	for i := range size {
@@ -337,6 +341,10 @@ func (h *linkScopeHub) push(size int) bool {
 		if errors.Is(err, db.ErrParentCycle) {
 			h.cycles++
 		}
+		// No pushed event makes a hub replay its whole group, so the refusal
+		// itself cannot be put to a full replay; the parent rule scenario pins
+		// which pushes are refused. What the refusal left behind can be.
+		h.requireFullReplay("refused push")
 		return false
 	}
 	for _, in := range events {

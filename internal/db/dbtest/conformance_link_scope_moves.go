@@ -103,8 +103,8 @@ func (h *linkScopeHub) moveEvent(issueUID string, from, to db.Project, late bool
 	short, err := shortid.Derive(issueUID, 10)
 	require.NoError(h.t, err)
 	links := fmt.Sprintf(`[{"type":"blocks","to_issue_uid":%q,"author":"member"}`, h.peerFor(to))
-	if h.random.IntN(2) == 0 {
-		links += fmt.Sprintf(`,{"type":"parent","incoming":true,"to_issue_uid":%q,"author":"member"}`, h.pick(h.issuesIn(to)))
+	if children := h.issuesIn(to); h.random.IntN(2) == 0 && len(children) > 0 {
+		links += fmt.Sprintf(`,{"type":"parent","incoming":true,"to_issue_uid":%q,"author":"member"}`, h.pick(children))
 	}
 	payload := fmt.Sprintf(`{"issue_uid":%q,"from_project_uid":%q,"to_project_uid":%q,"from_short_id":%q,"to_short_id":%q,"snapshot":%s}`,
 		issueUID, from.UID, to.UID, short, short, h.document(issueUID, links+"]"))
@@ -126,7 +126,7 @@ func (h *linkScopeHub) pushMove() bool {
 	}
 	issueUID := h.pick(candidates)
 	events := []db.FederationIngestEvent{{SourceEventID: h.clock, Event: h.moveEvent(issueUID, from, to, h.random.IntN(5) == 0)}}
-	if h.random.IntN(2) == 0 {
+	if h.random.IntN(2) == 0 && len(h.issuesIn(to)) > 0 {
 		event, created := h.event(to, "member", h.origin, true)
 		if created == "" {
 			events = append(events, db.FederationIngestEvent{SourceEventID: h.clock + 1, Event: event})
@@ -148,6 +148,7 @@ func (h *linkScopeHub) ingest(project db.Project, events []db.FederationIngestEv
 	_, err := h.store.IngestFederationEvents(h.t.Context(), db.FederationIngestParams{ProjectID: project.ID, SpokeInstanceUID: h.origin, EventFeatures: db.SupportedEventFeatures, Events: events})
 	if err != nil {
 		require.ErrorIs(h.t, err, db.ErrFederationIngestValidation)
+		h.requireFullReplay("refused push")
 		return false
 	}
 	for _, in := range events {
@@ -290,6 +291,12 @@ func checkFederationScopedLinksMatchFullReplayAcrossMovesAndPulls(t *testing.T, 
 		spoke.interruptedMove()
 		spoke.claimThenCreate()
 	}
+	// A relay refuses every move, so relay acceptance never replays one.
+	relayedUID := mustUID(t)
+	_, err := h.offer(h.offered+1, newRemoteEvent(t, h.relayed, &relayedUID, "issue.moved", "relay-member", h.peer, h.tick(false),
+		fmt.Appendf(nil, `{"issue_uid":%q,"from_project_uid":%q,"to_project_uid":%q}`, relayedUID, h.outside.UID, h.relayed.UID)))
+	require.ErrorIs(t, err, db.ErrFederationIngestValidation)
+	require.ErrorContains(t, err, "issue moves are not supported over relay")
 	moves, strays := 0, 0
 	const batches = 140
 	for batch := range batches {

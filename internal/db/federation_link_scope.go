@@ -22,11 +22,9 @@ type FederationLinkScope struct {
 	arrivals map[string]struct{}
 }
 
-// NewFederationLinkScope returns a scope in which the given issues arrive.
-func NewFederationLinkScope(arrivals ...string) *FederationLinkScope {
-	scope := &FederationLinkScope{subjects: map[string]struct{}{}, arrivals: map[string]struct{}{}}
-	scope.Arrive(arrivals...)
-	return scope
+// NewFederationLinkScope returns an empty scope.
+func NewFederationLinkScope() *FederationLinkScope {
+	return &FederationLinkScope{subjects: map[string]struct{}{}, arrivals: map[string]struct{}{}}
 }
 
 // Arrive adds issues whose rows enter or leave the group: every link with one

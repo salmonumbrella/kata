@@ -2547,17 +2547,18 @@ On SQLite, ordinary issue pushes fold the histories of touched issues and
 reconcile only their projection rows. Cron events add the project's complete
 cron history without widening that scope, so a cron-only push reconciles no
 issue rows. Batches touching more than 500 issues keep complete preparation to
-stay within SQLite query limits. Project, move, and unidentified events also
-keep a complete fold, and retained moves in a touched issue's history require a
-complete fold too. Feature negotiation and some history queries still scan
-retained events, so ingest time is not strictly bounded by batch size. Other
-storage backends keep their existing complete materialization.
+stay within SQLite query limits. Project and unidentified events also keep a
+complete fold. Feature negotiation and some history queries still scan retained
+events, so ingest time is not strictly bounded by batch size: a push to a
+project that has received moved issues looks each of them up, whatever it
+changes. PostgreSQL folds only the touched issues too.
 
 Metadata, comment, label, status, and claim-only batches skip link
 reconciliation because they cannot change link state. A link change, creation,
 snapshot, deletion, restore, or move, pushed to a hub or pulled by a synced
 computer, reconciles only the links of the issues it names, on SQLite and
-PostgreSQL, so its cost does not grow with the rest of the stored history.
+PostgreSQL, so link reconciliation does not grow with the rest of the stored
+history.
 Author rewrites and batches that remove a stale issue row still reconcile the
 links of the whole federation group.
 
