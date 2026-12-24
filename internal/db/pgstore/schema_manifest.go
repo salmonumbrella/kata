@@ -14,9 +14,9 @@ const (
 	canonicalColumnFingerprint     = "5a8dcc24f94d46debc8536fc0712c332d3dc5c55168be0894b73515bf67e75b8"
 	canonicalConstraintFingerprint = "37bf4685a6712ba39ace8fd5f7d17fb63699cceb55d57ec5341118b06b7ed488"
 	canonicalIndexFingerprint      = "1bdcea03171b4f5e603f49597c2702109c907a558b96145296b325f9113408f2"
-	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
-	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
-	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"
+	vectorColumnFingerprint        = "79c45b237bd5c3ebde5b5e3ebeac7434c9716c22cbe93be8930bcf8cafcd4dbf"
+	vectorConstraintFingerprint    = "21720245303bd7899f306e54e014699f5581ef805b6dbe91feef0aa2ab2e2248"
+	vectorIndexFingerprint         = "c568673c94b3f004651c07a692e705a10a8c011b855caefdbf94672ec864577a"
 	canonicalTriggerFingerprint    = "b1370b69476c3c4abdc195817e837f653a0e5b8d11e7ef49ca4017d0b00b009d"
 	canonicalFunctionFingerprint   = "ab2d3dd43eb8e57ad36fdffd70aeb178bf916846ee72cf0801bc564e0be51853"
 	canonicalTextSearchFingerprint = "1206eb613d5e4cf9c00c447998c337ece326819f8b3261668f7a8c685571db06"
@@ -70,10 +70,14 @@ var canonicalTableColumns = map[string]string{
 }
 
 var optionalVectorTableColumns = map[string]string{
-	"issue_vector_chunks":      "generation_id,doc_key,chunk_index,embedding",
-	"issue_vector_generations": "id,gen_key,fingerprint,dimension,state",
-	"issue_vector_mirror":      "issue_uid,project_uid,content,content_revision",
-	"issue_vector_stamps":      "generation_id,doc_key,revision",
+	"comment_vector_chunks":      "generation_id,doc_key,chunk_index,embedding",
+	"comment_vector_generations": "id,gen_key,fingerprint,dimension,state",
+	"comment_vector_mirror":      "comment_uid,issue_uid,project_uid,content,content_revision",
+	"comment_vector_stamps":      "generation_id,doc_key,revision",
+	"issue_vector_chunks":        "generation_id,doc_key,chunk_index,embedding",
+	"issue_vector_generations":   "id,gen_key,fingerprint,dimension,state",
+	"issue_vector_mirror":        "issue_uid,project_uid,content,content_revision",
+	"issue_vector_stamps":        "generation_id,doc_key,revision",
 }
 
 var canonicalIndexes = strings.Fields(`
@@ -102,7 +106,10 @@ uniq_issue_claims_live_issue idx_issue_claims_issue idx_issue_claims_project_iss
 uniq_pending_claim_active idx_pending_claim_requests_issue idx_issues_search_tsv idx_comments_search idx_import_mappings_issue
 idx_import_mappings_comment idx_import_mappings_link`)
 
-var optionalVectorIndexes = []string{"idx_issue_vector_chunks_generation"}
+var optionalVectorIndexes = []string{
+	"idx_issue_vector_chunks_generation", "idx_comment_vector_chunks_generation",
+	"idx_comment_vector_chunks_doc_key", "idx_comment_vector_stamps_doc_key",
+}
 
 var canonicalTriggers = strings.Fields(`
 trg_links_uid_consistency_insert trg_links_uid_consistency_update

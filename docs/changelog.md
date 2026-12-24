@@ -9,6 +9,10 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- When you close an issue as a duplicate or superseded, or preview that close,
+  `kata close` names each issue left with no open blocker while the replacement
+  is still open, so you can decide whether the issue should wait for the
+  replacement.
 - Keep using the same daemon when you open a Git repository's folder through a
   link from outside that repository. If `~/api` links to `~/work/repo/sub`,
   commands run in `~/api` now follow the `.kata.local.toml` in `sub` or a folder
@@ -78,11 +82,11 @@ All notable changes to kata, grouped by release. Versioned releases start with
 - Send a link, a parent change, or a new issue to a large hub without waiting
   for the hub to replay every shared project's link history. The hub now
   replays only the issues the change links, so the push takes about as long as
-  a title edit however much history the hub holds. Upgrading to schema 72 reads
+  a title edit however much history the hub holds. Upgrading to schema 73 reads
   every stored link event once, and writes wait while it does. On PostgreSQL
   the runtime role needs the usual table grants on the new `event_link_peers`
   table. See the
-  [schema 72 migration requirements](development/postgres-migrations.md#schema-72-link-peers).
+  [schema 73 migration requirements](development/postgres-migrations.md#schema-73-link-peers).
 - Sync one project with different providers, such as GitHub and Notion, at the
   same time. A project can have one source for each provider, and that source
   stays fixed. Schema 71 rebuilds SQLite's issue sync bindings in

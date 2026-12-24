@@ -74,7 +74,7 @@ const DropCloseMessageSearchSQL = `DROP TRIGGER events_ai_close_fts;
  DROP TRIGGER events_ad_close_fts;
  DROP TABLE close_messages_fts;`
 
-// DropLinkPeersSQL restores the pre-72 layout in SQLite upgrade fixtures. The
+// DropLinkPeersSQL restores the pre-73 layout in SQLite upgrade fixtures. The
 // triggers and the view read the table, so they go first.
 const DropLinkPeersSQL = `DROP INDEX idx_events_project_level;
  DROP TRIGGER trg_event_link_peers_insert;

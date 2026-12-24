@@ -794,9 +794,22 @@ the indexes. Existing grants suffice. SQLite rebuilds the binding table in one
 transaction on first start. Older binaries cannot open schema 71. To roll back,
 restore the backup and use the matching older binary.
 
-## Schema 72: link peers
+## Schema 72: comment vectors
 
-The 71→72 migration adds the `event_link_peers` table, which names the issues
+Stop daemons and imports, back up the database, and run
+`kata storage postgres migrate` as the schema owner. Allow a stopped window
+for creating four empty `comment_vector_*` tables, their indexes and the
+generation sequence when the issue vector catalog exists. Existing issue
+vectors stay intact. Without pgvector the migration advances the version
+alone. Preparing the schema after installing pgvector creates both catalogs.
+
+Apply the [runtime role grants](../operations/postgres.md) to the new tables
+and sequence before restarting. Older binaries cannot open schema 72.
+Rollback requires the pre-upgrade backup and matching older binary.
+
+## Schema 73: link peers
+
+The 72→73 migration adds the `event_link_peers` table, which names the issues
 each link event refers to, so a link push can replay the history of the issues
 it links instead of every shared project's. It also adds the table's index,
 two triggers on `events` with the functions `event_link_peer_refs(text,text)`
@@ -820,7 +833,7 @@ re-run the `GRANT ... ON ALL TABLES` statement before starting the runtime.
 Validation-only startup refuses a runtime role that lacks any of them. The two
 functions need no grant beyond PostgreSQL's default.
 
-Start the matching schema 72 binary after migration. Older binaries cannot open
-schema 72; rollback requires the pre-upgrade backup and matching older binary.
+Start the matching schema 73 binary after migration. Older binaries cannot open
+schema 73; rollback requires the pre-upgrade backup and matching older binary.
 SQLite upgrades
 [in place](../operations/backup-restore.md#slow-or-interrupted-upgrade-startup).
