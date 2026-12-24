@@ -52,6 +52,8 @@ jobs:
               - '!{*.md,docs/**,web/**,packages/**,bun.lock,package.json,renovate.json,.roborev.toml}'
               - '**/*.go'
               - 'docs/screenshots/**'
+            markdown:
+              - '**/*.md'
             embedded-docs:
               # Keep aligned with the go:embed directive in docs/docs.go.
               - 'docs/index.md'
@@ -90,6 +92,25 @@ jobs:
               - 'scripts/install.sh'
               - 'scripts/install.ps1'
               - '.github/workflows/**'
+
+  docs-frontmatter:
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && (needs.changes.outputs.all == 'true' || contains(fromJSON(needs.changes.outputs.groups), 'markdown')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check changed Markdown
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/check-docs-changed.sh "$BASE_SHA"
 
   release-commands:
     needs: changes
