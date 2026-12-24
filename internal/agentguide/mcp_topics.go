@@ -197,6 +197,48 @@ Clear dates with clear_schedule or clear_deadline, not an invented date string.
 Reached schedules/deadlines generate notify.* requests for the current owner,
 or author when unowned. Read them through kata_inbox and clear them with
 kata_notify.
+
+A notification for an existing issue does not create the next issue. Native
+cron per-run notification jobs can instead create recurring child issues at due
+times, independent of completion; see the cron guide for that workflow.
+
+For a completion-driven weekly series, search for and reuse a suitable open
+first issue in the project, or create one with kata_create and an idempotency
+key. Inspect it with kata_show before reuse. If its metadata has a
+cron.progress.* key, choose a separate issue: closing a native recurring cron
+parent pauses its job. Inspect existing scheduled_on and timezone; attaching
+replaces them with the recurrence's first occurrence and timezone, affecting
+readiness. Choose the requested start date and IANA timezone (or clarify if
+unknown), rather than copying the example values. Inspect someday too: if a
+concrete start replaces parking, clear it on the selected issue; if the user
+still intends parking, leave it in place. Replace the ref in this conditional
+call with the selected issue's ref:
+` + call("kata_set_metadata", `{"ref":"abc4","patch":{"someday":null}}`) + `
+Check kata_ready when the start is due; inspect and explain any remaining
+readiness blockers. Do not include someday in the recurring template unless
+the user intends to park every occurrence.
+
+Future issues use the recurrence template, not the initial issue's fields.
+Populate the template with the intended recurring title, body, priority, labels,
+and, when appropriate, owner and metadata; inspect the initial issue and its
+labels to choose them. If recurrence tools are not loaded, call
+kata_load_recurrence with {} and refresh the tool list. Replace the example
+initial_issue_ref with the returned issue ref and adapt the schedule and template
+to the request. This example is for a single-project scope:
+` + call("kata_recurrence_update", `{"action":"create","dtstart":"2027-01-04","rrule":"FREQ=WEEKLY","timezone":"UTC","template":{"title":"Weekly review"},"initial_issue_ref":"abc4"}`) + `
+Closing the attached issue as done creates the next occurrence; inspect the new
+issue to verify its schedule and recurring details. Before retrying a lost create
+response, inspect the issue and recurrences to avoid a duplicate;
+reuse an existing unattached issue if attachment failed.
+
+The following alternative saves a recurrence record only: it does not create or
+attach a first issue and will not start a series. Do not also run it for the
+same weekly review:
+` + call("kata_recurrence_update", `{"action":"create","dtstart":"2027-01-04","rrule":"FREQ=WEEKLY","timezone":"UTC","template":{"title":"Weekly review"}}`) + `
+Read the recurrences to find the UID and current revision before patching or
+deleting; use them with kata_recurrence_update (action=patch) or
+kata_recurrence_delete.
+` + call("kata_recurrences", `{}`) + `
 `, true
 	case "events":
 		return "# Follow activity with events\n\n" + scope + `

@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"pgregory.net/rapid"
 
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/storageadmin"
 )
 
@@ -210,4 +212,138 @@ func TestCronSkillServesTheEmbeddedGuide(t *testing.T) {
 			require.Contains(t, section.description, pointer)
 		}
 	}
+}
+
+// The published weekly recipe must attach a first issue so completing it
+// materializes the next occurrence, not just save a recurrence record.
+func TestSchedulingGuideWeeklySeries(t *testing.T) {
+	f := newCronFixture(t)
+	md, ok := SkillMarkdown("scheduling")
+	require.True(t, ok)
+	blocks := regexp.MustCompile("(?s)```json\\n(.*?)\\n```").FindAllStringSubmatch(md, -1)
+	var args map[string]any
+	for _, block := range blocks {
+		var example struct {
+			Tool      string         `json:"tool"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(block[1]), &example))
+		if example.Tool == "kata_recurrence_update" && example.Arguments["initial_issue_ref"] != nil {
+			args = example.Arguments
+			break
+		}
+	}
+	require.NotNil(t, args, "weekly example must attach its first issue")
+	template, ok := args["template"].(map[string]any)
+	require.True(t, ok)
+	title, ok := template["title"].(string)
+	require.True(t, ok)
+	start, ok := args["dtstart"].(string)
+	require.True(t, ok)
+	date, err := time.Parse("2006-01-02", start)
+	require.NoError(t, err)
+	zone, ok := args["timezone"].(string)
+	require.True(t, ok)
+	created := callWorkflowTool(t, f.session, "kata_create", map[string]any{
+		"title": "Existing review", "body": "Earlier instructions", "idempotency_key": "weekly-review-fixture",
+	})
+	ref := created["issue"].(map[string]any)["qualified_ref"].(string)
+	callWorkflowTool(t, f.session, "kata_set_metadata", map[string]any{
+		"ref": ref, "patch": map[string]any{"scheduled_on": "2026-02-01", "timezone": "America/Vancouver"},
+	})
+	args["initial_issue_ref"] = ref
+	callAdministrationTool(t, f.session, "kata_recurrence_update", args)
+	issues, err := f.store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: f.project.ID})
+	require.NoError(t, err)
+	require.Len(t, issues, 1)
+	var initialMetadata map[string]any
+	require.NoError(t, json.Unmarshal([]byte(issues[0].Metadata), &initialMetadata))
+	require.Equal(t, start, initialMetadata["scheduled_on"])
+	require.Equal(t, zone, initialMetadata["timezone"])
+	callWorkflowTool(t, f.session, "kata_close", map[string]any{
+		"ref": ref, "reason": "done", "message": "Completed the weekly review and recorded the outcome.",
+		"evidence": []any{map[string]any{"type": "test", "command": "fixture review"}},
+	})
+	issues, err = f.store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: f.project.ID})
+	require.NoError(t, err)
+	require.Len(t, issues, 2)
+	var successor *db.Issue
+	for i := range issues {
+		if issues[i].Status == "open" {
+			successor = &issues[i]
+		}
+	}
+	require.NotNil(t, successor)
+	require.NotNil(t, successor.RecurrenceID)
+	require.NotNil(t, successor.OccurrenceKey)
+	require.Equal(t, date.AddDate(0, 0, 7).Format("2006-01-02"), *successor.OccurrenceKey)
+	require.Equal(t, title, successor.Title)
+	var successorMetadata map[string]any
+	require.NoError(t, json.Unmarshal([]byte(successor.Metadata), &successorMetadata))
+	require.Equal(t, *successor.OccurrenceKey, successorMetadata["scheduled_on"])
+	require.Equal(t, zone, successorMetadata["timezone"])
+}
+
+func TestSchedulingGuideUnparksSelectedWeeklyIssue(t *testing.T) {
+	f := newCronFixture(t)
+	md, ok := SkillMarkdown("scheduling")
+	require.True(t, ok)
+	section := strings.SplitN(md, "For a completion-driven weekly series", 2)
+	require.Len(t, section, 2)
+	section = strings.SplitN(section[1], "The following alternative", 2)
+	blocks := regexp.MustCompile("(?s)```json\\n(.*?)\\n```").FindAllStringSubmatch(section[0], -1)
+	var clear, recurrence map[string]any
+	for _, block := range blocks {
+		var example struct {
+			Tool      string         `json:"tool"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(block[1]), &example))
+		if example.Tool == "kata_set_metadata" {
+			patch, ok := example.Arguments["patch"].(map[string]any)
+			if ok {
+				if v, exists := patch["someday"]; exists && v == nil {
+					clear = example.Arguments
+				}
+			}
+		}
+		if example.Tool == "kata_recurrence_update" {
+			recurrence = example.Arguments
+		}
+	}
+	require.NotNil(t, clear, "guide must show how to remove someday when scheduling replaces parking")
+	require.NotNil(t, recurrence)
+	create := func(title, key string) string {
+		out := callWorkflowTool(t, f.session, "kata_create", map[string]any{"title": title, "idempotency_key": key})
+		return out["issue"].(map[string]any)["qualified_ref"].(string)
+	}
+	selected := create("Selected review", "selected")
+	other := create("Unrelated ready", "unrelated")
+	parked := create("Intentionally parked", "parked")
+	for _, ref := range []string{selected, parked} {
+		callWorkflowTool(t, f.session, "kata_set_metadata", map[string]any{"ref": ref, "patch": map[string]any{"someday": true}})
+	}
+	clear["ref"] = selected
+	callWorkflowTool(t, f.session, "kata_set_metadata", clear)
+	recurrence["initial_issue_ref"] = selected
+	recurrence["dtstart"] = "2020-01-06"
+	callAdministrationTool(t, f.session, "kata_recurrence_update", recurrence)
+	readyRefs := func() []string {
+		out := callWorkflowTool(t, f.session, "kata_ready", map[string]any{})
+		var refs []string
+		for _, item := range out["issues"].([]any) {
+			refs = append(refs, item.(map[string]any)["qualified_ref"].(string))
+		}
+		return refs
+	}
+	require.ElementsMatch(t, []string{selected, other}, readyRefs())
+	callWorkflowTool(t, f.session, "kata_close", map[string]any{
+		"ref": selected, "reason": "done", "message": "Completed the weekly review and recorded the outcome.",
+		"evidence": []any{map[string]any{"type": "test", "command": "fixture review"}},
+	})
+	ready := readyRefs()
+	require.Len(t, ready, 2)
+	require.Contains(t, ready, other)
+	require.NotContains(t, ready, selected)
+	require.NotContains(t, ready, parked)
 }
