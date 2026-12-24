@@ -18,9 +18,7 @@ func stampSchemaVersion(ctx context.Context, t *testing.T, store *sqlitestore.St
 		to   int
 		undo string
 	}{
-		{71, `DROP INDEX idx_events_project_level;
-DROP TRIGGER trg_event_link_peers_insert; DROP TRIGGER trg_event_link_peers_update; DROP TRIGGER trg_event_link_peers_delete;
-DROP VIEW event_link_peer_refs; DROP TABLE event_link_peers`},
+		{72, testfix.DropLinkPeersSQL},
 		{70, `DROP INDEX idx_events_link_history`},
 		{69, testfix.DropCloseMessageSearchSQL},
 		{66, "ALTER TABLE import_mappings DROP COLUMN source_snapshot"},

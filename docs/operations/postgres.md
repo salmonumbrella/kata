@@ -250,15 +250,19 @@ If indexing path parts would exceed PostgreSQL’s search vector limit, Kata ind
 Schema 69 adds the partial index `idx_events_close_message_search` for close
 message search; see the
 [schema 69 migration requirements](../development/postgres-migrations.md#schema-69-close-message-search).
-Schema 71 adds the `event_link_peers` table, which records the issues each link
+Schema 71 changes issue sync binding uniqueness. Apply the forward migration
+before starting the matching binary. See the
+[schema 71 migration requirements](../development/postgres-migrations.md#schema-71-issue-sync-binding-identity)
+for locking, grants, SQLite upgrade, and rollback details.
+Schema 72 adds the `event_link_peers` table, which records the issues each link
 event names, with two functions and two triggers on `events` that maintain it.
 Allow time for the migration to read the stored link events while writes wait;
 see the
-[schema 71 migration requirements](../development/postgres-migrations.md#schema-71-link-peers).
+[schema 72 migration requirements](../development/postgres-migrations.md#schema-72-link-peers).
 An upgrade from schema 60 or earlier needs runtime role grants on the two
-schema 61 tables, and an upgrade from schema 70 or earlier needs them on
+schema 61 tables, and an upgrade from schema 71 or earlier needs them on
 `event_link_peers`; the default privileges below cover them if you set those
-before migrating. Schemas 56 through 60 and schemas 62 through 67 add no new tables,
+before migrating. Schemas 56 through 60, 62 through 67, and 69 through 71 add no new tables,
 sequences, or functions.
 
 Once the schema is prepared, grant the runtime role DML access and set default
