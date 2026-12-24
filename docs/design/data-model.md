@@ -287,7 +287,7 @@ PostgreSQL comment vector tables and advances only the version in the main
 SQLite database. Older binaries refuse to open that database after the
 upgrade. The SQLite vector sidecar adds its comment tables in place.
 
-Schema 73 adds `event_link_peers`, its index and its triggers on `events`, and
+Schema 74 adds `event_link_peers`, its index and its triggers on `events`, and
 `idx_events_project_level` to both stores. `idx_events_project_level` holds the
 events of a project itself, such as author rewrites and metadata changes, which
 every federation push replays; without it a push read its project's whole event

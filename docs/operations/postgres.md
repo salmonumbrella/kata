@@ -254,15 +254,15 @@ Schema 71 changes issue sync binding uniqueness. Apply the forward migration
 before starting the matching binary. See the
 [schema 71 migration requirements](../development/postgres-migrations.md#schema-71-issue-sync-binding-identity)
 for locking, grants, SQLite upgrade, and rollback details.
-Schema 73 adds the `event_link_peers` table, which records the issues each link
+Schema 74 adds the `event_link_peers` table, which records the issues each link
 event names, with two functions and two triggers on `events` that maintain it.
 Allow time for the migration to read the stored link events while writes wait;
 see the
-[schema 73 migration requirements](../development/postgres-migrations.md#schema-73-link-peers).
+[schema 74 migration requirements](../development/postgres-migrations.md#schema-74-link-peers).
 An upgrade from schema 60 or earlier needs runtime role grants on the two
-schema 61 tables, and an upgrade from schema 72 or earlier needs them on
+schema 61 tables, and an upgrade from schema 73 or earlier needs them on
 `event_link_peers`; the default privileges below cover them if you set those
-before migrating. Schemas 56 through 60, 62 through 67, and 69 through 71 add no new tables,
+before migrating. Schemas 56 through 60, 62 through 67, 69 through 71, and 73 add no new tables,
 sequences, or functions.
 
 Schema 72 adds four optional comment vector tables and a sequence. Apply the

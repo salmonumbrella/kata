@@ -143,7 +143,10 @@ var issueSyncBindingIdentityMigrationSQL string
 //go:embed migrations/000072_comment_vector_tables.up.sql
 var commentVectorTablesMigrationSQL string
 
-//go:embed migrations/000073_link_peers.up.sql
+//go:embed migrations/000073_next_claim.up.sql
+var nextClaimMigrationSQL string
+
+//go:embed migrations/000074_link_peers.up.sql
 var linkPeersMigrationSQL string
 
 // Migration is one immutable Postgres schema transition. Assets form an exact
@@ -229,7 +232,8 @@ var migrationAssets = []Migration{
 	{FromVersion: 69, ToVersion: 70, Name: "000070_link_documents.up.sql", SQL: linkDocumentsMigrationSQL},
 	{FromVersion: 70, ToVersion: 71, Name: "000071_issue_sync_binding_identity.up.sql", SQL: issueSyncBindingIdentityMigrationSQL},
 	{FromVersion: 71, ToVersion: 72, Name: "000072_comment_vector_tables.up.sql", SQL: commentVectorTablesMigrationSQL},
-	{FromVersion: 72, ToVersion: 73, Name: "000073_link_peers.up.sql", SQL: linkPeersMigrationSQL},
+	{FromVersion: 72, ToVersion: 73, Name: "000073_next_claim.up.sql", SQL: nextClaimMigrationSQL},
+	{FromVersion: 73, ToVersion: 74, Name: "000074_link_peers.up.sql", SQL: linkPeersMigrationSQL},
 }
 
 // Migrations returns forward migrations from previously released Postgres

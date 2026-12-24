@@ -10,7 +10,7 @@ import (
 	"go.kenn.io/kata/internal/testenv/pgenv"
 )
 
-func TestLinkPeersMigrationUpgradesVersion72(t *testing.T) {
+func TestLinkPeersMigrationUpgradesVersion73(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires PostgreSQL")
 	}
@@ -56,7 +56,7 @@ func TestLinkPeersMigrationUpgradesVersion72(t *testing.T) {
 	}
 	indexed := peers()
 	require.Len(t, indexed, 2, "the link names both of its ends")
-	stampSchemaVersion(ctx, t, admin, config.Schema, "72")
+	stampSchemaVersion(ctx, t, admin, config.Schema, "73")
 
 	// Opening validates the migrated schema against the canonical indexes.
 	store, err = pgstore.OpenWithConfig(ctx, dsn, config)

@@ -32,11 +32,15 @@ func rewindSchema55(ctx context.Context, t *testing.T, admin *sql.DB, schema str
 // with the version that the migration under test will read.
 func stampSchemaVersion(ctx context.Context, t *testing.T, admin *sql.DB, schema, version string) {
 	t.Helper()
-	if n, err := strconv.Atoi(version); err != nil || n < 73 {
+	if n, err := strconv.Atoi(version); err != nil || n < 74 {
 		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP TABLE IF EXISTS %[1]s.event_link_peers;
 DROP TRIGGER IF EXISTS trg_event_link_peers_insert ON %[1]s.events; DROP TRIGGER IF EXISTS trg_event_link_peers_update ON %[1]s.events;
 DROP FUNCTION IF EXISTS %[1]s.index_event_link_peers(); DROP FUNCTION IF EXISTS %[1]s.event_link_peer_refs(text,text);
 DROP INDEX IF EXISTS %[1]s.idx_events_project_level`, schema)) // #nosec G201 -- fixed test schema.
+		require.NoError(t, err)
+	}
+	if n, err := strconv.Atoi(version); err != nil || n < 73 {
+		_, err := admin.ExecContext(ctx, fmt.Sprintf(`DROP INDEX IF EXISTS %[1]s.idx_events_next_claim`, schema)) // #nosec G201 -- schema is a fixed test identifier.
 		require.NoError(t, err)
 	}
 	if n, err := strconv.Atoi(version); err != nil || n < 72 {
