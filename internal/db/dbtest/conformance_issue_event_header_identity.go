@@ -67,8 +67,9 @@ func checkIssueEventsRequireHeaderIdentity(t *testing.T, store db.Storage) error
 }
 
 // relayOffers enrolls a relay peer on a fresh root hub project. The returned
-// function offers one event to the hub at the given relay sequence.
-func relayOffers(t *testing.T, store db.Storage, name string) (db.Project, string, func(sequence int64, event db.RemoteEvent) (db.RelayAcceptance, error)) {
+// function offers events to the hub in one batch, the first at the given relay
+// sequence.
+func relayOffers(t *testing.T, store db.Storage, name string) (db.Project, string, func(sequence int64, events ...db.RemoteEvent) (db.RelayAcceptance, error)) {
 	t.Helper()
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, name)
@@ -79,7 +80,7 @@ func relayOffers(t *testing.T, store db.Storage, name string) (db.Project, strin
 	return project, peer, offer
 }
 
-func relayChildOffers(t *testing.T, store db.Storage, project db.Project, authority, upstreamBinding string) (string, func(int64, db.RemoteEvent) (db.RelayAcceptance, error)) {
+func relayChildOffers(t *testing.T, store db.Storage, project db.Project, authority, upstreamBinding string) (string, func(int64, ...db.RemoteEvent) (db.RelayAcceptance, error)) {
 	t.Helper()
 	ctx := t.Context()
 	name := project.Name
@@ -101,12 +102,15 @@ func relayChildOffers(t *testing.T, store db.Storage, project db.Project, author
 	//nolint:gosec // This is a deterministic fixture credential, never an operational secret.
 	grant, err := store.CreateRelayEnrollment(ctx, db.CreateRelayEnrollmentParams{ProjectID: project.ID, ParentTokenID: parent.ID, SpokeInstanceUID: peer, ProtocolVersion: db.RelayProtocolVersion, Token: name + "-relay-test-token"})
 	require.NoError(t, err)
-	offer := func(sequence int64, event db.RemoteEvent) (db.RelayAcceptance, error) {
-		body, err := db.EncodeRelaySourceEvent(event)
-		require.NoError(t, err)
-		envelope, err := db.SealRelayEnvelope(db.RelayEnvelope{Version: db.RelayProtocolVersion, BindingUID: grant.Enrollment.RelayBindingUID, ProjectUID: project.UID, AuthorityUID: authority, SenderInstanceUID: peer, ReceiverInstanceUID: store.InstanceUID(), Epoch: grant.Enrollment.RelayResetEpoch, Sequence: sequence, Stream: db.RelayStreamEvent, Path: []string{peer}, SourceUID: event.EventUID, SourceHash: event.ContentHash, Body: body})
-		require.NoError(t, err)
-		return store.AcceptRelayDeliveries(writeCtx, grant.Enrollment.RelayBindingUID, db.RelayBatch{Stream: db.RelayStreamEvent, After: sequence - 1, Envelopes: []db.RelayEnvelope{envelope}})
+	offer := func(sequence int64, events ...db.RemoteEvent) (db.RelayAcceptance, error) {
+		envelopes := make([]db.RelayEnvelope, len(events))
+		for i, event := range events {
+			body, err := db.EncodeRelaySourceEvent(event)
+			require.NoError(t, err)
+			envelopes[i], err = db.SealRelayEnvelope(db.RelayEnvelope{Version: db.RelayProtocolVersion, BindingUID: grant.Enrollment.RelayBindingUID, ProjectUID: project.UID, AuthorityUID: authority, SenderInstanceUID: peer, ReceiverInstanceUID: store.InstanceUID(), Epoch: grant.Enrollment.RelayResetEpoch, Sequence: sequence + int64(i), Stream: db.RelayStreamEvent, Path: []string{peer}, SourceUID: event.EventUID, SourceHash: event.ContentHash, Body: body})
+			require.NoError(t, err)
+		}
+		return store.AcceptRelayDeliveries(writeCtx, grant.Enrollment.RelayBindingUID, db.RelayBatch{Stream: db.RelayStreamEvent, After: sequence - 1, Envelopes: envelopes})
 	}
 	return peer, offer
 }

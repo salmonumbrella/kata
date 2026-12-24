@@ -95,10 +95,15 @@ func SeedFederationLinkHistory(t *testing.T, store db.Storage, issues int) Feder
 	// A relayed project in the same group: its signed receipts grow with the
 	// history too, and a link push must not read them all.
 	relayed, peer, offer := relayOffers(t, store, "relay-project")
-	for n := range issues {
+	receipts := make([]db.RemoteEvent, issues)
+	for n := range receipts {
 		issueUID := mustUID(t)
 		h.Clock++
-		_, err := offer(int64(n+1), newRemoteEvent(t, relayed, &issueUID, "issue.created", "relay-member", peer, h.Clock, issueCreationPayload(issueUID, "relay-member")))
+		receipts[n] = newRemoteEvent(t, relayed, &issueUID, "issue.created", "relay-member", peer, h.Clock, issueCreationPayload(issueUID, "relay-member"))
+	}
+	// One relay batch holds at most 1024 envelopes.
+	for sent := 0; sent < len(receipts); sent += 500 {
+		_, err := offer(int64(sent+1), receipts[sent:min(sent+500, len(receipts))]...)
 		require.NoError(t, err)
 	}
 	h.Clock += 100
