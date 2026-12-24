@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -2194,4 +2196,69 @@ func TestRunnerCommentWindowsAndFallbacks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGeneratedRecordsRemainIndependent(t *testing.T) {
+	h := newRunnerHarness(t)
+	records := []Issue{testIssue(101, 1, "Weekly task", h.now.Add(-8*24*time.Hour)), testIssue(102, 2, "Weekly task", h.now.Add(-time.Hour))}
+	// Both records were recently updated and remain inside the cursor overlap.
+	records[0].UpdatedAt = new(h.now.Add(-30 * time.Second))
+	records[1].UpdatedAt = new(h.now.Add(-30 * time.Second))
+	records[0].NodeID = "MDU6SXNzdWUxMDE="
+	records[1].NodeID = "MDU6SXNzdWUxMDI="
+	records[1].HTMLURL = "https://github.com/example-owner/example-repo/issues/2"
+	pages := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/example-owner/example-repo":
+			_, _ = fmt.Fprint(w, `{"node_id":"R_example_repo","id":101,"full_name":"example-owner/example-repo"}`)
+		case "/graphql":
+			_, _ = fmt.Fprint(w, `{"errors":[{"type":"undefinedField","path":["query","repository","issues","nodes","parent"],"message":"unsupported"}]}`)
+		case "/repos/example-owner/example-repo/issues":
+			pages++
+			if since := r.URL.Query().Get("since"); since != "" {
+				cutoff, err := time.Parse(time.RFC3339, since)
+				require.NoError(t, err)
+				for _, issue := range records {
+					require.False(t, issue.UpdatedAt.Before(cutoff))
+				}
+			}
+			require.NoError(t, json.MarshalWrite(w, records))
+		default:
+			require.NoError(t, json.MarshalWrite(w, []any{}))
+		}
+	}))
+	t.Cleanup(server.Close)
+	f := newParentGraphQLTestFetcher(server.URL + "/graphql")
+	f.restBaseURLOverride = server.URL + "/"
+	h.runner.config.Fetcher = f
+	result, err := h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Import.Created)
+	lookup := func(id string) db.Issue {
+		m, err := h.db.ImportMappingBySource(h.ctx, h.project.ID, h.binding.SourceKey, "issue", id)
+		require.NoError(t, err)
+		i, err := h.db.IssueByID(h.ctx, *m.IssueID)
+		require.NoError(t, err)
+		return i
+	}
+	older, newer := lookup("issue-id:101"), lookup("issue-id:102")
+	require.NotEqual(t, older.ID, newer.ID)
+	h.advance(time.Minute)
+	result, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+	require.Zero(t, result.Import.Created)
+	require.Equal(t, 2, result.Import.Unchanged)
+	records[0].State = "closed"
+	records[0].UpdatedAt = new(h.now)
+	records[0].ClosedAt = new(h.now)
+	h.advance(time.Minute)
+	_, err = h.runner.RunOnce(h.ctx, h.binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", lookup("issue-id:101").Status)
+	require.Equal(t, "open", lookup("issue-id:102").Status)
+	issues, err := h.db.ListIssues(h.ctx, db.ListIssuesParams{ProjectID: h.project.ID})
+	require.NoError(t, err)
+	require.Len(t, issues, 2)
+	require.Equal(t, 3, pages)
 }

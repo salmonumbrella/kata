@@ -3,7 +3,9 @@ package twentysync
 import (
 	"context"
 	"errors"
+	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,28 +120,66 @@ func importedIssue(t *testing.T, store db.Storage, b db.IssueSyncBinding) db.Iss
 
 func TestAdapterImportsAndReplaysThroughSharedRunner(t *testing.T) {
 	store := adapterStore(t)
-	c := testConfig()
-	b := adapterBinding(t, store, c)
 	at := time.Now().UTC().Truncate(time.Millisecond)
-	source := newAdapterSource(at)
+	older := taskWire(taskID)
+	secondID := "33333333-3333-4333-8333-333333333333"
+	second := taskWire(secondID)
+	older["title"], second["title"] = "Weekly task", "Weekly task"
+	older["createdAt"], second["createdAt"] = at.Add(-2*time.Hour).Format(time.RFC3339Nano), at.Add(-time.Hour).Format(time.RFC3339Nano)
+	older["updatedAt"], second["updatedAt"] = at.Add(-time.Hour).Format(time.RFC3339Nano), at.Add(-time.Hour).Format(time.RFC3339Nano)
+	pages := 0
+	client, c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/metadata" {
+			query, _ := metadataOperation(t, r)
+			switch {
+			case strings.Contains(query, "KataTwentyWorkspace"):
+				workspaceResponse(t, w, workspaceID)
+			case strings.Contains(query, "KataTwentyObjects"):
+				writeJSON(t, w, map[string]any{"data": map[string]any{"objects": connection([]map[string]any{{"id": "55555555-5555-4555-8555-555555555552", "nameSingular": "task", "isActive": true}}, false, "")}})
+			case strings.Contains(query, "KataTwentyFields"):
+				writeJSON(t, w, map[string]any{"data": map[string]any{"object": map[string]any{"id": "55555555-5555-4555-8555-555555555552", "nameSingular": "task", "isActive": true, "fields": connection(defaultFields(), false, "")}}})
+			default:
+				t.Errorf("unexpected metadata query: %s", query)
+			}
+			return
+		}
+		require.Equal(t, "/rest/tasks", r.URL.Path)
+		pages++
+		writeJSON(t, w, map[string]any{"data": map[string]any{"tasks": []any{older, second}}, "pageInfo": map[string]any{"hasNextPage": false}})
+	})
+	b := adapterBinding(t, store, c)
+	lookup := func(id string) db.Issue {
+		m, err := store.ImportMappingBySource(t.Context(), b.ProjectID, b.SourceKey, "issue", "task:"+id)
+		require.NoError(t, err)
+		i, err := store.IssueByID(t.Context(), *m.IssueID)
+		require.NoError(t, err)
+		return i
+	}
 	var events []db.Event
-	runner := NewRunner(RunnerConfig{Store: store, Fetcher: source, Clock: func() time.Time { return at }, EventSink: func(_ context.Context, _ int64, e []db.Event) error { events = append(events, e...); return nil }})
+	runner := NewRunner(RunnerConfig{Store: store, Fetcher: client, Clock: func() time.Time { return at }, EventSink: func(_ context.Context, _ int64, e []db.Event) error { events = append(events, e...); return nil }})
 	result, err := runner.RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
-	require.Equal(t, 1, result.Import.Created)
-	require.Len(t, events, 1)
+	require.Equal(t, 2, result.Import.Created)
+	require.Len(t, events, 2)
 	require.Equal(t, "open", importedIssue(t, store, b).Status)
+	require.NotEqual(t, lookup(taskID).ID, lookup(secondID).ID)
 	at = at.Add(time.Minute)
 	result, err = runner.RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
-	require.Equal(t, 1, result.Import.Unchanged)
+	require.Zero(t, result.Import.Created)
+	require.Equal(t, 2, result.Import.Unchanged)
 	require.Equal(t, at, result.Binding.LastCursorAt.UTC())
-	source.items[0].Status = new("DONE")
-	source.items[0].UpdatedAt = at
+	older["status"] = "DONE"
+	older["updatedAt"] = at.Format(time.RFC3339Nano)
 	at = at.Add(time.Minute)
 	_, err = runner.RunOnce(t.Context(), b.ID)
 	require.NoError(t, err)
 	require.Equal(t, "closed", importedIssue(t, store, b).Status)
+	require.Equal(t, "open", lookup(secondID).Status)
+	issues, err := store.ListIssues(t.Context(), db.ListIssuesParams{ProjectID: b.ProjectID})
+	require.NoError(t, err)
+	require.Len(t, issues, 2)
+	require.Equal(t, 3, pages)
 }
 
 func TestAdapterCutoffFailureAndDisableRetainNativeData(t *testing.T) {

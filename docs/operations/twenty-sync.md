@@ -12,6 +12,11 @@ native Kata issues, and you can add comments, evidence, relationships, and edits
 with ordinary Kata commands. Status updates flow only from Twenty into Kata
 until you enable `--status-sync=two-way`.
 
+Twenty tasks created by workflows and included by the binding's filters and cutoff
+import as separate Kata issues even when titles match. Sync retries reuse the
+existing issue. Kata does not infer recurrence from titles or install another
+cron job for the external automation.
+
 ## Publish a native issue
 
 The CLI and selected daemon must support issue publishing.
