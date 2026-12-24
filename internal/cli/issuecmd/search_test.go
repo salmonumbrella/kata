@@ -82,7 +82,10 @@ func TestSearch_ContinuationRendering(t *testing.T) {
 		{"no cursor", cli.OutputHuman, false, `{"complete":false,"results":[]}`, "search results are incomplete\n", ""},
 		{"quiet", cli.OutputHuman, true, `{"complete":false,"next_cursor":"next","results":[]}`, "", ""},
 		{"json", cli.OutputJSON, false, `{"complete":false,"next_cursor":"next","results":[]}`, "", ""},
-		{"agent", cli.OutputAgent, false, `{"complete":false,"next_cursor":"next","results":[]}`, "", "next_cursor=next"},
+		{"agent", cli.OutputAgent, false, `{"complete":false,"next_cursor":"next","results":[]}`, "", "complete=false next_cursor=next\n"},
+		{"agent hybrid", cli.OutputAgent, false, `{"mode":"hybrid","complete":false,"results":[]}`, "", "mode=hybrid complete=false reason=unstable-order\n"},
+		{"agent degraded", cli.OutputAgent, false, `{"complete":false,"degraded":true,"degraded_reason":"timeout","results":[]}`, "", "complete=false degraded=timeout reason=unstable-order\n"},
+		{"agent legacy", cli.OutputAgent, false, `{"results":[]}`, "", "mode=lexical\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clitest.ResetFlags(t)
@@ -616,5 +619,20 @@ func TestSearch_DefaultStatusHintRequests(t *testing.T) {
 			hidden := tt.probe.Get("status")
 			assert.Equal(t, []any{map[string]any{"code": "excluded_" + hidden, "message": "no " + tt.config + " issues match; [search].default_status hides " + hidden + " matches; see " + next, "next": next}}, got["hints"])
 		})
+	}
+}
+
+func TestSearchAgentHybridRelativeScore(t *testing.T) {
+	body := `{"mode":"hybrid","results":[
+		{"issue":{"short_id":"abc4","title":"Fix login","status":"open"},"score":0.032787,"web_url":"https://example.com/a"},
+		{"issue":{"short_id":"abc5","title":"Update login docs","status":"open"},"score":0.032258}]}`
+	out := renderSearch(t, cli.OutputAgent, body)
+	assert.Equal(t, 2, strings.Count(out, "score=0.03"))
+	assert.Contains(t, out, "web_url=https://example.com/a relative=1.00\n")
+	assert.Contains(t, out, " relative=0.98\n")
+
+	for _, mode := range []string{"semantic", "lexical"} {
+		out = renderSearch(t, cli.OutputAgent, strings.Replace(body, "hybrid", mode, 1))
+		assert.NotContains(t, out, " relative=")
 	}
 }

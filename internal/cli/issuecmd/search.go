@@ -325,6 +325,9 @@ func printSearchResults(cmd *cobra.Command, bs []byte, subjectProject string) er
 		if b.Degraded {
 			header += " degraded=" + cli.AgentValue(b.DegradedReason)
 		}
+		if b.Complete != nil && !*b.Complete && b.NextCursor == "" {
+			header += " reason=unstable-order"
+		}
 		if _, err := fmt.Fprintln(out, header); err != nil {
 			return err
 		}
@@ -344,6 +347,9 @@ func printSearchResults(cmd *cobra.Command, bs []byte, subjectProject string) er
 				cli.AgentRowField("revision", fmt.Sprint(r.Issue.Revision)),
 				cli.AgentOptionalRowField("excerpt", &excerpt),
 				cli.AgentOptionalRowField("web_url", &r.WebURL),
+			}
+			if b.Mode == "hybrid" {
+				fields = append(fields, cli.AgentRowFloatField("relative", r.Score/b.Results[0].Score))
 			}
 			if err := cli.WriteAgentKVRow(out, fields...); err != nil {
 				return err
