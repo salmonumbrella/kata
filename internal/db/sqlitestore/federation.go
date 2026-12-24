@@ -1317,6 +1317,9 @@ type federatedMaterializeOptions struct {
 	reconcileCron     bool
 	acceptedEventUIDs []string
 	validator         *db.CronReplayValidator
+	// linkScope narrows link reconciliation to the issues the accepted events
+	// can change. Nil reconciles the whole binding group.
+	linkScope *db.FederationLinkScope
 }
 
 // materializeFederatedIssuesAfter runs an issue-scoped materialization that
@@ -1447,7 +1450,8 @@ func (d *Store) materializeFederatedProjectScopedTx(
 		return err
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
-		opts.reconcileLinks = true
+		// A rehomed issue changes which project every one of its links resolves in.
+		opts.reconcileLinks, opts.linkScope = true, nil
 	}
 	if err := d.rehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, opts.acceptedEventUIDs); err != nil {
 		return err
@@ -1542,7 +1546,13 @@ func (d *Store) materializeFederatedProjectScopedTx(
 		}
 	}
 	if opts.reconcileLinks || len(stale) > 0 {
-		if err := reconcileFederatedLinksScoped(ctx, tx, binding, projectID, issueIDs, opts.issueScope, bumped); err != nil {
+		// A stale issue row is about to go, and with it links the scope cannot name.
+		if opts.linkScope != nil && len(stale) == 0 {
+			err = reconcileFederatedLinkScope(ctx, tx, binding, opts.linkScope, bumped)
+		} else {
+			err = reconcileFederatedLinksScoped(ctx, tx, binding, projectID, issueIDs, opts.issueScope, bumped)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -2257,6 +2267,17 @@ func federationFoldEventsForProjects(
 	return scanFederationFoldEvents(rows)
 }
 
+// relocatedIssueHistory admits external events through a move or snapshot relocation.
+const relocatedIssueHistory = `(e.issue_uid IN (SELECT uid FROM moved_uids)
+       OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid = e.issue_uid AND (r.move_project_id = e.project_id OR r.reset_project_id = e.project_id))
+           AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r
+             WHERE r.issue_uid = e.issue_uid AND r.reset_project_id = e.project_id
+               AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
+               AND NOT EXISTS(SELECT 1 FROM reloc_resets back
+                 WHERE back.issue_uid = e.issue_uid AND back.move_project_id = e.project_id
+                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
+                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid))))))`
+
 // Keep document clocks and ownership for move baselines and author rewrites.
 // Fetch payloads separately so the history scan can use the covering index.
 const linkHistoryPayload = `(SELECT CASE
@@ -2350,15 +2371,7 @@ FROM (
     CROSS JOIN ` + external + `
     JOIN projects p ON p.id = e.project_id
    WHERE e.project_id NOT IN (SELECT id FROM target_projects)
-     AND (e.issue_uid IN (SELECT uid FROM moved_uids)
-       OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid = e.issue_uid AND (r.move_project_id = e.project_id OR r.reset_project_id = e.project_id))
-           AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r
-             WHERE r.issue_uid = e.issue_uid AND r.reset_project_id = e.project_id
-               AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-               AND NOT EXISTS(SELECT 1 FROM reloc_resets back
-                 WHERE back.issue_uid = e.issue_uid AND back.move_project_id = e.project_id
-                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid))))))` + typeFilter + `
+     AND ` + relocatedIssueHistory + typeFilter + `
 )` + order
 	return query, args
 }
@@ -2423,15 +2436,7 @@ FROM (
     CROSS JOIN events e ON e.issue_uid = s.uid
     JOIN projects p ON p.id = e.project_id
    WHERE (e.project_id=?1
-      OR e.issue_uid IN (SELECT uid FROM moved_uids)
-      OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid=e.issue_uid AND (r.move_project_id=e.project_id OR r.reset_project_id=e.project_id))
-          AND NOT (e.type='issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r
-            WHERE r.issue_uid=e.issue_uid AND r.reset_project_id=e.project_id
-              AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-              AND NOT EXISTS(SELECT 1 FROM reloc_resets back
-                WHERE back.issue_uid=e.issue_uid AND back.move_project_id=e.project_id
-                  AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-                  AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid))))))` + typeFilter + `
+      OR ` + relocatedIssueHistory + `)` + typeFilter + `
 )
 ORDER BY id ASC`
 	return query, args
@@ -2496,6 +2501,9 @@ func projectUIDTx(ctx context.Context, tx *sql.Tx, projectID int64) (string, err
 // Reset removes replica evidence with its event provenance after ordinary
 // pending-publication and integration guards succeed.
 func clearFederatedProjection(ctx context.Context, tx *sql.Tx, projectID int64) error {
+	if err := db.SaveFederationRecurrences(ctx, tx, projectID); err != nil {
+		return err
+	}
 	if err := publications.EnsureNoPending(ctx, tx, projectID, 0); err != nil {
 		return err
 	}
@@ -2641,6 +2649,9 @@ func reconcileFederatedIssuesFromRows(ctx context.Context, tx *sql.Tx, projectID
 		}
 		id, err := res.LastInsertId()
 		if err != nil {
+			return nil, err
+		}
+		if err := db.RestoreFederationRecurrence(ctx, tx, projectID, id, issue.UID); err != nil {
 			return nil, err
 		}
 		if bumped != nil {
@@ -3444,7 +3455,7 @@ func federationGroupFoldProjection(
 	if err != nil {
 		return db.FoldProjection{}, err
 	}
-	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, projectIDs, events)
+	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, projectIDs, events, true)
 	if err != nil {
 		return db.FoldProjection{}, err
 	}

@@ -11,14 +11,14 @@ import (
 )
 
 const (
-	canonicalColumnFingerprint     = "9bc90ef24af6117a04ea5de95634d345bcc7489243b6b0259a3da09e7e693874"
-	canonicalConstraintFingerprint = "c52894a13a6b750b89916fae8bbcc5773836618025f04e82ed40462443a5affe"
-	canonicalIndexFingerprint      = "c5e5707943268e44e1756ab1c026432f48ebef022449ab29b7a4a22be276da76"
-	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
-	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
-	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"
-	canonicalTriggerFingerprint    = "d027a602b31936d09dee01e5182c092c9245faf34edb2c0445ac36795a4a3b46"
-	canonicalFunctionFingerprint   = "db938e2b9ac50a4b272f5c6b3c934c60dd015f9bcac8ee04517aa593644fc586"
+	canonicalColumnFingerprint     = "5a8dcc24f94d46debc8536fc0712c332d3dc5c55168be0894b73515bf67e75b8"
+	canonicalConstraintFingerprint = "37bf4685a6712ba39ace8fd5f7d17fb63699cceb55d57ec5341118b06b7ed488"
+	canonicalIndexFingerprint      = "2a2d6a14df06e4e7d9a8457518c2f94fc3916fb2297efe0f1da751aeb167453c"
+	vectorColumnFingerprint        = "79c45b237bd5c3ebde5b5e3ebeac7434c9716c22cbe93be8930bcf8cafcd4dbf"
+	vectorConstraintFingerprint    = "21720245303bd7899f306e54e014699f5581ef805b6dbe91feef0aa2ab2e2248"
+	vectorIndexFingerprint         = "c568673c94b3f004651c07a692e705a10a8c011b855caefdbf94672ec864577a"
+	canonicalTriggerFingerprint    = "b1370b69476c3c4abdc195817e837f653a0e5b8d11e7ef49ca4017d0b00b009d"
+	canonicalFunctionFingerprint   = "ab2d3dd43eb8e57ad36fdffd70aeb178bf916846ee72cf0801bc564e0be51853"
 	canonicalTextSearchFingerprint = "1206eb613d5e4cf9c00c447998c337ece326819f8b3261668f7a8c685571db06"
 )
 
@@ -43,6 +43,7 @@ var canonicalTableColumns = map[string]string{
 	"cron_access_teams":              "project_uid,grant_kind,team_uid",
 	"api_tokens":                     "id,token_hash,actor,name,scope_kind,scope_project_uid,scope_root_issue_uid,expires_at,created_at,last_used_at,revoked_at,access",
 	"comments":                       "id,uid,issue_id,author,body,created_at,teammate,reply_to_uid,reply_kind,edited_at,tsv",
+	"event_link_peers":               "issue_uid,event_id",
 	"events":                         "id,uid,origin_instance_uid,project_id,project_name,issue_id,issue_uid,related_issue_id,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at",
 	"external_field_mappings":        "id,connector_instance,kata_field,external_field_id,external_field_name,accepted_kinds_json,nullable,writable,schema_revision,active,created_at,updated_at",
 	"external_field_states":          "binding_id,mapping_id,baseline_json,conflicted,conflict_kata,conflict_external,conflict_at,updated_at",
@@ -69,10 +70,14 @@ var canonicalTableColumns = map[string]string{
 }
 
 var optionalVectorTableColumns = map[string]string{
-	"issue_vector_chunks":      "generation_id,doc_key,chunk_index,embedding",
-	"issue_vector_generations": "id,gen_key,fingerprint,dimension,state",
-	"issue_vector_mirror":      "issue_uid,project_uid,content,content_revision",
-	"issue_vector_stamps":      "generation_id,doc_key,revision",
+	"comment_vector_chunks":      "generation_id,doc_key,chunk_index,embedding",
+	"comment_vector_generations": "id,gen_key,fingerprint,dimension,state",
+	"comment_vector_mirror":      "comment_uid,issue_uid,project_uid,content,content_revision",
+	"comment_vector_stamps":      "generation_id,doc_key,revision",
+	"issue_vector_chunks":        "generation_id,doc_key,chunk_index,embedding",
+	"issue_vector_generations":   "id,gen_key,fingerprint,dimension,state",
+	"issue_vector_mirror":        "issue_uid,project_uid,content,content_revision",
+	"issue_vector_stamps":        "generation_id,doc_key,revision",
 }
 
 var canonicalIndexes = strings.Fields(`
@@ -87,26 +92,30 @@ idx_issues_project_status_updated idx_issues_project_updated idx_issues_owner id
 idx_issues_project_created idx_issues_created idx_issues_uid_prefix idx_issues_project_uid_prefix
 uniq_issues_project_short_id issues_recurrence_occurrence_uniq idx_comments_issue idx_comments_reply_to idx_comments_uid_handle
 uniq_one_parent_per_child idx_links_from idx_links_to idx_links_from_uid idx_links_to_uid
-idx_issue_labels_label idx_events_project idx_events_issue idx_events_related
+idx_issue_labels_label idx_events_project idx_events_project_level idx_event_link_peers_event idx_events_issue idx_events_related
 idx_events_issue_uid idx_events_issue_uid_id idx_events_moved_from idx_events_moved_from_id idx_events_project_moves idx_events_reset_from idx_events_reply_to idx_events_related_issue_uid idx_events_origin_instance
-idx_events_claim_violated idx_events_origin_project_id idx_events_hlc idx_events_content_hash idx_events_idempotency idx_events_close_idempotency idx_events_close_message_search
+idx_events_claim_violated idx_events_origin_project_id idx_events_hlc idx_events_content_hash idx_events_idempotency idx_events_close_idempotency idx_events_close_message_search idx_events_next_claim
 idx_purge_log_reset idx_purge_log_project_reset idx_purge_log_issue idx_purge_log_issue_uid
 idx_purge_log_project_uid idx_purge_log_origin_instance idx_purge_log_short_id
 idx_project_purge_log_reset idx_project_purge_log_project_reset idx_federation_bindings_role_enabled
 idx_external_root_bindings_active_issue idx_external_root_bindings_active_root idx_external_root_bindings_due
 idx_external_field_mappings_active
-idx_issue_sync_bindings_due idx_issue_sync_status_project idx_issue_sync_status_due
+idx_issue_sync_bindings_due idx_issue_sync_bindings_identity idx_issue_sync_bindings_provider idx_issue_sync_status_project idx_issue_sync_status_due
 uniq_federation_quarantine_active idx_federation_enrollments_scope idx_federation_enrollments_spoke
 uniq_issue_claims_live_issue idx_issue_claims_issue idx_issue_claims_project_issue idx_issue_claims_timed_expiry
 uniq_pending_claim_active idx_pending_claim_requests_issue idx_issues_search_tsv idx_comments_search idx_import_mappings_issue
 idx_import_mappings_comment idx_import_mappings_link`)
 
-var optionalVectorIndexes = []string{"idx_issue_vector_chunks_generation"}
+var optionalVectorIndexes = []string{
+	"idx_issue_vector_chunks_generation", "idx_comment_vector_chunks_generation",
+	"idx_comment_vector_chunks_doc_key", "idx_comment_vector_stamps_doc_key",
+}
 
 var canonicalTriggers = strings.Fields(`
 trg_links_uid_consistency_insert trg_links_uid_consistency_update
 trg_projects_uid_immutable trg_issues_uid_immutable trg_issue_sync_binding_immutable
-issues_search_after_issue_insert issues_search_after_issue_update`)
+issues_search_after_issue_insert issues_search_after_issue_update
+trg_event_link_peers_insert trg_event_link_peers_update`)
 
 var canonicalFunctions = strings.Fields(`
 enforce_links_uid_consistency()
@@ -116,7 +125,9 @@ enforce_issue_sync_binding_immutable()
 kata_search_text(text)
 kata_search_vector(text)
 rebuild_issue_search(bigint)
-issues_search_trigger_on_issue()`)
+issues_search_trigger_on_issue()
+event_link_peer_refs(text,text)
+index_event_link_peers()`)
 
 func (s *Store) validateSchemaManifest(ctx context.Context) error {
 	vectorsInstalled, err := s.vectorRelationsInstalled(ctx)

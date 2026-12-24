@@ -54,6 +54,9 @@ type federationMaterialization struct {
 	staleIssues     map[string]int64
 	linkIDs         map[string]int64
 	linkRows        map[db.FoldLinkKey]federatedLinkRow
+	// linkScope replaces linkProjects and links when a pushed batch names the
+	// issues whose links it can change: apply then reconciles those alone.
+	linkScope *db.FederationLinkScope
 }
 
 // federationIngestIssueScopeLimit bounds inline SQL IN placeholder lists.
@@ -262,7 +265,10 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 		}
 	}
 	if linksAffected {
-		if err := m.foldLinks(ctx, tx, fresh, alreadyStored, nil); err != nil {
+		scope, scoped := db.FederationLinkScopeFor(fresh)
+		if scoped && !alreadyStored && len(issueScope) > 0 {
+			m.linkScope = scope
+		} else if err := m.foldLinks(ctx, tx, fresh, alreadyStored, nil); err != nil {
 			return federationMaterialization{}, err
 		}
 	}
@@ -364,11 +370,11 @@ func (m *federationMaterialization) foldLinks(ctx context.Context, tx *sql.Tx, f
 	if raw != nil {
 		*raw = events
 		if len(m.linkProjects) > 0 {
-			m.relayOrigins, err = loadRelayOriginClassifier(ctx, tx, m.linkProjects)
+			m.relayOrigins, err = loadRelayOriginClassifier(ctx, tx, m.linkProjects, nil)
 		}
 		return err
 	}
-	events, m.relayOrigins, err = filterRelayCrossProjectLinkEvents(ctx, tx, m.linkProjects, events)
+	events, m.relayOrigins, err = filterRelayCrossProjectLinkEvents(ctx, tx, m.linkProjects, events, true)
 	if err != nil {
 		return err
 	}
@@ -566,6 +572,17 @@ func (m *federationMaterialization) applyWithBumped(ctx context.Context, tx *sql
 	}
 	if m.linkProjects != nil {
 		if err := reconcileFederatedLinkRows(ctx, tx, m.links, m.linkIDs, m.linkRows, bumped); err != nil {
+			return err
+		}
+	}
+	if m.linkScope != nil {
+		// A stale issue row is about to go, and with it links the scope cannot name.
+		if len(m.staleIssues) > 0 {
+			err = reconcileFederatedLinksScoped(ctx, tx, m.binding, projectID, m.issueIDs, m.issueScope, bumped)
+		} else {
+			err = reconcileFederatedLinkScope(ctx, tx, m.binding, m.linkScope, bumped)
+		}
+		if err != nil {
 			return err
 		}
 	}

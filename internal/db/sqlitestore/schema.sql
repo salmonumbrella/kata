@@ -237,6 +237,7 @@ CREATE INDEX idx_events_link_history ON events(
   project_id, id, uid, origin_instance_uid, issue_uid, related_issue_uid, type, actor,
   hlc_physical_ms, hlc_counter, created_at
 ) WHERE type IN ('issue.created','issue.linked','issue.links_changed','issue.moved','issue.restored','issue.snapshot','issue.soft_deleted','issue.unlinked','project.author_rewritten');
+CREATE INDEX idx_events_project_level ON events(project_id, id) WHERE type LIKE 'project.%';
 CREATE INDEX idx_events_issue   ON events(issue_id, id) WHERE issue_id IS NOT NULL;
 CREATE INDEX idx_events_related ON events(related_issue_id, id) WHERE related_issue_id IS NOT NULL;
 CREATE INDEX idx_events_issue_uid ON events(issue_uid) WHERE issue_uid IS NOT NULL;
@@ -259,6 +260,57 @@ CREATE INDEX idx_events_idempotency
 CREATE INDEX idx_events_close_idempotency
   ON events(project_id, json_extract(payload, '$.idempotency_key'), created_at)
   WHERE type = 'issue.closed' AND json_extract(payload, '$.idempotency_key') IS NOT NULL;
+
+-- event_link_peers lists, for each stored link event, every issue it names.
+-- A link replay scoped to a few issues uses it to find events filed under
+-- another issue: a snapshot that lists its children, a link filed under its
+-- far end, or a link to an issue that has not arrived yet. It is derived from
+-- events alone, so the triggers below are its only writers.
+CREATE TABLE event_link_peers (
+  issue_uid TEXT NOT NULL,
+  event_id  INTEGER NOT NULL,
+  PRIMARY KEY (issue_uid, event_id)
+) WITHOUT ROWID;
+CREATE INDEX idx_event_link_peers_event ON event_link_peers(event_id);
+
+-- event_link_peer_refs reads every position where the fold or the relay
+-- boundary takes an issue UID from a link event. Naming more than they read is
+-- harmless; naming less would hide an event from a scoped replay. SQLite
+-- quotes a path label that is not purely alphanumeric, and older releases do
+-- not, so the paths are compared with the quotes removed.
+CREATE VIEW event_link_peer_refs(event_id, issue_uid) AS
+SELECT e.id, t.atom
+  FROM events e, json_tree(e.payload) t
+ WHERE e.type IN ('issue.created','issue.snapshot','issue.moved','issue.linked','issue.unlinked','issue.links_changed')
+   AND t.type = 'text' AND t.atom <> ''
+   AND ((t.path = '$' AND t.key IN ('from_uid','to_uid','link_from_uid','link_to_uid','from_issue_uid','to_issue_uid','parent_set_uid','parent_removed_uid'))
+     OR replace(t.path, '"', '') IN ('$.blocks_added_uids','$.blocks_removed_uids','$.blocked_by_added_uids','$.blocked_by_removed_uids','$.related_added_uids','$.related_removed_uids')
+     OR (t.key = 'to_issue_uid' AND (replace(t.path, '"', '') GLOB '$.links[[]*]' OR replace(t.path, '"', '') GLOB '$.snapshot.links[[]*]')))
+UNION ALL
+SELECT e.id, e.related_issue_uid
+  FROM events e
+ WHERE e.type IN ('issue.created','issue.snapshot','issue.moved','issue.linked','issue.unlinked','issue.links_changed')
+   AND e.related_issue_uid IS NOT NULL AND e.related_issue_uid <> '';
+
+CREATE TRIGGER trg_event_link_peers_insert
+AFTER INSERT ON events
+FOR EACH ROW WHEN NEW.type IN ('issue.created','issue.snapshot','issue.moved','issue.linked','issue.unlinked','issue.links_changed')
+BEGIN
+  INSERT OR IGNORE INTO event_link_peers(issue_uid, event_id)
+  SELECT issue_uid, event_id FROM event_link_peer_refs WHERE event_id = NEW.id;
+END;
+CREATE TRIGGER trg_event_link_peers_update
+AFTER UPDATE OF type, related_issue_uid, payload ON events
+FOR EACH ROW BEGIN
+  DELETE FROM event_link_peers WHERE event_id = OLD.id;
+  INSERT OR IGNORE INTO event_link_peers(issue_uid, event_id)
+  SELECT issue_uid, event_id FROM event_link_peer_refs WHERE event_id = NEW.id;
+END;
+CREATE TRIGGER trg_event_link_peers_delete
+AFTER DELETE ON events
+FOR EACH ROW BEGIN
+  DELETE FROM event_link_peers WHERE event_id = OLD.id;
+END;
 
 CREATE TABLE api_tokens (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -397,7 +449,7 @@ CREATE TABLE federation_sync_status (
 
 CREATE TABLE issue_sync_bindings (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
-  project_id       INTEGER NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
+  project_id       INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   provider         TEXT NOT NULL,
   source_key       TEXT NOT NULL,
   remote_id        TEXT NOT NULL,
@@ -414,6 +466,10 @@ CREATE TABLE issue_sync_bindings (
   CHECK (length(trim(display_name)) > 0),
   CHECK (interval_seconds > 0)
 );
+CREATE UNIQUE INDEX idx_issue_sync_bindings_identity
+  ON issue_sync_bindings(project_id, source_key);
+CREATE UNIQUE INDEX idx_issue_sync_bindings_provider
+  ON issue_sync_bindings(project_id, provider);
 CREATE INDEX idx_issue_sync_bindings_due
   ON issue_sync_bindings(enabled, project_id, interval_seconds);
 
@@ -953,3 +1009,5 @@ CREATE TABLE mcp_event_subscriptions (
 CREATE INDEX idx_mcp_event_subscriptions_due ON mcp_event_subscriptions(state, next_attempt_at);
 CREATE INDEX idx_mcp_event_subscriptions_principal_callback ON mcp_event_subscriptions(principal_key, callback_url);
 CREATE INDEX idx_mcp_event_subscriptions_ended ON mcp_event_subscriptions(state, ended_at);
+
+CREATE INDEX idx_events_next_claim ON events(project_id, json_extract(payload, '$.idempotency_key'), id DESC) WHERE type = 'issue.assigned';

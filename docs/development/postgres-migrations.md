@@ -777,3 +777,63 @@ pre-upgrade backup and matching older binary. SQLite upgrades
 ## Schema 70: SQLite link history
 
 Schema 70 advances the version without changing the PostgreSQL schema or data.
+
+## Schema 71: issue sync binding identity
+
+Schema 71 replaces the project-only uniqueness constraint on issue sync
+bindings with two unique indexes. The index on project and provider lets a
+project hold one binding for each provider. The index on project and source key
+stops two bindings from sharing a source key, because import mappings name a
+source by project and source key only. Existing data cannot break either index,
+because earlier schemas allowed one binding per project.
+
+Stop the daemon and back up the database. On PostgreSQL, run the forward
+migration as the schema owner before starting the matching binary. The
+migration locks the binding table while replacing the constraint and creating
+the indexes. Existing grants suffice. SQLite rebuilds the binding table in one
+transaction on first start. Older binaries cannot open schema 71. To roll back,
+restore the backup and use the matching older binary.
+
+## Schema 72: comment vectors
+
+Stop daemons and imports, back up the database, and run
+`kata storage postgres migrate` as the schema owner. Allow a stopped window
+for creating four empty `comment_vector_*` tables, their indexes and the
+generation sequence when the issue vector catalog exists. Existing issue
+vectors stay intact. Without pgvector the migration advances the version
+alone. Preparing the schema after installing pgvector creates both catalogs.
+
+Apply the [runtime role grants](../operations/postgres.md) to the new tables
+and sequence before restarting. Older binaries cannot open schema 72.
+Rollback requires the pre-upgrade backup and matching older binary.
+
+## Schema 74: link peers
+
+The 73→74 migration adds the `event_link_peers` table, which names the issues
+each link event refers to, so a link push can replay the history of the issues
+it links instead of every shared project's. It also adds the table's index,
+two triggers on `events` with the functions `event_link_peer_refs(text,text)`
+and `index_event_link_peers()` that keep the table current, and the partial
+index `idx_events_project_level` over project-level events, which every push
+reads. The migration then fills the table, reading the payload of every stored
+creation, snapshot, move and link event once.
+
+Stop daemons and imports, back up the database, and run
+`kata storage postgres migrate` as the schema owner; the migration role must
+own `events` or have equivalent privileges. Writes to `events` wait while the
+table fills and the indexes build, so allow an offline window that fits the
+size of the event log.
+
+The triggers write `event_link_peers` with the privileges of the role that
+writes `events`, so the runtime role needs `SELECT`, `INSERT`, `UPDATE`, and
+`DELETE` on the new table. The
+[default privileges](../operations/postgres.md#prepare-the-schema) grant them
+when the migration runs as the schema owner they were set for; otherwise
+re-run the `GRANT ... ON ALL TABLES` statement before starting the runtime.
+Validation-only startup refuses a runtime role that lacks any of them. The two
+functions need no grant beyond PostgreSQL's default.
+
+Start the matching schema 74 binary after migration. Older binaries cannot open
+schema 74; rollback requires the pre-upgrade backup and matching older binary.
+SQLite upgrades
+[in place](../operations/backup-restore.md#slow-or-interrupted-upgrade-startup).

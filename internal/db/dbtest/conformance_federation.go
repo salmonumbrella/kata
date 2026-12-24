@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/federationtest"
 	"go.kenn.io/kata/internal/notification"
 	"go.kenn.io/kata/internal/uid"
 )
@@ -1412,16 +1413,7 @@ func newRemoteEvent(
 	payload jsontext.Value,
 ) db.RemoteEvent {
 	t.Helper()
-	eventUID, err := uid.New()
-	require.NoError(t, err)
-	event := db.RemoteEvent{
-		EventUID: eventUID, OriginInstanceUID: originInstanceUID,
-		ProjectUID: project.UID, ProjectName: project.Name, IssueUID: issueUID,
-		Type: eventType, Actor: actor, HLCPhysicalMS: physicalMS, HLCCounter: 2,
-		Payload: payload, CreatedAt: time.Date(2026, 5, 23, 12, 0, 0, 0, time.UTC),
-	}
-	event.ContentHash = remoteEventHash(t, event)
-	return event
+	return federationtest.NewRemoteEvent(t, project, issueUID, eventType, actor, originInstanceUID, physicalMS, payload)
 }
 
 func remoteEventFromStored(event db.Event) db.RemoteEvent {
@@ -1437,17 +1429,7 @@ func remoteEventFromStored(event db.Event) db.RemoteEvent {
 
 func remoteEventHash(t *testing.T, event db.RemoteEvent) string {
 	t.Helper()
-	hash, err := db.EventContentHash(db.EventHashInput{
-		UID: event.EventUID, OriginInstanceUID: event.OriginInstanceUID,
-		ProjectUID: event.ProjectUID, ProjectName: event.ProjectName,
-		IssueUID: event.IssueUID, RelatedIssueUID: event.RelatedIssueUID,
-		Type: event.Type, Actor: event.Actor, HLCPhysicalMS: event.HLCPhysicalMS,
-		HLCCounter: event.HLCCounter,
-		CreatedAt:  event.CreatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
-		Payload:    event.Payload,
-	})
-	require.NoError(t, err)
-	return hash
+	return federationtest.RemoteEventHash(t, event)
 }
 
 func checkFederationResetLifecycle(t *testing.T, store db.Storage, backend Backend) error {

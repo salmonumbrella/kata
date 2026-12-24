@@ -388,8 +388,30 @@ preparation, as full materialization does.
 For issue-only batches, preparing outside the lock keeps writer time independent
 of unrelated event history and untouched projection rows. Batches with cron
 events also materialize cron definitions and run observations in the write
-phase. Total preparation still reads and folds project history, plus
-link-bearing group history when links can change. Existing full-text search
+phase. Total preparation still reads and folds project history. A batch that
+changes links then replays, in the write phase, the link history of the issues
+it links: the events filed under them or naming them, found through
+`event_link_peers`. It checks parent cycles and depth along the chains through
+the children it reparents. That replay holds the writer for a read that grows
+with the history of those issues, not with the group's. A pushed move or author
+rewrite, a link event that names no issue, a repeated adoption snapshot, a
+batch that leaves a stale issue row, and binding changes, resets, rebuilds and
+repair still replay the link history of the whole federation group.
+
+A scoped replay corrects only the links of the issues it names, so it relies on
+the stored links already matching a full replay. Three corrections that every
+link push used to make for the whole group now wait for a push that names the
+issue, or for explicit full materialization. When a binding, root key or
+archive change lets two projects share a relay audience they did not share
+before, a root-authored link between them that the old audience kept out
+appears only then. When a hub purge removes an issue whose events had replaced
+a child's parent, the full replay gives the child its earlier parent back, and
+the stored link follows only then. Until then, a push that does not name the
+child can close a cycle through it, and full replay then refuses the group
+until a link in the cycle is removed. A group that already stores an invalid
+parent graph refuses only the pushes whose chains pass through it.
+
+Existing full-text search
 triggers index each issue and comment separately, and claim auditing can
 expire claims. Custom transaction fences that write may acquire the lock before
 preparation; native enrollment fences only read. Explicit full materialization
@@ -680,9 +702,17 @@ JSON-pointer paths and resolves each leaf as an LWW register. Deletion keys off
 **structural absence, never off JSON `null`**: a path present in `from` but
 absent in `to` is a tombstone (covering the whole subtree if it was an object),
 while a leaf whose value is `null` in `to` is a real null value and is preserved.
-Arrays are atomic leaves, with no element-level array CRDT, so a checklist is
-replaced wholesale. The only place `null` acts as a marker is the top-level
-"clear this key" convention, which surfaces as structural absence anyway.
+Arrays are atomic leaves, except an issue's `checklist`, which merges by item ID:
+concurrent additions are kept, edits to one item merge by field, and a stale edit
+cannot restore a removed item. A reorder is kept only when nothing else changed
+the list first. A checklist with missing or duplicate item IDs is replaced
+wholesale. A change merges this way only when its diff entry says
+`"merge":"item_id"`. Changes recorded before upgrading carry no mark and still
+replace the whole list. Older builds ignore the mark and replace every checklist
+wholesale, so copies on mixed versions can disagree until the older one is
+upgraded and then receives a later change to that task. The only place `null`
+acts as a marker is the top-level "clear this key" convention, which surfaces as
+structural absence anyway.
 
 ### Why Leases Are Optional Coordination, Not An Edit Gate
 
@@ -729,7 +759,7 @@ authority. Moves across different hubs, paused bindings, and mixed
 local/federated projects remain unsupported. Source leave and archive refuse
 known pending moves until the destination acknowledges them, retaining the
 source credential needed for delivery. Deferred work includes
-element-level array CRDTs for metadata,
+element-level merging of metadata arrays other than `checklist`,
 HLC skew-guard thresholds, a snapshot fast-path for very large projects, and
 starting or changing recurrences from spokes.
 

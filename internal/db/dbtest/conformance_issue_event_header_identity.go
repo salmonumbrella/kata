@@ -1,19 +1,14 @@
 package dbtest
 
 import (
-	"crypto/ed25519"
 	"encoding/json/jsontext"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/federationtest"
 	"go.kenn.io/kata/internal/uid"
 )
-
-func issueCreationPayload(issueUID, actor string) jsontext.Value {
-	return jsontext.Value(`{"uid":"` + issueUID + `","short_id":"` + strings.ToLower(issueUID[len(issueUID)-4:]) + `","title":"Creation","body":"","author":"` + actor + `","status":"open","metadata":{},"created_at":"2026-05-23T12:00:00.000Z"}`)
-}
 
 // headerlessIssueEvents returns issue events that name their issue only in
 // the payload: an edit of knownIssueUID naming it as issue_uid, and a creation
@@ -26,7 +21,7 @@ func headerlessIssueEvents(t *testing.T, project db.Project, knownIssueUID, acto
 	return []db.RemoteEvent{
 		newRemoteEvent(t, project, nil, "issue.updated", actor, origin, 600,
 			jsontext.Value(`{"issue_uid":"`+knownIssueUID+`","title":"Header-less edit","updated_at":"2026-05-23T12:01:00.000Z"}`)),
-		newRemoteEvent(t, project, nil, "issue.created", actor, origin, 601, issueCreationPayload(newIssueUID, actor)),
+		newRemoteEvent(t, project, nil, "issue.created", actor, origin, 601, federationtest.IssueCreationPayload(newIssueUID, actor)),
 	}
 }
 
@@ -50,7 +45,7 @@ func checkIssueEventsRequireHeaderIdentity(t *testing.T, store db.Storage) error
 		})
 	}
 
-	created := newRemoteEvent(t, project, &issueUID, "issue.created", "worker", origin, 500, issueCreationPayload(issueUID, "worker"))
+	created := newRemoteEvent(t, project, &issueUID, "issue.created", "worker", origin, 500, federationtest.IssueCreationPayload(issueUID, "worker"))
 	result, err := push(1, created)
 	require.NoError(t, err)
 	require.Equal(t, 1, result.Accepted, "a creation with its issue UID in the header is accepted")
@@ -66,60 +61,15 @@ func checkIssueEventsRequireHeaderIdentity(t *testing.T, store db.Storage) error
 	return nil
 }
 
-// relayOffers enrolls a relay peer on a fresh root hub project. The returned
-// function offers one event to the hub at the given relay sequence.
-func relayOffers(t *testing.T, store db.Storage, name string) (db.Project, string, func(sequence int64, event db.RemoteEvent) (db.RelayAcceptance, error)) {
-	t.Helper()
-	ctx := t.Context()
-	project, err := store.CreateProject(ctx, name)
-	require.NoError(t, err)
-	_, err = store.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: project.ID, Role: db.FederationRoleHub, HubProjectID: project.ID, HubProjectUID: project.UID, Enabled: true})
-	require.NoError(t, err)
-	peer, offer := relayChildOffers(t, store, project, store.InstanceUID(), "")
-	return project, peer, offer
-}
-
-func relayChildOffers(t *testing.T, store db.Storage, project db.Project, authority, upstreamBinding string) (string, func(int64, db.RemoteEvent) (db.RelayAcceptance, error)) {
-	t.Helper()
-	ctx := t.Context()
-	name := project.Name
-	public, private, err := ed25519.GenerateKey(nil)
-	require.NoError(t, err)
-	require.NoError(t, store.PinRootAuthority(ctx, db.RootKeyPin{ProjectUID: project.UID, AuthorityUID: authority, KeyID: db.RootPublicKeyID(public), PublicKey: public}))
-	//nolint:gosec // This is a deterministic fixture credential, never an operational secret.
-	parent, _, err := store.CreateAPIToken(ctx, db.CreateAPITokenParams{PlaintextToken: name + "-parent-test-token", Actor: "relay-member", AdminActor: "admin"})
-	require.NoError(t, err)
-	writeCtx := ctx
-	if authority == store.InstanceUID() {
-		writeCtx = db.WithRootAttribution(ctx, db.RootAttributionSigner{AuthorityUID: authority, PrivateKey: private}, "relay-member")
-	} else {
-		_, err = store.SetRelayBindingConfig(ctx, project.ID, db.RelayBindingConfig{ProtocolVersion: db.RelayProtocolVersion, BindingUID: upstreamBinding, UpstreamInstanceUID: authority, AuthorityUID: authority, HubPath: []string{authority, store.InstanceUID()}, LocalActor: parent.Actor, ServeDownstream: true, ResetEpoch: 1})
-		require.NoError(t, err)
-	}
-	peer, err := uid.New()
-	require.NoError(t, err)
-	//nolint:gosec // This is a deterministic fixture credential, never an operational secret.
-	grant, err := store.CreateRelayEnrollment(ctx, db.CreateRelayEnrollmentParams{ProjectID: project.ID, ParentTokenID: parent.ID, SpokeInstanceUID: peer, ProtocolVersion: db.RelayProtocolVersion, Token: name + "-relay-test-token"})
-	require.NoError(t, err)
-	offer := func(sequence int64, event db.RemoteEvent) (db.RelayAcceptance, error) {
-		body, err := db.EncodeRelaySourceEvent(event)
-		require.NoError(t, err)
-		envelope, err := db.SealRelayEnvelope(db.RelayEnvelope{Version: db.RelayProtocolVersion, BindingUID: grant.Enrollment.RelayBindingUID, ProjectUID: project.UID, AuthorityUID: authority, SenderInstanceUID: peer, ReceiverInstanceUID: store.InstanceUID(), Epoch: grant.Enrollment.RelayResetEpoch, Sequence: sequence, Stream: db.RelayStreamEvent, Path: []string{peer}, SourceUID: event.EventUID, SourceHash: event.ContentHash, Body: body})
-		require.NoError(t, err)
-		return store.AcceptRelayDeliveries(writeCtx, grant.Enrollment.RelayBindingUID, db.RelayBatch{Stream: db.RelayStreamEvent, After: sequence - 1, Envelopes: []db.RelayEnvelope{envelope}})
-	}
-	return peer, offer
-}
-
 // RunRelayRejectsHeaderlessIssueEvents proves relay acceptance applies the
 // same header identity rule as direct federation ingest.
 func RunRelayRejectsHeaderlessIssueEvents(t *testing.T, store db.Storage) {
 	ctx := t.Context()
-	project, peer, offer := relayOffers(t, store, "relay-header-project")
+	project, peer, offer := federationtest.RelayOffers(t, store, "relay-header-project")
 	issueUID, err := uid.New()
 	require.NoError(t, err)
 
-	created := newRemoteEvent(t, project, &issueUID, "issue.created", "relay-member", peer, 500, issueCreationPayload(issueUID, "relay-member"))
+	created := newRemoteEvent(t, project, &issueUID, "issue.created", "relay-member", peer, 500, federationtest.IssueCreationPayload(issueUID, "relay-member"))
 	_, err = offer(1, created)
 	require.NoError(t, err, "a creation with its issue UID in the header is accepted")
 

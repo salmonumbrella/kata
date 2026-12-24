@@ -23,6 +23,16 @@ func TestRuntimePrivilegeValidationCoversFederationObjects(t *testing.T) {
 		require.ErrorContains(t, err, `postgres runtime role lacks SELECT privilege on table "runtime_privilege_check.federation_entity_provenance"`)
 	})
 
+	t.Run("link peer table", func(t *testing.T) {
+		// The events triggers write this table with the caller's privileges.
+		db := openPrivilegeCheckDB(t, [][]driver.Value{{
+			"event_link_peers", true, false, true, true,
+		}}, nil)
+		store := &Store{DB: db, schema: "runtime_privilege_check"}
+		err := store.validateRuntimeTablePrivileges(ctx)
+		require.ErrorContains(t, err, `postgres runtime role lacks INSERT privilege on table "runtime_privilege_check.event_link_peers"`)
+	})
+
 	t.Run("relay outbox sequence", func(t *testing.T) {
 		sequences := make([][]driver.Value, 0, len(canonicalSequenceNames)+1)
 		for _, name := range canonicalSequenceNames {
@@ -102,4 +112,11 @@ func (r *privilegeCheckRows) Next(dest []driver.Value) error {
 	copy(dest, r.values[r.index])
 	r.index++
 	return nil
+}
+
+func TestCommentVectorRuntimePrivileges(t *testing.T) {
+	db := openPrivilegeCheckDB(t, [][]driver.Value{{"comment_vector_mirror", true, false, true, true}}, [][]driver.Value{{"comment_vector_generations_ordinal_seq", false, true, true}})
+	store := &Store{DB: db, schema: "runtime_privilege_check"}
+	require.ErrorContains(t, store.validateRuntimeTablePrivileges(t.Context()), "lacks INSERT privilege")
+	require.ErrorContains(t, store.validateRuntimeSequencePrivileges(t.Context()), "lacks USAGE privilege")
 }
