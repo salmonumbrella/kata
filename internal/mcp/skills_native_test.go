@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,16 +102,23 @@ func TestNativeGuideExamplesMatchCatalog(t *testing.T) {
 	require.LessOrEqual(t, len(agentguide.MCPContract), 2000)
 }
 
-// An MCP-only client follows the published quickstart using fixture state.
-// It has no subprocess runner, so every step goes through MCP tools.
-func TestNativeQuickstartNoShell(t *testing.T) {
+func nativeWorkflowOptions(t *testing.T) Options {
+	t.Helper()
 	env := testenv.New(t)
 	_, err := env.DB.CreateProject(t.Context(), "spoke-project")
 	require.NoError(t, err)
 	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
 	require.NoError(t, err)
+	return Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"}
+}
+
+// An MCP-only client follows the published quickstart using fixture state.
+// It has no subprocess runner, so every step goes through MCP tools.
+func TestNativeQuickstartNoShell(t *testing.T) {
 	// Multi-project scope requires an explicit create project and qualified refs.
-	session := connectRawTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test", StartupSections: ServeStartupSections()})
+	opts := nativeWorkflowOptions(t)
+	opts.StartupSections = ServeStartupSections()
+	session := connectRawTestServerWithOptions(t, opts)
 	callWorkflowTool(t, session, "kata_skills", map[string]any{"name": "workflow"})
 	ref := ""
 	examples := nativeExamples(t, "quickstart")
@@ -212,4 +220,62 @@ func TestNativeGuidesSayClaimsHaveTTL(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Follow the duplicate recipe against two open reports with different evidence.
+func TestNativeDuplicateReports(t *testing.T) {
+	session := connectTestServerWithOptions(t, nativeWorkflowOptions(t))
+	create := func(key, title string, blockers ...string) string {
+		t.Helper()
+		args := map[string]any{"project": "spoke-project", "title": title, "idempotency_key": key}
+		if len(blockers) > 0 {
+			args["blocked_by"] = blockers
+		}
+		return callWorkflowTool(t, session, "kata_create", args)["issue"].(map[string]any)["ref"].(string)
+	}
+	show := func(ref string) map[string]any {
+		t.Helper()
+		return callWorkflowTool(t, session, "kata_show", map[string]any{"ref": ref, "comment_limit": 100})["issue"].(map[string]any)
+	}
+	blocker := create("parser", "Update the parser")
+	keep := create("csv", "Fix CSV export losing quoted fields")
+	other := create("quotes", "quotes.csv loses the last quoted field", blocker)
+	refs := strings.NewReplacer("spoke-project#csv1", keep, "spoke-project#csv2", other, "spoke-project#dep3", blocker)
+	var preview map[string]any
+	for _, example := range nativeExamples(t, "closing") {
+		ref := example.Arguments["ref"]
+		if ref != "spoke-project#csv1" && ref != "spoke-project#csv2" {
+			continue
+		}
+		var input map[string]any
+		require.NoError(t, json.Unmarshal([]byte(refs.Replace(string(mustJSON(t, example.Arguments)))), &input))
+		if example.Tool == "kata_close" {
+			require.Equal(t, true, input["dry_run"])
+			require.Equal(t, "duplicate", input["reason"])
+			require.Equal(t, other, input["ref"])
+			preview = input
+		}
+		callWorkflowTool(t, session, example.Tool, input)
+	}
+	require.NotNil(t, preview)
+	require.Equal(t, "open", show(keep)["status"])
+	secondary := show(other)
+	require.Equal(t, "open", secondary["status"])
+	delete(preview, "dry_run")
+	preview["revision"] = secondary["revision"]
+	callWorkflowTool(t, session, "kata_close", preview)
+	secondary = show(other)
+	require.Equal(t, "closed", secondary["status"])
+	require.Equal(t, "duplicate", secondary["closed_reason"])
+	require.Equal(t, keep, secondary["successor"].(map[string]any)["qualified_ref"])
+	survivor := show(keep)
+	require.Equal(t, "open", survivor["status"])
+	require.True(t, slices.ContainsFunc(survivor["links"].([]any), func(value any) bool {
+		link := value.(map[string]any)
+		return link["type"] == "blocked_by" && link["qualified_ref"] == blocker
+	}), "missing blocker %s", blocker)
+	require.True(t, slices.ContainsFunc(survivor["comments"].([]any), func(value any) bool {
+		body := value.(map[string]any)["body"].(string)
+		return strings.Contains(body, other) && strings.Contains(body, "quotes.csv")
+	}), "missing quotes.csv finding attributed to %s", other)
 }

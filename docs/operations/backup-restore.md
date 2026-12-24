@@ -474,6 +474,14 @@ links when it contains both endpoints.
 A project merge creates such a link when the peer issue is already in the
 target; see [links between merged projects](#links-between-merged-projects).
 
+## Choose a project merge
+
+For two live projects on one daemon, see [Projects](../reference/cli.md#projects)
+before running `kata projects merge`. It deletes the source project after moving
+its data. Moved issues inherit the target's access policy. For a project in a
+backup file, follow the snapshot procedure below. Neither operation resolves
+duplicate reports.
+
 ## Merge a single-project snapshot
 
 To add a scoped snapshot to an existing SQLite or Postgres database without
