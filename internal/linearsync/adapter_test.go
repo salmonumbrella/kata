@@ -382,3 +382,60 @@ func TestStatusSweepReusesPreviousContentRead(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, 1, source.statusReads)
 }
+
+// Recurring issues with the same title remain separate across retries and status delivery.
+func TestRecurringInstancesRemainIndependent(t *testing.T) {
+	for _, importBeforeClose := range []bool{false, true} {
+		t.Run(fmt.Sprintf("import-before-close=%t", importBeforeClose), func(t *testing.T) {
+			ctx := t.Context()
+			store := adapterStore(t)
+			b := adapterBinding(t, store, statusConfig())
+			source := newSource()
+			runner := NewRunner(RunnerConfig{Store: store, Fetcher: source})
+			firstResult, err := runner.RunOnce(ctx, b.ID)
+			require.NoError(t, err)
+			require.Equal(t, 1, firstResult.Import.Created)
+			old := mappedIssue(t, store, b, source.items[0].ID)
+			if !importBeforeClose {
+				_, _, _, err = store.CloseIssueWithEvents(ctx, old.ID, "done", "worker", "Completed recurring task", nil)
+				require.NoError(t, err)
+			}
+			next := testIssue()
+			next.ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+			next.Identifier = "EX-2"
+			source.items = append(source.items, next)
+			result, err := runner.RunOnce(ctx, b.ID)
+			require.NoError(t, err)
+			require.Equal(t, 1, result.Import.Created)
+			newID := mappedIssue(t, store, b, next.ID).ID
+			require.NotEqual(t, old.ID, newID)
+			if importBeforeClose {
+				_, _, _, err = store.CloseIssueWithEvents(ctx, old.ID, "done", "worker", "Completed recurring task", nil)
+				require.NoError(t, err)
+			}
+			for range 3 {
+				replay, err := runner.RunOnce(ctx, b.ID)
+				require.NoError(t, err)
+				require.Zero(t, replay.Import.Created)
+			}
+			count := 0
+			for record, err := range store.ExportImportMappings(ctx, db.ExportFilter{}) {
+				require.NoError(t, err)
+				if record.ID > 0 {
+					count++
+				}
+			}
+			require.Equal(t, 2, count)
+			oldAgain := mappedIssue(t, store, b, source.items[0].ID)
+			current := mappedIssue(t, store, b, next.ID)
+			require.Equal(t, old.ID, oldAgain.ID)
+			require.Equal(t, newID, current.ID)
+			require.Equal(t, "closed", oldAgain.Status)
+			require.Equal(t, "open", current.Status)
+			require.Equal(t, closedStateID, source.items[0].StateID)
+			require.Equal(t, stateID, source.items[1].StateID)
+			require.Equal(t, 1, source.writes)
+			require.Zero(t, pendingCount(t, store, b))
+		})
+	}
+}
