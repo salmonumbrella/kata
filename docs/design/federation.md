@@ -392,9 +392,24 @@ phase. Total preparation still reads and folds project history. A batch that
 changes links then replays, in the write phase, the link history of the issues
 it links: the events filed under them or naming them, found through
 `event_link_peers`. It checks parent cycles and depth along the chains through
-the children it reparents. A pushed move or author rewrite, a batch that leaves
-a stale issue row, and binding changes, resets, rebuilds and repair still
-replay the link history of the whole federation group. Existing full-text search
+the children it reparents. That replay holds the writer for a read that grows
+with the history of those issues, not with the group's. A pushed move or author
+rewrite, a link event that names no issue, a repeated adoption snapshot, a
+batch that leaves a stale issue row, and binding changes, resets, rebuilds and
+repair still replay the link history of the whole federation group.
+
+A scoped replay corrects only the links of the issues it names, so it relies on
+the stored links already matching a full replay. Three corrections that every
+link push used to make for the whole group now wait for a push that names the
+issue, or for explicit full materialization. When a binding, root key or
+archive change lets two projects share a relay audience they did not share
+before, a root-authored link between them that the old audience kept out
+appears only then. When a hub purge removes an issue whose events had replaced
+a child's parent, the full replay gives the child its earlier parent back, and
+the stored link follows only then. A group that already stores an invalid
+parent graph refuses only the pushes whose chains pass through it.
+
+Existing full-text search
 triggers index each issue and comment separately, and claim auditing can
 expire claims. Custom transaction fences that write may acquire the lock before
 preparation; native enrollment fences only read. Explicit full materialization
@@ -596,10 +611,9 @@ scheduler or process launcher.
 
 ## Recurrences, Merge, And Other Boundaries
 
-Recurrences remain hub-owned for federated projects. Spoke recurrence mutation
-is blocked rather than partially synchronized. Project merge refuses projects
-with federation bindings because local integer identities, remote UIDs, and
-federation cursors would otherwise become ambiguous.
+[Recurrence rules stay local](../operations/federation.md). Project merge refuses
+projects with federation bindings because local integer identities, remote UIDs,
+and federation cursors would otherwise become ambiguous.
 
 Federation does not add a global user registry. Actor strings remain audit
 metadata. Origin instance UIDs disambiguate daemon identity.
@@ -720,9 +734,9 @@ exclusivity, never as proof that exclusivity still holds.
 
 Hard purge of federated history is hub-admin-only and establishes a reset
 boundary rather than being routine, because deleting replay history fights
-event-truth. Recurrence materialization stays hub-only: running the scheduler on
-multiple spokes would each materialize duplicate occurrences, since the
-occurrence-uniqueness constraint is per-database and UIDs differ across nodes.
+event-truth. Only the daemon holding a recurrence rule materializes its
+occurrences: running one rule on several daemons would create duplicates, since
+the occurrence-uniqueness constraint is per-database and UIDs differ across nodes.
 Cross-project issue moves are supported within one active hub federation group.
 Spokes join both projects and use their existing project credentials to prove
 push authority at both endpoints. Fresh events authored under a former project
@@ -737,7 +751,7 @@ known pending moves until the destination acknowledges them, retaining the
 source credential needed for delivery. Deferred work includes
 element-level array CRDTs for metadata,
 HLC skew-guard thresholds, a snapshot fast-path for very large projects, and
-federated authoring of recurrences from spokes.
+starting or changing recurrences from spokes.
 
 ## Consistency Limitations
 

@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/shortid"
@@ -28,9 +30,13 @@ type linkScopeHub struct {
 	relayed db.Project
 	outside db.Project
 	peer    string
-	offer   func(sequence int64, event db.RemoteEvent) error
-	offered int64
-	clock   int64
+	offer   func(sequence int64, event db.RemoteEvent) (db.RelayAcceptance, error)
+	// cycles counts the pushes the hub refused for closing a parent cycle.
+	cycles int
+	// unlinked counts the hub's own link removals.
+	unlinked int
+	offered  int64
+	clock    int64
 	// home maps every issue the group has seen to the project it lives in.
 	home map[string]db.Project
 	// absent are issue UIDs that links name before the issue arrives.
@@ -160,7 +166,7 @@ func (h *linkScopeHub) tick(late bool) int64 {
 // from an issue to itself, leaves the sequence free for the next one.
 func (h *linkScopeHub) relay(event db.RemoteEvent) bool {
 	h.t.Helper()
-	if err := h.offer(h.offered+1, event); err != nil {
+	if _, err := h.offer(h.offered+1, event); err != nil {
 		require.ErrorIs(h.t, err, db.ErrFederationIngestValidation, "relay %s", event.Type)
 		return false
 	}
@@ -325,6 +331,9 @@ func (h *linkScopeHub) push(size int) bool {
 	_, err := h.store.IngestFederationEvents(h.t.Context(), db.FederationIngestParams{ProjectID: project.ID, SpokeInstanceUID: h.origin, EventFeatures: db.SupportedEventFeatures, Events: events})
 	if err != nil {
 		require.ErrorIs(h.t, err, db.ErrFederationIngestValidation)
+		if errors.Is(err, db.ErrParentCycle) {
+			h.cycles++
+		}
 		return false
 	}
 	for _, in := range events {
@@ -337,7 +346,8 @@ func (h *linkScopeHub) push(size int) bool {
 }
 
 // write changes the hub's own data the way its users do every day: it edits a
-// moved issue and links two issues of one project.
+// moved issue, then links two issues of one project, makes one the parent of
+// the other, or removes a link.
 func (h *linkScopeHub) write() {
 	h.t.Helper()
 	ctx := h.t.Context()
@@ -357,9 +367,38 @@ func (h *linkScopeHub) write() {
 	if err != nil || to.ID == from.ID {
 		return
 	}
-	// A link the two issues already have is refused; either outcome is fine.
-	_, _, _ = h.store.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: from.ID, ToIssueID: to.ID, Type: "related", Author: "tester"},
-		db.LinkEventParams{EventType: "issue.linked", EventIssueID: from.ID, FromShortID: from.ShortID, FromUID: from.UID, ToShortID: to.ShortID, ToUID: to.UID, Actor: "tester"})
+	params := db.LinkEventParams{EventType: "issue.linked", EventIssueID: from.ID, FromShortID: from.ShortID, FromUID: from.UID, ToShortID: to.ShortID, ToUID: to.UID, Actor: "tester"}
+	// A purge is left out: it removes events, so a full replay after it can
+	// bring back a parent that the purged issue had replaced, whether or not a
+	// push follows. That difference belongs to purge, not to pushes.
+	switch roll := h.random.IntN(7); {
+	case roll < 3:
+		// A link the two issues already have is refused; either outcome is fine.
+		_, _, _ = h.store.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: from.ID, ToIssueID: to.ID, Type: "related", Author: "tester"}, params)
+	case roll < 5:
+		// A child that has a parent already, or a cycle, is refused.
+		if _, _, err := h.store.CreateLinkAndEvent(ctx, db.CreateLinkParams{FromIssueID: from.ID, ToIssueID: to.ID, Type: "parent", Author: "tester"}, params); err == nil {
+			h.t.Logf("hub made %s the parent of %s", to.UID, from.UID)
+		}
+	default:
+		links, err := h.store.LinksByIssue(ctx, from.ID)
+		require.NoError(h.t, err)
+		for _, link := range links {
+			if link.FromIssueID != from.ID {
+				continue
+			}
+			peer, err := h.store.IssueByUID(ctx, link.ToIssueUID, db.IncludeDeletedNo)
+			if err != nil {
+				continue
+			}
+			params.EventType, params.ToShortID, params.ToUID = "issue.unlinked", peer.ShortID, peer.UID
+			_, err = h.store.DeleteLinkAndEvent(ctx, link, params)
+			require.NoError(h.t, err)
+			h.t.Logf("hub removed %s link %s to %s", link.Type, from.UID, peer.UID)
+			h.unlinked++
+			break
+		}
+	}
 }
 
 func (h *linkScopeHub) links() []string {
@@ -447,5 +486,96 @@ func checkFederationScopedLinksMatchFullReplay(t *testing.T, store db.Storage) e
 		}
 	}
 	require.Greater(t, accepted, batches/3, "enough batches must be accepted for the comparison to mean anything")
+	require.Positive(t, h.cycles, "some push must be refused for closing a parent cycle through stored links")
+	require.Positive(t, h.unlinked, "the hub must remove some link of its own")
+	return nil
+}
+
+// A pushed parent link is checked against the parent links the hub already
+// stores, which the batch does not carry: it must not close a cycle through
+// them, and no issue may end up with db.MaxParentDepth or more ancestors.
+func checkFederationScopedParentRule(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "hub-project")
+	require.NoError(t, err)
+	_, err = store.EnableProjectFederation(ctx, project.ID, "tester")
+	require.NoError(t, err)
+	origin, clock := mustUID(t), int64(9_000_000_000_000)
+	event := func(issueUID, kind string, payload jsontext.Value) db.FederationIngestEvent {
+		clock++
+		return db.FederationIngestEvent{SourceEventID: clock, Event: newRemoteEvent(t, project, &issueUID, kind, "member", origin, clock, payload)}
+	}
+	created := func(issueUID string) db.FederationIngestEvent {
+		return event(issueUID, "issue.created", IssueDocument(t, issueUID, jsontext.Value(`{"title":"chain","author":"member"}`)))
+	}
+	childOf := func(child, parent string) db.FederationIngestEvent {
+		return event(child, "issue.linked", jsontext.Value(fmt.Sprintf(`{"issue_uid":%[1]q,"from_uid":%[1]q,"to_uid":%[2]q,"type":"parent"}`, child, parent)))
+	}
+	push := func(events ...db.FederationIngestEvent) error {
+		_, err := store.IngestFederationEvents(ctx, db.FederationIngestParams{ProjectID: project.ID, SpokeInstanceUID: origin, EventFeatures: db.SupportedEventFeatures, Events: events})
+		return err
+	}
+	parentOf := func(child string) string {
+		t.Helper()
+		issue, err := store.IssueByUID(ctx, child, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		link, err := store.ParentOf(ctx, issue.ID)
+		if errors.Is(err, db.ErrNotFound) {
+			return ""
+		}
+		require.NoError(t, err)
+		return link.ToIssueUID
+	}
+
+	// Each link of the loop arrives in its own push.
+	a, b, c := mustUID(t), mustUID(t), mustUID(t)
+	require.NoError(t, push(created(a), created(b), created(c)))
+	require.NoError(t, push(childOf(a, b)))
+	require.NoError(t, push(childOf(b, c)))
+	err = push(childOf(c, a))
+	require.ErrorIs(t, err, db.ErrFederationIngestValidation)
+	require.ErrorIs(t, err, db.ErrParentCycle)
+	assert.Empty(t, parentOf(c), "a refused push leaves no parent link")
+	assert.Equal(t, c, parentOf(b))
+
+	// chain[0] is the root; the last issue has db.MaxParentDepth-1 ancestors,
+	// the most the rule allows.
+	chain := make([]string, db.MaxParentDepth)
+	for i := range chain {
+		chain[i] = mustUID(t)
+	}
+	const perPush = 128
+	for start := 0; start < len(chain); start += perPush {
+		var events []db.FederationIngestEvent
+		for i := start; i < min(start+perPush, len(chain)); i++ {
+			events = append(events, created(chain[i]))
+			if i > 0 {
+				events = append(events, childOf(chain[i], chain[i-1]))
+			}
+		}
+		require.NoError(t, push(events...), "chain from %d", start)
+	}
+	deepest := chain[len(chain)-1]
+	assert.Equal(t, chain[len(chain)-2], parentOf(deepest))
+
+	// One more level below the deepest issue: found walking up its stored chain.
+	below := mustUID(t)
+	err = push(created(below), childOf(below, deepest))
+	require.ErrorIs(t, err, db.ErrFederationIngestValidation)
+	require.NotErrorIs(t, err, db.ErrParentCycle)
+	_, err = store.IssueByUID(ctx, below, db.IncludeDeletedNo)
+	require.ErrorIs(t, err, db.ErrNotFound, "a refused push leaves no issue")
+
+	// One more level above the root: found walking down to its stored descendants.
+	above := mustUID(t)
+	err = push(created(above), childOf(chain[0], above))
+	require.ErrorIs(t, err, db.ErrFederationIngestValidation)
+	require.NotErrorIs(t, err, db.ErrParentCycle)
+	assert.Empty(t, parentOf(chain[0]))
+
+	// A sibling of the deepest issue stays within the limit.
+	sibling := mustUID(t)
+	require.NoError(t, push(created(sibling), childOf(sibling, chain[len(chain)-2])))
+	assert.Equal(t, chain[len(chain)-2], parentOf(sibling))
 	return nil
 }

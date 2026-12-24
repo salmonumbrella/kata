@@ -725,16 +725,86 @@ grants remain sufficient; runtime credentials cannot migrate. Start the
 matching schema 65 binary after migration. Older binaries cannot open schema
 65; rollback requires the pre-upgrade backup and matching older binary.
 
-## Schema 66: link peers
+## Schema 66: GitHub issue snapshots
 
-The 65→66 migration adds the `event_link_peers` table, which names the issues
+The 65→66 migration adds a nullable `source_snapshot` column to `import_mappings`.
+The migration checks owner events and records the first assignee when GitHub last set the current owner and the assignment has no expiry. SQLite upgrades in place.
+
+Stop daemons and imports, back up the database, and run
+`kata storage postgres migrate` as the schema owner. Adding the column locks
+the table while the migration reads events and updates matching rows. Existing runtime grants suffice.
+Restart with the schema 66 binary. To roll back, restore the backup and
+restart the matching older binary.
+
+## Schema 67: Import owner snapshots
+
+The 66→67 migration records the current owner for non-GitHub issues when the last assignment came from the importer and no snapshot exists. It reads issue events and updates import mappings. No new grants are required.
+
+Stop daemons and imports, back up the database, and run `kata storage postgres migrate` as the schema owner. Restart with the schema 67 binary. To roll back, restore the backup and the matching older binary.
+
+## Schema 68: file name search
+
+The 67→68 migration replaces ASCII punctuation with spaces when indexing
+titles, bodies, and comments. It stores comment search data in a new `tsv`
+column, which rewrites the comments table, rebuilds the comment index, and
+updates every issue search document. Allow time for both scans and the index
+build.
+
+Back up the database, stop daemons and imports, and run
+`kata storage postgres migrate` as the schema owner. No new grants are needed.
+Restart with a schema 68 binary. To roll back, restore the backup and use
+the matching older binary.
+
+## Schema 69: close message search
+
+`kata search` can find words that appear only in the message written when an
+issue was closed. The 68→69 migration raises the planner cost of
+`kata_search_vector`, builds the partial GIN index
+`idx_events_close_message_search` on `issue.closed` events, and runs
+`ANALYZE events`. Fresh installs get the same cost and index. The index covers
+the complete words in each message's first 100,000 characters, to stay under
+PostgreSQL's 1 MiB limit for one search document.
+
+Stop daemons and imports, back up the database, and run
+`kata storage postgres migrate` with schema-owner credentials. Building the
+index scans the event log and blocks event writes, so allow an offline window
+that fits the table's size. Existing runtime grants remain sufficient; runtime
+credentials cannot migrate. Start the matching schema 69 binary after
+migration. Older binaries cannot open schema 69; rollback requires the
+pre-upgrade backup and matching older binary. SQLite upgrades
+[in place](../operations/backup-restore.md#slow-or-interrupted-upgrade-startup).
+
+## Schema 70: SQLite link history
+
+Schema 70 advances the version without changing the PostgreSQL schema or data.
+
+## Schema 71: link peers
+
+The 70→71 migration adds the `event_link_peers` table, which names the issues
 each link event refers to, so a link push can replay the history of the issues
 it links instead of every shared project's. It also adds the table's index,
-two triggers on `events` with their two functions that keep the table current,
-and the partial index `idx_events_project_level` over project-level events,
-which every push reads. The migration then fills
-the table, reading the payload of every stored creation, snapshot, move and
-link event once. The migration role must own `events` or have equivalent
-privileges. Schedule it during a quiet period because writes to `events` wait
-for it. Back up the database first. To roll back, restore that backup with the
-matching older binary.
+two triggers on `events` with the functions `event_link_peer_refs(text,text)`
+and `index_event_link_peers()` that keep the table current, and the partial
+index `idx_events_project_level` over project-level events, which every push
+reads. The migration then fills the table, reading the payload of every stored
+creation, snapshot, move and link event once.
+
+Stop daemons and imports, back up the database, and run
+`kata storage postgres migrate` as the schema owner; the migration role must
+own `events` or have equivalent privileges. Writes to `events` wait while the
+table fills and the indexes build, so allow an offline window that fits the
+size of the event log.
+
+The triggers write `event_link_peers` with the privileges of the role that
+writes `events`, so the runtime role needs `SELECT`, `INSERT`, `UPDATE`, and
+`DELETE` on the new table. The
+[default privileges](../operations/postgres.md#prepare-the-schema) grant them
+when the migration runs as the schema owner they were set for; otherwise
+re-run the `GRANT ... ON ALL TABLES` statement before starting the runtime.
+Validation-only startup refuses a runtime role that lacks any of them. The two
+functions need no grant beyond PostgreSQL's default.
+
+Start the matching schema 71 binary after migration. Older binaries cannot open
+schema 71; rollback requires the pre-upgrade backup and matching older binary.
+SQLite upgrades
+[in place](../operations/backup-restore.md#slow-or-interrupted-upgrade-startup).

@@ -200,3 +200,48 @@ func TestValidateFederatedParentChains(t *testing.T) {
 	require.ErrorIs(t, ValidateFederatedParentChains(ctx, tooDeep, []string{"n1"}), ErrFederationIngestValidation)
 	require.NoError(t, ValidateFederatedParentChains(ctx, chain(MaxParentDepth), []string{"n1"}))
 }
+
+// countedGraph counts the stored reads a parent graph check makes.
+type countedGraph struct {
+	parentGraph
+	reads int
+}
+
+func (g *countedGraph) Parent(ctx context.Context, child string) (string, bool, error) {
+	g.reads++
+	return g.parentGraph.Parent(ctx, child)
+}
+
+func (g *countedGraph) Children(ctx context.Context, parents []string) ([]string, error) {
+	g.reads++
+	return g.parentGraph.Children(ctx, parents)
+}
+
+// One push can link a whole new chain. Each of its issues is a reparented
+// child, and checking each one from scratch would read the chain once per
+// issue.
+func TestValidateFederatedParentChainsReadsALongChainOnce(t *testing.T) {
+	const length = 500
+	graph := &countedGraph{parentGraph: parentGraph{}}
+	var children []string
+	for i := length - 1; i > 0; i-- {
+		child := fmt.Sprintf("n%03d", i)
+		graph.parentGraph[child] = fmt.Sprintf("n%03d", i-1)
+		children = append(children, child)
+	}
+	require.NoError(t, ValidateFederatedParentChains(t.Context(), graph, children))
+	require.Less(t, graph.reads, 3*length, "reads must grow with the chain, not with its square")
+
+	// A cycle that an earlier child's chain runs into is still found.
+	looped := parentGraph{"a": "b", "b": "c", "c": "b", "d": "a"}
+	require.ErrorIs(t, ValidateFederatedParentChains(t.Context(), looped, []string{"d", "a"}), ErrParentCycle)
+	// A subtree checked under one child is not skipped for a child outside it.
+	deep := parentGraph{}
+	for i := 1; i <= MaxParentDepth; i++ {
+		deep[fmt.Sprintf("n%d", i)] = fmt.Sprintf("n%d", i-1)
+	}
+	deep["side"] = "n0"
+	require.ErrorIs(t, ValidateFederatedParentChains(t.Context(), deep, []string{"side", "n1"}), ErrFederationIngestValidation)
+	delete(deep, fmt.Sprintf("n%d", MaxParentDepth))
+	require.NoError(t, ValidateFederatedParentChains(t.Context(), deep, []string{"side", "n1", "n2"}))
+}

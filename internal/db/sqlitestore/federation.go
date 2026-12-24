@@ -1647,7 +1647,7 @@ func (d *Store) rehomeFederatedMovedIssues(ctx context.Context, tx *sql.Tx, move
 		if err := publications.EnsureNoPending(ctx, tx, source, id); err != nil {
 			return err
 		}
-		if err := publications.EnsureMoveAllowed(ctx, tx, id, source, target); err != nil {
+		if err := publications.EnsureReplayedMoveAllowed(ctx, tx, id, source, target); err != nil {
 			return err
 		}
 		collisions, err := issueMoveImportMappingCollisions(ctx, tx, id, source, target)
@@ -2268,14 +2268,12 @@ func federationFoldEventsForProjects(
 }
 
 // Keep document clocks and ownership for move baselines and author rewrites.
-// Only link replay can discard the rest of a document that names no issue:
-// event_link_peers holds a row for every link a document carries.
-// Probe one event at a time so unrelated documents never form a global lookup list.
-const linkHistoryPayload = `CASE
-   WHEN e.type IN ('issue.created','issue.snapshot')
-    AND NOT EXISTS(SELECT 1 FROM event_link_peers r WHERE r.event_id = e.id) THEN '{}'
-   ELSE (SELECT payload FROM events WHERE id = e.id)
- END`
+// Fetch payloads separately so the history scan can use the covering index.
+const linkHistoryPayload = `(SELECT CASE
+   WHEN e.type NOT IN ('issue.created','issue.snapshot') THEN payload
+   WHEN COALESCE(payload -> 'links', 'null') IN ('null','[]') THEN '{}'
+   ELSE json_object('links', payload -> 'links')
+ END FROM events WHERE id = e.id)`
 
 // federationFoldEventsForProjectsQuery reads own history for the target
 // projects through idx_events_project and external moved/relocated issue
@@ -2307,7 +2305,7 @@ func federationFoldEventsForProjectsQuery(projectIDs []int64, eventTypes []strin
 	if linksOnly {
 		payload, order = linkHistoryPayload, "" // FoldEvents sorts by logical clock.
 		// SQLite matches the partial index only with literal event types.
-		types := " IN ('" + strings.Join(db.FederationLinkAffectingEventTypes(), "','") + "')"
+		types := " IN (" + db.FederationLinkAffectingEventTypesSQL() + ")"
 		typeFilter = " AND e.type" + types
 		// Seek by issue or event UID, then read clocks past payload from the covering index.
 		external = "events h ON h.issue_uid = u.uid CROSS JOIN events e INDEXED BY idx_events_link_history ON e.project_id = h.project_id AND e.id = h.id"
@@ -3456,7 +3454,7 @@ func federationGroupFoldProjection(
 	if err != nil {
 		return db.FoldProjection{}, err
 	}
-	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, projectIDs, events, false)
+	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, projectIDs, events, true)
 	if err != nil {
 		return db.FoldProjection{}, err
 	}

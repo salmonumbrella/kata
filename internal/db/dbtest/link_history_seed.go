@@ -26,8 +26,9 @@ type FederationLinkHistory struct {
 // SeedFederationLinkHistory stores a hub project of the given size and
 // materializes it. Every issue has a creation and edits; many link to an
 // earlier issue or take one as a parent, some arrive by a move from a project
-// outside the group, and the project's authors are rewritten once. Store cost
-// tests grow the size to show what a push does not read.
+// outside the group, and the project's authors are rewritten once. A relayed
+// project beside it holds one signed creation per issue. Store cost tests grow
+// the size to show what a push does not read.
 func SeedFederationLinkHistory(t *testing.T, store db.Storage, issues int) FederationLinkHistory {
 	t.Helper()
 	ctx := t.Context()
@@ -91,6 +92,15 @@ func SeedFederationLinkHistory(t *testing.T, store db.Storage, issues int) Feder
 	require.NoError(t, insert.Close())
 	require.NoError(t, tx.Commit())
 	require.NoError(t, store.MaterializeFederatedProject(ctx, project.ID))
+	// A relayed project in the same group: its signed receipts grow with the
+	// history too, and a link push must not read them all.
+	relayed, peer, offer := relayOffers(t, store, "relay-project")
+	for n := range issues {
+		issueUID := mustUID(t)
+		h.Clock++
+		_, err := offer(int64(n+1), newRemoteEvent(t, relayed, &issueUID, "issue.created", "relay-member", peer, h.Clock, issueCreationPayload(issueUID, "relay-member")))
+		require.NoError(t, err)
+	}
 	h.Clock += 100
 	return h
 }

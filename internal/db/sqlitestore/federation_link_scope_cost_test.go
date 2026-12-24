@@ -72,10 +72,19 @@ func TestFederationLinkPushPagesDoNotGrowWithHistory(t *testing.T) {
 			require.Equal(t, 1, result.Accepted)
 			return capture.fetches(t, false)
 		}
-		// The first push pays for reading the schema on its connections.
+		// A push on a connection that has not read the schema yet pays for
+		// reading it, so each kind runs once unmeasured and the lower of two
+		// measured pushes counts.
 		push(history.LinkPush(t, history.Issues[20], history.Issues[30]))
-		link = push(history.LinkPush(t, history.Issues[41], history.Issues[52]))
-		edit = push(history.EditPush(t, history.Issues[63]))
+		push(history.EditPush(t, history.Issues[25]))
+		link = min(
+			push(history.LinkPush(t, history.Issues[41], history.Issues[52])),
+			push(history.LinkPush(t, history.Issues[43], history.Issues[54])),
+		)
+		edit = min(
+			push(history.EditPush(t, history.Issues[63])),
+			push(history.EditPush(t, history.Issues[65])),
+		)
 		return link, edit
 	}
 	smallLink, smallEdit := measure(150)

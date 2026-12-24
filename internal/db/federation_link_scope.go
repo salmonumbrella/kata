@@ -185,11 +185,18 @@ type FederatedParentGraph interface {
 // the stored chains through the given children: no cycle, and no issue with
 // MaxParentDepth or more ancestors. A changed parent link lengthens only the
 // chains of its child and that child's descendants.
+//
+// Each stored link is read at most twice however many children share a chain:
+// ancestor counts are remembered, and a child that is a descendant of another
+// child was already checked with that child's subtree.
 func ValidateFederatedParentChains(ctx context.Context, graph FederatedParentGraph, children []string) error {
+	tooDeep := fmt.Errorf("%w: parent chain exceeds depth limit %d", ErrFederationIngestValidation, MaxParentDepth)
+	ancestors := map[string]int{}
 	for _, child := range children {
-		seen := map[string]struct{}{child: {}}
-		ancestors := 0
-		for current := child; ; ancestors++ {
+		path := []string{child}
+		onPath := map[string]struct{}{child: {}}
+		above, known := ancestors[child]
+		for current := child; !known; {
 			parent, ok, err := graph.Parent(ctx, current)
 			if err != nil {
 				return err
@@ -197,17 +204,36 @@ func ValidateFederatedParentChains(ctx context.Context, graph FederatedParentGra
 			if !ok {
 				break
 			}
-			if _, cycle := seen[parent]; cycle {
+			if _, cycle := onPath[parent]; cycle {
 				return fmt.Errorf("%w: %w", ErrFederationIngestValidation, ErrParentCycle)
 			}
-			if ancestors == MaxParentDepth-1 {
-				return fmt.Errorf("%w: parent chain exceeds depth limit %d", ErrFederationIngestValidation, MaxParentDepth)
+			if len(path) == MaxParentDepth {
+				return tooDeep
 			}
-			seen[parent] = struct{}{}
+			path = append(path, parent)
+			onPath[parent] = struct{}{}
 			current = parent
+			above, known = ancestors[parent]
 		}
+		for i, issue := range slices.Backward(path) {
+			ancestors[issue] = above + len(path) - 1 - i
+		}
+		if ancestors[child] >= MaxParentDepth {
+			return tooDeep
+		}
+	}
+	// A child with fewer ancestors cannot be a descendant of one with more, so
+	// taking them in that order checks each subtree once.
+	ordered := slices.Clone(children)
+	slices.SortStableFunc(ordered, func(a, b string) int { return ancestors[a] - ancestors[b] })
+	checked := map[string]struct{}{}
+	for _, child := range ordered {
+		if _, done := checked[child]; done {
+			continue
+		}
+		checked[child] = struct{}{}
 		level := []string{child}
-		for depth := ancestors + 1; ; depth++ {
+		for depth := ancestors[child] + 1; ; depth++ {
 			var err error
 			level, err = graph.Children(ctx, level)
 			if err != nil {
@@ -217,11 +243,73 @@ func ValidateFederatedParentChains(ctx context.Context, graph FederatedParentGra
 				break
 			}
 			if depth >= MaxParentDepth {
-				return fmt.Errorf("%w: parent chain exceeds depth limit %d", ErrFederationIngestValidation, MaxParentDepth)
+				return tooDeep
+			}
+			for _, issue := range level {
+				checked[issue] = struct{}{}
 			}
 		}
 	}
 	return nil
+}
+
+// FederationScopedLinkStore is one binding group's link storage as a scoped
+// link replay reads and writes it. Row is the backend's stored link row.
+type FederationScopedLinkStore[Row any] interface {
+	FederationLinkHistory
+	FederatedParentGraph
+	// RelayFiltered removes the link additions a relay boundary keeps out of
+	// the group.
+	RelayFiltered(ctx context.Context, events []FoldEvent) ([]FoldEvent, error)
+	// IssueIDs maps those of the issues that the group stores to their row IDs.
+	IssueIDs(ctx context.Context, issueUIDs []string) (map[string]int64, error)
+	// LinkRows returns the stored links the scope covers.
+	LinkRows(ctx context.Context, scope *FederationLinkScope) (map[FoldLinkKey]Row, error)
+	// WriteLinks writes the difference between the projection's links whose
+	// two ends resolve and the stored rows it is given.
+	WriteLinks(ctx context.Context, projection FoldProjection, issueIDs map[string]int64, existing map[FoldLinkKey]Row) error
+}
+
+// ReconcileFederationLinkScope reconciles the links the scope covers from the
+// history of its issues alone. Rows outside the scope are neither read nor
+// written. The accepted events must already be stored.
+func ReconcileFederationLinkScope[Row any](ctx context.Context, scope *FederationLinkScope, store FederationScopedLinkStore[Row]) error {
+	if len(scope.subjects) == 0 {
+		return nil
+	}
+	events, err := ScopedFederationLinkEvents(ctx, scope, store)
+	if err != nil {
+		return err
+	}
+	if events, err = store.RelayFiltered(ctx, events); err != nil {
+		return err
+	}
+	projection := FoldEvents(events)
+	scope.RestrictLinks(&projection)
+	var endpoints []string
+	for _, edge := range projection.PresentLinks() {
+		endpoints = append(endpoints, edge.Key.FromUID, edge.Key.ToUID)
+	}
+	issueIDs, err := store.IssueIDs(ctx, endpoints)
+	if err != nil {
+		return err
+	}
+	existing, err := store.LinkRows(ctx, scope)
+	if err != nil {
+		return err
+	}
+	var reparented []string
+	for _, edge := range projection.PresentLinks() {
+		_, child := issueIDs[edge.Key.FromUID]
+		_, parent := issueIDs[edge.Key.ToUID]
+		if _, stored := existing[edge.Key]; edge.Key.Type == "parent" && child && parent && !stored {
+			reparented = append(reparented, edge.Key.FromUID)
+		}
+	}
+	if err := store.WriteLinks(ctx, projection, issueIDs, existing); err != nil {
+		return err
+	}
+	return ValidateFederatedParentChains(ctx, store, reparented)
 }
 
 // FederationLinkScopeForRemote is FederationLinkScopeFor over pushed events.

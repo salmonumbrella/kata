@@ -11,20 +11,19 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
-// inPlaceUpgrades run additive statements, drop retired indexes, rebuild tables
-// whose canonical DDL changed, then add canonical tables and indexes. A table
-// is added only when it starts empty; Tables also names the views and triggers
-// a step adds, in creation order. A rebuilt table keeps every row, its
+// inPlaceUpgrades drop retired indexes, rebuild changed tables, install
+// canonical tables, views and triggers in the order listed, run statements
+// (including backfills), and add canonical indexes. A rebuilt table keeps every row, its
 // AUTOINCREMENT high-water mark, and each of its indexes that is still
 // canonical. An index that a later step drops is no longer canonical, so an
 // upgrade that runs both steps never creates it.
 var inPlaceUpgrades = []struct {
-	From, To      int
-	Tables        []string
-	Indexes       []string
-	DropIndexes   []string
-	Statements    []string
-	RebuildTables []string
+	From, To          int
+	TablesAndTriggers []string
+	Indexes           []string
+	DropIndexes       []string
+	Statements        []string
+	RebuildTables     []string
 }{
 	{41, 42, nil, []string{"idx_issues_project_created", "idx_issues_created"}, nil, nil, nil},
 	{42, 43, nil, []string{"idx_events_resolved_issue_uid"}, nil, nil, nil},
@@ -50,14 +49,42 @@ var inPlaceUpgrades = []struct {
 	{62, 63, nil, []string{"idx_events_claim_violated"}, nil, nil, nil},
 	{63, 64, nil, nil, nil, []string{`ALTER TABLE api_tokens ADD COLUMN access TEXT NOT NULL DEFAULT 'write'`}, nil},
 	{64, 65, nil, []string{"idx_issue_claims_issue", "idx_pending_claim_requests_issue"}, nil, nil, nil},
-	{65, 66, []string{"event_link_peers", "event_link_peer_refs", "trg_event_link_peers_insert", "trg_event_link_peers_update", "trg_event_link_peers_delete"},
-		[]string{"idx_events_link_history", "idx_events_project_level", "idx_event_link_peers_event"}, nil, nil, nil},
-}
-
-// inPlaceBackfills fill a table its step added from rows that already exist.
-// They run after the step's tables and indexes, keyed by the step's To version.
-var inPlaceBackfills = map[int][]string{
-	66: {`INSERT OR IGNORE INTO event_link_peers(issue_uid, event_id) SELECT issue_uid, event_id FROM event_link_peer_refs`},
+	{65, 66, nil, nil, nil, []string{"ALTER TABLE import_mappings ADD COLUMN source_snapshot TEXT", `UPDATE import_mappings AS m
+SET source_snapshot = json_object('assignee', i.owner)
+FROM issues AS i
+WHERE m.issue_id = i.id AND m.object_type = 'issue' AND m.source LIKE 'github:%'
+  AND i.owner IS NOT NULL AND i.assignment_expires_on IS NULL
+  AND (SELECT e.type IN ('issue.created', 'issue.updated') AND json_extract(e.payload, '$.source') = m.source
+       FROM events AS e
+       WHERE e.issue_id = i.id AND (
+         e.type IN ('issue.created', 'issue.assigned', 'issue.assignment_renewed', 'issue.unassigned')
+         OR (e.type = 'issue.updated' AND json_type(e.payload, '$.owner') IS NOT NULL))
+       ORDER BY e.id DESC LIMIT 1)`}, nil},
+	{66, 67, nil, nil, nil, []string{`UPDATE import_mappings AS m
+SET source_snapshot = json_object('assignee', i.owner)
+FROM issues AS i
+WHERE m.issue_id = i.id AND m.object_type = 'issue' AND m.source_snapshot IS NULL AND m.source NOT LIKE 'github:%'
+  AND i.owner IS NOT NULL AND i.assignment_expires_on IS NULL
+  AND (SELECT e.type IN ('issue.created', 'issue.updated') AND json_extract(e.payload, '$.source') = m.source
+       FROM events AS e
+       WHERE e.issue_id = i.id AND (
+         e.type IN ('issue.created', 'issue.assigned', 'issue.assignment_renewed', 'issue.unassigned')
+         OR (e.type = 'issue.updated' AND json_type(e.payload, '$.owner') IS NOT NULL))
+       ORDER BY e.id DESC LIMIT 1)`}, nil},
+	{67, 68, nil, nil, nil, nil, nil},
+	{From: 68, To: 69,
+		TablesAndTriggers: []string{"close_messages_fts", "events_ai_close_fts", "events_ad_close_fts"},
+		Statements: []string{`INSERT INTO close_messages_fts(rowid, message)
+ SELECT id, json_extract(payload, '$.message') FROM events
+ WHERE type = 'issue.closed' AND json_type(payload, '$.message') = 'text'
+   AND json_extract(payload, '$.message') <> ''`},
+	},
+	{69, 70, nil, []string{"idx_events_link_history"}, nil, nil, nil},
+	{From: 70, To: 71,
+		TablesAndTriggers: []string{"event_link_peers", "event_link_peer_refs", "trg_event_link_peers_insert", "trg_event_link_peers_update", "trg_event_link_peers_delete"},
+		Statements:        []string{`INSERT OR IGNORE INTO event_link_peers(issue_uid, event_id) SELECT issue_uid, event_id FROM event_link_peer_refs`},
+		Indexes:           []string{"idx_events_project_level", "idx_event_link_peers_event"},
+	},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
@@ -102,7 +129,7 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 		if !UpgradesInPlace(version) {
 			return fmt.Errorf("no in-place upgrade path from schema_version %d to %d", version, db.CurrentSchemaVersion())
 		}
-		tables, indexes, err := canonicalSQL(ctx)
+		tablesAndTriggers, indexes, err := canonicalSQL(ctx)
 		if err != nil {
 			return err
 		}
@@ -122,11 +149,6 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 			if step.From < version {
 				continue
 			}
-			for _, statement := range step.Statements {
-				if _, err := tx.ExecContext(ctx, statement); err != nil {
-					return fmt.Errorf("upgrade schema %d to %d: %w", step.From, step.To, err)
-				}
-			}
 			for _, name := range step.DropIndexes {
 				if skipped[name] {
 					continue
@@ -136,17 +158,22 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 				}
 			}
 			for _, name := range step.RebuildTables {
-				if err := rebuildTable(ctx, tx, name, tables, indexes); err != nil {
+				if err := rebuildTable(ctx, tx, name, tablesAndTriggers, indexes); err != nil {
 					return err
 				}
 			}
-			for _, name := range step.Tables {
-				ddl, ok := tables[name]
+			for _, name := range step.TablesAndTriggers {
+				ddl, ok := tablesAndTriggers[name]
 				if !ok {
-					return fmt.Errorf("canonical table %s is missing", name)
+					return fmt.Errorf("canonical table or trigger %s is missing", name)
 				}
 				if _, err := tx.ExecContext(ctx, ddl); err != nil {
-					return fmt.Errorf("add table %s: %w", name, err)
+					return fmt.Errorf("add table or trigger %s: %w", name, err)
+				}
+			}
+			for _, statement := range step.Statements {
+				if _, err := tx.ExecContext(ctx, statement); err != nil {
+					return fmt.Errorf("upgrade schema %d to %d: %w", step.From, step.To, err)
 				}
 			}
 			for _, name := range step.Indexes {
@@ -160,11 +187,6 @@ func UpgradeInPlace(ctx context.Context, path string) error {
 				}
 				if _, err := tx.ExecContext(ctx, ddl); err != nil {
 					return fmt.Errorf("add index %s: %w", name, err)
-				}
-			}
-			for _, statement := range inPlaceBackfills[step.To] {
-				if _, err := tx.ExecContext(ctx, statement); err != nil {
-					return fmt.Errorf("backfill schema %d: %w", step.To, err)
 				}
 			}
 		}
@@ -315,9 +337,8 @@ func sameColumns(ctx context.Context, tx *sql.Tx, name, old string) (string, err
 	return strings.Join(quoted, ","), nil
 }
 
-// canonicalSQL reads the canonical schema's DDL by name: indexes, and tables
-// together with views and triggers.
-func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err error) {
+// canonicalSQL reads the canonical schema's table, view, trigger and index DDL by name.
+func canonicalSQL(ctx context.Context) (tablesAndTriggers, indexes map[string]string, err error) {
 	canonical, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, nil, fmt.Errorf("open canonical schema: %w", err)
@@ -327,22 +348,22 @@ func canonicalSQL(ctx context.Context) (tables, indexes map[string]string, err e
 	if _, err := canonical.ExecContext(ctx, schemaSQL); err != nil {
 		return nil, nil, fmt.Errorf("create canonical schema: %w", err)
 	}
-	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','index','view','trigger') AND sql IS NOT NULL`)
+	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','view','trigger','index') AND sql IS NOT NULL`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read canonical schema: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	tables, indexes = map[string]string{}, map[string]string{}
+	tablesAndTriggers, indexes = map[string]string{}, map[string]string{}
 	for rows.Next() {
 		var kind, name, statement string
 		if err := rows.Scan(&kind, &name, &statement); err != nil {
 			return nil, nil, fmt.Errorf("read canonical schema entry: %w", err)
 		}
-		if kind == "index" {
-			indexes[name] = statement
+		if kind != "index" {
+			tablesAndTriggers[name] = statement
 		} else {
-			tables[name] = statement
+			indexes[name] = statement
 		}
 	}
-	return tables, indexes, rows.Err()
+	return tablesAndTriggers, indexes, rows.Err()
 }

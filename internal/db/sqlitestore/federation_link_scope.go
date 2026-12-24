@@ -11,8 +11,7 @@ import (
 )
 
 // reconcileFederatedLinkScope reconciles the links the scope covers from the
-// history of its issues alone. Rows outside the scope are neither read nor
-// written. The accepted events must already be stored.
+// history of its issues alone. The accepted events must already be stored.
 func reconcileFederatedLinkScope(
 	ctx context.Context,
 	tx *sql.Tx,
@@ -21,54 +20,30 @@ func reconcileFederatedLinkScope(
 	bumped map[int64]struct{},
 ) error {
 	group, err := federationBindingGroupProjectIDs(ctx, tx, binding)
-	if err != nil {
+	if err != nil || len(group) == 0 {
 		return err
 	}
-	if len(group) == 0 || len(scope.Subjects()) == 0 {
-		return nil
-	}
-	history := federationLinkHistory{tx: tx, group: encodeFederationProjectIDArray(group)}
-	events, err := db.ScopedFederationLinkEvents(ctx, scope, history)
-	if err != nil {
-		return err
-	}
-	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, group, events, false)
-	if err != nil {
-		return err
-	}
-	projection := db.FoldEvents(events)
-	scope.RestrictLinks(&projection)
-	var endpoints []string
-	for _, edge := range projection.PresentLinks() {
-		endpoints = append(endpoints, edge.Key.FromUID, edge.Key.ToUID)
-	}
-	issueIDs, err := history.issueIDs(ctx, endpoints)
-	if err != nil {
-		return err
-	}
-	existing, err := history.linkRows(ctx, scope)
-	if err != nil {
-		return err
-	}
-	var reparented []string
-	for _, edge := range projection.PresentLinks() {
-		_, child := issueIDs[edge.Key.FromUID]
-		_, parent := issueIDs[edge.Key.ToUID]
-		if _, stored := existing[edge.Key]; edge.Key.Type == "parent" && child && parent && !stored {
-			reparented = append(reparented, edge.Key.FromUID)
-		}
-	}
-	if err := reconcileFederatedLinkRows(ctx, tx, projection, issueIDs, existing, bumped); err != nil {
-		return err
-	}
-	return db.ValidateFederatedParentChains(ctx, history, reparented)
+	return db.ReconcileFederationLinkScope[federatedLinkRow](ctx, scope,
+		federationLinkHistory{tx: tx, projects: group, group: encodeFederationProjectIDArray(group), bumped: bumped})
 }
 
-// federationLinkHistory reads one binding group's link history and link rows
-// by issue. group is the JSON array of the group's project IDs.
+// federationLinkHistory reads and writes one binding group's link history
+// and link rows by issue. group is the JSON array of projects, the group's
+// project IDs; bumped collects the issues whose links change.
 type federationLinkHistory struct {
-	tx    *sql.Tx
-	group string
+	tx       *sql.Tx
+	projects []int64
+	group    string
+	bumped   map[int64]struct{}
+}
+
+func (h federationLinkHistory) RelayFiltered(ctx context.Context, events []db.FoldEvent) ([]db.FoldEvent, error) {
+	events, _, err := filterRelayCrossProjectLinkEvents(ctx, h.tx, h.projects, events, false)
+	return events, err
+}
+
+func (h federationLinkHistory) WriteLinks(ctx context.Context, projection db.FoldProjection, issueIDs map[string]int64, existing map[db.FoldLinkKey]federatedLinkRow) error {
+	return reconcileFederatedLinkRows(ctx, h.tx, projection, issueIDs, existing, h.bumped)
 }
 
 const federationLinkEventColumns = `e.uid, e.origin_instance_uid, p.uid, e.issue_uid, e.related_issue_uid,
@@ -157,7 +132,7 @@ SELECT `+federationLinkEventColumns+`
 }
 
 // issueIDs resolves the issues that have a row in the group.
-func (h federationLinkHistory) issueIDs(ctx context.Context, issueUIDs []string) (map[string]int64, error) {
+func (h federationLinkHistory) IssueIDs(ctx context.Context, issueUIDs []string) (map[string]int64, error) {
 	rows, err := h.tx.QueryContext(ctx, `
 SELECT i.uid, i.id
   FROM json_each(?2) u
@@ -180,7 +155,7 @@ SELECT i.uid, i.id
 }
 
 // linkRows returns the group's stored links that the scope covers.
-func (h federationLinkHistory) linkRows(ctx context.Context, scope *db.FederationLinkScope) (map[db.FoldLinkKey]federatedLinkRow, error) {
+func (h federationLinkHistory) LinkRows(ctx context.Context, scope *db.FederationLinkScope) (map[db.FoldLinkKey]federatedLinkRow, error) {
 	rows, err := h.tx.QueryContext(ctx, `
 WITH subjects(uid) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?2)),
      picked(id) AS (

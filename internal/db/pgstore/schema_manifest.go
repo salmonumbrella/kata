@@ -11,14 +11,14 @@ import (
 )
 
 const (
-	canonicalColumnFingerprint     = "becbb50a1ce063913be3070be77ff85ca59891e5e062c2c3d33b99d9b08e3cf9"
+	canonicalColumnFingerprint     = "5a8dcc24f94d46debc8536fc0712c332d3dc5c55168be0894b73515bf67e75b8"
 	canonicalConstraintFingerprint = "a29afb686ec77815be06933bcde93ec692244d48a23cd11aab11cc0c4530471c"
-	canonicalIndexFingerprint      = "71a7cca98d9b6217b2ab8fc4fc0de919ead949587b0581515cd69cb24b1fd5c7"
+	canonicalIndexFingerprint      = "b6c19cec2a285bcec963dfe505202d794e074080172225a396317417886d971e"
 	vectorColumnFingerprint        = "fee1ce70eef6dbbf6bb0bb4bc609d03ddbdedde3b7450b34968a146ff1a58502"
 	vectorConstraintFingerprint    = "f6b16cccad4298a1b9c6ee173c3795c08b2c1f9d92a6ede2f51da4ea53318bd7"
 	vectorIndexFingerprint         = "5c1dfd69d86bac3e4936fdf3ac3197ba3107684a2dff560649110c9b6df47f67"
 	canonicalTriggerFingerprint    = "b1370b69476c3c4abdc195817e837f653a0e5b8d11e7ef49ca4017d0b00b009d"
-	canonicalFunctionFingerprint   = "2b1292b2a66030724dbfaa04a5350f011e44a3509b62119f01f804cd98a8af17"
+	canonicalFunctionFingerprint   = "ab2d3dd43eb8e57ad36fdffd70aeb178bf916846ee72cf0801bc564e0be51853"
 	canonicalTextSearchFingerprint = "1206eb613d5e4cf9c00c447998c337ece326819f8b3261668f7a8c685571db06"
 )
 
@@ -42,7 +42,7 @@ var canonicalTableColumns = map[string]string{
 	"cron_access_policies":           "project_uid,define_mode,observe_mode,revision",
 	"cron_access_teams":              "project_uid,grant_kind,team_uid",
 	"api_tokens":                     "id,token_hash,actor,name,scope_kind,scope_project_uid,scope_root_issue_uid,expires_at,created_at,last_used_at,revoked_at,access",
-	"comments":                       "id,uid,issue_id,author,body,created_at,teammate,reply_to_uid,reply_kind,edited_at",
+	"comments":                       "id,uid,issue_id,author,body,created_at,teammate,reply_to_uid,reply_kind,edited_at,tsv",
 	"event_link_peers":               "issue_uid,event_id",
 	"events":                         "id,uid,origin_instance_uid,project_id,project_name,issue_id,issue_uid,related_issue_id,related_issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at",
 	"external_field_mappings":        "id,connector_instance,kata_field,external_field_id,external_field_name,accepted_kinds_json,nullable,writable,schema_revision,active,created_at,updated_at",
@@ -52,7 +52,7 @@ var canonicalTableColumns = map[string]string{
 	"federation_enrollments":         "id,token_hash,spoke_instance_uid,project_id,capabilities,bound_actor,allow_adoption_snapshot_authors,adoption_baseline_open,adoption_baseline_next_source_event_id,adoption_baseline_end_source_event_id,created_at,updated_at,revoked_at,relay_binding_uid,relay_protocol_version,parent_token_id,relay_reset_epoch,relay_serve_downstream",
 	"federation_quarantine":          "id,project_id,direction,first_event_id,last_event_id,event_uids,error,created_at,skipped_at,skipped_by,skip_reason",
 	"federation_sync_status":         "project_id,last_pull_started_at,last_pull_success_at,last_push_started_at,last_push_success_at,last_error_at,last_error,last_reset_at",
-	"import_mappings":                "id,source,external_id,object_type,project_id,issue_id,comment_id,link_id,label,source_updated_at,imported_at,observed_status,observed_status_at,pending_event_uid,remote_locator",
+	"import_mappings":                "id,source,external_id,object_type,project_id,issue_id,comment_id,link_id,label,source_updated_at,imported_at,observed_status,observed_status_at,pending_event_uid,remote_locator,source_snapshot",
 	"issue_claims":                   "id,claim_uid,project_id,issue_id,issue_uid,holder,holder_instance_uid,client_kind,purpose,claim_kind,acquired_at,expires_at,released_at,release_reason,revision,updated_at",
 	"issue_labels":                   "issue_id,label,author,created_at",
 	"issue_sync_bindings":            "id,project_id,provider,source_key,remote_id,display_name,config_json,enabled,interval_seconds,last_cursor_at,created_at,updated_at",
@@ -90,7 +90,7 @@ uniq_issues_project_short_id issues_recurrence_occurrence_uniq idx_comments_issu
 uniq_one_parent_per_child idx_links_from idx_links_to idx_links_from_uid idx_links_to_uid
 idx_issue_labels_label idx_events_project idx_events_project_level idx_event_link_peers_event idx_events_issue idx_events_related
 idx_events_issue_uid idx_events_issue_uid_id idx_events_moved_from idx_events_moved_from_id idx_events_project_moves idx_events_reset_from idx_events_reply_to idx_events_related_issue_uid idx_events_origin_instance
-idx_events_claim_violated idx_events_origin_project_id idx_events_hlc idx_events_content_hash idx_events_idempotency idx_events_close_idempotency
+idx_events_claim_violated idx_events_origin_project_id idx_events_hlc idx_events_content_hash idx_events_idempotency idx_events_close_idempotency idx_events_close_message_search
 idx_purge_log_reset idx_purge_log_project_reset idx_purge_log_issue idx_purge_log_issue_uid
 idx_purge_log_project_uid idx_purge_log_origin_instance idx_purge_log_short_id
 idx_project_purge_log_reset idx_project_purge_log_project_reset idx_federation_bindings_role_enabled
@@ -115,6 +115,8 @@ enforce_links_uid_consistency()
 enforce_uid_immutable()
 rewrite_project_uid_for_adoption(bigint,text)
 enforce_issue_sync_binding_immutable()
+kata_search_text(text)
+kata_search_vector(text)
 rebuild_issue_search(bigint)
 issues_search_trigger_on_issue()
 event_link_peer_refs(text,text)

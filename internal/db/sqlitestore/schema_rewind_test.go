@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db/sqlitestore"
+	"go.kenn.io/kata/internal/testfix"
 )
 
 // stampSchemaVersion marks a store as at version after removing what schemas 63
@@ -17,9 +18,12 @@ func stampSchemaVersion(ctx context.Context, t *testing.T, store *sqlitestore.St
 		to   int
 		undo string
 	}{
-		{66, `DROP INDEX idx_events_project_level; DROP INDEX idx_events_link_history;
+		{71, `DROP INDEX idx_events_project_level;
 DROP TRIGGER trg_event_link_peers_insert; DROP TRIGGER trg_event_link_peers_update; DROP TRIGGER trg_event_link_peers_delete;
 DROP VIEW event_link_peer_refs; DROP TABLE event_link_peers`},
+		{70, `DROP INDEX idx_events_link_history`},
+		{69, testfix.DropCloseMessageSearchSQL},
+		{66, "ALTER TABLE import_mappings DROP COLUMN source_snapshot"},
 		{65, `DROP INDEX idx_issue_claims_issue; DROP INDEX idx_pending_claim_requests_issue`},
 		{64, `ALTER TABLE api_tokens DROP COLUMN access`},
 		{63, `DROP INDEX idx_events_claim_violated`},

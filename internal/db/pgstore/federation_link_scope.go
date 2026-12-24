@@ -9,59 +9,34 @@ import (
 )
 
 // reconcileFederatedLinkScope reconciles the links the scope covers from the
-// history of its issues alone. Rows outside the scope are neither read nor
-// written. The accepted events must already be stored.
+// history of its issues alone. The accepted events must already be stored.
 func reconcileFederatedLinkScope(
 	ctx context.Context,
 	tx *sql.Tx,
 	m *federatedMaterialization,
 	scope *db.FederationLinkScope,
 ) error {
-	if len(m.groupProjectIDs) == 0 || len(scope.Subjects()) == 0 {
+	if len(m.groupProjectIDs) == 0 {
 		return nil
 	}
-	history := federationLinkHistory{tx: tx, group: m.groupProjectIDs}
-	events, err := db.ScopedFederationLinkEvents(ctx, scope, history)
-	if err != nil {
-		return err
-	}
-	events, err = filterRelayCrossProjectLinkEvents(ctx, tx, m.groupProjectIDs, events)
-	if err != nil {
-		return err
-	}
-	projection := db.FoldEvents(events)
-	scope.RestrictLinks(&projection)
-	var endpoints []string
-	for _, edge := range projection.PresentLinks() {
-		endpoints = append(endpoints, edge.Key.FromUID, edge.Key.ToUID)
-	}
-	issueIDs, err := history.issueIDs(ctx, endpoints)
-	if err != nil {
-		return err
-	}
-	existing, err := history.linkRows(ctx, scope)
-	if err != nil {
-		return err
-	}
-	var reparented []string
-	for _, edge := range projection.PresentLinks() {
-		_, child := issueIDs[edge.Key.FromUID]
-		_, parent := issueIDs[edge.Key.ToUID]
-		if _, stored := existing[edge.Key]; edge.Key.Type == "parent" && child && parent && !stored {
-			reparented = append(reparented, edge.Key.FromUID)
-		}
-	}
-	if err := reconcileFederatedLinkRows(ctx, tx, m, projection, issueIDs, existing); err != nil {
-		return err
-	}
-	return db.ValidateFederatedParentChains(ctx, history, reparented)
+	return db.ReconcileFederationLinkScope[federatedLinkRow](ctx, scope,
+		federationLinkHistory{tx: tx, group: m.groupProjectIDs, m: m})
 }
 
-// federationLinkHistory reads one binding group's link history and link rows
-// by issue.
+// federationLinkHistory reads and writes one binding group's link history
+// and link rows by issue.
 type federationLinkHistory struct {
 	tx    *sql.Tx
 	group []int64
+	m     *federatedMaterialization
+}
+
+func (h federationLinkHistory) RelayFiltered(ctx context.Context, events []db.FoldEvent) ([]db.FoldEvent, error) {
+	return filterRelayCrossProjectLinkEvents(ctx, h.tx, h.group, events, false)
+}
+
+func (h federationLinkHistory) WriteLinks(ctx context.Context, projection db.FoldProjection, issueIDs map[string]int64, existing map[db.FoldLinkKey]federatedLinkRow) error {
+	return reconcileFederatedLinkRows(ctx, h.tx, h.m, projection, issueIDs, existing)
 }
 
 const federationLinkEventColumns = `e.uid, e.origin_instance_uid, p.uid, e.issue_uid, e.related_issue_uid,
@@ -144,7 +119,7 @@ WHERE e.project_id = ANY($1::bigint[]) AND e.type LIKE 'project.%' AND e.type = 
 }
 
 // issueIDs resolves the issues that have a row in the group.
-func (h federationLinkHistory) issueIDs(ctx context.Context, issueUIDs []string) (map[string]int64, error) {
+func (h federationLinkHistory) IssueIDs(ctx context.Context, issueUIDs []string) (map[string]int64, error) {
 	rows, err := h.tx.QueryContext(ctx, `SELECT uid, id FROM issues
 WHERE uid = ANY($2::text[]) AND project_id = ANY($1::bigint[])`, h.group, issueUIDs)
 	if err != nil {
@@ -164,7 +139,7 @@ WHERE uid = ANY($2::text[]) AND project_id = ANY($1::bigint[])`, h.group, issueU
 }
 
 // linkRows returns the group's stored links that the scope covers.
-func (h federationLinkHistory) linkRows(ctx context.Context, scope *db.FederationLinkScope) (map[db.FoldLinkKey]federatedLinkRow, error) {
+func (h federationLinkHistory) LinkRows(ctx context.Context, scope *db.FederationLinkScope) (map[db.FoldLinkKey]federatedLinkRow, error) {
 	rows, err := h.tx.QueryContext(ctx, `WITH picked AS (
   SELECT id FROM links WHERE from_issue_uid = ANY($2::text[])
   UNION
