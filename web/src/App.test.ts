@@ -138,6 +138,7 @@ describe('App', () => {
         for (const element of expected()) expect(element).not.toBeNull()
         expect(location.search).toBe(search)
       })
+      expect(sessionStorage.getItem('kata.web.daemon.v1')).toBe(status ? 'example-remote' : '')
       if (!status) {
         const strip = await screen.findByRole('status', { name: 'Active connection' })
         await waitFor(() => expect(strip.textContent).toContain('Connection unavailable'))
@@ -1025,11 +1026,70 @@ describe('App', () => {
     await waitFor(() => expect(rosterHeaders.at(-1)).toBe('local'))
   })
 
+  it('keeps the menu and fenced workspace available when the current daemon is replaced', async () => {
+    sessionStorage.setItem(
+      'kata.web.session.v1',
+      JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
+    )
+    let rosterReads = 0
+    let releaseRoster!: () => void
+    const delayedRoster = new Promise<void>((resolve) => {
+      releaseRoster = resolve
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = requestOf(input, init)
+        const path = new URL(request.url).pathname
+        if (path === '/api/v1/ui/daemons') {
+          rosterReads++
+          if (rosterReads > 1) await delayedRoster
+          return Response.json({
+            daemons: [
+              {
+                id: 'local',
+                url: rosterReads > 1 ? 'https://replacement.example' : '',
+                default: true,
+                auth: 'none',
+                health: rosterReads > 1 ? 'down' : 'connected',
+              },
+              {
+                id: 'remote',
+                url: 'https://daemon.example',
+                default: false,
+                auth: 'none',
+                health: 'connected',
+              },
+            ],
+          })
+        }
+        if (path === '/api/v1/ui/telemetry') return telemetryAccepted()
+        if (path.endsWith('/api/v1/ui/references'))
+          return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+        if (path.endsWith('/api/v1/ui/snapshot'))
+          return Response.json(snapshot(), { headers: { ETag: '"snapshot"' } })
+        throw new Error(`Unexpected request: ${path}`)
+      }),
+    )
+    render(App)
+    expect(await screen.findByRole('region', { name: 'Kata workspace' })).not.toBeNull()
+    await fireEvent.click(screen.getByTestId('daemon-chip'))
+    await waitFor(() => expect(rosterReads).toBe(2))
+    releaseRoster()
+    expect(
+      await screen.findByText('Workspace data may be out of date. Editing is paused.'),
+    ).not.toBeNull()
+    expect(screen.getByRole('region', { name: 'Kata workspace' })).not.toBeNull()
+    await fireEvent.click(screen.getByRole('menuitemradio', { name: /remote/ }))
+    await waitFor(() => expect(screen.getByTestId('daemon-chip').textContent).toContain('remote'))
+  })
+
   it.each([false, true])(
     'honors an explicitly selected gateway daemon on first authority load, down: %s',
     async (down) => {
       vi.useFakeTimers()
       const id = down ? 'hub-a' : 'example-remote'
+      sessionStorage.setItem('kata.web.daemon.v1', 'example-local')
       history.replaceState(null, '', `/kata#daemon=${id}`)
       sessionStorage.setItem(
         'kata.web.session.v1',
@@ -1084,6 +1144,7 @@ describe('App', () => {
         expect(screen.getByRole('region', { name: 'Kata workspace' })).not.toBeNull()
       }
       expect(rosterSelection).toBe(id)
+      expect(sessionStorage.getItem('kata.web.daemon.v1')).toBe(id)
       expect(selected.length).toBeGreaterThan(0)
       expect(selected.every((selection) => selection === id)).toBe(true)
     },
@@ -2066,7 +2127,8 @@ describe('App', () => {
     expect(await screen.findByText('Example issue')).not.toBeNull()
     await fireEvent.click(screen.getByRole('button', { name: 'Logbook' }))
     await waitFor(() => expect(rosterReads).toBe(2))
-    expect(screen.getByText('Example issue')).not.toBeNull()
+    expect(screen.queryByText('Example issue')).toBeNull()
+    expect(sessionStorage.getItem('kata.web.session.v1')).toContain('renewed-session')
 
     releaseRoster()
     await waitFor(() => expect(screen.queryByText('Example issue')).toBeNull())
@@ -2528,6 +2590,127 @@ describe('App', () => {
     expect(window.location.search).toBe('?view=logbook')
     expect(screen.getByRole('heading', { name: 'All open' })).not.toBeNull()
   })
+
+  it.each([false, true])(
+    'restarts pending navigation after a roster change, selected daemon changed: %s',
+    async (selectedChanged) => {
+      history.replaceState(null, '', '/kata?view=all-open')
+      sessionStorage.setItem(
+        'kata.web.session.v1',
+        JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
+      )
+      let rosterReads = 0
+      const logbookRequests: Request[] = []
+      let completeLogbook!: (response: Response) => void
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = requestOf(input, init)
+          const url = new URL(request.url)
+          if (url.pathname === '/api/v1/ui/daemons') {
+            rosterReads++
+            return Response.json({
+              daemons: [
+                {
+                  id: 'local',
+                  url: selectedChanged && rosterReads > 1 ? 'https://replacement.example' : '',
+                  local: true,
+                  default: true,
+                  auth: 'none',
+                  health: 'connected',
+                },
+                {
+                  id: 'other',
+                  url: rosterReads === 1 ? 'https://old.example' : 'https://new.example',
+                  default: false,
+                  auth: 'none',
+                  health: 'connected',
+                },
+              ],
+            })
+          }
+          if (url.pathname === '/api/v1/ui/telemetry') return telemetryAccepted()
+          if (url.pathname.endsWith('/api/v1/ui/references'))
+            return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+          if (url.pathname.endsWith('/api/v1/ui/snapshot')) {
+            if (url.searchParams.get('view') === 'logbook') {
+              logbookRequests.push(request)
+              return new Promise<Response>((resolve) => {
+                if (logbookRequests.length === 2) completeLogbook = resolve
+              })
+            }
+            return Response.json(snapshot(), { headers: { ETag: '"open"' } })
+          }
+          throw new Error(`Unexpected request: ${url.pathname}`)
+        }),
+      )
+      render(App)
+      await screen.findByRole('heading', { name: 'All open' })
+      await fireEvent.click(screen.getByRole('button', { name: 'Logbook' }))
+      await waitFor(() => expect(logbookRequests).toHaveLength(1))
+      await fireEvent.click(screen.getByTestId('daemon-chip'))
+      await waitFor(() => expect(logbookRequests).toHaveLength(2))
+      expect(logbookRequests[0]!.signal.aborted).toBe(true)
+      expect(logbookRequests[1]!.headers.get('If-None-Match')).toBeNull()
+      completeLogbook(Response.json(snapshot(), { headers: { ETag: '"logbook"' } }))
+      await screen.findByRole('heading', { name: 'Logbook' })
+    },
+  )
+
+  it.each([304, 502])(
+    'revalidates the saved open list before showing it after Logbook (status %s)',
+    async (status) => {
+      history.replaceState(null, '', '/kata?view=all-open')
+      sessionStorage.setItem(
+        'kata.web.session.v1',
+        JSON.stringify({ session: 'tab-session', csrf: 'tab-csrf' }),
+      )
+      const reads: Request[] = []
+      let finishReturn: ((response: Response) => void) | undefined
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = requestOf(input, init)
+          const target = new URL(request.url)
+          if (target.pathname === '/api/v1/ui/daemons') return Response.json(daemonRoster())
+          if (target.pathname === '/api/v1/ui/telemetry') return telemetryAccepted()
+          if (target.pathname.endsWith('/api/v1/ui/references'))
+            return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+          if (target.pathname.endsWith('/api/v1/ui/snapshot')) {
+            reads.push(request)
+            if (reads.length === 3)
+              return new Promise<Response>((resolve) => {
+                finishReturn = resolve
+              })
+            return Response.json(snapshot(), {
+              headers: {
+                ETag: target.searchParams.get('view') === 'logbook' ? '"logbook"' : '"open"',
+              },
+            })
+          }
+          throw new Error(`Unexpected request: ${target.pathname}`)
+        }),
+      )
+      render(App)
+      await screen.findByRole('heading', { name: 'All open' })
+      await fireEvent.click(screen.getByRole('button', { name: 'Logbook' }))
+      await screen.findByRole('heading', { name: 'Logbook' })
+      await fireEvent.click(screen.getByRole('button', { name: 'All open' }))
+      await waitFor(() => expect(reads).toHaveLength(3))
+      expect(reads[2]!.headers.get('If-None-Match')).toBe('"open"')
+      expect(screen.getByRole('heading', { name: 'Logbook' })).not.toBeNull()
+      finishReturn!(
+        status === 304
+          ? new Response(null, { status })
+          : Response.json({ error: { code: 'daemon_auth_required' } }, { status }),
+      )
+      if (status === 304) await screen.findByRole('heading', { name: 'All open' })
+      else {
+        await screen.findByText("Couldn't load workspace")
+        expect(screen.queryByRole('heading', { name: 'All open' })).toBeNull()
+      }
+    },
+  )
 
   it('loads credential audit metadata from Settings without sending the credential route to snapshots', async () => {
     history.replaceState(null, '', '/kata?issue=01J00000000000000000000001&graph=1#direct=1')
@@ -3231,80 +3414,132 @@ describe('App', () => {
     await waitFor(() => expect(document.title).toBe('Kata'))
   })
 
-  it('keeps the requested daemon selected across transparent authentication recovery', async () => {
-    history.replaceState(null, '', '/kata?view=all-open')
-    sessionStorage.setItem(
-      'kata.web.session.v1',
-      JSON.stringify({ session: 'expired-session', csrf: 'expired-csrf' }),
-    )
-    const local = snapshot()
-    const remote = structuredClone(local)
-    remote.collection[0]!.title = 'Remote issue'
-    let remoteRejected = false
-    const snapshotDaemons: Array<string | null> = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request =
-          input instanceof Request
-            ? input
-            : new Request(new URL(String(input), window.location.origin), init)
-        const path = new URL(request.url).pathname
-        if (path === '/api/v1/ui/daemons') {
-          return Response.json({
-            daemons: [
-              ...daemonRoster().daemons,
-              {
-                id: 'example-remote',
-                url: 'https://daemon.example',
-                default: false,
-                auth: 'token',
-                health: 'connected',
-              },
-            ],
-          })
-        }
-        if (path === '/api/v1/ui/session/local') {
-          return Response.json({
-            session: 'renewed-session',
-            csrf: 'renewed-csrf',
-            return_path: '/kata?view=all-open',
-            writable: true,
-            updates: 'poll',
-            actor_policy: 'identity',
-          })
-        }
-        if (path.endsWith('/api/v1/ui/references')) {
-          return Response.json({ issues: [], labels: [], owners: [], projects: [] })
-        }
-        if (path.endsWith('/api/v1/ui/snapshot')) {
-          const daemon = request.headers.get('X-Kata-Web-Daemon')
-          snapshotDaemons.push(daemon)
-          if (daemon === 'example-remote' && !remoteRejected) {
-            remoteRejected = true
-            return new Response('', {
-              status: 401,
-              headers: { 'X-Kata-Web-Authentication': 'loopback' },
+  it.each(['automatic', 'manual'])(
+    'keeps the daemon after %s sign-in and reload',
+    async (signIn) => {
+      history.replaceState(null, '', '/kata?view=all-open')
+      sessionStorage.setItem(
+        'kata.web.session.v1',
+        JSON.stringify({ session: 'expired-session', csrf: 'expired-csrf' }),
+      )
+      const local = snapshot()
+      const remote = structuredClone(local)
+      remote.collection[0]!.title = 'Remote issue'
+      let signedIn = false
+      let refuseSession = signIn === 'manual'
+      const snapshotDaemons: Array<string | null> = []
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request =
+            input instanceof Request
+              ? input
+              : new Request(new URL(String(input), window.location.origin), init)
+          const path = new URL(request.url).pathname
+          if (path === '/api/v1/ui/daemons') {
+            return Response.json({
+              daemons: [
+                ...daemonRoster().daemons,
+                {
+                  id: 'example-remote',
+                  url: 'https://daemon.example',
+                  default: false,
+                  auth: 'token',
+                  health: 'connected',
+                },
+              ],
             })
           }
-          return Response.json(daemon === 'example-remote' ? remote : local, {
-            headers: { ETag: `"${daemon ?? 'default'}-${snapshotDaemons.length}"` },
-          })
-        }
-        throw new Error(`Unexpected request: ${request.method} ${path}`)
-      }),
-    )
+          if (path === '/api/v1/ui/session/local') {
+            if (refuseSession) {
+              refuseSession = false
+              return new Response('', { status: 404 })
+            }
+            signedIn = true
+            return Response.json({
+              session: 'renewed-session',
+              csrf: 'renewed-csrf',
+              return_path: '/kata?view=all-open',
+              writable: true,
+              updates: 'poll',
+              actor_policy: 'identity',
+            })
+          }
+          if (path.endsWith('/api/v1/ui/references')) {
+            return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+          }
+          if (path.endsWith('/api/v1/ui/snapshot')) {
+            const daemon = request.headers.get('X-Kata-Web-Daemon')
+            snapshotDaemons.push(daemon)
+            if (daemon === 'example-remote' && !signedIn) {
+              return new Response('', {
+                status: 401,
+                headers: { 'X-Kata-Web-Authentication': 'loopback' },
+              })
+            }
+            return Response.json(daemon === 'example-remote' ? remote : local, {
+              headers: { ETag: `"${daemon ?? 'default'}-${snapshotDaemons.length}"` },
+            })
+          }
+          throw new Error(`Unexpected request: ${request.method} ${path}`)
+        }),
+      )
 
+      render(App)
+      expect(await screen.findByRole('button', { name: /Example issue/ })).not.toBeNull()
+      await fireEvent.click(
+        screen.getByRole('button', { name: 'Switch Kata daemon: example-local' }),
+      )
+      await fireEvent.click(screen.getByRole('menuitemradio', { name: /example-remote/ }))
+
+      if (signIn === 'manual') {
+        const button = await screen.findByRole('button', { name: 'Sign in' })
+        expect(sessionStorage.getItem('kata.web.daemon.v1')).toBe('example-remote')
+        await fireEvent.click(button)
+      }
+      expect(await screen.findByRole('button', { name: /Remote issue/ })).not.toBeNull()
+      expect(
+        screen.getByRole('button', { name: 'Switch Kata daemon: example-remote' }),
+      ).not.toBeNull()
+      expect(snapshotDaemons.at(-1)).toBe('example-remote')
+      await waitFor(() =>
+        expect(sessionStorage.getItem('kata.web.daemon.v1')).toBe('example-remote'),
+      )
+
+      cleanup()
+      render(App)
+      expect(await screen.findByRole('button', { name: /Remote issue/ })).not.toBeNull()
+    },
+  )
+
+  it.each([
+    ['follows a changed default on reload', false],
+    ['keeps the chosen daemon through a temporary upgrade requirement', true],
+  ] as const)('%s', async (_, chosen) => {
+    const roster = daemonRoster()
+    const remote = {
+      ...roster.daemons[0]!,
+      id: 'example-remote',
+      url: 'https://daemon.example',
+      default: false,
+      health: chosen ? 'upgrade_required' : 'connected',
+    }
+    roster.daemons.push(remote)
+    if (chosen) sessionStorage.setItem('kata.web.daemon.v1', remote.id)
+    stubShortLink(shortLinkResolved, roster)
     render(App)
-    expect(await screen.findByRole('button', { name: /Example issue/ })).not.toBeNull()
-    await fireEvent.click(screen.getByRole('button', { name: 'Switch Kata daemon: example-local' }))
-    await fireEvent.click(screen.getByRole('menuitemradio', { name: /example-remote/ }))
-
-    expect(await screen.findByRole('button', { name: /Remote issue/ })).not.toBeNull()
     expect(
-      screen.getByRole('button', { name: 'Switch Kata daemon: example-remote' }),
+      await screen.findByRole('button', { name: 'Switch Kata daemon: example-local' }),
     ).not.toBeNull()
-    expect(snapshotDaemons.at(-1)).toBe('example-remote')
+
+    cleanup()
+    remote.health = 'connected'
+    remote.default = !chosen
+    roster.daemons[0]!.default = chosen
+    render(App)
+    expect(
+      await screen.findByRole('button', { name: 'Switch Kata daemon: example-remote' }),
+    ).not.toBeNull()
   })
 
   it('offers daemon switching when the default snapshot is unavailable', async () => {
@@ -6880,7 +7115,7 @@ function availableSelection(issue: ReturnType<typeof snapshot>['collection'][num
 
 function snapshot() {
   return {
-    contract_version: '2',
+    contract_version: '3',
     cursor: 12,
     capabilities: {
       writable: true,

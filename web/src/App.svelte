@@ -72,7 +72,12 @@
     type WebDaemonInfo,
     type WebDaemonRoster,
   } from './lib/daemons/client'
-  import { loadDaemonRoute, saveDaemonRoute } from './lib/daemons/state'
+  import {
+    loadDaemonRoute,
+    loadDaemonSelection,
+    saveDaemonRoute,
+    saveDaemonSelection,
+  } from './lib/daemons/state'
   import {
     AuthenticationRequiredError,
     clearSessionCredentials,
@@ -107,6 +112,7 @@
     type MutationState,
   } from './lib/mutations/controller'
   import {
+    cacheableListSlot,
     collectionIntentKey,
     createUISnapshotRequest,
     projectUISnapshot,
@@ -137,7 +143,8 @@
     history.replaceState(null, '', `/kata${window.location.search}${window.location.hash}`)
   }
   const launch = consumeLaunchFragment(window.location, history.replaceState.bind(history))
-  const launchDaemonID = launch.daemonID
+  if (launch.daemonID) saveDaemonSelection(launch.daemonID)
+  const launchDaemonID = launch.daemonID ?? loadDaemonSelection()
   const directDaemonTarget = launch.directTarget === true || mountedApplication
   const selectedAuthentication = selectAuthenticationMode(launch)
   const initialRoute = parseRoute(new URL(window.location.href))
@@ -327,6 +334,7 @@
     createUISnapshotRequest(),
     uiSnapshotIntentKey,
     selectsInSameList,
+    cacheableListSlot,
   )
   const mutations = new MutationController({
     authority: () => ({
@@ -420,6 +428,9 @@
   }
   const unsubscribe = snapshots.subscribe((state) => {
     authority = { ...state }
+    if (!state.snapshot && state.error && !state.loading && !state.authenticationRequired) {
+      mode = 'loading'
+    }
     if (
       state.snapshot &&
       !state.loading &&
@@ -481,6 +492,7 @@
     }
     const environment = () => scheduler.environmentChanged()
     const showVersionMismatch = () => {
+      snapshots.clear()
       versionMismatch = true
     }
     const popstate = () => {
@@ -553,6 +565,7 @@
   }
 
   function invalidateDaemonRoster(): void {
+    snapshots.clear()
     daemonRosterAbort?.abort()
     daemonRefreshAbort?.abort()
     directLinkingAbort?.abort()
@@ -1719,6 +1732,19 @@
     return true
   }
 
+  function selectedDaemonChanged(nextDaemons: WebDaemonInfo[]): boolean {
+    const previous = daemonInfos.find((daemon) => daemon.id === activeDaemonID)
+    const next = nextDaemons.find((daemon) => daemon.id === activeDaemonID)
+    return (
+      !previous ||
+      !next ||
+      previous.url !== next.url ||
+      previous.auth !== next.auth ||
+      previous.local !== next.local ||
+      previous.health !== next.health
+    )
+  }
+
   async function refreshDaemonRoster(): Promise<void> {
     if (directDaemonTarget) return loadDirectLinkingPermission()
     daemonRefreshAbort?.abort()
@@ -1726,6 +1752,19 @@
     try {
       const loaded = await readDaemonRoster(abort.signal)
       if (abort.signal.aborted || destroyed) return
+      if (JSON.stringify(daemonInfos) !== JSON.stringify(loaded.daemons)) {
+        const next = loaded.daemons.find((daemon) => daemon.id === activeDaemonID)
+        const authorityChanged = selectedDaemonChanged(loaded.daemons)
+        const pending = snapshots.state.loading
+        snapshots.invalidateCache(authorityChanged)
+        if (
+          authorityChanged &&
+          next?.health === 'connected' &&
+          (snapshots.state.snapshot || pending)
+        )
+          invalidations.refreshAll()
+        else if (!authorityChanged && pending) invalidations.refresh()
+      }
       daemonInfos = loaded.daemons
       repositoryLinkingAllowed = loaded.repositoryLinkingAllowed
     } catch {
@@ -1763,6 +1802,7 @@
     referenceAbort?.abort()
     references = undefined
     activeDaemonID = id
+    saveDaemonSelection(id)
     explicitDaemonID = id
     linkUpgradeRequired = false
     route = restored
@@ -1797,6 +1837,7 @@
     daemonError = `Could not connect to ${id}`
     if (sourceDaemon && sourceRoute) {
       activeDaemonID = sourceDaemon
+      saveDaemonSelection(sourceExplicitDaemon ?? '')
       explicitDaemonID = sourceExplicitDaemon
       route = sourceRoute
       acceptedRoute = undefined
