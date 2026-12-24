@@ -2267,6 +2267,17 @@ func federationFoldEventsForProjects(
 	return scanFederationFoldEvents(rows)
 }
 
+// relocatedIssueHistory admits external events through a move or snapshot relocation.
+const relocatedIssueHistory = `(e.issue_uid IN (SELECT uid FROM moved_uids)
+       OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid = e.issue_uid AND (r.move_project_id = e.project_id OR r.reset_project_id = e.project_id))
+           AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r
+             WHERE r.issue_uid = e.issue_uid AND r.reset_project_id = e.project_id
+               AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
+               AND NOT EXISTS(SELECT 1 FROM reloc_resets back
+                 WHERE back.issue_uid = e.issue_uid AND back.move_project_id = e.project_id
+                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
+                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid))))))`
+
 // Keep document clocks and ownership for move baselines and author rewrites.
 // Fetch payloads separately so the history scan can use the covering index.
 const linkHistoryPayload = `(SELECT CASE
@@ -2360,15 +2371,7 @@ FROM (
     CROSS JOIN ` + external + `
     JOIN projects p ON p.id = e.project_id
    WHERE e.project_id NOT IN (SELECT id FROM target_projects)
-     AND (e.issue_uid IN (SELECT uid FROM moved_uids)
-       OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid = e.issue_uid AND (r.move_project_id = e.project_id OR r.reset_project_id = e.project_id))
-           AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r
-             WHERE r.issue_uid = e.issue_uid AND r.reset_project_id = e.project_id
-               AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-               AND NOT EXISTS(SELECT 1 FROM reloc_resets back
-                 WHERE back.issue_uid = e.issue_uid AND back.move_project_id = e.project_id
-                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-                   AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid))))))` + typeFilter + `
+     AND ` + relocatedIssueHistory + typeFilter + `
 )` + order
 	return query, args
 }
@@ -2433,15 +2436,7 @@ FROM (
     CROSS JOIN events e ON e.issue_uid = s.uid
     JOIN projects p ON p.id = e.project_id
    WHERE (e.project_id=?1
-      OR e.issue_uid IN (SELECT uid FROM moved_uids)
-      OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid=e.issue_uid AND (r.move_project_id=e.project_id OR r.reset_project_id=e.project_id))
-          AND NOT (e.type='issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r
-            WHERE r.issue_uid=e.issue_uid AND r.reset_project_id=e.project_id
-              AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-              AND NOT EXISTS(SELECT 1 FROM reloc_resets back
-                WHERE back.issue_uid=e.issue_uid AND back.move_project_id=e.project_id
-                  AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-                  AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid))))))` + typeFilter + `
+      OR ` + relocatedIssueHistory + `)` + typeFilter + `
 )
 ORDER BY id ASC`
 	return query, args

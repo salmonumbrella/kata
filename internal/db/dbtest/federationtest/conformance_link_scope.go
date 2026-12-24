@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,7 +186,7 @@ func (h *linkScopeHub) issuesIn(project db.Project) []string {
 		}
 	}
 	// Map order is random; the fixed seed must pick the same issue each run.
-	sortStrings(uids)
+	slices.Sort(uids)
 	return uids
 }
 
@@ -203,16 +204,8 @@ func (h *linkScopeHub) peerFor(project db.Project) string {
 		for issueUID := range h.home {
 			all = append(all, issueUID)
 		}
-		sortStrings(all)
+		slices.Sort(all)
 		return h.pick(all)
-	}
-}
-
-func sortStrings(values []string) {
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0 && values[j] < values[j-1]; j-- {
-			values[j], values[j-1] = values[j-1], values[j]
-		}
 	}
 }
 
@@ -454,9 +447,7 @@ func (h *linkScopeHub) lateParent() {
 	h.requireFullReplay("late parent")
 }
 
-// A link push replays only the issues its links touch. Whatever the batches
-// are, and in whatever order their events sort, they must leave the links a
-// replay of the group's whole history leaves.
+// CheckFederationScopedLinksMatchFullReplay compares pushed links with a full group replay.
 func CheckFederationScopedLinksMatchFullReplay(t *testing.T, store db.Storage) error {
 	h := newLinkScopeHub(t, store)
 	h.requireFullReplay("seeded history")
@@ -491,9 +482,7 @@ func CheckFederationScopedLinksMatchFullReplay(t *testing.T, store db.Storage) e
 	return nil
 }
 
-// A pushed parent link is checked against the parent links the hub already
-// stores, which the batch does not carry: it must not close a cycle through
-// them, and no issue may end up with db.MaxParentDepth or more ancestors.
+// CheckFederationScopedParentRule checks cycles and depth across stored and pushed parent links.
 func CheckFederationScopedParentRule(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "hub-project")

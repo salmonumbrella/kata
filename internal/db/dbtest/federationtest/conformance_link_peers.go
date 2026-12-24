@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json/jsontext"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,9 +12,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
-// A scoped link replay finds an issue's link history through event_link_peers,
-// so the index must name every issue a link event reads a link end from, and
-// follow the event when its row changes or goes.
+// CheckEventLinkPeers verifies that the peer index tracks link endpoints as events change.
 func CheckEventLinkPeers(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "hub-project")
@@ -24,9 +23,11 @@ func CheckEventLinkPeers(t *testing.T, store db.Storage) error {
 	})
 	origin := mustUID(t)
 	names := map[string]string{}
+	byUID := map[string]string{}
 	name := func(label string) string {
 		if _, ok := names[label]; !ok {
 			names[label] = mustUID(t)
+			byUID[names[label]] = label
 		}
 		return names[label]
 	}
@@ -62,16 +63,10 @@ func CheckEventLinkPeers(t *testing.T, store db.Storage) error {
 		for rows.Next() {
 			var issueUID string
 			require.NoError(t, rows.Scan(&issueUID))
-			label := issueUID
-			for known, value := range names {
-				if value == issueUID {
-					label = known
-				}
-			}
-			labels = append(labels, label)
+			labels = append(labels, byUID[issueUID])
 		}
 		require.NoError(t, rows.Err())
-		sortStrings(labels)
+		slices.Sort(labels)
 		return labels
 	}
 	cases := []struct {
@@ -94,7 +89,16 @@ func CheckEventLinkPeers(t *testing.T, store db.Storage) error {
 	events := map[string]string{}
 	for _, c := range cases {
 		events[c.name] = insert(c.kind, c.related, c.payload)
-		require.Equal(t, c.want, peers(events[c.name]), c.name)
+		indexed := peers(events[c.name])
+		require.Equal(t, c.want, indexed, c.name)
+		event := db.FoldEvent{Type: c.kind, IssueUID: name("self"), RelatedIssueUID: names[c.related], Payload: jsontext.Value(fill(c.payload))}
+		for key := range db.FoldEvents([]db.FoldEvent{event}).Links {
+			for _, endpoint := range []string{key.FromUID, key.ToUID} {
+				if endpoint != event.IssueUID {
+					require.Contains(t, indexed, byUID[endpoint], c.name)
+				}
+			}
+		}
 	}
 	link := events["link"]
 	_, err = q.ExecContext(ctx, `UPDATE events SET payload=$1 WHERE uid=$2`, fill(`{"from_uid":"<d>","to_uid":"<e>","type":"blocks"}`), link)

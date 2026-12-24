@@ -144,3 +144,20 @@ func TestLinkHistoryPayload(t *testing.T) {
 		return federationFoldEventsForProjectsQuery([]int64{id}, nil, true)
 	})
 }
+
+func TestScopedLinkIdentityPayload(t *testing.T) {
+	ctx := t.Context()
+	d, project, ids := seedFederationAdoptionSiblings(t, 0, 0)
+	peer, _, err := d.CreateIssue(ctx, db.CreateIssueParams{
+		ProjectID: project.ID, Title: "peer", Body: strings.Repeat("x", 64000), Author: "writer",
+	})
+	require.NoError(t, err)
+	tx, err := d.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	history := federationLinkHistory{tx: tx, group: encodeFederationProjectIDArray(ids)}
+	events, err := history.IdentityEvents(ctx, []string{peer.UID})
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	require.JSONEq(t, "{}", string(events[0].Payload))
+}

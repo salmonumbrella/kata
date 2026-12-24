@@ -13,6 +13,7 @@ import (
 	"go.kenn.io/kata/internal/uid"
 )
 
+// IssueCreationPayload builds a creation document for a remote issue.
 func IssueCreationPayload(issueUID, actor string) jsontext.Value {
 	return jsontext.Value(`{"uid":"` + issueUID + `","short_id":"` + strings.ToLower(issueUID[len(issueUID)-4:]) + `","title":"Creation","body":"","author":"` + actor + `","status":"open","metadata":{},"created_at":"2026-05-23T12:00:00.000Z"}`)
 }
@@ -31,6 +32,7 @@ func RelayOffers(t *testing.T, store db.Storage, name string) (db.Project, strin
 	return project, peer, offer
 }
 
+// RelayChildOffers enrolls a child peer and returns a function for offering its events.
 func RelayChildOffers(t *testing.T, store db.Storage, project db.Project, authority, upstreamBinding string) (string, func(int64, ...db.RemoteEvent) (db.RelayAcceptance, error)) {
 	t.Helper()
 	ctx := t.Context()
@@ -66,6 +68,7 @@ func RelayChildOffers(t *testing.T, store db.Storage, project db.Project, author
 	return peer, offer
 }
 
+// NewRemoteEvent builds a remote event with a matching content hash.
 func NewRemoteEvent(
 	t *testing.T,
 	project db.Project,
@@ -89,6 +92,7 @@ func NewRemoteEvent(
 	return event
 }
 
+// RemoteEventHash computes the federation content hash of a test event.
 func RemoteEventHash(t *testing.T, event db.RemoteEvent) string {
 	t.Helper()
 	hash, err := db.EventContentHash(db.EventHashInput{

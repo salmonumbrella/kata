@@ -40,7 +40,7 @@ func (h federationLinkHistory) WriteLinks(ctx context.Context, projection db.Fol
 }
 
 const federationLinkEventColumns = `e.uid, e.origin_instance_uid, p.uid, e.issue_uid, e.related_issue_uid,
-       e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at`
+       e.type, e.actor, ` + linkHistoryPayload + `, e.hlc_physical_ms, e.hlc_counter, e.created_at`
 
 func (h federationLinkHistory) SubjectEvents(ctx context.Context, issueUIDs []string) ([]db.FoldEvent, error) {
 	return h.events(ctx, issueUIDs, db.FederationLinkAffectingEventTypes(), true)
@@ -89,18 +89,7 @@ JOIN events e ON e.id = k.id
 JOIN projects p ON p.id = e.project_id
 WHERE e.type = ANY($3::text[])
   AND (e.project_id = ANY($1::bigint[])
-    OR EXISTS(SELECT 1 FROM moved_uids mu WHERE mu.uid = e.issue_uid)
-    OR (EXISTS(SELECT 1 FROM reloc_resets rr WHERE rr.issue_uid = e.issue_uid AND (rr.snap_project_id = e.project_id OR rr.reset_project_id = e.project_id))
-      AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets rr
-        WHERE rr.issue_uid = e.issue_uid AND rr.reset_project_id = e.project_id
-          AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid COLLATE "C", e.uid COLLATE "C")
-            > (rr.hlc_physical_ms, rr.hlc_counter, rr.origin_instance_uid COLLATE "C", rr.move_uid COLLATE "C")
-          AND NOT EXISTS(SELECT 1 FROM reloc_resets back
-            WHERE back.issue_uid = e.issue_uid AND back.snap_project_id = e.project_id
-              AND (back.hlc_physical_ms, back.hlc_counter, back.origin_instance_uid COLLATE "C", back.move_uid COLLATE "C")
-                > (rr.hlc_physical_ms, rr.hlc_counter, rr.origin_instance_uid COLLATE "C", rr.move_uid COLLATE "C")
-              AND (back.hlc_physical_ms, back.hlc_counter, back.origin_instance_uid COLLATE "C", back.move_uid COLLATE "C")
-                <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid COLLATE "C", e.uid COLLATE "C"))))))`,
+    OR `+relocatedIssueHistory+`)`,
 		h.group, issueUIDs, eventTypes)
 	if err != nil {
 		return nil, mapSQLError(err, nil)

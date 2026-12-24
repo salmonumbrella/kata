@@ -477,7 +477,16 @@ FROM (
   JOIN events e ON e.issue_uid = h.uid
   JOIN projects p ON p.id = e.project_id
   WHERE e.project_id <> $1` + typeClause + `
-    AND (EXISTS(SELECT 1 FROM moved_uids mu WHERE mu.uid = e.issue_uid)
+    AND ` + relocatedIssueHistory + `
+) combined
+ORDER BY id ASC`
+		return query, args
+	}
+	return federationFoldEventsForProjectsQuery([]int64{projectID}, eventTypes, false)
+}
+
+// relocatedIssueHistory admits external events through a move or snapshot relocation.
+const relocatedIssueHistory = `(EXISTS(SELECT 1 FROM moved_uids mu WHERE mu.uid = e.issue_uid)
       OR (EXISTS(SELECT 1 FROM reloc_resets rr WHERE rr.issue_uid = e.issue_uid AND (rr.snap_project_id = e.project_id OR rr.reset_project_id = e.project_id))
         AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets rr
           WHERE rr.issue_uid = e.issue_uid AND rr.reset_project_id = e.project_id
@@ -488,13 +497,7 @@ FROM (
                 AND (back.hlc_physical_ms, back.hlc_counter, back.origin_instance_uid COLLATE "C", back.move_uid COLLATE "C")
                   > (rr.hlc_physical_ms, rr.hlc_counter, rr.origin_instance_uid COLLATE "C", rr.move_uid COLLATE "C")
                 AND (back.hlc_physical_ms, back.hlc_counter, back.origin_instance_uid COLLATE "C", back.move_uid COLLATE "C")
-                  <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid COLLATE "C", e.uid COLLATE "C"))))))
-) combined
-ORDER BY id ASC`
-		return query, args
-	}
-	return federationFoldEventsForProjectsQuery([]int64{projectID}, eventTypes, false)
-}
+                  <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid COLLATE "C", e.uid COLLATE "C"))))))`
 
 // Keep document clocks and ownership for move baselines and author rewrites.
 const linkHistoryPayload = `CASE
@@ -561,18 +564,7 @@ FROM (
   JOIN events e ON e.issue_uid = u.uid
   JOIN projects p ON p.id = e.project_id
   WHERE e.project_id NOT IN (SELECT id FROM target_projects)` + typeClause + `
-    AND (EXISTS(SELECT 1 FROM moved_uids mu WHERE mu.uid = e.issue_uid)
-      OR (EXISTS(SELECT 1 FROM reloc_resets rr WHERE rr.issue_uid = e.issue_uid AND (rr.snap_project_id = e.project_id OR rr.reset_project_id = e.project_id))
-        AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets rr
-          WHERE rr.issue_uid = e.issue_uid AND rr.reset_project_id = e.project_id
-            AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid COLLATE "C", e.uid COLLATE "C")
-              > (rr.hlc_physical_ms, rr.hlc_counter, rr.origin_instance_uid COLLATE "C", rr.move_uid COLLATE "C")
-            AND NOT EXISTS(SELECT 1 FROM reloc_resets back
-              WHERE back.issue_uid = e.issue_uid AND back.snap_project_id = e.project_id
-                AND (back.hlc_physical_ms, back.hlc_counter, back.origin_instance_uid COLLATE "C", back.move_uid COLLATE "C")
-                  > (rr.hlc_physical_ms, rr.hlc_counter, rr.origin_instance_uid COLLATE "C", rr.move_uid COLLATE "C")
-                AND (back.hlc_physical_ms, back.hlc_counter, back.origin_instance_uid COLLATE "C", back.move_uid COLLATE "C")
-                  <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid COLLATE "C", e.uid COLLATE "C"))))))
+    AND ` + relocatedIssueHistory + `
 ) combined` + order
 	return query, args
 }

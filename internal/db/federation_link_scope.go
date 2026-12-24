@@ -76,6 +76,9 @@ func (s *FederationLinkScope) Covers(key FoldLinkKey) bool {
 // issue that arrived in the batch: the arrival can reveal that link, and the
 // link is covered only through its child. It returns the subjects added.
 func (s *FederationLinkScope) claimedChildren(events []FoldEvent) []string {
+	if len(s.arrivals) == 0 {
+		return nil
+	}
 	var added []string
 	for key := range FoldEvents(events).Links {
 		if key.Type != "parent" {

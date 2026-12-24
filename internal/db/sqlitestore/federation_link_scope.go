@@ -47,7 +47,7 @@ func (h federationLinkHistory) WriteLinks(ctx context.Context, projection db.Fol
 }
 
 const federationLinkEventColumns = `e.uid, e.origin_instance_uid, p.uid, e.issue_uid, e.related_issue_uid,
-       e.type, e.actor, e.payload, e.hlc_physical_ms, e.hlc_counter, e.created_at`
+       e.type, e.actor, ` + linkHistoryPayload + `, e.hlc_physical_ms, e.hlc_counter, e.created_at`
 
 func (h federationLinkHistory) SubjectEvents(ctx context.Context, issueUIDs []string) ([]db.FoldEvent, error) {
 	return h.events(ctx, issueUIDs, db.FederationLinkAffectingEventTypes(), true)
@@ -103,15 +103,7 @@ SELECT `+federationLinkEventColumns+`
   JOIN projects p ON p.id = e.project_id
  WHERE e.type`+types+`
    AND (e.project_id IN (SELECT id FROM target_projects)
-     OR e.issue_uid IN (SELECT uid FROM moved_uids)
-     OR (EXISTS(SELECT 1 FROM reloc_resets r WHERE r.issue_uid = e.issue_uid AND (r.move_project_id = e.project_id OR r.reset_project_id = e.project_id))
-         AND NOT (e.type = 'issue.snapshot' AND EXISTS(SELECT 1 FROM reloc_resets r
-           WHERE r.issue_uid = e.issue_uid AND r.reset_project_id = e.project_id
-             AND (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-             AND NOT EXISTS(SELECT 1 FROM reloc_resets back
-               WHERE back.issue_uid = e.issue_uid AND back.move_project_id = e.project_id
-                 AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) > (r.m_ms, r.m_cnt, r.m_orig, r.m_uid)
-                 AND (back.m_ms, back.m_cnt, back.m_orig, back.m_uid) <= (e.hlc_physical_ms, e.hlc_counter, e.origin_instance_uid, e.uid))))))`,
+     OR `+relocatedIssueHistory+`)`,
 		h.group, encodeFederationUIDArray(issueUIDs))
 	if err != nil {
 		return nil, fmt.Errorf("list scoped link events: %w", err)
