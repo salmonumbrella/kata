@@ -74,8 +74,6 @@ func TestTwentyStatusConfigSeparatesClassificationFromWriteTarget(t *testing.T) 
 	}{
 		{"write-target", `{"status_sync":"two-way","closed_status":"DONE","open_status":"IN_PROGRESS","open_statuses":["TODO","IN_PROGRESS"]}`, true},
 		{"mode", `{"status_sync":"one-way","closed_status":"DONE","open_status":"TODO","open_statuses":["TODO","IN_PROGRESS"]}`, true},
-		{"issue_type_id", `{"issue_type_id":"11","status_sync":"two-way","closed_status":"DONE","open_status":"TODO","open_statuses":["TODO","IN_PROGRESS"]}`, true},
-		{"resolution", `{"resolution":"Fixed","status_sync":"two-way","closed_status":"DONE","open_status":"TODO","open_statuses":["TODO","IN_PROGRESS"]}`, true},
 		{"closed-classification", `{"status_sync":"two-way","closed_status":"COMPLETE","open_status":"TODO","open_statuses":["TODO","IN_PROGRESS"]}`, false},
 		{"open-classification", `{"status_sync":"two-way","closed_status":"DONE","open_status":"TODO","open_statuses":["TODO"]}`, false},
 	} {
@@ -85,4 +83,15 @@ func TestTwentyStatusConfigSeparatesClassificationFromWriteTarget(t *testing.T) 
 			require.Equal(t, tc.match, match)
 		})
 	}
+}
+
+func TestJiraWriteSettingsKeepContentCursor(t *testing.T) {
+	before := jsontext.Value(`{"project_id":"100","title_prefix":true}`)
+	after := jsontext.Value(`{"project_id":"100","title_prefix":true,"issue_type_id":"11","resolution":"Fixed"}`)
+	match, err := db.IssueSyncContentConfigMatches(before, after)
+	require.NoError(t, err)
+	require.True(t, match)
+	match, err = db.IssueSyncConfigMatches(before, after)
+	require.NoError(t, err)
+	require.False(t, match)
 }

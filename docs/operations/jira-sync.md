@@ -1,12 +1,13 @@
 ---
 title: Jira sync
 description: Import Jira Cloud or Data Center issues, send closes and reopens back to Jira, and publish a native Kata issue.
-last_edited: 2026-12-22
+last_edited: 2026-12-24
 ---
 
 # Jira sync
 
-Bind one Kata project to one Jira project. The daemon imports visible issues
+Each Kata project can sync with one Jira project alongside other providers.
+The daemon imports visible issues
 every five minutes by default. Jira controls status unless you enable two-way
 sync. Publishing a new issue is always explicit.
 
@@ -82,7 +83,8 @@ the mapping because Kata tracks the numeric issue ID.
 
 Jira comments are not synced in either direction. Kata does not send later
 title, body, owner or priority edits to Jira. Jira controls the title, body and
-owner whenever its update is newer than the Kata issue. That update replaces local edits, including an agent's claim, and can
+owner whenever its update is newer than the Kata issue. That update replaces
+local edits, including an agent's claim, and can
 clear a local priority. Newer local edits stay until Jira changes the issue
 again.
 
