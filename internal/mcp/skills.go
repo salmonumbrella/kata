@@ -77,7 +77,7 @@ type SkillsOutput struct {
 }
 
 func registerSkillsTool(server *sdkmcp.Server) {
-	addTool(server, "kata.skills", "Kata how-to guides", `Native guides for this server's Kata tools. Use name=setup for exact MCP-only managed instructions and a caller-side edit plan (no files are read/written); quickstart for typed examples; workflow before your first write. Other topics: issues, claiming, closing, teammates, scheduling, events, cron before writing a cron job, and sandbox before giving a temporary worker or VM access or enrolling a spoke for it. Omit name for the catalog. Fixed content only; no arbitrary files or paths.`, toolHints(true, false, false), toolHandlers{}.skills)
+	addTool(server, "kata.skills", "Kata how-to guides", `Native guides for this server's Kata tools. Use name=setup for exact MCP-only managed instructions and a caller-side edit plan (no files are read/written); quickstart for typed examples; workflow before your first write. Other topics: issues, claiming, closing, teammates, scheduling, events, cron before writing a cron job, and sandbox before giving access to a temporary worker or VM, or enrolling a spoke for one. Omit name for the catalog. Fixed content only; no arbitrary files or paths.`, toolHints(true, false, false), toolHandlers{}.skills)
 }
 
 func (toolHandlers) skills(_ context.Context, _ *sdkmcp.CallToolRequest, input SkillsInput) (*sdkmcp.CallToolResult, SkillsOutput, error) {

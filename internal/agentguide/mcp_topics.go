@@ -35,11 +35,11 @@ kata mcp serve --all --enable-token-admin. If ` + "`kata_load_tokens`" + ` is ab
 and ask the operator to issue the tokens; do not share your own credential.
 Otherwise call it, then use these tools:
 
-- kata tokens create: ` + "`kata_token_create`" + ` with every field below. Keep one
-  token_actor per case, and use a new name and token_file for each VM
-  generation. token_file is a path on the MCP server's host, in an existing
-  owner-only directory. For --team, pass team_uids. The tool cannot set an
-  expiry on an account token, so create those with the CLI.
+- kata tokens create: ` + "`kata_token_create`" + ` with the fields shown below for an
+  issue-scoped token. Keep one token_actor per case, and use a new name and
+  token_file for each VM generation. token_file is a path on the MCP server's
+  host, in an existing owner-only directory. For --team, pass team_uids. The
+  tool cannot set an expiry on an account token, so create those with the CLI.
 - kata tokens list, revoke: ` + "`kata_tokens`, `kata_token_revoke`" + `.
 - kata projects list: ` + "`kata_projects` after `kata_load_projects`" + `. To see a new
   account token's reach, run the CLI with that token instead.
@@ -53,8 +53,8 @@ Otherwise call it, then use these tools:
 ` + "```json\n" + `{"tool":"kata_token_create","arguments":{"token_actor":"case-a","name":"case-a-g1","issue":"example-project#abc4","expires_in_seconds":14400,"token_file":"/run/user/1000/kata-workers/case-a-g1.token"}}
 ` + "```" + `
 
-Read the receipt from record: compare id, actor, scope.project_uid,
-scope.root_issue_uid and expires_at.
+In the returned record, compare id, actor, scope.project_uid,
+scope.root_issue_uid, and expires_at with what you intended.
 
 Run the worker checks, and the offline copy's kata federation status check, from
 the VM with its own credential, not through this connection. kata

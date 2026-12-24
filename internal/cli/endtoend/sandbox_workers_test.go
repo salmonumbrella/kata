@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -61,16 +62,29 @@ func TestSandboxWorkersStayIsolated(t *testing.T) {
 		runJSON(token, &found, "search", word, "--project", project.Name)
 		return found.Results
 	}
-	mint := func(root db.Issue, actor string) (int64, string) {
+	type tokenJSON struct {
+		ID        int64      `json:"id"`
+		Actor     string     `json:"actor"`
+		Name      string     `json:"name"`
+		ExpiresAt *time.Time `json:"expires_at"`
+		Scope     struct {
+			ProjectUID   string `json:"project_uid"`
+			RootIssueUID string `json:"root_issue_uid"`
+		} `json:"scope"`
+	}
+	mint := func(root db.Issue, actor, name string) (int64, string) {
 		t.Helper()
 		path := clitest.PrivateTokenFilePath(t)
 		var created struct {
-			Token struct {
-				ID int64 `json:"id"`
-			} `json:"token"`
+			Token tokenJSON `json:"token"`
 		}
 		runJSON(bootstrap, &created, "tokens", "create", "--issue", ref(root),
-			"--actor", actor, "--expires-in", "4h", "--token-file", path)
+			"--actor", actor, "--name", name, "--expires-in", "4h", "--token-file", path)
+		// The guide compares these fields before it delivers the token.
+		require.Equal(t, actor, created.Token.Actor)
+		require.Equal(t, project.UID, created.Token.Scope.ProjectUID)
+		require.Equal(t, root.UID, created.Token.Scope.RootIssueUID)
+		require.NotNil(t, created.Token.ExpiresAt)
 		secret, err := os.ReadFile(path) //nolint:gosec // Test-owned token file.
 		require.NoError(t, err)
 		return created.Token.ID, strings.TrimSpace(string(secret))
@@ -78,8 +92,19 @@ func TestSandboxWorkersStayIsolated(t *testing.T) {
 
 	parent := db.InitialLink{Type: "parent", ToNumber: seed("Batch").ID}
 	a, b := seed("alphacase", parent), seed("betacase", parent)
-	tokenAID, tokenA := mint(a, "case-a")
-	_, tokenB := mint(b, "case-b")
+	tokenAID, tokenA := mint(a, "case-a", "case-a-g1")
+	tokenBID, tokenB := mint(b, "case-b", "case-b-g1")
+
+	// After a lost response, the guide finds the token by actor and name.
+	var listed struct {
+		Tokens []tokenJSON `json:"tokens"`
+	}
+	runJSON(bootstrap, &listed, "tokens", "list")
+	found := map[string]int64{}
+	for _, token := range listed.Tokens {
+		found[token.Actor+" "+token.Name] = token.ID
+	}
+	require.Equal(t, map[string]int64{"case-a case-a-g1": tokenAID, "case-b case-b-g1": tokenBID}, found)
 
 	for _, worker := range []struct {
 		token, actor string
@@ -107,7 +132,7 @@ func TestSandboxWorkersStayIsolated(t *testing.T) {
 	denied(tokenA, "token_invalid", "show", ref(a))
 	read(tokenB, b)
 
-	shortID, short := mint(a, "case-a")
+	shortID, short := mint(a, "case-a", "case-a-g2")
 	read(short, a)
 	_, err = env.DB.ExecContext(ctx, "UPDATE api_tokens SET expires_at = ? WHERE id = ?", "2000-01-01T00:00:00.000Z", shortID)
 	require.NoError(t, err)

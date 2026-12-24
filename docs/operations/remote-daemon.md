@@ -298,8 +298,8 @@ unreadable, stop startup without falling back to a coordinator credential.
 Supply a local workspace binding so the worker does not need project
 initialization on the hub, and revoke the grant during teardown.
 
-To choose between this grant, an account token and an offline copy, or to run
-many workers, see [Give sandbox workers access](sandbox-workers.md).
+To choose between an issue-scoped token, an account token, and an offline copy,
+or to run many workers, see [Give sandbox workers access](sandbox-workers.md).
 
 If a shared token is configured without `require_token_identity = true`,
 `tokens create` refuses before minting. A token created in that legacy mode

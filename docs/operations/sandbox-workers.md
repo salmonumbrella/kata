@@ -1,7 +1,7 @@
 ---
 title: Give sandbox workers access
 description: Choose what a temporary worker can reach, then issue, check, replace and revoke its credential.
-last_edited: 2026-12-22
+last_edited: 2026-12-24
 ---
 
 # Give sandbox workers access
@@ -12,7 +12,7 @@ Use this guide when temporary workers, such as test VMs, need Kata.
 
 | The worker needs | Give it | What it can reach | What remains afterward |
 | --- | --- | --- | --- |
-| One assignment, online | An issue-scoped token | One issue and its current descendants | Data the worker copied |
+| One assignment, online | An issue-scoped token | One issue and its current descendants | Any team membership you added, and copied data |
 | Ordinary work across a project, online | An account token | Every project its actor can see | The actor's team memberships, and copied data |
 | A copy that works offline | A separate federation enrollment | The whole project | The enrollment until you revoke it, and the copy until you erase it |
 
@@ -38,7 +38,7 @@ with its bootstrap token.
 
 3. Issue the token. Give each case one actor and keep it when replacing the VM,
    so the replacement still owns the case's claim. Use a new name and file for
-   each generation, here `g1`:
+   each generation (such as `g1` below):
 
     ```sh
     install -d -m 700 /run/user/1000/kata-workers
@@ -52,9 +52,10 @@ with its bootstrap token.
    any differ, revoke `token.id` and do not deliver the file.
 
 If the project is restricted to teams, add `--team <team>` with a team that can
-see it; without membership, the worker gets `not_found` for its own case. All of
-the actor's tokens share the membership, which outlasts them, so remove it only
-when no replacement or other token for that actor still needs it.
+see the project. Without team membership, the worker gets `not_found` for its
+own case. All of the actor's tokens share that membership, and it stays after
+the tokens expire or are revoked, so remove it only when no other or replacement
+token for that actor needs it.
 
 The token follows current parent links: an issue moved under the root becomes
 visible, and one moved out disappears. The worker can edit issues in that
@@ -64,6 +65,12 @@ not end access.
 The token does not limit the hub's Docbank vault: a worker that can edit its
 issue can link and read files there. Use a hub whose vault holds only
 [files the workers may see](https://katatracker.com/docs/guide/attachments/#configure-the-daemon).
+
+The token does not limit the hub's
+[file evidence folders](https://katatracker.com/docs/reference/configuration/#file-evidence)
+either. A worker that can close an issue can cite any file under a folder in
+`[file_evidence.sources]` and read its contents. Configure only folders that
+every worker may read, or none.
 
 ## Deliver the token
 
@@ -77,10 +84,11 @@ token="$(tr -d '[:space:]' < /run/kata/token)" &&
 ```
 
 Pass `--project example-project` on the worker's commands, or `create --parent`
-fails in an unbound directory. The flag widens no access.
+fails in an unbound directory. The flag does not widen access.
 
 Keep the token out of prompts, command arguments, logs, and VM images. If
-startup fails, stop the worker and revoke its token. Never use another one.
+startup fails, stop the worker and revoke its token; never fall back to another
+token.
 
 ## Prove the boundary
 
@@ -91,7 +99,7 @@ Issue a token for each and run these checks from the workers:
 | --- | --- |
 | Each worker shows its own root and creates a child under it | Both succeed, and the child's author is the worker's actor |
 | Worker A shows B by ref | `issue_not_found` |
-| Worker A searches for a word only B contains, which worker B can find | Empty `results` |
+| Worker A searches for a word found only in B (confirm worker B finds it first) | Empty `results` |
 | Worker A runs `kata tokens list` | `scoped_operation_forbidden` |
 | You revoke A's token, then both workers repeat their first read | A gets `token_invalid`; B succeeds |
 | A third token with a short `--expires-in` reads its root, then repeats the read after expiry | `token_invalid` |
@@ -104,7 +112,7 @@ Keep a fleet ledger with each token's ID, actor, name, root and project UIDs,
 expiry, delivery and revocation status. Never record the token itself.
 
 **Lost response.** Repeating `kata tokens create` can issue a second live token.
-List the tokens and take the ID matching the name and actor:
+List the tokens and find each ID matching the name and actor:
 
 ```sh
 kata tokens list --json
@@ -134,9 +142,9 @@ kata teams show reviewers --json
 kata tokens create --actor reviewer-a --name reviewer-a --expires-in 4h --json
 ```
 
-The output's `plaintext` is the secret: keep it out of logs and deliver it as
-above. Run `kata projects list --json` with it to see its reach, and revoke
-`token.id` at teardown.
+The `plaintext` field in the output is the secret. Keep it out of logs and
+deliver it as above. Run `kata projects list --json` with that token to see its
+reach, and revoke `token.id` at teardown.
 
 Remove [team membership](https://katatracker.com/docs/operations/federation/#team-visibility)
 separately, as in **Teardown** above, once none of the actor's tokens need it.
@@ -145,8 +153,9 @@ separately, as in **Teardown** above, once none of the actor's tokens need it.
 
 An enrollment copies the whole project, so it cannot isolate one case. First run
 `kata federation enable example-project` on the hub with an account token; the
-bootstrap token cannot. The `--actor` needs its own account token and, on a
-team-restricted project, membership in a team that can see it.
+bootstrap token cannot enable federation. The `--actor` needs its own account
+token and, on a team-restricted project, membership in a team that can see the
+project.
 
 1. From the coordinator, issue a read-only enrollment for the instance UID that
    `kata federation identity` prints on the VM. The default capabilities are
@@ -160,9 +169,10 @@ team-restricted project, membership in a team that can see it.
 
     In identity mode, `HUB_ADMIN_TOKEN` holds the hub's bootstrap token.
 
-2. Deliver the printed `kata federation join` command like a token. Its secret
-   can only be an argument, visible in process lists and shell history, so run it
-   on the VM with history off, before its work starts.
+2. Deliver the printed `kata federation join` command like a token. Because the
+   join token is passed as a command argument, it can appear in process lists and
+   shell history, so run the command on the VM with shell history off before its
+   work starts.
 3. Before going offline, check on the VM that `kata federation status --json`
    shows `last_successful_sync_at`.
 
