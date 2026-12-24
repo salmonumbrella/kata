@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest"
 	katauid "go.kenn.io/kata/internal/uid"
 )
 
@@ -371,7 +372,7 @@ func checkFederationSequence(t *testing.T, data []byte) {
 	for pos := 0; pos+3 < len(data); pos += 4 {
 		uid := uids[int(data[pos+1])%len(uids)]
 		peer := uids[(int(data[pos+1])+1)%len(uids)]
-		typ, payload := incrementalFuzzPayload(data[pos], uid, peer, int(data[pos+2]))
+		typ, payload := dbtest.IncrementalFuzzPayload(data[pos], uid, peer, int(data[pos+2]))
 		envelope := uid
 		if typ == "project.metadata_updated" {
 			envelope = ""
@@ -388,62 +389,6 @@ func checkFederationSequence(t *testing.T, data []byte) {
 			assertIncrementalBatch(t, d, reference, params)
 			pending = nil
 		}
-	}
-}
-
-func incrementalFuzzPayload(kind byte, uid, peer string, value int) (string, string) {
-	prefix := `"issue_uid":"` + uid + `",`
-	stamp := `"2026-05-23T12:00:00.000Z"`
-	comment := `"comment_uid":"01HZNQ7VFPK1XGD8R5MABE` + uid[len(uid)-4:] + `",`
-	switch kind % 24 {
-	case 0:
-		return "issue.updated", `{` + prefix + fmt.Sprintf(`"title":"work %d","body":"body λ %d"}`, value, value)
-	case 1:
-		return "issue.closed", `{` + prefix + `"reason":"done","closed_at":` + stamp + `}`
-	case 2:
-		return "issue.reopened", `{` + prefix + `"reopened_at":` + stamp + `}`
-	case 3:
-		return "issue.soft_deleted", `{` + prefix + `"deleted_at":` + stamp + `}`
-	case 4:
-		return "issue.restored", `{` + prefix + `"restored_at":` + stamp + `}`
-	case 5:
-		return "issue.commented", `{` + prefix + comment + `"author":"tester","teammate":"worker-a","body":"comment","created_at":` + stamp + `}`
-	case 6:
-		return "issue.comment_edited", `{` + prefix + comment + `"body":"edited comment"}`
-	case 7:
-		return "issue.labeled", `{` + prefix + `"label":"area:db"}`
-	case 8:
-		return "issue.unlabeled", `{` + prefix + `"label":"area:db"}`
-	case 9:
-		return "issue.assigned", `{` + prefix + `"owner":"worker-a"}`
-	case 10:
-		return "issue.unassigned", `{` + prefix + `"owner":null}`
-	case 11:
-		return "issue.priority_set", `{` + prefix + `"priority":2}`
-	case 12:
-		return "issue.priority_cleared", `{` + prefix + `"old_priority":2}`
-	case 13:
-		return "issue.metadata_updated", `{` + prefix + fmt.Sprintf(`"diff":{"area":{"from":null,"to":"value-%d"}}}`, value)
-	case 14:
-		return "project.metadata_updated", fmt.Sprintf(`{"diff":{"area":{"from":null,"to":"value-%d"}}}`, value)
-	case 15:
-		return "issue.linked", `{` + prefix + `"from_uid":"` + uid + `","to_uid":"` + peer + `","type":"related","created_at":` + stamp + `}`
-	case 16:
-		return "issue.unlinked", `{` + prefix + `"from_uid":"` + uid + `","to_uid":"` + peer + `","type":"related"}`
-	case 17:
-		return "issue.links_changed", `{` + prefix + `"related_added_uids":["` + peer + `"]}`
-	case 18:
-		return "issue.links_changed", `{` + prefix + `"related_removed_uids":["` + peer + `"]}`
-	case 19:
-		return "issue.assignment_renewed", `{` + prefix + `"owner":"worker-a","assignment_expires_on":` + stamp + `}`
-	case 20:
-		return "issue.assignment_expired", `{` + prefix + `"owner":null,"previous_owner":"worker-a","assignment_expires_on":` + stamp + `}`
-	case 21:
-		return "issue.updated", `{` + prefix + `"status":"closed","closed_reason":"done","closed_at":` + stamp + `}`
-	case 22:
-		return "issue.updated", `{` + prefix + `"created_at":"2025-01-01T00:00:00.000Z"}`
-	default:
-		return "issue.external_field_resolved", `{` + prefix + `"field":"status"}`
 	}
 }
 
