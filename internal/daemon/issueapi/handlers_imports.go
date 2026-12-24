@@ -262,21 +262,22 @@ func importItemLinkClaimPeers(
 		}
 		out = append(out, peer)
 	}
-	if state.mapped && !state.sourceNewer {
-		if len(out) != 0 {
-			out = append(out, state.issue)
-		}
-		return out, nil
+	unchanged := state.mapped && !state.sourceNewer
+	if unchanged && len(out) != 0 {
+		return append(out, state.issue), nil
 	}
 	for _, importLink := range item.Links {
+		if unchanged {
+			waiting, ok := states[importLink.TargetExternalID]
+			if importLink.Type != "blocks" || !ok || (waiting.mapped && !waiting.sourceNewer) {
+				continue
+			}
+		}
 		target, mapped, err := importLinkClaimTarget(ctx, store, projectID, source, importLink.TargetExternalID, states)
 		if err != nil {
 			return nil, err
 		}
-		if !mapped {
-			continue
-		}
-		if state.mapped {
+		if mapped && state.mapped {
 			fromID, toID := state.issue.ID, target.ID
 			if importLink.Type == "related" && fromID > toID {
 				fromID, toID = toID, fromID
@@ -287,7 +288,13 @@ func importItemLinkClaimPeers(
 				return nil, httpd.InternalAPIError(err)
 			}
 		}
-		out = append(out, target)
+		if unchanged {
+			// The waiting issue is new or already needs its own claim.
+			return append(out, state.issue), nil
+		}
+		if mapped {
+			out = append(out, target)
+		}
 	}
 	return out, nil
 }

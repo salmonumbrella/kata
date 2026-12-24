@@ -924,10 +924,15 @@ func (d *Store) addImportLinks(ctx context.Context, tx *sql.Tx, p db.ImportBatch
 		if _, ok := mappedLinks[externalID]; ok {
 			continue
 		}
-		// The old importer put the blocker on the opposite end of the link.
 		if p.Source == "beads" && !state.created && !state.sourceNewer {
-			blocker := states[importLink.TargetExternalID]
-			if importLink.Type == "blocks" || blocker == nil || !blocker.prunedBlocks[issue.ID] {
+			peer := states[importLink.TargetExternalID]
+			if importLink.Type == "blocks" {
+				// Beads records the dependency on the waiting issue.
+				if peer == nil || (!peer.created && !peer.sourceNewer) {
+					continue
+				}
+			} else if peer == nil || !peer.prunedBlocks[issue.ID] {
+				// The old importer put the blocker on the opposite end of the link.
 				continue
 			}
 		}

@@ -374,10 +374,15 @@ func (s *Store) addImportLinks(
 		if _, exists := mappedLinks[externalID]; exists {
 			continue
 		}
-		// The old importer put the blocker on the opposite end of the link.
 		if params.Source == "beads" && !state.created && !state.sourceNewer {
-			blocker := states[importLink.TargetExternalID]
-			if importLink.Type == "blocks" || blocker == nil || !blocker.prunedBlocks[issue.ID] {
+			peer := states[importLink.TargetExternalID]
+			if importLink.Type == "blocks" {
+				// Beads records the dependency on the waiting issue.
+				if peer == nil || (!peer.created && !peer.sourceNewer) {
+					continue
+				}
+			} else if peer == nil || !peer.prunedBlocks[issue.ID] {
+				// The old importer put the blocker on the opposite end of the link.
 				continue
 			}
 		}

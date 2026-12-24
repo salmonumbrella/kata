@@ -949,3 +949,22 @@ func TestImportEndpoint_FederatedDeletedSourceRespectsPeerClaim(t *testing.T) {
 		})
 	}
 }
+
+func TestImportEndpoint_FederatedBeadsBlockerClaim(t *testing.T) {
+	ctx := t.Context()
+	env := testenv.New(t)
+	pid := daemontest.CreateImportTestProject(t, env, "github.com/example/project", "project").ID
+	_, err := env.DB.EnableProjectFederation(ctx, pid, "tester")
+	require.NoError(t, err)
+	base := daemontest.ImportEndpointItem(map[string]any{"external_id": "base"})
+	postFederatedImport(t, env, pid, base)
+	mapping, err := env.DB.ImportMappingBySource(ctx, pid, "beads", "issue", "base")
+	require.NoError(t, err)
+	claimImportIssue(t, env, pid, *mapping.IssueID)
+	base["links"] = []map[string]string{{"type": "blocks", "target_external_id": "new"}}
+	items := []map[string]any{base, daemontest.ImportEndpointItem(map[string]any{"external_id": "new"})}
+	resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.ImportEndpointPath(pid), map[string]any{
+		"actor": "importer", "source": "beads", "items": items,
+	}, nil)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "claim_denied")
+}

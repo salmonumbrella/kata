@@ -178,13 +178,26 @@ After upgrading to schema 67, re-importing an unchanged Beads issue protects you
 other local edits from its next Beads update. If the first import already has a
 newer version, it can replace them.
 
-Links you add or remove in Kata stay that way when the Beads issues haven't
-changed.
+Links you add in Kata stay. A blocking link you remove there stays removed until
+one of the two issues changes in Beads. A `parent` or `related` link stays
+removed until the issue that has the dependency changes.
 
-Beads doesn't update an issue's timestamp when you add, move, or remove a
-dependency, so a re-import can miss it and keep the old link. To apply the
-change, edit an issue's description in Beads before you import again: the old
-and new blocking issues for a blocker, or the dependent issue for other types.
+When a waiting issue is new or updated in Beads, the next import adds the
+blocking dependencies it has within the export.
+
+Adding, moving, or removing only a dependency doesn't mark the issue as updated
+in Beads, so the import can miss it:
+
+- **Added a blocker:** if both issues are open in Kata, it warns you and prints the
+  command to add the link. Run it, or edit the waiting issue's description in
+  Beads and import again.
+- **Removed a blocker:** Kata keeps the old link without a warning. Edit the old
+  blocking issue's description in Beads and import again. A link you added
+  yourself, including with the command from the warning, stays. Remove it with
+  `kata edit <waiting> --remove-blocked-by <blocker>`.
+- **Moved to another blocker:** do both.
+- **Changed a dependency of another type:** edit the description of the issue that
+  has the dependency in Beads and import again.
 
 Earlier versions of Kata imported every dependency as a `blocks` link, so an
 epic could block its own children. To correct a project imported that way,
