@@ -568,3 +568,29 @@ func CheckFederationScopedParentRule(t *testing.T, store db.Storage) error {
 	assert.Equal(t, chain[len(chain)-2], parentOf(sibling))
 	return nil
 }
+
+// CheckFederationPurgedParentCycle checks a replacement made without an unlink by an offline spoke.
+func CheckFederationPurgedParentCycle(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	h := SeedFederationLinkHistory(t, store, 4)
+	a, b, c := h.Issues[1], h.Issues[2], h.Issues[3]
+	setParent := func(child, parent string) error {
+		payload := fmt.Sprintf(`{"issue_uid":%[1]q,"from_uid":%[1]q,"to_uid":%[2]q,"type":"parent"}`, child, parent)
+		push := h.push(t, child, "issue.linked", payload)
+		event := &push.Events[0].Event
+		event.RelatedIssueUID = &parent
+		event.ContentHash = RemoteEventHash(t, *event)
+		_, err := store.IngestFederationEvents(ctx, push)
+		return err
+	}
+	require.NoError(t, setParent(c, a))
+	require.NoError(t, setParent(c, b))
+	issue, err := store.IssueByUID(ctx, b, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	_, err = store.PurgeIssue(ctx, issue.ID, "tester", nil)
+	require.NoError(t, err)
+
+	// Purging B leaves C's earlier link to A in history.
+	assert.ErrorIs(t, setParent(a, c), db.ErrParentCycle)
+	return store.MaterializeFederatedProject(ctx, h.Project.ID)
+}

@@ -1387,6 +1387,11 @@ var storageScenarios = []scenario{
 		run: federationtest.CheckFederationScopedLinksMatchFullReplay,
 	},
 	{
+		name:    "federation purged parent cycle",
+		methods: []string{"IngestFederationEvents", "PurgeIssue", "MaterializeFederatedProject"},
+		run:     federationtest.CheckFederationPurgedParentCycle,
+	},
+	{
 		name:    "federation scoped parent rule",
 		methods: []string{"CreateProject", "EnableProjectFederation", "IngestFederationEvents", "IssueByUID", "ParentOf"},
 		run:     federationtest.CheckFederationScopedParentRule,

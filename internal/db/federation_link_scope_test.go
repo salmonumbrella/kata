@@ -39,9 +39,14 @@ func TestFederationLinkScopeFor(t *testing.T) {
 		{
 			name:     "a parent change covers the child's other parents",
 			events:   []FoldEvent{scopeEvent("e1", "c", "issue.links_changed", `{"issue_uid":"c","parent_set_uid":"p"}`)},
-			subjects: []string{"c"},
+			subjects: []string{"c", "p"},
 			covered:  []FoldLinkKey{{FromUID: "c", ToUID: "old", Type: "parent"}},
 			outside:  []FoldLinkKey{{FromUID: "x", ToUID: "p", Type: "parent"}},
+		},
+		{
+			name:     "a parent link filed under the child names its parent",
+			events:   []FoldEvent{scopeEvent("e1", "c", "issue.linked", `{"from_uid":"c","to_uid":"p","type":"parent"}`)},
+			subjects: []string{"c", "p"},
 		},
 		{
 			name:     "an event that changes no link adds nothing",
@@ -49,6 +54,17 @@ func TestFederationLinkScopeFor(t *testing.T) {
 			subjects: nil,
 			outside:  []FoldLinkKey{{FromUID: "a", ToUID: "b", Type: "blocks"}},
 		},
+	}
+	for _, kind := range []string{"issue.created", "issue.snapshot"} {
+		t.Run(kind, func(t *testing.T) {
+			event := scopeEvent("e1", "c", kind, `{"uid":"c","links":[
+				{"type":"parent","to_issue_uid":"p"},
+				{"type":"parent","to_issue_uid":"d","incoming":true}
+			]}`)
+			scope, ok := FederationLinkScopeFor([]FoldEvent{event})
+			require.True(t, ok)
+			assert.Equal(t, []string{"c", "d", "p"}, scope.Subjects())
+		})
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

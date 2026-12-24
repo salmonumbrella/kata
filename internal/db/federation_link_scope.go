@@ -43,9 +43,11 @@ func FederationLinkScopeFor(events []FoldEvent) (*FederationLinkScope, bool) {
 		links = append(links, event)
 	}
 	for key := range FoldEvents(links).Links {
-		// A parent change replaces the child's other parents, so the child's
-		// whole parent history is in play even when the event is filed under
-		// the parent.
+		// A purge may have exposed an earlier parent of either endpoint
+		// in history. Replay both before checking the new chain.
+		if key.Type == "parent" {
+			scope.subjects[key.ToUID] = struct{}{}
+		}
 		if !scope.Covers(key) {
 			scope.subjects[key.FromUID] = struct{}{}
 		}
@@ -289,8 +291,9 @@ func ReconcileFederationLinkScope[Row any](ctx context.Context, scope *Federatio
 	}
 	projection := FoldEvents(events)
 	scope.RestrictLinks(&projection)
+	present := projection.PresentLinks()
 	var endpoints []string
-	for _, edge := range projection.PresentLinks() {
+	for _, edge := range present {
 		endpoints = append(endpoints, edge.Key.FromUID, edge.Key.ToUID)
 	}
 	issueIDs, err := store.IssueIDs(ctx, endpoints)
@@ -302,7 +305,7 @@ func ReconcileFederationLinkScope[Row any](ctx context.Context, scope *Federatio
 		return err
 	}
 	var reparented []string
-	for _, edge := range projection.PresentLinks() {
+	for _, edge := range present {
 		_, child := issueIDs[edge.Key.FromUID]
 		_, parent := issueIDs[edge.Key.ToUID]
 		if _, stored := existing[edge.Key]; edge.Key.Type == "parent" && child && parent && !stored {

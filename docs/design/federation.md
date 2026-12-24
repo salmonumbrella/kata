@@ -406,7 +406,9 @@ archive change lets two projects share a relay audience they did not share
 before, a root-authored link between them that the old audience kept out
 appears only then. When a hub purge removes an issue whose events had replaced
 a child's parent, the full replay gives the child its earlier parent back, and
-the stored link follows only then. A group that already stores an invalid
+the stored link follows only then. Until then, a push that does not name the
+child can close a cycle through it, and full replay then refuses the group
+until a link in the cycle is removed. A group that already stores an invalid
 parent graph refuses only the pushes whose chains pass through it.
 
 Existing full-text search
