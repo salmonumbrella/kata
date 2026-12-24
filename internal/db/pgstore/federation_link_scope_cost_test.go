@@ -101,14 +101,16 @@ func TestFederationLinkChangeBlocksDoNotGrowWithHistory(t *testing.T) {
 			small, large := measure(t, 150, c.spoke, c.move), measure(t, 1500, c.spoke, c.move)
 			t.Logf("blocks read with 150 issues: change %d, edit %d; with 1500 issues: change %d, edit %d", small.change, small.edit, large.change, large.edit)
 			require.Positive(t, small.change-small.edit)
-			growth := large.change - small.change
-			if !c.move {
+			// Deeper indexes add a block or two to each statement. Rereading the
+			// group would add a block for every issue.
+			growth, allowance := large.change-small.change, 60
+			if c.move {
+				// A move runs several times the statements of a link.
+				allowance = small.change / 2
+			} else {
 				growth -= large.edit - small.edit
 			}
-			// Deeper indexes add a block or two to each statement, and a move
-			// runs more statements than a link. Rereading the group would add
-			// a block for every issue.
-			require.Less(t, growth, small.change/2+60, "the change must not read the history of issues it does not name")
+			require.Less(t, growth, allowance, "the change must not read the history of issues it does not name")
 		})
 	}
 }

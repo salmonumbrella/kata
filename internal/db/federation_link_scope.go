@@ -299,6 +299,18 @@ func ReconcileFederationLinkScope[Row any](ctx context.Context, scope *Federatio
 	if len(scope.subjects) == 0 {
 		return nil
 	}
+	if len(scope.arrivals) > 0 {
+		// An arrival can also withdraw a claim. A creation that follows a move
+		// replaces the move's snapshot as the issue's baseline, and the children
+		// that snapshot claimed are then named by no event the replay reads.
+		children, err := store.Children(ctx, slices.Sorted(maps.Keys(scope.arrivals)))
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			scope.subjects[child] = struct{}{}
+		}
+	}
 	events, err := ScopedFederationLinkEvents(ctx, scope, store)
 	if err != nil {
 		return err

@@ -19,6 +19,8 @@ type linkScopeSpoke struct {
 	locals []db.Project
 	cursor []int64
 	pulled int
+	// stuck is set once a pulled page is refused: the store pulls no further.
+	stuck bool
 }
 
 // newLinkScopeSpoke opens a store that has joined the given hub projects. One
@@ -47,6 +49,9 @@ func newLinkScopeSpoke(t *testing.T, hub *linkScopeHub, backend Backend, joined 
 func (s *linkScopeSpoke) pull(pageSize int) {
 	s.t.Helper()
 	ctx := s.t.Context()
+	if s.stuck {
+		return
+	}
 	for i, project := range s.joined {
 		for {
 			read, err := s.hub.store.ReadFederation(ctx, db.FederationReadParams{ProjectID: project.ID, AfterID: s.cursor[i], Limit: pageSize, Features: db.SupportedEventFeatures})
@@ -67,7 +72,16 @@ func (s *linkScopeSpoke) pull(pageSize int) {
 			}
 			_, err = s.store.InsertRemoteEvents(ctx, s.locals[i].ID, events)
 			require.NoError(s.t, err)
-			require.NoError(s.t, db.MaterializeFederatedEvents(db.WithFederationPulledEventUIDs(ctx, uids), s.store, s.locals[i].ID, uids))
+			if err := db.MaterializeFederatedEvents(db.WithFederationPulledEventUIDs(ctx, uids), s.store, s.locals[i].ID, uids); err != nil {
+				// The hub checks parent chains over both pushed projects. A
+				// store that joined one of them replays fewer events and can
+				// find a cycle the hub never had. Its pull then fails for good,
+				// and a replay of its whole history must refuse the page too.
+				require.ErrorIs(s.t, err, db.ErrFederationIngestValidation)
+				require.ErrorIs(s.t, s.store.MaterializeFederatedProject(ctx, s.locals[i].ID), db.ErrFederationIngestValidation, "the full replay accepts a page the scoped replay refused")
+				s.stuck = true
+				return
+			}
 			s.cursor[i] = read.NextAfterID
 			s.pulled += len(uids)
 		}
@@ -76,6 +90,9 @@ func (s *linkScopeSpoke) pull(pageSize int) {
 
 func (s *linkScopeSpoke) requireFullReplay(step string) {
 	s.t.Helper()
+	if s.stuck {
+		return
+	}
 	requireLinksMatchFullReplay(s.t, s.store, s.locals, step+" on the pulling store")
 }
 
@@ -271,6 +288,7 @@ func checkFederationScopedLinksMatchFullReplayAcrossMovesAndPulls(t *testing.T, 
 		spoke.requireFullReplay("first pull")
 		spoke.movedInParent()
 		spoke.interruptedMove()
+		spoke.claimThenCreate()
 	}
 	moves, strays := 0, 0
 	const batches = 140
@@ -310,8 +328,29 @@ func checkFederationScopedLinksMatchFullReplayAcrossMovesAndPulls(t *testing.T, 
 	}
 	require.Greater(t, moves, batches/8, "enough moves must be accepted for the comparison to mean anything")
 	require.Greater(t, strays, 3, "enough strays must be accepted for the comparison to mean anything")
+	// The store that joined every project sees what the hub sees.
+	require.False(t, spokes[0].stuck, "the store that joined both projects must accept every page")
 	for _, spoke := range spokes {
-		require.Greater(t, spoke.pulled, batches/2, "the pulling store must have applied the hub's events")
+		if !spoke.stuck {
+			require.Greater(t, spoke.pulled, batches/2, "the pulling store must have applied the hub's events")
+		}
 	}
 	return nil
+}
+
+// claimThenCreate pulls a move that brings in an issue whose snapshot claims a
+// stored child, then the issue's creation, which claims nothing.
+func (s *linkScopeSpoke) claimThenCreate() {
+	s.t.Helper()
+	child, parent := mustUID(s.t), mustUID(s.t)
+	s.apply(s.event(child, "issue.created", s.hub.document(child, "")))
+	short, err := shortid.Derive(parent, 10)
+	require.NoError(s.t, err)
+	claim := fmt.Sprintf(`[{"type":"parent","incoming":true,"to_issue_uid":%q,"author":"member"}]`, child)
+	s.apply(s.event(parent, "issue.moved", fmt.Sprintf(`{"issue_uid":%q,"from_project_uid":%q,"to_project_uid":%q,"from_short_id":%q,"to_short_id":%q,"snapshot":%s}`,
+		parent, s.hub.outside.UID, s.joined[0].UID, short, short, s.hub.document(parent, claim))))
+	s.requireParent(child, parent)
+	s.requireFullReplay("claim moved in")
+	s.apply(s.event(parent, "issue.created", s.hub.document(parent, "")))
+	s.requireFullReplay("creation after a claiming move")
 }
