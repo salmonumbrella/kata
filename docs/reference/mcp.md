@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-12-23
+last_edited: 2026-12-24
 ---
 
 # Model Context Protocol server
@@ -748,9 +748,12 @@ In Kata 0.23.0 and later, the available guide names are `setup`, `quickstart`,
 `workflow`, `issues`, `claiming`, `closing`, `teammates`, `scheduling`, and
 `events`. Newer servers add `cron`, which returns the embedded
 [cron authoring guide](../guide/cron-authoring.md) that `kata cron guide`
-prints; read it before defining a cron job. Read `workflow` at the start of a
-session and before your first write. `quickstart` walks through search,
-creation, ownership, findings, and completion using native JSON tool calls.
+prints; read it before defining a cron job. They also add `sandbox`, which
+returns [Give sandbox workers access](../operations/sandbox-workers.md); read it
+before giving a temporary worker a credential or enrolling a spoke for it. Read
+`workflow` at the start of a session and before your first write. `quickstart`
+walks through search, creation, ownership, findings, and completion using native
+JSON tool calls.
 The guides describe the connected server's scope, section loaders, required
 idempotency keys, and typed close evidence without requiring shell commands.
 The Markdown body comes back once as text content, while structured content
