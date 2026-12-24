@@ -1,6 +1,7 @@
 package issuecmd
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -367,6 +368,7 @@ func runActionWithHeaders(
 		return err
 	}
 	var bs []byte
+	var parent *generated.IssueRef
 	var hints []cli.Hint
 	switch action {
 	case "close":
@@ -395,8 +397,8 @@ func runActionWithHeaders(
 			return err
 		}
 		bs = response.Body
-		if response.JSON200 != nil && response.JSON200.ParentReady != nil {
-			hints = append(hints, parentReadyHint(response.JSON200.ParentReady.QualifiedID))
+		if response.JSON200 != nil {
+			parent = response.JSON200.ParentReady
 		}
 		if result := response.JSON200; result != nil && result.Changed {
 			closed := result.Issue
@@ -460,8 +462,12 @@ func runActionWithHeaders(
 	commentErr := cli.PostFollowupCommentWithKey(
 		ctx, client, baseURL, commentProjectID, commentIssueRef, actor, comment, handle, commentKey,
 	)
-	if commentErr != nil && len(hints) == 0 {
+	if commentErr != nil && parent == nil && len(hints) == 0 {
 		return commentErr
+	}
+	if parent != nil && (!cli.Flags.Quiet || cli.CurrentOutputMode() == cli.OutputJSON) {
+		blockers := parentBlockers(ctx, apiClient, pid, issue.ProjectName, parent)
+		hints = append([]cli.Hint{parentReadyHint(parent.QualifiedID, blockers)}, hints...)
 	}
 	if len(hints) > 0 {
 		bs, err = cli.ReportHint(cmd, bs, hints...)
@@ -490,13 +496,49 @@ func recurrenceStoppedHint(cmd *cobra.Command, raw string, rec *recurrenceView, 
 	return cli.Hint{Code: "recurrence_stopped", Message: fmt.Sprintf("no next task was created for %s, because only closing as done continues the series. To resume it, run `%s`, then close the task with --done and evidence (such as --commit, --pr, or --reviewed) when the work is finished", textsafe.Line(*rec.NextOccurrenceKey), command)}, true
 }
 
-func parentReadyHint(ref string) cli.Hint {
+// The close has already succeeded. If the graph is unavailable, keep the
+// review hint without making any claim about outstanding dependencies.
+func parentBlockers(ctx context.Context, client *kataclient.Client, pid int64, project string, parent *generated.IssueRef) []string {
+	if name := strings.TrimSuffix(parent.QualifiedID, "#"+parent.ShortID); name != project {
+		result, err := client.ReadProjectByName(ctx, &generated.ReadProjectByNameRequestOptions{Query: &generated.ReadProjectByNameQuery{Name: name}})
+		if err != nil {
+			return nil
+		}
+		pid = result.Project.ID
+	}
+	graph, err := client.ReachableIssueGraph(ctx, &generated.ReachableIssueGraphRequestOptions{
+		PathParams: &generated.ReachableIssueGraphPath{ProjectID: pid, Ref: parent.UID},
+		Query:      &generated.ReachableIssueGraphQuery{Depth: new("1"), HideDone: new(true)},
+	})
+	if err != nil {
+		return nil
+	}
+	incoming := make(map[string]bool)
+	for _, edge := range graph.Edges {
+		if edge.Kind == generated.ReachableGraphEdgeKindBlocks && edge.ToUID == parent.UID {
+			incoming[edge.FromUID] = true
+		}
+	}
+	var refs []string
+	for _, node := range graph.Nodes {
+		if incoming[node.UID] {
+			refs = append(refs, node.QualifiedID)
+		}
+	}
+	return refs
+}
+
+func parentReadyHint(ref string, blockers []string) cli.Hint {
+	message := "parent " + ref + " has no open children"
+	if len(blockers) > 0 {
+		message += " and is still blocked by " + strings.Join(blockers, ", ")
+	}
 	quoted := cli.ShellQuote(ref)
 	if project, short, ok := strings.Cut(ref, "#"); ok && cli.ShellQuote(project) == project && cli.ShellQuote(short) == short {
 		quoted = ref
 	}
-	command := "kata close " + quoted + moveBatchRecoveryFlags() + " --done …"
-	return cli.Hint{Code: "parent_ready", Message: fmt.Sprintf("parent %s has no open children: close it with %s", ref, command)}
+	show := "kata show" + moveBatchRecoveryFlags() + " " + quoted
+	return cli.Hint{Code: "parent_ready", Message: message + ". Review it with " + show}
 }
 
 // findDuplicateEvidence returns the first duplicate "type:value" pair, or
