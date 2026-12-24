@@ -31,17 +31,14 @@ func normalizeLocalProfileEntry(entry *CatalogDaemonConfig) error {
 	if _, err := ulid.ParseStrict(entry.InstanceUID); err != nil {
 		return fmt.Errorf("daemon %q: instance_uid must be a valid ULID", entry.Name)
 	}
-	if strings.HasPrefix(entry.Home, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return fmt.Errorf("daemon %q: resolve user home: %w", entry.Name, err)
-		}
-		entry.Home = filepath.Join(home, entry.Home[2:])
+	home, absolute, err := expandHomePath(entry.Home)
+	if err != nil {
+		return fmt.Errorf("daemon %q: resolve user home: %w", entry.Name, err)
 	}
-	if !filepath.IsAbs(entry.Home) {
+	if !absolute {
 		return fmt.Errorf("daemon %q: profile home must be an absolute path or start with ~/", entry.Name)
 	}
-	entry.Home = filepath.Clean(entry.Home)
+	entry.Home = filepath.Clean(home)
 	return nil
 }
 

@@ -646,6 +646,16 @@ func readDaemonConfig(path string, mergeEnv, skipSupervisedAuth bool) (*DaemonCo
 		return nil, err
 	}
 	cfg.Backup.Dir = strings.TrimSpace(cfg.Backup.Dir)
+	if cfg.Backup.Dir != "" {
+		dir, absolute, err := expandHomePath(cfg.Backup.Dir)
+		if err != nil {
+			return nil, fmt.Errorf("backup.dir: resolve user home: %w", err)
+		}
+		if !absolute {
+			return nil, &SafeDiagnosticError{err: fmt.Errorf("backup.dir (KATA_BACKUP_DIR) must be an absolute path or start with ~/")}
+		}
+		cfg.Backup.Dir = dir
+	}
 	if _, _, _, err := cfg.Backup.Durations(); err != nil {
 		return nil, err
 	}
