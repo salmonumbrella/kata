@@ -22,22 +22,44 @@ type FederationLinkScope struct {
 	arrivals map[string]struct{}
 }
 
-// FederationLinkScopeFor returns the scope of a batch. It reports false when
-// the batch can change links the scope cannot name: a move changes which
-// project every link of the issue resolves in, and an author rewrite restamps
-// every link of its project. Callers then reconcile the whole group.
-func FederationLinkScopeFor(events []FoldEvent) (*FederationLinkScope, bool) {
+// NewFederationLinkScope returns a scope in which the given issues arrive.
+func NewFederationLinkScope(arrivals ...string) *FederationLinkScope {
 	scope := &FederationLinkScope{subjects: map[string]struct{}{}, arrivals: map[string]struct{}{}}
+	scope.Arrive(arrivals...)
+	return scope
+}
+
+// Arrive adds issues whose rows enter or leave the group: every link with one
+// of them at either end can appear or vanish, and so can the parent link of
+// each child that names one, which the replay finds through the child.
+func (s *FederationLinkScope) Arrive(issueUIDs ...string) {
+	for _, uid := range issueUIDs {
+		if uid != "" {
+			s.subjects[uid] = struct{}{}
+			s.arrivals[uid] = struct{}{}
+		}
+	}
+}
+
+// FederationLinkScopeFor returns the scope of a batch. It reports false when
+// the batch can change links the scope cannot name: an author rewrite restamps
+// every link of its project. Callers then reconcile the whole group.
+//
+// A move is an arrival. It changes the project its issue resolves in and can
+// drop the issue's earlier snapshots from the replay, and both reach only the
+// links that name the issue.
+func FederationLinkScopeFor(events []FoldEvent) (*FederationLinkScope, bool) {
+	scope := NewFederationLinkScope()
 	var links []FoldEvent
 	for _, event := range events {
 		if !FederationEventAffectsLinks(event.Type) {
 			continue
 		}
-		if event.Type == "issue.moved" || event.Type == "project.author_rewritten" || event.IssueUID == "" {
+		if event.Type == "project.author_rewritten" || event.IssueUID == "" {
 			return nil, false
 		}
 		scope.subjects[event.IssueUID] = struct{}{}
-		if event.Type == "issue.created" || event.Type == "issue.snapshot" {
+		if event.Type == "issue.created" || event.Type == "issue.snapshot" || event.Type == "issue.moved" {
 			scope.arrivals[event.IssueUID] = struct{}{}
 		}
 		links = append(links, event)

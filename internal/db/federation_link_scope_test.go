@@ -44,6 +44,14 @@ func TestFederationLinkScopeFor(t *testing.T) {
 			outside:  []FoldLinkKey{{FromUID: "x", ToUID: "p", Type: "parent"}},
 		},
 		{
+			name: "a move covers its issue and the child its snapshot names",
+			events: []FoldEvent{scopeEvent("e1", "a", "issue.moved",
+				`{"issue_uid":"a","to_project_uid":"project","snapshot":{"uid":"a","title":"t","links":[{"type":"parent","incoming":true,"to_issue_uid":"c"}]}}`)},
+			subjects: []string{"a", "c"},
+			covered:  []FoldLinkKey{{FromUID: "x", ToUID: "a", Type: "related"}, {FromUID: "c", ToUID: "a", Type: "parent"}, {FromUID: "c", ToUID: "old", Type: "parent"}},
+			outside:  []FoldLinkKey{{FromUID: "d", ToUID: "a", Type: "parent"}},
+		},
+		{
 			name:     "an event that changes no link adds nothing",
 			events:   []FoldEvent{scopeEvent("e1", "a", "issue.updated", `{"issue_uid":"a","title":"t"}`)},
 			subjects: nil,
@@ -63,10 +71,9 @@ func TestFederationLinkScopeFor(t *testing.T) {
 			}
 		})
 	}
-	// A move, an author rewrite and a link event with no issue can change
-	// links the scope cannot name.
+	// An author rewrite and a link event with no issue can change links the
+	// scope cannot name.
 	for _, event := range []FoldEvent{
-		scopeEvent("e1", "a", "issue.moved", `{"issue_uid":"a"}`),
 		scopeEvent("e1", "", "project.author_rewritten", `{"from":"x","to":"y"}`),
 		scopeEvent("e1", "", "issue.linked", `{"from_uid":"a","to_uid":"b","type":"blocks"}`),
 	} {
@@ -155,6 +162,27 @@ func TestScopedFederationLinkEventsReachTheChildOfAnArrivingParent(t *testing.T)
 	scope.RestrictLinks(&projection)
 	assert.True(t, projection.Links[FoldLinkKey{FromUID: "child", ToUID: "parent", Type: "parent"}].Present)
 	assert.Equal(t, "editor", projection.Links[FoldLinkKey{FromUID: "child", ToUID: "peer", Type: "blocks"}].Author)
+}
+
+// A move that brings an issue into the group names no child, but it can make a
+// stored parent link storable. The replay must reach the child that claims it.
+func TestScopedFederationLinkEventsReachTheChildOfAMovedInParent(t *testing.T) {
+	history := &scopeHistory{
+		events: []FoldEvent{
+			scopeEvent("e1", "child", "issue.created", `{"uid":"child","title":"t","author":"writer","links":[]}`),
+			scopeEvent("e2", "child", "issue.linked", `{"from_uid":"child","to_uid":"parent","type":"parent"}`),
+			scopeEvent("e3", "parent", "issue.moved", `{"issue_uid":"parent","to_project_uid":"project","snapshot":{"uid":"parent","title":"t","author":"writer"}}`),
+		},
+		names: map[string][]string{"e2": {"child", "parent"}},
+	}
+	scope, ok := FederationLinkScopeFor(history.events[2:])
+	require.True(t, ok)
+	events, err := ScopedFederationLinkEvents(t.Context(), scope, history)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"child", "parent"}, scope.Subjects())
+	projection := FoldEvents(events)
+	scope.RestrictLinks(&projection)
+	assert.True(t, projection.Links[FoldLinkKey{FromUID: "child", ToUID: "parent", Type: "parent"}].Present)
 }
 
 // parentGraph is a stored parent graph: child to parent.

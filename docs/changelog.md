@@ -9,13 +9,13 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
-- Send a link, a parent change, or a new issue to a large hub without waiting
-  for the hub to replay every shared project's link history. The hub now
-  replays only the issues the change links, so the push takes about as long as
-  a title edit however much history the hub holds. Upgrading to schema 71 reads
-  every stored link event once, and writes wait while it does. On PostgreSQL
-  the runtime role needs the usual table grants on the new `event_link_peers`
-  table. See the
+- Send a link, a parent change, a new issue, or a move to a large hub without
+  waiting for the hub to replay every shared project's link history. The hub
+  now replays only the issues the change names, and so does a synced computer
+  that pulls the change, so it takes about as long as a title edit however
+  much history is stored. Upgrading to schema 71 reads every stored link event
+  once, and writes wait while it does. On PostgreSQL the runtime role needs the
+  usual table grants on the new `event_link_peers` table. See the
   [schema 71 migration requirements](development/postgres-migrations.md#schema-71-link-peers).
 - Keep creating, commenting on, and completing tasks in the browser while
   Kata reloads the current list during a sync.

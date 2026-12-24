@@ -70,6 +70,7 @@ func (d *Store) MaterializeFederatedEvents(ctx context.Context, projectID int64,
 				issueScope:     materialization.issueScope,
 				reconcileLinks: materialization.linksAffected,
 				reconcileCron:  materialization.cronAffected,
+				linkScope:      materialization.linkScope,
 			}, eventUIDs, nil)
 		}
 		if materialization.fullReplay {

@@ -1374,6 +1374,14 @@ var storageScenarios = []scenario{
 		run:     checkFederationScopedParentRule,
 	},
 	{
+		name: "federation scoped links match full replay across moves and pulls",
+		methods: []string{
+			"CreateLinkAndEvent", "CreateProjectWithUID", "EditIssue", "IngestFederationEvents", "InsertRemoteEvents", "IssueByUID",
+			"MaterializeFederatedProject", "MoveIssueProject", "ParentOf", "ReadFederation", "UpsertFederationBinding",
+		},
+		runWithBackend: checkFederationScopedLinksMatchFullReplayAcrossMovesAndPulls,
+	},
+	{
 		name: "federation snapshot link dates",
 		methods: []string{
 			"CreateProject", "CreateIssue", "CreateLink", "EnableProjectFederation",

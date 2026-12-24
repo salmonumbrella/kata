@@ -393,10 +393,14 @@ changes links then replays, in the write phase, the link history of the issues
 it links: the events filed under them or naming them, found through
 `event_link_peers`. It checks parent cycles and depth along the chains through
 the children it reparents. That replay holds the writer for a read that grows
-with the history of those issues, not with the group's. A pushed move or author
-rewrite, a link event that names no issue, a repeated adoption snapshot, a
-batch that leaves a stale issue row, and binding changes, resets, rebuilds and
-repair still replay the link history of the whole federation group.
+with the history of those issues, not with the group's. A move is replayed the
+same way: every link that names the moved issue is in play, and so is the
+parent link of each child that names it. A page a spoke pulls replays the links
+of the issues its events name, in the same transaction that applies the page.
+A pushed or pulled author rewrite, a link event that names no issue, a repeated
+adoption snapshot, a batch that leaves a stale issue row, and binding changes,
+resets, rebuilds and repair still replay the link history of the whole
+federation group.
 
 A scoped replay corrects only the links of the issues it names, so it relies on
 the stored links already matching a full replay. Three corrections that every

@@ -537,12 +537,18 @@ func (d *Store) ingestFederationEventsOnce(
 			if len(scope) == 0 {
 				err = d.materializeFederatedProjectTx(ctx, tx, p.ProjectID, true, result.InsertedEventUIDs, cronValidator)
 			} else {
+				linkScope := materialization.linkScope
+				if len(repeatedWinners) > 0 {
+					// The hub wrote the winners' changes itself; no scope names them.
+					linkScope = nil
+				}
 				err = d.materializeFederatedProjectScopedTx(ctx, tx, p.ProjectID, federatedMaterializeOptions{
 					issueScope:        scope,
 					reconcileLinks:    linksAffected,
 					reconcileCron:     materialization.cronAffected,
 					acceptedEventUIDs: result.InsertedEventUIDs,
 					validator:         cronValidator,
+					linkScope:         linkScope,
 				})
 			}
 		default:
