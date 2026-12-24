@@ -2553,10 +2553,12 @@ complete fold too. Feature negotiation and some history queries still scan
 retained events, so ingest time is not strictly bounded by batch size. Other
 storage backends keep their existing complete materialization.
 
-Metadata, comment, label, status, and claim-only batches skip the federation
-group's link rebuild because they cannot change link state. Link mutations,
-snapshots, and issue lifecycle events that can change endpoint resolution still
-run the full link reconciliation.
+Metadata, comment, label, status, and claim-only batches skip link
+reconciliation because they cannot change link state. A pushed link change,
+creation, snapshot, deletion, or restore reconciles only the links of the
+issues it names, on SQLite and PostgreSQL, so its cost does not grow with the
+rest of the hub's history. Moves, author rewrites, and batches that remove a
+stale issue row still reconcile the links of the whole federation group.
 
 Federation push and poll requests use a 60-second default budget, separate from
 the shorter interactive CLI default. When a large, healthy hub needs more time,

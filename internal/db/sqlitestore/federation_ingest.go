@@ -1613,9 +1613,15 @@ func currentFederatedIssueUIDSet(ctx context.Context, tx *sql.Tx, projectID int6
 	if err != nil {
 		return nil, err
 	}
+	// Two or more scoped issues make SQLite prefer the project's whole event
+	// range to one lookup per issue, so a scoped read names the issue index.
+	source := "events"
+	if len(scope) > 0 {
+		source = "events INDEXED BY idx_events_issue_uid"
+	}
 	query := `
 		SELECT issue_uid
-		  FROM events
+		  FROM ` + source + `
 		 WHERE project_id = ?
 		   AND issue_uid IS NOT NULL
 		   AND type IN ('issue.created', 'issue.snapshot', 'issue.moved')`
@@ -1637,7 +1643,14 @@ func currentFederatedIssueUIDSet(ctx context.Context, tx *sql.Tx, projectID int6
 
 func materializedIssueUIDSet(ctx context.Context, tx *sql.Tx, projectID int64, scope ...string) (map[string]struct{}, error) {
 	out := map[string]struct{}{}
-	query, args := scopedFederationRows(`SELECT uid FROM issues WHERE project_id = ?`, projectID, "uid", scope)
+	// Two or more scoped issues make SQLite prefer the project's whole covering
+	// index range to one lookup per issue, so a scoped read keeps the project
+	// term out of index selection and seeks the unique uid index instead.
+	base := `SELECT uid FROM issues WHERE project_id = ?`
+	if len(scope) > 0 {
+		base = `SELECT uid FROM issues WHERE +project_id = ?`
+	}
+	query, args := scopedFederationRows(base, projectID, "uid", scope)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list current issue uids: %w", err)

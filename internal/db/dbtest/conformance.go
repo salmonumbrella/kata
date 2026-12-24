@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/federationtest"
 )
 
 // Backend configures one conformance run. Open must return a fresh store for
@@ -1360,6 +1361,24 @@ var storageScenarios = []scenario{
 		name:    "federation link history",
 		methods: []string{"CreateProject", "EnableProjectFederation", "IngestFederationEvents", "IssueByUID", "LinksByIssue", "MaterializeFederatedProject"},
 		run:     checkFederationLinkHistory,
+	},
+	{
+		name:    "event link peers",
+		methods: []string{"CreateProject"},
+		run:     federationtest.CheckEventLinkPeers,
+	},
+	{
+		name: "federation scoped links match full replay",
+		methods: []string{
+			"AcceptRelayDeliveries", "CreateLinkAndEvent", "CreateProject", "DeleteLinkAndEvent", "EditIssue", "EnableProjectFederation",
+			"IngestFederationEvents", "IssueByUID", "LinksByIssue", "MaterializeFederatedProject", "ParentOf",
+		},
+		run: federationtest.CheckFederationScopedLinksMatchFullReplay,
+	},
+	{
+		name:    "federation scoped parent rule",
+		methods: []string{"CreateProject", "EnableProjectFederation", "IngestFederationEvents", "IssueByUID", "ParentOf"},
+		run:     federationtest.CheckFederationScopedParentRule,
 	},
 	{
 		name: "federation snapshot link dates",

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/federationtest"
 	"go.kenn.io/kata/internal/uid"
 )
 
@@ -162,7 +163,7 @@ func checkAdoptedRecurrence(t *testing.T, store db.Storage) error {
 }
 
 func checkRelayedRecurrence(t *testing.T, store db.Storage) error {
-	project, peer, offer := relayOffers(t, store, "relay-weekly")
+	project, peer, offer := federationtest.RelayOffers(t, store, "relay-weekly")
 	issue := weeklyTask(t, store, project)
 	event := newRemoteEvent(t, project, &issue.UID, "issue.closed", "relay-member", peer, time.Now().UnixMilli()+1000, jsontext.Value(`{"reason":"done","closed_at":"2026-10-19T12:00:00Z"}`))
 	accepted, err := offer(1, event)
@@ -179,7 +180,7 @@ func checkRelayedRecurrence(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	_, err = store.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: middle.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: 42, HubProjectUID: middle.UID, Actor: "relay-member", PushEnabled: true, Enabled: true})
 	require.NoError(t, err)
-	child, forward := relayChildOffers(t, store, middle, root, binding)
+	child, forward := federationtest.RelayChildOffers(t, store, middle, root, binding)
 	closeEvent := newRemoteEvent(t, middle, &local.UID, "issue.closed", "relay-member", child, time.Now().UnixMilli()+1000, event.Payload)
 	result, err := forward(1, closeEvent)
 	require.NoError(t, err)

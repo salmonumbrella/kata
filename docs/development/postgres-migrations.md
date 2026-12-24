@@ -793,3 +793,34 @@ migration locks the binding table while replacing the constraint and creating
 the indexes. Existing grants suffice. SQLite rebuilds the binding table in one
 transaction on first start. Older binaries cannot open schema 71. To roll back,
 restore the backup and use the matching older binary.
+
+## Schema 72: link peers
+
+The 71→72 migration adds the `event_link_peers` table, which names the issues
+each link event refers to, so a link push can replay the history of the issues
+it links instead of every shared project's. It also adds the table's index,
+two triggers on `events` with the functions `event_link_peer_refs(text,text)`
+and `index_event_link_peers()` that keep the table current, and the partial
+index `idx_events_project_level` over project-level events, which every push
+reads. The migration then fills the table, reading the payload of every stored
+creation, snapshot, move and link event once.
+
+Stop daemons and imports, back up the database, and run
+`kata storage postgres migrate` as the schema owner; the migration role must
+own `events` or have equivalent privileges. Writes to `events` wait while the
+table fills and the indexes build, so allow an offline window that fits the
+size of the event log.
+
+The triggers write `event_link_peers` with the privileges of the role that
+writes `events`, so the runtime role needs `SELECT`, `INSERT`, `UPDATE`, and
+`DELETE` on the new table. The
+[default privileges](../operations/postgres.md#prepare-the-schema) grant them
+when the migration runs as the schema owner they were set for; otherwise
+re-run the `GRANT ... ON ALL TABLES` statement before starting the runtime.
+Validation-only startup refuses a runtime role that lacks any of them. The two
+functions need no grant beyond PostgreSQL's default.
+
+Start the matching schema 72 binary after migration. Older binaries cannot open
+schema 72; rollback requires the pre-upgrade backup and matching older binary.
+SQLite upgrades
+[in place](../operations/backup-restore.md#slow-or-interrupted-upgrade-startup).

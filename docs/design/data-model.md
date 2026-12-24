@@ -282,6 +282,19 @@ Schema 70 adds `idx_events_link_history` to SQLite for federation link replay.
 Schema 71 rebuilds `issue_sync_bindings` in place to allow different
 providers on a project while preserving binding IDs and status rows.
 
+Schema 72 adds `event_link_peers`, its index and its triggers on `events`, and
+`idx_events_project_level` to both stores. `idx_events_project_level` holds the
+events of a project itself, such as author rewrites and metadata changes, which
+every federation push replays; without it a push read its project's whole event
+range to find them. `event_link_peers` names the issues each creation,
+snapshot, move and link event refers to. It is derived from `events` alone: the
+triggers rewrite an event's rows whenever the event is inserted, changed or
+deleted, the schema upgrade fills it from the stored events, and JSONL neither
+exports nor imports it. A federation link push uses it to replay only the
+events filed under, or naming, the issues its links touch. SQLite creates the
+table, the view its triggers read and the triggers, fills the table and builds
+both indexes in place, in one transaction.
+
 Other changes to existing tables, triggers, or FTS indexes generally use JSONL cutover. Kata exports the current
 database to JSONL exactly as stored, imports that JSONL
 into a fresh database at the binary's current schema, applies deterministic fill

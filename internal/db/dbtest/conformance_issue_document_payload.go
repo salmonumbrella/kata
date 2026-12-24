@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/federationtest"
 	"go.kenn.io/kata/internal/uid"
 )
 
@@ -118,7 +119,7 @@ func checkIssueDocumentsRequireEveryField(t *testing.T, store db.Storage) error 
 // same document rule as direct federation ingest.
 func RunRelayRejectsIncompleteIssueDocuments(t *testing.T, store db.Storage) {
 	ctx := t.Context()
-	project, peer, offer := relayOffers(t, store, "relay-document-project")
+	project, peer, offer := federationtest.RelayOffers(t, store, "relay-document-project")
 
 	for _, doc := range incompleteIssueDocuments(t, project, "relay-member", peer) {
 		_, offerErr := offer(1, doc.event)

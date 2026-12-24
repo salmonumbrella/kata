@@ -388,8 +388,28 @@ preparation, as full materialization does.
 For issue-only batches, preparing outside the lock keeps writer time independent
 of unrelated event history and untouched projection rows. Batches with cron
 events also materialize cron definitions and run observations in the write
-phase. Total preparation still reads and folds project history, plus
-link-bearing group history when links can change. Existing full-text search
+phase. Total preparation still reads and folds project history. A batch that
+changes links then replays, in the write phase, the link history of the issues
+it links: the events filed under them or naming them, found through
+`event_link_peers`. It checks parent cycles and depth along the chains through
+the children it reparents. That replay holds the writer for a read that grows
+with the history of those issues, not with the group's. A pushed move or author
+rewrite, a link event that names no issue, a repeated adoption snapshot, a
+batch that leaves a stale issue row, and binding changes, resets, rebuilds and
+repair still replay the link history of the whole federation group.
+
+A scoped replay corrects only the links of the issues it names, so it relies on
+the stored links already matching a full replay. Three corrections that every
+link push used to make for the whole group now wait for a push that names the
+issue, or for explicit full materialization. When a binding, root key or
+archive change lets two projects share a relay audience they did not share
+before, a root-authored link between them that the old audience kept out
+appears only then. When a hub purge removes an issue whose events had replaced
+a child's parent, the full replay gives the child its earlier parent back, and
+the stored link follows only then. A group that already stores an invalid
+parent graph refuses only the pushes whose chains pass through it.
+
+Existing full-text search
 triggers index each issue and comment separately, and claim auditing can
 expire claims. Custom transaction fences that write may acquire the lock before
 preparation; native enrollment fences only read. Explicit full materialization

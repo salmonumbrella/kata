@@ -180,6 +180,19 @@ func reconcileFederatedLinkGroup(
 	if err != nil {
 		return err
 	}
+	return reconcileFederatedLinkRows(ctx, tx, m, projection, issueIDs, existing)
+}
+
+// reconcileFederatedLinkRows writes the difference between the folded links
+// whose two ends resolve and the stored rows it is given.
+func reconcileFederatedLinkRows(
+	ctx context.Context,
+	tx *sql.Tx,
+	m *federatedMaterialization,
+	projection db.FoldProjection,
+	issueIDs map[string]int64,
+	existing map[db.FoldLinkKey]federatedLinkRow,
+) error {
 	desired := map[db.FoldLinkKey]federatedLinkRow{}
 	for _, edge := range projection.PresentLinks() {
 		key, state := edge.Key, edge.State
@@ -271,7 +284,7 @@ func federationGroupFoldProjection(
 		}
 		events = append(events, fetched...)
 	}
-	events, err := filterRelayCrossProjectLinkEvents(ctx, tx, m.groupProjectIDs, events)
+	events, err := filterRelayCrossProjectLinkEvents(ctx, tx, m.groupProjectIDs, events, true)
 	if err != nil {
 		return db.FoldProjection{}, err
 	}
@@ -367,6 +380,11 @@ SELECT e.id,` + columns + source + db.CronRunHistoryPredicateSQL(true) + `) comb
 }
 
 func scanFederationFoldEvents(rows *sql.Rows) ([]db.FoldEvent, error) {
+	output, err := scanFederationFoldEventsWithoutBaseline(rows)
+	return db.FederationMoveBaselineEvents(output), err
+}
+
+func scanFederationFoldEventsWithoutBaseline(rows *sql.Rows) ([]db.FoldEvent, error) {
 	defer func() { _ = rows.Close() }()
 	var output []db.FoldEvent
 	for rows.Next() {
@@ -388,7 +406,7 @@ func scanFederationFoldEvents(rows *sql.Rows) ([]db.FoldEvent, error) {
 		event.CreatedAt = createdAt
 		output = append(output, event)
 	}
-	return db.FederationMoveBaselineEvents(output), mapSQLError(rows.Err(), nil)
+	return output, mapSQLError(rows.Err(), nil)
 }
 
 // federationFoldEventsQuery builds the full-project fold query. PostgreSQL

@@ -12,8 +12,8 @@ import (
 )
 
 // inPlaceUpgrades drop retired indexes, rebuild changed tables, install
-// canonical tables and triggers, run statements (including backfills),
-// and add canonical indexes. A rebuilt table keeps every row, its
+// canonical tables, views and triggers in the order listed, run statements
+// (including backfills), and add canonical indexes. A rebuilt table keeps every row, its
 // AUTOINCREMENT high-water mark, and each of its indexes that is still
 // canonical. An index that a later step drops is no longer canonical, so an
 // upgrade that runs both steps never creates it.
@@ -81,6 +81,11 @@ WHERE m.issue_id = i.id AND m.object_type = 'issue' AND m.source_snapshot IS NUL
 	},
 	{69, 70, nil, []string{"idx_events_link_history"}, nil, nil, nil},
 	{70, 71, nil, nil, nil, nil, nil},
+	{From: 71, To: 72,
+		TablesAndTriggers: []string{"event_link_peers", "event_link_peer_refs", "trg_event_link_peers_insert", "trg_event_link_peers_update", "trg_event_link_peers_delete"},
+		Statements:        []string{`INSERT OR IGNORE INTO event_link_peers(issue_uid, event_id) SELECT issue_uid, event_id FROM event_link_peer_refs`},
+		Indexes:           []string{"idx_events_project_level", "idx_event_link_peers_event"},
+	},
 }
 
 // UpgradesInPlace reports whether in-place steps reach the current schema.
@@ -328,7 +333,7 @@ func sameColumns(ctx context.Context, tx *sql.Tx, name, old string) (string, err
 	return strings.Join(quoted, ","), nil
 }
 
-// canonicalSQL reads the canonical schema's table, trigger and index DDL by name.
+// canonicalSQL reads the canonical schema's table, view, trigger and index DDL by name.
 func canonicalSQL(ctx context.Context) (tablesAndTriggers, indexes map[string]string, err error) {
 	canonical, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -339,7 +344,7 @@ func canonicalSQL(ctx context.Context) (tablesAndTriggers, indexes map[string]st
 	if _, err := canonical.ExecContext(ctx, schemaSQL); err != nil {
 		return nil, nil, fmt.Errorf("create canonical schema: %w", err)
 	}
-	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','trigger','index') AND sql IS NOT NULL`)
+	rows, err := canonical.QueryContext(ctx, `SELECT type,name,sql FROM sqlite_master WHERE type IN ('table','view','trigger','index') AND sql IS NOT NULL`)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read canonical schema: %w", err)
 	}

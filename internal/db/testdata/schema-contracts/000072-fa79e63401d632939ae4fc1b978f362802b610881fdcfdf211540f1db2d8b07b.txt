@@ -1,0 +1,1 @@
+Add event_link_peers and a project-level event index for scoped federation link replay.

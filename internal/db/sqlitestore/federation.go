@@ -1317,6 +1317,9 @@ type federatedMaterializeOptions struct {
 	reconcileCron     bool
 	acceptedEventUIDs []string
 	validator         *db.CronReplayValidator
+	// linkScope narrows link reconciliation to the issues the accepted events
+	// can change. Nil reconciles the whole binding group.
+	linkScope *db.FederationLinkScope
 }
 
 // materializeFederatedIssuesAfter runs an issue-scoped materialization that
@@ -1447,7 +1450,8 @@ func (d *Store) materializeFederatedProjectScopedTx(
 		return err
 	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
-		opts.reconcileLinks = true
+		// A rehomed issue changes which project every one of its links resolves in.
+		opts.reconcileLinks, opts.linkScope = true, nil
 	}
 	if err := d.rehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, opts.acceptedEventUIDs); err != nil {
 		return err
@@ -1542,7 +1546,13 @@ func (d *Store) materializeFederatedProjectScopedTx(
 		}
 	}
 	if opts.reconcileLinks || len(stale) > 0 {
-		if err := reconcileFederatedLinksScoped(ctx, tx, binding, projectID, issueIDs, opts.issueScope, bumped); err != nil {
+		// A stale issue row is about to go, and with it links the scope cannot name.
+		if opts.linkScope != nil && len(stale) == 0 {
+			err = reconcileFederatedLinkScope(ctx, tx, binding, opts.linkScope, bumped)
+		} else {
+			err = reconcileFederatedLinksScoped(ctx, tx, binding, projectID, issueIDs, opts.issueScope, bumped)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -3450,7 +3460,7 @@ func federationGroupFoldProjection(
 	if err != nil {
 		return db.FoldProjection{}, err
 	}
-	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, projectIDs, events)
+	events, _, err = filterRelayCrossProjectLinkEvents(ctx, tx, projectIDs, events, true)
 	if err != nil {
 		return db.FoldProjection{}, err
 	}
