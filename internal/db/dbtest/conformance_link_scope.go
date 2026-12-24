@@ -43,13 +43,16 @@ type linkScopeHub struct {
 	absent   []string
 	moved    []string
 	accepted []db.RemoteEvent
+	// former maps a moved issue to the project it left.
+	former map[string]db.Project
 }
 
-func (h *linkScopeHub) raw() interface {
+// rawStore reaches the store's own SQL connection.
+func rawStore(store db.Storage) interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 } {
-	return h.store.(interface {
+	return store.(interface {
 		ExecContext(context.Context, string, ...any) (sql.Result, error)
 		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	})
@@ -72,7 +75,7 @@ func (h *linkScopeHub) record(project db.Project, issueUID, kind, payload string
 		subject = &issueUID
 	}
 	event := newRemoteEvent(h.t, project, subject, kind, "writer", h.origin, h.clock, jsontext.Value(payload))
-	_, err := h.raw().ExecContext(h.t.Context(), `INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at)
+	_, err := rawStore(h.store).ExecContext(h.t.Context(), `INSERT INTO events(uid,origin_instance_uid,project_id,project_name,issue_uid,type,actor,payload,hlc_physical_ms,hlc_counter,content_hash,created_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, event.EventUID, h.origin, project.ID, project.Name, subject, kind, event.Actor, payload, h.clock, event.HLCCounter, event.ContentHash, event.CreatedAt.Format(db.EventTimestampFormat))
 	require.NoError(h.t, err)
 }
@@ -85,11 +88,11 @@ func (h *linkScopeHub) recordMove(issueUID string, from, to db.Project, links st
 		issueUID, from.UID, to.UID, short, short, h.document(issueUID, links)))
 }
 
-func newLinkScopeHub(t *testing.T, store db.Storage) *linkScopeHub {
+func newLinkScopeHub(t *testing.T, store db.Storage, seed uint64) *linkScopeHub {
 	t.Helper()
 	ctx := t.Context()
 	//nolint:gosec // A fixed seed makes the batches repeatable; they are not used for security.
-	h := &linkScopeHub{t: t, store: store, random: rand.New(rand.NewPCG(66, 2)), origin: mustUID(t), clock: 9_000_000_000_000, home: map[string]db.Project{}}
+	h := &linkScopeHub{t: t, store: store, random: rand.New(rand.NewPCG(66, seed)), origin: mustUID(t), clock: 9_000_000_000_000, home: map[string]db.Project{}, former: map[string]db.Project{}}
 	for _, name := range []string{"hub-project", "second-hub-project"} {
 		project, err := store.CreateProject(ctx, name)
 		require.NoError(t, err)
@@ -195,7 +198,7 @@ func (h *linkScopeHub) peerFor(project db.Project) string {
 	switch roll := h.random.IntN(10); {
 	case roll < 2:
 		return h.pick(h.absent)
-	case roll < 5 || project.ID == h.relayed.ID:
+	case (roll < 5 || project.ID == h.relayed.ID) && len(h.issuesIn(project)) > 0:
 		// A relay refuses a link whose other end it knows in another project.
 		return h.pick(h.issuesIn(project))
 	default:
@@ -312,6 +315,10 @@ func (h *linkScopeHub) arrived(issueUID string, project db.Project) {
 func (h *linkScopeHub) push(size int) bool {
 	h.t.Helper()
 	project := h.pushed[h.random.IntN(len(h.pushed))]
+	if len(h.issuesIn(project)) == 0 {
+		// Moves have emptied the project, so no event can name one of its issues.
+		return false
+	}
 	var events []db.FederationIngestEvent
 	arrivals := map[string]db.Project{}
 	for i := range size {
@@ -334,6 +341,10 @@ func (h *linkScopeHub) push(size int) bool {
 		if errors.Is(err, db.ErrParentCycle) {
 			h.cycles++
 		}
+		// No pushed event makes a hub replay its whole group, so the refusal
+		// itself cannot be put to a full replay; the parent rule scenario pins
+		// which pushes are refused. What the refusal left behind can be.
+		h.requireFullReplay("refused push")
 		return false
 	}
 	for _, in := range events {
@@ -401,31 +412,38 @@ func (h *linkScopeHub) write() {
 	}
 }
 
-func (h *linkScopeHub) links() []string {
-	h.t.Helper()
-	rows, err := h.raw().QueryContext(h.t.Context(), `SELECT f.uid, t.uid, l.type, l.author, CAST(l.created_at AS TEXT)
+// storedLinks lists every link row of the store.
+func storedLinks(t *testing.T, store db.Storage) []string {
+	t.Helper()
+	rows, err := rawStore(store).QueryContext(t.Context(), `SELECT f.uid, t.uid, l.type, l.author, CAST(l.created_at AS TEXT)
  FROM links l JOIN issues f ON f.id=l.from_issue_id JOIN issues t ON t.id=l.to_issue_id ORDER BY f.uid, t.uid, l.type`)
-	require.NoError(h.t, err)
-	defer func() { require.NoError(h.t, rows.Close()) }()
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
 	var links []string
 	for rows.Next() {
 		var from, to, typ, author, created string
-		require.NoError(h.t, rows.Scan(&from, &to, &typ, &author, &created))
+		require.NoError(t, rows.Scan(&from, &to, &typ, &author, &created))
 		links = append(links, strings.Join([]string{from, to, typ, author, created}, " "))
 	}
-	require.NoError(h.t, rows.Err())
+	require.NoError(t, rows.Err())
 	return links
 }
 
-// requireFullReplay rebuilds every group project from its whole history and
-// requires the links the batches left to be the links the rebuild leaves.
+// requireLinksMatchFullReplay rebuilds every given project from its whole
+// history and requires the links the store held to be the links the rebuild
+// leaves.
+func requireLinksMatchFullReplay(t *testing.T, store db.Storage, projects []db.Project, step string) {
+	t.Helper()
+	scoped := storedLinks(t, store)
+	for _, project := range projects {
+		require.NoError(t, store.MaterializeFederatedProject(t.Context(), project.ID), "%s: full replay of %s", step, project.Name)
+	}
+	require.Equal(t, storedLinks(t, store), scoped, "%s: links differ from the full replay", step)
+}
+
 func (h *linkScopeHub) requireFullReplay(step string) {
 	h.t.Helper()
-	scoped := h.links()
-	for _, project := range append([]db.Project{h.relayed}, h.pushed...) {
-		require.NoError(h.t, h.store.MaterializeFederatedProject(h.t.Context(), project.ID), "%s: full replay of %s", step, project.Name)
-	}
-	require.Equal(h.t, h.links(), scoped, "%s: links differ from the full replay", step)
+	requireLinksMatchFullReplay(h.t, h.store, append([]db.Project{h.relayed}, h.pushed...), step)
 }
 
 // lateParent pushes a child's parent link before the parent itself, then the
@@ -458,7 +476,7 @@ func (h *linkScopeHub) lateParent() {
 // are, and in whatever order their events sort, they must leave the links a
 // replay of the group's whole history leaves.
 func checkFederationScopedLinksMatchFullReplay(t *testing.T, store db.Storage) error {
-	h := newLinkScopeHub(t, store)
+	h := newLinkScopeHub(t, store, 2)
 	h.requireFullReplay("seeded history")
 	h.lateParent()
 	accepted := 0

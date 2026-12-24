@@ -534,10 +534,13 @@ func (s *Store) MaterializeFederatedEvents(ctx context.Context, projectID int64,
 						return err
 					}
 				default:
+					// Nil when the page can change links the scope cannot name.
+					linkScope, _ := db.FederationLinkScopeForStored(events)
 					if err := s.materializeFederatedProjectScopedTx(applyCtx, tx, projectID, federatedMaterializeOptions{
 						issueScope:     issueScope,
 						reconcileLinks: linksAffected,
 						reconcileCron:  cronAffected,
+						linkScope:      linkScope,
 					}); err != nil {
 						return err
 					}
@@ -746,7 +749,7 @@ type federatedMaterializeOptions struct {
 	acceptedEventUIDs []string
 	validator         *db.CronReplayValidator
 	// linkScope narrows link reconciliation to the issues the accepted events
-	// can change. Nil reconciles the whole binding group.
+	// can change. Nil with reconcileLinks reconciles the whole binding group.
 	linkScope *db.FederationLinkScope
 }
 
@@ -842,12 +845,22 @@ func (s *Store) materializeFederatedProjectScopedTx(
 			return err
 		}
 	}
+	if len(opts.issueScope) > 0 && opts.linkScope == nil && !opts.reconcileLinks {
+		// The caller's events change no link, so only the issues this pass
+		// rehomes or removes can.
+		opts.linkScope = db.NewFederationLinkScope()
+	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
 		if pgHasSharedProjectAccessLock(ctx) {
 			return errNeedsExclusiveOwnershipLock
 		}
 		// A rehomed issue changes which project every one of its links resolves in.
-		opts.reconcileLinks, opts.linkScope = true, nil
+		opts.reconcileLinks = true
+		if opts.linkScope != nil {
+			for _, decision := range decisions {
+				opts.linkScope.Arrive(decision.IssueUID)
+			}
+		}
 		err = db.RehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, func(pid int64, issue db.FoldIssue) (string, error) {
 			return resolveFederatedIssueShortID(ctx, tx, pid, issue, federatedIssueRow{}, false)
 		}, func(id, source, target int64) error {
@@ -946,6 +959,7 @@ func (s *Store) materializeFederatedProjectScopedTx(
 					reconcileLinks:    true,
 					acceptedEventUIDs: opts.acceptedEventUIDs,
 					validator:         opts.validator,
+					linkScope:         opts.linkScope,
 				}); err != nil {
 					return err
 				}

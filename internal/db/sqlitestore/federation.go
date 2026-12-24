@@ -1318,7 +1318,7 @@ type federatedMaterializeOptions struct {
 	acceptedEventUIDs []string
 	validator         *db.CronReplayValidator
 	// linkScope narrows link reconciliation to the issues the accepted events
-	// can change. Nil reconciles the whole binding group.
+	// can change. Nil with reconcileLinks reconciles the whole binding group.
 	linkScope *db.FederationLinkScope
 }
 
@@ -1449,9 +1449,19 @@ func (d *Store) materializeFederatedProjectScopedTx(
 	if err != nil {
 		return err
 	}
+	if len(opts.issueScope) > 0 && opts.linkScope == nil && !opts.reconcileLinks {
+		// The caller's events change no link, so only the issues this pass
+		// rehomes or removes can.
+		opts.linkScope = db.NewFederationLinkScope()
+	}
 	if decisionsNeedMoveApply(projectID, decisions, destinations) {
 		// A rehomed issue changes which project every one of its links resolves in.
-		opts.reconcileLinks, opts.linkScope = true, nil
+		opts.reconcileLinks = true
+		if opts.linkScope != nil {
+			for _, decision := range decisions {
+				opts.linkScope.Arrive(decision.IssueUID)
+			}
+		}
 	}
 	if err := d.rehomeFederatedMovedIssues(ctx, tx, moved, projection, decisions, opts.acceptedEventUIDs); err != nil {
 		return err
@@ -1483,6 +1493,7 @@ func (d *Store) materializeFederatedProjectScopedTx(
 				reconcileLinks:    true,
 				acceptedEventUIDs: opts.acceptedEventUIDs,
 				validator:         opts.validator,
+				linkScope:         opts.linkScope,
 			}); err != nil {
 				return err
 			}

@@ -54,8 +54,9 @@ type federationMaterialization struct {
 	staleIssues     map[string]int64
 	linkIDs         map[string]int64
 	linkRows        map[db.FoldLinkKey]federatedLinkRow
-	// linkScope replaces linkProjects and links when a pushed batch names the
-	// issues whose links it can change: apply then reconciles those alone.
+	// linkScope replaces linkProjects and links when a batch names the issues
+	// whose links it can change: apply, or the scoped move pass, then
+	// reconciles those alone.
 	linkScope *db.FederationLinkScope
 }
 
@@ -216,6 +217,8 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 	}
 	if len(issueScope) > 0 && (hasMove || rehome) {
 		cronAffected := db.CronMaterializationNeeded(events, accepted)
+		// Nil when the batch can change links the scope cannot name.
+		linkScope, _ := db.FederationLinkScopeFor(fresh)
 		if hasFreshMove || rehome {
 			return federationMaterialization{
 				scopedMoves:         true,
@@ -223,6 +226,7 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 				issueScope:          issueScope,
 				linksAffected:       true,
 				cronAffected:        cronAffected,
+				linkScope:           linkScope,
 			}, nil
 		}
 		var decisions []db.FederatedMoveDecision
@@ -238,6 +242,7 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 				issueScope:          issueScope,
 				linksAffected:       true,
 				cronAffected:        cronAffected,
+				linkScope:           linkScope,
 			}, nil
 		}
 		projectUID, err := projectUIDTx(ctx, tx, projectID)
@@ -266,7 +271,7 @@ func foldFederationMaterialization(ctx context.Context, tx *sql.Tx, projectID in
 	}
 	if linksAffected {
 		scope, scoped := db.FederationLinkScopeFor(fresh)
-		if scoped && !alreadyStored && len(issueScope) > 0 {
+		if scoped && len(issueScope) > 0 {
 			m.linkScope = scope
 		} else if err := m.foldLinks(ctx, tx, fresh, alreadyStored, nil); err != nil {
 			return federationMaterialization{}, err

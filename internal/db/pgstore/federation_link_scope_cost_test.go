@@ -10,34 +10,51 @@ import (
 	"go.kenn.io/kata/internal/db/dbtest"
 )
 
-// A link push replays the history of the two issues it links. Measured
-// against a title edit, which replays one issue and no links, its reads must
-// touch about as many extra blocks on a project with ten times the history:
-// only the deeper indexes may add a few.
-func TestFederationLinkPushBlocksDoNotGrowWithHistory(t *testing.T) {
+// A change that touches links replays the history of the issues it names.
+// Measured against a title edit, which replays one issue and no links, its
+// reads must touch about as many extra blocks on a project with ten times the
+// history: only the deeper indexes may add a few.
+func TestFederationLinkChangeBlocksDoNotGrowWithHistory(t *testing.T) {
 	if testing.Short() {
 		t.Skip("requires postgres")
 	}
 	ParallelTestSlot(t)
 	ctx := t.Context()
-	measure := func(issues int) (link, edit int) {
+	type measured struct{ change, edit int }
+	measure := func(t *testing.T, issues int, spoke, move bool) measured {
 		t.Helper()
 		dsn, cleanup := defaultSchemaTemplate.NewDatabase(t, ctx)
 		t.Cleanup(cleanup)
 		d, err := Open(ctx, dsn)
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, d.Close()) })
-		history := dbtest.SeedFederationLinkHistory(t, d, issues)
+		seed := dbtest.SeedFederationLinkHistory
+		if spoke {
+			seed = dbtest.SeedFederationSpokeLinkHistory
+		}
+		history := seed(t, d, issues)
 		_, err = d.ExecContext(ctx, "ANALYZE")
 		require.NoError(t, err)
 		recorder := AttachQueryRecorderForTest(t, d, dsn, Config{Schema: "kata"})
-		// blocks replays the reads a push ran and totals the blocks they touch.
-		blocks := func(p db.FederationIngestParams) int {
+		// blocks replays the reads a change ran and totals the blocks they touch.
+		blocks := func(event db.RemoteEvent) int {
 			t.Helper()
 			before := len(recorder.Queries())
-			result, err := d.IngestFederationEvents(recorder.Context(ctx), p)
-			require.NoError(t, err)
-			require.Equal(t, 1, result.Accepted)
+			if spoke {
+				project := history.Project
+				if event.ProjectUID == history.Second.UID {
+					project = history.Second
+				}
+				uids := []string{event.EventUID}
+				inserted, err := d.InsertRemoteEvents(recorder.Context(ctx), project.ID, []db.RemoteEvent{event})
+				require.NoError(t, err)
+				require.Equal(t, []bool{true}, inserted)
+				require.NoError(t, d.MaterializeFederatedEvents(db.WithFederationPulledEventUIDs(recorder.Context(ctx), uids), project.ID, uids))
+			} else {
+				result, err := d.IngestFederationEvents(recorder.Context(ctx), history.Push(event))
+				require.NoError(t, err)
+				require.Equal(t, 1, result.Accepted)
+			}
 			total := 0
 			for _, q := range recorder.Queries()[before:] {
 				statement := strings.ToUpper(strings.TrimSpace(q.SQL))
@@ -61,13 +78,39 @@ func TestFederationLinkPushBlocksDoNotGrowWithHistory(t *testing.T) {
 			}
 			return total
 		}
-		link = blocks(history.LinkPush(t, history.Issues[41], history.Issues[52]))
-		edit = blocks(history.EditPush(t, history.Issues[63]))
-		return link, edit
+		change := history.LinkEvent(t, history.Issues[41], history.Issues[52])
+		if move {
+			change = history.MoveEvent(t, history.Issues[41], history.Issues[52])
+		}
+		return measured{blocks(change), blocks(history.EditEvent(t, history.Issues[63]))}
 	}
-	smallLink, smallEdit := measure(150)
-	largeLink, largeEdit := measure(1500)
-	t.Logf("blocks read with 150 issues: link %d, edit %d; with 1500 issues: link %d, edit %d", smallLink, smallEdit, largeLink, largeEdit)
-	require.Positive(t, smallLink-smallEdit)
-	require.Less(t, largeLink-largeEdit, smallLink-smallEdit+60, "a link push must not read the history of issues it does not link")
+	// A push to the seeded project also probes that project's moved issues,
+	// whose number grows with the history. A title edit there pays the same, so
+	// a link change is measured against it. A move is filed under the second
+	// project, which holds no other move, so it is measured on its own.
+	for _, c := range []struct {
+		name        string
+		spoke, move bool
+	}{
+		{"pushed link", false, false},
+		{"pushed move", false, true},
+		{"pulled link", true, false},
+		{"pulled move", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			small, large := measure(t, 150, c.spoke, c.move), measure(t, 1500, c.spoke, c.move)
+			t.Logf("blocks read with 150 issues: change %d, edit %d; with 1500 issues: change %d, edit %d", small.change, small.edit, large.change, large.edit)
+			require.Positive(t, small.change-small.edit)
+			// Deeper indexes add a block or two to each statement. Rereading the
+			// group would add a block for every issue.
+			growth, allowance := large.change-small.change, 60
+			if c.move {
+				// A move runs several times the statements of a link.
+				allowance = small.change / 2
+			} else {
+				growth -= large.edit - small.edit
+			}
+			require.Less(t, growth, allowance, "the change must not read the history of issues it does not name")
+		})
+	}
 }

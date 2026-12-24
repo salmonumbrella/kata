@@ -12,9 +12,11 @@ import (
 	"go.kenn.io/kata/internal/shortid"
 )
 
-// FederationLinkHistory is a hub project seeded by SeedFederationLinkHistory.
+// FederationLinkHistory is a project seeded by SeedFederationLinkHistory.
 type FederationLinkHistory struct {
 	Project db.Project
+	// Second is an empty project of the same group, for moves out of Project.
+	Second db.Project
 	// Origin is the spoke instance the history came from.
 	Origin string
 	// Issues are the project's issue UIDs in creation order.
@@ -31,14 +33,37 @@ type FederationLinkHistory struct {
 // the size to show what a push does not read.
 func SeedFederationLinkHistory(t *testing.T, store db.Storage, issues int) FederationLinkHistory {
 	t.Helper()
+	return seedFederationLinkHistory(t, store, issues, func(project db.Project) {
+		_, err := store.EnableProjectFederation(t.Context(), project.ID, "tester")
+		require.NoError(t, err)
+	})
+}
+
+// SeedFederationSpokeLinkHistory stores the history SeedFederationLinkHistory
+// does on a computer that pulls its projects from a hub.
+func SeedFederationSpokeLinkHistory(t *testing.T, store db.Storage, issues int) FederationLinkHistory {
+	t.Helper()
+	return seedFederationLinkHistory(t, store, issues, func(project db.Project) {
+		_, err := store.UpsertFederationBinding(t.Context(), db.FederationBinding{
+			ProjectID: project.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example",
+			HubProjectID: project.ID, HubProjectUID: project.UID, Enabled: true, PushEnabled: true, Actor: "tester",
+		})
+		require.NoError(t, err)
+	})
+}
+
+func seedFederationLinkHistory(t *testing.T, store db.Storage, issues int, bind func(db.Project)) FederationLinkHistory {
+	t.Helper()
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "hub-project")
 	require.NoError(t, err)
-	_, err = store.EnableProjectFederation(ctx, project.ID, "tester")
+	second, err := store.CreateProject(ctx, "second-hub-project")
 	require.NoError(t, err)
+	bind(project)
+	bind(second)
 	outside, err := store.CreateProject(ctx, "outside-project")
 	require.NoError(t, err)
-	h := FederationLinkHistory{Project: project, Origin: mustUID(t), Clock: 9_000_000_000_000}
+	h := FederationLinkHistory{Project: project, Second: second, Origin: mustUID(t), Clock: 9_000_000_000_000}
 	tx, err := store.(interface {
 		BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
 	}).BeginTx(ctx, nil)
@@ -110,22 +135,41 @@ func SeedFederationLinkHistory(t *testing.T, store db.Storage, issues int) Feder
 	return h
 }
 
-// LinkPush returns a pushed link between two of the project's issues.
-func (h *FederationLinkHistory) LinkPush(t *testing.T, from, to string) db.FederationIngestParams {
+// LinkEvent returns a new link between two of the project's issues.
+func (h *FederationLinkHistory) LinkEvent(t *testing.T, from, to string) db.RemoteEvent {
 	t.Helper()
-	return h.push(t, from, "issue.linked", fmt.Sprintf(`{"issue_uid":%[1]q,"from_uid":%[1]q,"to_uid":%[2]q,"type":"blocks"}`, from, to))
+	return h.event(t, h.Project, from, "issue.linked", fmt.Sprintf(`{"issue_uid":%[1]q,"from_uid":%[1]q,"to_uid":%[2]q,"type":"blocks"}`, from, to))
 }
 
-// EditPush returns a pushed title edit of one of the project's issues. It
-// changes no link, so it is the cost a link push is measured against.
-func (h *FederationLinkHistory) EditPush(t *testing.T, issueUID string) db.FederationIngestParams {
+// EditEvent returns a new title edit of one of the project's issues. It
+// changes no link, so it is the cost a link change is measured against.
+func (h *FederationLinkHistory) EditEvent(t *testing.T, issueUID string) db.RemoteEvent {
 	t.Helper()
-	return h.push(t, issueUID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"pushed edit"}`, issueUID))
+	return h.event(t, h.Project, issueUID, "issue.updated", fmt.Sprintf(`{"issue_uid":%q,"title":"pushed edit"}`, issueUID))
 }
 
-func (h *FederationLinkHistory) push(t *testing.T, issueUID, kind, payload string) db.FederationIngestParams {
+// MoveEvent returns a move of one of the project's issues into Second. Its
+// snapshot links the issue to peer.
+func (h *FederationLinkHistory) MoveEvent(t *testing.T, issueUID, peer string) db.RemoteEvent {
+	t.Helper()
+	short, err := shortid.Derive(issueUID, 10)
+	require.NoError(t, err)
+	snapshot := IssueDocument(t, issueUID, jsontext.Value(fmt.Sprintf(`{"title":"moved","author":"member","links":[{"type":"blocks","to_issue_uid":%q,"author":"member"}]}`, peer)))
+	return h.event(t, h.Second, issueUID, "issue.moved", fmt.Sprintf(`{"issue_uid":%q,"from_project_uid":%q,"to_project_uid":%q,"from_short_id":%q,"to_short_id":%q,"snapshot":%s}`,
+		issueUID, h.Project.UID, h.Second.UID, short, short, snapshot))
+}
+
+// Push wraps one event as a push to the project the event is filed under.
+func (h *FederationLinkHistory) Push(event db.RemoteEvent) db.FederationIngestParams {
+	project := h.Project
+	if event.ProjectUID == h.Second.UID {
+		project = h.Second
+	}
+	return db.FederationIngestParams{ProjectID: project.ID, SpokeInstanceUID: h.Origin, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: h.Clock, Event: event}}}
+}
+
+func (h *FederationLinkHistory) event(t *testing.T, project db.Project, issueUID, kind, payload string) db.RemoteEvent {
 	t.Helper()
 	h.Clock++
-	event := newRemoteEvent(t, h.Project, &issueUID, kind, "member", h.Origin, h.Clock, jsontext.Value(payload))
-	return db.FederationIngestParams{ProjectID: h.Project.ID, SpokeInstanceUID: h.Origin, EventFeatures: db.SupportedEventFeatures, Events: []db.FederationIngestEvent{{SourceEventID: h.Clock, Event: event}}}
+	return newRemoteEvent(t, project, &issueUID, kind, "member", h.Origin, h.Clock, jsontext.Value(payload))
 }

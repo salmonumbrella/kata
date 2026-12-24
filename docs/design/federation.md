@@ -393,21 +393,26 @@ changes links then replays, in the write phase, the link history of the issues
 it links: the events filed under them or naming them, found through
 `event_link_peers`. It checks parent cycles and depth along the chains through
 the children it reparents. That replay holds the writer for a read that grows
-with the history of those issues, not with the group's. A pushed move or author
-rewrite, a link event that names no issue, a repeated adoption snapshot, a
-batch that leaves a stale issue row, and binding changes, resets, rebuilds and
-repair still replay the link history of the whole federation group.
+with the history of those issues, not with the group's. A move is replayed the
+same way: every link that names the moved issue is in play, and so is the
+parent link of each child that names it. A page a spoke pulls replays the links
+of the issues its events name, in the same transaction that applies the page.
+An author rewrite, a link event that names no issue, a repeated adoption
+snapshot, a batch that leaves a stale issue row, and binding changes, resets,
+rebuilds and repair still replay the link history of the whole federation
+group.
 
 A scoped replay corrects only the links of the issues it names, so it relies on
 the stored links already matching a full replay. Three corrections that every
-link push used to make for the whole group now wait for a push that names the
-issue, or for explicit full materialization. When a binding, root key or
+link change, pushed or pulled, used to make for the whole group now wait for a
+change that names the issue, or for explicit full materialization. When a binding, root key or
 archive change lets two projects share a relay audience they did not share
 before, a root-authored link between them that the old audience kept out
 appears only then. When a hub purge removes an issue whose events had replaced
 a child's parent, the full replay gives the child its earlier parent back, and
 the stored link follows only then. A group that already stores an invalid
-parent graph refuses only the pushes whose chains pass through it.
+parent graph refuses only the pushes and pulled pages whose chains pass through
+it.
 
 Existing full-text search
 triggers index each issue and comment separately, and claim auditing can

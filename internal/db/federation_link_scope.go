@@ -22,22 +22,42 @@ type FederationLinkScope struct {
 	arrivals map[string]struct{}
 }
 
+// NewFederationLinkScope returns an empty scope.
+func NewFederationLinkScope() *FederationLinkScope {
+	return &FederationLinkScope{subjects: map[string]struct{}{}, arrivals: map[string]struct{}{}}
+}
+
+// Arrive adds issues whose rows enter or leave the group: every link with one
+// of them at either end can appear or vanish, and so can the parent link of
+// each child that names one, which the replay finds through the child.
+func (s *FederationLinkScope) Arrive(issueUIDs ...string) {
+	for _, uid := range issueUIDs {
+		if uid != "" {
+			s.subjects[uid] = struct{}{}
+			s.arrivals[uid] = struct{}{}
+		}
+	}
+}
+
 // FederationLinkScopeFor returns the scope of a batch. It reports false when
-// the batch can change links the scope cannot name: a move changes which
-// project every link of the issue resolves in, and an author rewrite restamps
+// the batch can change links the scope cannot name: an author rewrite restamps
 // every link of its project. Callers then reconcile the whole group.
+//
+// A move is an arrival. It changes the project its issue resolves in and can
+// drop the issue's earlier snapshots from the replay, and both reach only the
+// links that name the issue.
 func FederationLinkScopeFor(events []FoldEvent) (*FederationLinkScope, bool) {
-	scope := &FederationLinkScope{subjects: map[string]struct{}{}, arrivals: map[string]struct{}{}}
+	scope := NewFederationLinkScope()
 	var links []FoldEvent
 	for _, event := range events {
 		if !FederationEventAffectsLinks(event.Type) {
 			continue
 		}
-		if event.Type == "issue.moved" || event.Type == "project.author_rewritten" || event.IssueUID == "" {
+		if event.Type == "project.author_rewritten" || event.IssueUID == "" {
 			return nil, false
 		}
 		scope.subjects[event.IssueUID] = struct{}{}
-		if event.Type == "issue.created" || event.Type == "issue.snapshot" {
+		if event.Type == "issue.created" || event.Type == "issue.snapshot" || event.Type == "issue.moved" {
 			scope.arrivals[event.IssueUID] = struct{}{}
 		}
 		links = append(links, event)
@@ -276,6 +296,18 @@ type FederationScopedLinkStore[Row any] interface {
 func ReconcileFederationLinkScope[Row any](ctx context.Context, scope *FederationLinkScope, store FederationScopedLinkStore[Row]) error {
 	if len(scope.subjects) == 0 {
 		return nil
+	}
+	if len(scope.arrivals) > 0 {
+		// An arrival can also withdraw a claim. A creation that follows a move
+		// replaces the move's snapshot as the issue's baseline, and the children
+		// that snapshot claimed are then named by no event the replay reads.
+		children, err := store.Children(ctx, slices.Sorted(maps.Keys(scope.arrivals)))
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			scope.subjects[child] = struct{}{}
+		}
 	}
 	events, err := ScopedFederationLinkEvents(ctx, scope, store)
 	if err != nil {
