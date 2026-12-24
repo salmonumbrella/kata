@@ -119,38 +119,88 @@ func TestAutoCutoverRefusesSourceChangedAfterExport(t *testing.T) {
 	require.Empty(t, temps)
 }
 
-func TestAutoCutoverPreservesArtifactsWhenRestoreFails(t *testing.T) {
-	t.Setenv("KATA_HOME", t.TempDir())
-	ctx := t.Context()
-	path := cutoverFilePath(filepath.Join(t.TempDir(), "kata.db"))
-	source, err := sqlitestore.Open(ctx, path)
-	require.NoError(t, err)
-	_, err = source.ExecContext(ctx, `UPDATE meta SET value='28' WHERE key='schema_version'`)
-	require.NoError(t, err)
-	require.NoError(t, source.Close())
+// A failed install leaves the source retryable, or its backup when the restore
+// also fails, and keeps the cutover artifacts for inspection.
+func TestAutoCutoverInstallFailure(t *testing.T) {
+	stage := func(t *testing.T) string {
+		t.Helper()
+		t.Setenv("KATA_HOME", t.TempDir())
+		path := cutoverFilePath(filepath.Join(t.TempDir(), "kata.db"))
+		source, err := sqlitestore.Open(t.Context(), path)
+		require.NoError(t, err)
+		project, err := source.CreateProject(t.Context(), "example-project")
+		require.NoError(t, err)
+		_, _, err = source.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: project.ID, Title: "backup issue", Author: "example-actor"})
+		require.NoError(t, err)
+		_, err = source.ExecContext(t.Context(), `UPDATE meta SET value='28' WHERE key='schema_version'`)
+		require.NoError(t, err)
+		require.NoError(t, source.Close())
+		return path
+	}
+	issueTitle := func(t *testing.T, path string) string {
+		t.Helper()
+		raw, err := sql.Open("sqlite", path)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, raw.Close()) }()
+		var title string
+		require.NoError(t, raw.QueryRowContext(t.Context(), `SELECT title FROM issues WHERE title='backup issue'`).Scan(&title))
+		return title
+	}
 	installErr := errors.New("injected install failure")
-	restoreErr := errors.New("injected restore failure")
-	var backup string
-	err = autoCutover(ctx, path, cutoverOperations{
-		exportSource: exportCutoverSource,
-		replaceFile: func(from, to string) error {
-			if from == path {
-				backup = to
-				return atomicfile.Replace(from, to)
-			}
-			if from == backup {
-				return restoreErr
-			}
-			return installErr
-		},
+	run := func(path string, restore error) (backup string, err error) {
+		err = autoCutover(t.Context(), path, cutoverOperations{
+			exportSource: exportCutoverSource,
+			replaceFile: func(from, to string) error {
+				if from == path {
+					backup = to
+					return atomicfile.Replace(from, to)
+				}
+				if from == backup && restore != nil {
+					return restore
+				}
+				if from == backup {
+					return atomicfile.Replace(from, to)
+				}
+				return installErr
+			},
+		})
+		return backup, err
+	}
+
+	t.Run("restore fails", func(t *testing.T) {
+		path := stage(t)
+		restoreErr := errors.New("injected restore failure")
+		backup, err := run(path, restoreErr)
+		require.ErrorIs(t, err, installErr)
+		require.ErrorIs(t, err, restoreErr)
+		require.NoFileExists(t, path)
+		require.NotEmpty(t, backup)
+		require.FileExists(t, backup)
+		require.Equal(t, "backup issue", issueTitle(t, backup))
+		require.FileExists(t, path+".import.tmp.jsonl")
+		require.FileExists(t, path+".import.tmp.db")
+		require.ErrorIs(t, CheckCutoverSource(t.Context(), path), ErrCutoverInProgress)
 	})
-	require.ErrorIs(t, err, installErr)
-	require.ErrorIs(t, err, restoreErr)
-	require.NoFileExists(t, path)
-	require.FileExists(t, backup)
-	require.FileExists(t, path+".import.tmp.jsonl")
-	require.FileExists(t, path+".import.tmp.db")
-	require.ErrorIs(t, CheckCutoverSource(ctx, path), ErrCutoverInProgress)
+
+	t.Run("restore succeeds and retry upgrades", func(t *testing.T) {
+		path := stage(t)
+		backup, err := run(path, nil)
+		require.ErrorIs(t, err, installErr)
+		require.FileExists(t, path)
+		require.NotEmpty(t, backup)
+		require.NoFileExists(t, backup)
+		require.NoFileExists(t, path+".import.tmp.jsonl")
+		require.NoFileExists(t, path+".import.tmp.db")
+		version, err := sqlitestore.PeekSchemaVersion(t.Context(), path)
+		require.NoError(t, err)
+		require.Equal(t, 28, version)
+		require.Equal(t, "backup issue", issueTitle(t, path))
+		require.NoError(t, autoCutover(t.Context(), path, cutoverOperations{exportSource: exportCutoverSource, replaceFile: atomicfile.Replace}))
+		version, err = sqlitestore.PeekSchemaVersion(t.Context(), path)
+		require.NoError(t, err)
+		require.Equal(t, db.CurrentSchemaVersion(), version)
+		require.Equal(t, "backup issue", issueTitle(t, path))
+	})
 }
 
 // Index-only upgrades, and the one that adds the MCP Events table, must
@@ -239,10 +289,6 @@ func TestAutoCutoverInPlaceFailureLeavesSourceRetryable(t *testing.T) {
 	require.Equal(t, db.CurrentSchemaVersion(), version)
 }
 
-// dropLinkPeersSQL removes what schema 71 added besides its events index. The
-// triggers and the view read the table, so they go first.
-const dropLinkPeersSQL = `DROP TRIGGER trg_event_link_peers_insert; DROP TRIGGER trg_event_link_peers_update; DROP TRIGGER trg_event_link_peers_delete; DROP VIEW event_link_peer_refs; DROP TABLE event_link_peers;`
-
 func indexOnlySource(t *testing.T, version int) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kata.db")
@@ -255,7 +301,7 @@ func indexOnlySource(t *testing.T, version int) string {
 	require.NoError(t, err)
 	_, err = source.ExecContext(t.Context(), `ALTER TABLE import_mappings DROP COLUMN source_snapshot`)
 	require.NoError(t, err)
-	_, err = source.ExecContext(t.Context(), dropLinkPeersSQL)
+	_, err = source.ExecContext(t.Context(), testfix.DropLinkPeersSQL)
 	require.NoError(t, err)
 	if version < 51 {
 		// Schema 51 replaced the released schema 43 index with a header-UID index.
@@ -291,7 +337,6 @@ func indexOnlySource(t *testing.T, version int) string {
 		{63, []string{"idx_events_claim_violated"}, nil},
 		{65, []string{"idx_issue_claims_issue", "idx_pending_claim_requests_issue"}, nil},
 		{70, []string{"idx_events_link_history"}, nil},
-		{71, []string{"idx_events_project_level"}, nil},
 	} {
 		if step.to > version {
 			for _, name := range step.indexes {
@@ -317,7 +362,7 @@ func TestAutoCutoverIndexesHistoricalCloseMessages(t *testing.T) {
 	source, err := sqlitestore.Open(ctx, path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = source.Close() })
-	_, err = source.ExecContext(ctx, testfix.DropCloseMessageSearchSQL+dropLinkPeersSQL+`DROP INDEX idx_events_project_level; DROP INDEX idx_events_link_history; UPDATE meta SET value='68' WHERE key='schema_version'`)
+	_, err = source.ExecContext(ctx, testfix.DropCloseMessageSearchSQL+testfix.DropLinkPeersSQL+`DROP INDEX idx_events_link_history; UPDATE meta SET value='68' WHERE key='schema_version'`)
 	require.NoError(t, err)
 	project, err := source.CreateProject(ctx, "example-project")
 	require.NoError(t, err)

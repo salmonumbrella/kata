@@ -9,7 +9,7 @@ import (
 	"go.kenn.io/kata/internal/db/sqlitestore"
 )
 
-func TestLinkPeersUpgradeVersion70InPlace(t *testing.T) {
+func TestLinkPeersUpgradeVersion71InPlace(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "kata.db")
 	store, err := sqlitestore.Open(ctx, path)
@@ -51,7 +51,7 @@ func TestLinkPeersUpgradeVersion70InPlace(t *testing.T) {
 	}
 	indexed := peers()
 	require.Len(t, indexed, 2, "the link names both of its ends")
-	stampSchemaVersion(ctx, t, store, 70)
+	stampSchemaVersion(ctx, t, store, 71)
 	require.NoError(t, store.Close())
 
 	require.NoError(t, sqlitestore.UpgradeInPlace(ctx, path))
