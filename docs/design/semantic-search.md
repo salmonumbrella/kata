@@ -50,8 +50,9 @@ Federated projects do not each embed everything they store:
 
 - A direct spoke does not embed shared projects. It sends each search over them
   to its hub, which ranks them with its own index and embedding provider.
-- Negotiated relays reuse vectors from one selected producer when the recipe
-  matches; only that producer generates missing shared vectors. See
+- The root and daemons joined with `kata federation bridge connect` reuse
+  vectors from one selected producer when the input and recipe match; only that
+  producer generates missing shared vectors. See
   [sharing embedding vectors](../operations/federation.md#sharing-embedding-vectors).
 - Local-only projects embed locally.
 
@@ -227,7 +228,7 @@ The next refresh after a deletion removes the mirror row and its vectors in
 every generation (the same path that handles purge and project deletion), so
 an `include_deleted` search ranks soft-deleted issues lexically only; their
 semantic recall returns when a restore puts them back in the feed and the
-reconciler re-embeds them.
+reconciler indexes them again.
 
 Cycle: wake on a debounced (~1–2s) post-commit nudge, on startup, and on a
 periodic safety sweep (~5m) that recovers anything missed across restarts.
@@ -238,7 +239,7 @@ error mid-fill. Because `content_revision` moves only on real content
 change, status flips and comment adds never enter the queue, so there is no
 hash-recompute or no-op-touch step. The one inefficiency is a title/body edit
 that reverts to a prior value (`A→B→A`): the counter advances both times, so
-the unchanged content is re-embedded once. That is rare and harmless, and
+the unchanged content can be re-embedded once. That is rare and harmless, and
 buys a simpler, exact dirty signal over carrying a content hash.
 
 Failure classes:
@@ -297,7 +298,8 @@ share sidecar state. It is derived state, rebuildable from
 `kata.db` at any time: a structural mismatch in the mirror schema version
 (`vector_meta`) deletes and recreates the file rather than migrating it in
 place, and an operator can delete it outright; the reconciler rebuilds it
-by re-embedding on the next cycle. It is therefore excluded from backup
+on the next cycle, re-embedding only issues without a matching embedding
+artifact. It is therefore excluded from backup
 guidance and not part of the JSONL export contract (see "JSONL export/import"
 below).
 
@@ -321,8 +323,9 @@ daemon's runtime role needs DML only. Generations carry `id`, `gen_key`,
 `fingerprint`, `dimension`, and `state`; stamps and chunks use `generation_id`
 and `doc_key`. The mirror has no `embed_gen` column. Chunk embeddings use
 unbounded `public.halfvec` so model dimensions can change without runtime DDL.
-Both forms are derived state and portable JSONL restore deliberately rebuilds
-them from issue content.
+Both forms are derived state, and portable JSONL restore deliberately rebuilds
+them from issue content and any matching embedding artifacts (see "JSONL
+export/import" below).
 
 Every PostgreSQL reconciler polls for a database/schema-scoped advisory lease
 on a dedicated connection before touching this derived state and holds it for
@@ -358,7 +361,10 @@ never exposes a partially-filled index to queries.
 
 ### JSONL export/import
 
-Vectors are not exported. JSONL export dropped the `issue_embedding` record
+The only vectors in JSONL exports are retained embedding artifacts, which the
+reconciler reuses after a restore when the input and recipe match. Vectors
+indexed before v0.19.0 and not re-embedded since, or too large for an artifact, are left out
+and embedded again. JSONL export dropped the `issue_embedding` record
 kind kata's earlier single-table embeddings design used to emit; the
 sidecar is treated the same as SQLite's FTS index: cheap, trigger- or
 reconciler-rebuilt derived state that does not earn export cost. Import
