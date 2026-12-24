@@ -30,7 +30,7 @@ type linkScopeHub struct {
 	relayed db.Project
 	outside db.Project
 	peer    string
-	offer   func(sequence int64, event db.RemoteEvent) (db.RelayAcceptance, error)
+	offer   func(sequence int64, events ...db.RemoteEvent) (db.RelayAcceptance, error)
 	// cycles counts the pushes the hub refused for closing a parent cycle.
 	cycles int
 	// unlinked counts the hub's own link removals.
