@@ -216,7 +216,8 @@ side. See [Comparisons](guide/comparisons.md) for the trade-offs.
     [Twenty](operations/twenty-sync.md),
     [Todoist](operations/todoist-sync.md),
     [TickTick](operations/ticktick-sync.md), or
-    [Forgejo](operations/forgejo-connector.md).
+    [Forgejo](operations/forgejo-connector.md), and keep
+    [Muse](operations/muse-sync.md) tasks in step.
 
 </div>
 

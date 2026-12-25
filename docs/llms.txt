@@ -140,6 +140,8 @@ prompt context:
   scoped task import, status writeback, field ownership, and recovery
 - [TickTick sync](https://katatracker.com/docs/operations/ticktick-sync.md):
   import one task project and write completion back through the public API
+- [Muse sync](https://katatracker.com/docs/operations/muse-sync.md): keep the
+  Muse assistant's tasks and Kata issues in step from a Muse scheduled task
 - [Forgejo connector](https://katatracker.com/docs/operations/forgejo-connector.md):
   bind Forgejo issues through the built-in Go connector
 

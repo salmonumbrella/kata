@@ -72,6 +72,7 @@ nav = [
       {"Twenty sync" = "operations/twenty-sync.md"},
       {"Todoist sync" = "operations/todoist-sync.md"},
       {"TickTick sync" = "operations/ticktick-sync.md"},
+      {"Muse sync" = "operations/muse-sync.md"},
       {"Forgejo connector" = "operations/forgejo-connector.md"},
     ]},
     {"Cron & agents" = [

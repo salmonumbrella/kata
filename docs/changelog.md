@@ -1,7 +1,7 @@
 ---
 title: Changelog
 description: Release history for kata
-last_edited: 2026-12-24
+last_edited: 2026-12-25
 ---
 
 All notable changes to kata, grouped by release. Versioned releases start with
@@ -9,6 +9,11 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Finish a task in Muse, Meta's personal assistant, or in Kata, and the other one
+  follows. A scheduled task in Muse runs `kata sync muse reconcile`, which turns
+  the items Muse tracks into issues, closes or reopens linked issues, and tells
+  Muse which items to complete or reopen. See
+  [Muse sync](operations/muse-sync.md).
 - See how to upgrade your database after you update kata. If the default database
   still needs upgrading, `kata daemon status` now says to run
   `kata daemon restart`, or gives the steps for PostgreSQL or a service manager.
