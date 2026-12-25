@@ -1,7 +1,7 @@
 ---
 title: Web UI
 description: Browse and manage Kata projects and issues in the daemon-served browser application.
-last_edited: 2026-12-24
+last_edited: 2026-12-25
 ---
 
 # Web UI
@@ -426,6 +426,16 @@ To open one configured target directly instead, run `kata ui --daemon <name>`.
 See [Configuration](../reference/configuration.md#daemon-config) for catalog
 settings and [Remote daemon](../operations/remote-daemon.md) for network,
 authentication, and proxy setup.
+
+## Inspect cron
+
+Open **Cron** in the sidebar to view cron jobs and runs across every project
+your session can read on the selected daemon. The page is read-only and does
+not update automatically. It refreshes only when you select **Refresh** or
+change the tab or a filter. Credentials limited to one issue subtree do not see
+**Cron** in the sidebar. See
+[Inspect cron in the web UI](../reference/cron.md#inspect-cron-in-the-web-ui)
+for the tabs, filters, and run details.
 
 ## Check the current connection
 
