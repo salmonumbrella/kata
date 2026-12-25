@@ -293,7 +293,7 @@ func planMuse(items []museItem, issues []generated.ListGlobalIssueOut) (museResu
 			switch {
 			case item.Status == museStatus(issue) && item.Status == museSeen(issue):
 				result.Unchanged++
-			case item.Status != museStatus(issue) && item.Status == museSeen(issue):
+			case item.Status != museStatus(issue) && museSeen(issue) != museStatus(issue) && museSeen(issue) != museChanging:
 				// Kata changed: ask until a snapshot shows the new status.
 				row := museRow{ID: item.ID, Issue: issue.QualifiedID}
 				// The work of a duplicate or superseded issue goes on elsewhere,

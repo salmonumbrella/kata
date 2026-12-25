@@ -210,6 +210,9 @@ func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
 		{item: "active", issue: "duplicate", code: "closed_as_duplicate", wantStatus: "closed"},
 		{item: "active", issue: "superseded", seen: "active", code: "closed_as_superseded", wantStatus: "closed", wantSeen: "active"},
 		{item: "completed", issue: "duplicate", wantStatus: "closed", wantSeen: "completed"},
+		// A status nobody agreed on, as typed by hand, closes and reopens nothing.
+		{item: "active", issue: "closed", seen: "complete", ask: "completed", wantStatus: "closed", wantSeen: "complete"},
+		{item: "completed", issue: "open", seen: "complete", ask: "active", wantStatus: "open", wantSeen: "complete"},
 		// A close or reopen that was never recorded: what Muse shows wins.
 		{item: "active", issue: "open", seen: "changing", wantStatus: "open", wantSeen: "active"},
 		{item: "completed", issue: "open", seen: "changing", change: "closed", wantStatus: "closed", wantSeen: "completed"},
