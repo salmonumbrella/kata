@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -130,7 +131,8 @@ command, which creates issues for new items, closes or reopens linked issues,
 and lists what Muse has to change.
 
 The file is {"taken_at": <RFC3339>, "items": [{"id", "status", "title",
-"body"}]}, where status is active or completed.`,
+"body"}]}, where status is active or completed and body is optional. Any other
+field is refused.`,
 		Example: `  kata sync muse reconcile --snapshot snapshot.json --json`,
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -192,6 +194,10 @@ func readMuseSnapshot(path string) (museSnapshot, error) {
 	if err == nil {
 		// A misspelled field would be lost for good, since text is copied once.
 		err = json.Unmarshal(data, &snapshot, json.RejectUnknownMembers(true))
+	}
+	if unknown, ok := errors.AsType[*json.SemanticError](err); ok && errors.Is(err, json.ErrUnknownName) {
+		return snapshot, cli.ExternalCLIValidation("snapshot has an unknown field at " + string(unknown.JSONPointer) +
+			"; the fields are taken_at and items, and each item has id, status, title and body")
 	}
 	if err != nil {
 		return snapshot, cli.ExternalCLIValidation("read snapshot: " + err.Error())

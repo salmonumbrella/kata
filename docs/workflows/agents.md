@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-24
+last_edited: 2026-12-25
 ---
 
 # Agent workflows
@@ -125,6 +125,9 @@ event or unchanged poll, and do not clear a request only because you read it. If
 a read returns `reset_required`, discard cached projections, refresh the inbox
 along with the ready and attention views, and resume from `reset_after_id`. On
 failure, keep the last successfully processed state and retry on the next run.
+
+To keep the tasks Muse tracks for you and Kata issues open or closed together, set
+up [Muse sync](../operations/muse-sync.md), which uses its own scheduled task.
 
 ### Choose authentication explicitly
 

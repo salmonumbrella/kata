@@ -598,6 +598,16 @@
       "permanent": true
     },
     {
+      "source": "/operations/muse-sync/",
+      "destination": "/docs/operations/muse-sync/",
+      "permanent": true
+    },
+    {
+      "source": "/operations/muse-sync.md",
+      "destination": "/docs/operations/muse-sync.md",
+      "permanent": true
+    },
+    {
       "source": "/guide/project-relays/",
       "destination": "/docs/guide/project-relays/",
       "permanent": true

@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-24
+last_edited: 2026-12-25
 ---
 
 # CLI reference
@@ -2605,6 +2605,20 @@ ordinary task completion and receives source status, while outbound reopen and
 recurring completion require manual action in TickTick. For field ownership,
 permissions, pending intent, and recovery, see
 [TickTick sync](../operations/ticktick-sync.md).
+
+### Muse
+
+```sh
+kata sync muse reconcile --snapshot snapshot.json
+```
+
+A scheduled task in Muse, Meta's personal assistant, writes its tracked items to
+the snapshot file and runs this command. Kata creates issues for new active items
+in the selected project, closes or reopens linked issues in any unarchived
+project on the daemon, and lists what Muse has to change. It refuses a run that
+would close or reopen more than 10 issues, and a snapshot older than the last one
+accepted. For the task text, snapshot format, output, and limits, see
+[Muse sync](../operations/muse-sync.md).
 
 ### GitHub
 

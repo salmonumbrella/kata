@@ -415,7 +415,7 @@ func TestMuseReconcileRefusesBadSnapshots(t *testing.T) {
 	item := `{"id":"goal_48a882ad00d0","status":"active","title":"Kata sync test A"}`
 	for name, tc := range map[string]struct{ snapshot, want string }{
 		"not JSON":       {`items`, "read snapshot"},
-		"unknown field":  {`{"taken_at":"` + at + `","items":[{"id":"a","status":"active","title":"t","notes":"n"}]}`, "read snapshot"},
+		"unknown field":  {`{"taken_at":"` + at + `","items":[{"id":"a","status":"active","title":"t","notes":"n"}]}`, "unknown field at /items/0/notes"},
 		"no time":        {`{"items":[` + item + `]}`, "taken_at"},
 		"time ahead":     {`{"taken_at":"` + ahead + `","items":[` + item + `]}`, "taken_at"},
 		"blank id":       {`{"taken_at":"` + at + `","items":[{"id":" ","status":"active","title":"t"}]}`, "id"},
