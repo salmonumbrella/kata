@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,12 +106,13 @@ func (m *museTest) intercept(answer func(http.ResponseWriter, *http.Request) boo
 	m.t.Helper()
 	target, err := url.Parse(m.env.URL)
 	require.NoError(m.t, err)
-	proxy := httputil.NewSingleHostReverseProxy(target)
+	// Rewrite adds no forwarding headers, which would make the daemon refuse
+	// writes.
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if answer(w, r) {
 			return
 		}
-		r.Host = target.Host
 		proxy.ServeHTTP(w, r)
 	}))
 	m.t.Cleanup(server.Close)
@@ -208,6 +210,10 @@ func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
 		{item: "active", issue: "duplicate", code: "closed_as_duplicate", wantStatus: "closed"},
 		{item: "active", issue: "superseded", seen: "active", code: "closed_as_superseded", wantStatus: "closed", wantSeen: "active"},
 		{item: "completed", issue: "duplicate", wantStatus: "closed", wantSeen: "completed"},
+		// A close or reopen that was never recorded: what Muse shows wins.
+		{item: "active", issue: "open", seen: "changing", wantStatus: "open", wantSeen: "active"},
+		{item: "completed", issue: "open", seen: "changing", change: "closed", wantStatus: "closed", wantSeen: "completed"},
+		{item: "active", issue: "closed", seen: "changing", change: "reopened", wantStatus: "open", wantSeen: "active"},
 	}
 	items := make([]museItem, 0, len(cases))
 	refs := make([]string, 0, len(cases))
@@ -452,6 +458,44 @@ func TestMuseReconcileStopsOnAFailureWithoutKataText(t *testing.T) {
 			assert.Equal(t, "daemon request failed: HTTP "+strconv.Itoa(tc.status)+" "+tc.code, failure.Message)
 			assert.Empty(t, failure.Hint)
 			assert.Empty(t, failure.Data)
+		})
+	}
+}
+
+func TestMuseReconcileKeepsDirectionWhenTheRecordIsLost(t *testing.T) {
+	for _, tc := range []struct{ issue, seen, first, then, change string }{
+		{issue: "open", seen: "active", first: "completed", then: "active", change: "reopened"},
+		{issue: "closed", seen: "completed", first: "active", then: "completed", change: "closed"},
+	} {
+		t.Run(tc.change, func(t *testing.T) {
+			m := newMuseTest(t)
+			ref := m.linked("item-1", tc.issue, tc.seen)
+			item := museItem{ID: "item-1", Status: tc.first, Title: "Linked"}
+			direct := m.env
+			var acted atomic.Bool
+			m.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+				if strings.HasSuffix(r.URL.Path, "/actions/close") || strings.HasSuffix(r.URL.Path, "/actions/reopen") {
+					acted.Store(true)
+				}
+				if !acted.Load() || !strings.HasSuffix(r.URL.Path, "/metadata") {
+					return false
+				}
+				clitest.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]any{"code": "internal"}})
+				return true
+			})
+			_, err := m.run(m.snapshot(item), "--json")
+			require.Error(t, err)
+			require.NotEqual(t, tc.issue, m.status(ref), "the close or reopen landed")
+			m.env = direct
+			item.Status = tc.then
+
+			got := m.reconcile(item)
+
+			assert.Empty(t, got.Ask)
+			assert.Equal(t, []museRow{{ID: item.ID, Issue: "kata#" + ref, Change: tc.change}}, got.Applied)
+			issue, meta := m.issue(ref)
+			assert.Equal(t, tc.issue, issue.Status)
+			assert.Equal(t, tc.then, meta["sync.muse.seen"])
 		})
 	}
 }

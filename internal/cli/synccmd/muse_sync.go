@@ -29,7 +29,8 @@ import (
 // the reconcile command.
 const (
 	museIDKey       = "sync.muse.id"   // the Muse item an issue is linked to
-	museSeenKey     = "sync.muse.seen" // the status both sides last agreed on
+	museSeenKey     = "sync.muse.seen" // the status both sides last agreed on, or museChanging
+	museChanging    = "changing"       // a close or reopen is not yet recorded
 	museLabel       = "muse"           // marks the issues sync created
 	museActive      = "active"
 	museCompleted   = "completed"
@@ -361,24 +362,34 @@ func (r museRun) apply(step museStep, result *museResult) error {
 	}
 	change := step.change()
 	if change != "" {
-		ok, err := r.setStatus(step, result)
+		// Marked first: if the record below is lost, neither status matches it,
+		// so the next run follows what Muse shows.
+		ok, err := r.record(step, museChanging, result)
+		if ok {
+			ok, err = r.setStatus(step, result)
+		}
 		if !ok {
 			return err
 		}
 		result.Applied = append(result.Applied, museRow{ID: step.item.ID, Issue: step.issue.QualifiedID, Change: change})
 	}
-	response, callErr := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, &generated.PatchIssueMetadataRequestOptions{
-		PathParams: &generated.PatchIssueMetadataPath{ProjectID: step.issue.ProjectID, Ref: step.issue.ShortID},
-		Body:       &generated.PatchIssueMetadataBody{Actor: &r.actor, Patch: map[string]any{museSeenKey: step.item.Status}},
-	})
-	if response == nil {
-		return cli.ExternalCLITransportError(response, callErr)
-	}
-	ok, err := result.accept(step.item.ID, step.issue.QualifiedID, response.StatusCode, response.Body, callErr)
+	ok, err := r.record(step, step.item.Status, result)
 	if ok && change == "" {
 		result.Unchanged++
 	}
 	return err
+}
+
+// record stores seen on the step's issue.
+func (r museRun) record(step museStep, seen string, result *museResult) (bool, error) {
+	response, callErr := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, &generated.PatchIssueMetadataRequestOptions{
+		PathParams: &generated.PatchIssueMetadataPath{ProjectID: step.issue.ProjectID, Ref: step.issue.ShortID},
+		Body:       &generated.PatchIssueMetadataBody{Actor: &r.actor, Patch: map[string]any{museSeenKey: seen}},
+	})
+	if response == nil {
+		return false, cli.ExternalCLITransportError(response, callErr)
+	}
+	return result.accept(step.item.ID, step.issue.QualifiedID, response.StatusCode, response.Body, callErr)
 }
 
 func (r museRun) create(item museItem, result *museResult) error {
