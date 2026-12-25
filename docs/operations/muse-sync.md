@@ -160,8 +160,7 @@ These refusals change nothing:
   `active` or `completed`, or `taken_at` is missing or more than a minute in the
   future.
 
-Any other error can stop a run partway. The next run picks up what's left, and
-sets an issue that was being closed or reopened to match Muse.
+Any other error can stop a run partway. The next run picks up what's left.
 
 ## Limits
 
@@ -169,7 +168,8 @@ sets an issue that was being closed or reopened to match Muse.
   doesn't ask about a missing item that was finished on both sides.
 - A change made on the hub reaches Muse on the first run after Muse's machine
   has received it.
-- Run the task from one machine, and connect only one person's Muse to a project.
+- Run the task from one machine, and connect only one person's Muse to that
+  machine. Sync reads links in every project there.
 - To delete a task, delete both the issue and the item. If you delete only the
   issue, the next run creates a new one while the item is active.
 - If you move a linked issue to another project, connect that project on Muse's

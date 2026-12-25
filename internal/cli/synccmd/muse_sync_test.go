@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -44,7 +43,7 @@ func newMuseTest(t *testing.T) *museTest {
 func writeMuseSnapshot(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "snapshot.json")
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	clitest.WriteStringFile(t, path, content)
 	return path
 }
 
@@ -214,10 +213,6 @@ func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
 		// A status nobody agreed on, as typed by hand, closes and reopens nothing.
 		{item: "active", issue: "closed", seen: "complete", ask: "completed", wantStatus: "closed", wantSeen: "complete"},
 		{item: "completed", issue: "open", seen: "complete", ask: "active", wantStatus: "open", wantSeen: "complete"},
-		// A close or reopen that was never recorded: what Muse shows wins.
-		{item: "active", issue: "open", seen: "changing", wantStatus: "open", wantSeen: "active"},
-		{item: "completed", issue: "open", seen: "changing", change: "closed", wantStatus: "closed", wantSeen: "completed"},
-		{item: "active", issue: "closed", seen: "changing", change: "reopened", wantStatus: "open", wantSeen: "active"},
 	}
 	items := make([]museItem, 0, len(cases))
 	refs := make([]string, 0, len(cases))
@@ -475,49 +470,35 @@ func TestMuseReconcileStopsOnAFailureWithoutKataText(t *testing.T) {
 	}
 }
 
-func TestMuseReconcileKeepsDirectionWhenTheRecordIsLost(t *testing.T) {
-	for _, tc := range []struct{ issue, seen, first, then, change string }{
-		{issue: "open", seen: "active", first: "completed", then: "active", change: "reopened"},
-		{issue: "closed", seen: "completed", first: "active", then: "completed", change: "closed"},
-	} {
-		t.Run(tc.change, func(t *testing.T) {
-			m := newMuseTest(t)
-			ref := m.linked("item-1", tc.issue, tc.seen)
-			item := museItem{ID: "item-1", Status: tc.first, Title: "Linked"}
-			direct := m.env
-			var acted atomic.Bool
-			m.intercept(func(w http.ResponseWriter, r *http.Request) bool {
-				if strings.HasSuffix(r.URL.Path, "/actions/close") || strings.HasSuffix(r.URL.Path, "/actions/reopen") {
-					acted.Store(true)
-				}
-				if !acted.Load() || !strings.HasSuffix(r.URL.Path, "/metadata") {
-					return false
-				}
-				clitest.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]any{"code": "internal"}})
-				return true
-			})
-			_, err := m.run(m.snapshot(item), "--json")
-			require.Error(t, err)
-			require.NotEqual(t, tc.issue, m.status(ref), "the close or reopen landed")
-			m.env = direct
-			item.Status = tc.then
+func TestMuseReconcileForgetsARefusedClose(t *testing.T) {
+	m := newMuseTest(t)
+	ref := m.linked("item-1", "open", "active")
+	child := realdaemon.CreateIssue(t, m.env, m.pid, "Child work")
+	realdaemon.CreateLinkViaHTTP(t, m.env, m.pid, child, "parent", ref)
+	item := museItem{ID: "item-1", Status: "completed", Title: "Linked"}
 
-			got := m.reconcile(item)
+	got := m.reconcile(item)
 
-			assert.Empty(t, got.Ask)
-			assert.Equal(t, []museRow{{ID: item.ID, Issue: "kata#" + ref, Change: tc.change}}, got.Applied)
-			issue, meta := m.issue(ref)
-			assert.Equal(t, tc.issue, issue.Status)
-			assert.Equal(t, tc.then, meta["sync.muse.seen"])
-		})
-	}
+	require.Equal(t, []museRow{{ID: item.ID, Issue: "kata#" + ref, Code: "parent_has_open_children"}}, got.Review)
+	_, meta := m.issue(ref)
+	assert.Equal(t, "active", meta["sync.muse.seen"])
+
+	// The later close in Kata is asked of Muse, not undone.
+	realdaemon.CloseIssue(t, m.env, m.pid, child, "tester")
+	realdaemon.CloseIssue(t, m.env, m.pid, ref, "tester")
+	item.Status = "active"
+	got = m.reconcile(item)
+
+	assert.Empty(t, got.Applied)
+	assert.Equal(t, []museRow{{ID: item.ID, Issue: "kata#" + ref, Status: "completed"}}, got.Ask)
+	assert.Equal(t, "closed", m.status(ref))
 }
 
 func TestMuseReconcileLeavesAnIssueRelinkedDuringTheRun(t *testing.T) {
 	for _, tc := range []struct{ before, issue, seen, item, wantSeen string }{
-		{before: "/metadata", issue: "open", seen: "active", item: "completed", wantSeen: "active"},
-		{before: "/actions/close", issue: "open", seen: "active", item: "completed", wantSeen: "changing"},
-		{before: "/actions/reopen", issue: "closed", seen: "completed", item: "active", wantSeen: "changing"},
+		{before: "/metadata", issue: "closed", seen: "active", item: "completed", wantSeen: "active"},
+		{before: "/actions/close", issue: "open", seen: "active", item: "completed", wantSeen: "active"},
+		{before: "/actions/reopen", issue: "closed", seen: "completed", item: "active", wantSeen: "completed"},
 	} {
 		t.Run(tc.before, func(t *testing.T) {
 			m := newMuseTest(t)

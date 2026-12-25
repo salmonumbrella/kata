@@ -33,8 +33,7 @@ import (
 // the reconcile command.
 const (
 	museIDKey       = "sync.muse.id"   // the Muse item an issue is linked to
-	museSeenKey     = "sync.muse.seen" // the status both sides last agreed on, or museChanging
-	museChanging    = "changing"       // a close or reopen is not yet recorded
+	museSeenKey     = "sync.muse.seen" // the status both sides last agreed on
 	museLabel       = "muse"           // marks the issues sync created
 	museActive      = "active"
 	museCompleted   = "completed"
@@ -306,7 +305,7 @@ func planMuse(items []museItem, issues []generated.ListGlobalIssueOut) (museResu
 			switch {
 			case item.Status == museStatus(issue) && item.Status == museSeen(issue):
 				result.Unchanged++
-			case item.Status != museStatus(issue) && museSeen(issue) != museStatus(issue) && museSeen(issue) != museChanging:
+			case item.Status != museStatus(issue) && museSeen(issue) != museStatus(issue):
 				// Kata changed: ask until a snapshot shows the new status.
 				row := museRow{ID: item.ID, Issue: issue.QualifiedID}
 				// The work of a duplicate or superseded issue goes on elsewhere,
@@ -391,34 +390,24 @@ func (r museRun) apply(step museStep, result *museResult) error {
 	}
 	change := step.change()
 	if change != "" {
-		// Marked first: if the record below is lost, neither status matches it,
-		// so the next run follows what Muse shows.
-		ok, err := r.record(step, museChanging, result)
-		if ok {
-			ok, err = r.setStatus(step, result)
-		}
+		ok, err := r.setStatus(step, result)
 		if !ok {
 			return err
 		}
 		result.Applied = append(result.Applied, museRow{ID: step.item.ID, Issue: step.issue.QualifiedID, Change: change})
 	}
-	ok, err := r.record(step, step.item.Status, result)
+	response, callErr := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, &generated.PatchIssueMetadataRequestOptions{
+		PathParams: &generated.PatchIssueMetadataPath{ProjectID: step.issue.ProjectID, Ref: step.issue.ShortID},
+		Body:       &generated.PatchIssueMetadataBody{Actor: &r.actor, Patch: map[string]any{museSeenKey: step.item.Status}},
+	}, step.ifUnchanged)
+	if response == nil {
+		return cli.ExternalCLITransportError(response, callErr)
+	}
+	ok, err := result.accept(step.item.ID, step.issue, response.StatusCode, response.Body, callErr, nil)
 	if ok && change == "" {
 		result.Unchanged++
 	}
 	return err
-}
-
-// record stores seen on the step's issue.
-func (r museRun) record(step museStep, seen string, result *museResult) (bool, error) {
-	response, callErr := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, &generated.PatchIssueMetadataRequestOptions{
-		PathParams: &generated.PatchIssueMetadataPath{ProjectID: step.issue.ProjectID, Ref: step.issue.ShortID},
-		Body:       &generated.PatchIssueMetadataBody{Actor: &r.actor, Patch: map[string]any{museSeenKey: seen}},
-	}, step.ifUnchanged)
-	if response == nil {
-		return false, cli.ExternalCLITransportError(response, callErr)
-	}
-	return result.accept(step.item.ID, step.issue, response.StatusCode, response.Body, callErr)
 }
 
 func (r museRun) create(item museItem, result *museResult) error {
@@ -441,7 +430,7 @@ func (r museRun) create(item museItem, result *museResult) error {
 	if response == nil {
 		return cli.ExternalCLITransportError(response, callErr)
 	}
-	ok, err := result.accept(item.ID, nil, response.StatusCode, response.Body, callErr)
+	ok, err := result.accept(item.ID, nil, response.StatusCode, response.Body, callErr, nil)
 	if !ok {
 		return err
 	}
@@ -464,7 +453,7 @@ func (r museRun) setStatus(step museStep, result *museResult) (bool, error) {
 		if response == nil {
 			return false, cli.ExternalCLITransportError(response, callErr)
 		}
-		return result.accept(id, issue, response.StatusCode, response.Body, callErr)
+		return result.accept(id, issue, response.StatusCode, response.Body, callErr, response.JSON200)
 	}
 	response, callErr := r.client.CloseIssueWithResponse(r.api.Ctx, &generated.CloseIssueRequestOptions{
 		PathParams: &generated.CloseIssuePath{ProjectID: issue.ProjectID, Ref: issue.ShortID},
@@ -480,26 +469,23 @@ func (r museRun) setStatus(step museStep, result *museResult) (bool, error) {
 	if response == nil {
 		return false, cli.ExternalCLITransportError(response, callErr)
 	}
-	return result.accept(id, issue, response.StatusCode, response.Body, callErr)
+	return result.accept(id, issue, response.StatusCode, response.Body, callErr, response.JSON200)
 }
 
 // accept reports whether one item's request succeeded. A refusal of that item
 // becomes a review entry and the run goes on; any other failure stops it. issue
-// is nil for a create, and otherwise takes the revision the write left, which
-// its next write expects.
-func (r *museResult) accept(id string, issue *generated.ListGlobalIssueOut, status int, body []byte, callErr error) (bool, error) {
+// is nil for a create. written answers a close or reopen, and issue takes its
+// revision, which the record then expects.
+func (r *museResult) accept(
+	id string, issue *generated.ListGlobalIssueOut, status int, body []byte, callErr error,
+	written *generated.MutationResponseBody,
+) (bool, error) {
 	var ref string
 	if issue != nil {
 		ref = issue.QualifiedID
 	}
 	if status < http.StatusBadRequest {
-		if callErr == nil && issue != nil {
-			var written struct {
-				Issue struct {
-					Revision int64 `json:"revision"`
-				} `json:"issue"`
-			}
-			callErr = json.Unmarshal(body, &written)
+		if callErr == nil && issue != nil && written != nil {
 			issue.Revision = written.Issue.Revision
 		}
 		return callErr == nil, callErr
