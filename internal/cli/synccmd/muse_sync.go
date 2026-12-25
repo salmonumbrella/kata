@@ -2,7 +2,6 @@ package synccmd
 
 import (
 	"cmp"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -31,6 +30,7 @@ import (
 const (
 	museIDKey       = "sync.muse.id"   // the Muse item an issue is linked to
 	museSeenKey     = "sync.muse.seen" // the status both sides last agreed on
+	museLabel       = "muse"           // marks the issues sync created
 	museActive      = "active"
 	museCompleted   = "completed"
 	museChangeLimit = 10
@@ -49,42 +49,37 @@ type museItem struct {
 	Body   string `json:"body"`
 }
 
-type museIssue struct {
-	ProjectID   int64                     `json:"project_id"`
-	ShortID     string                    `json:"short_id"`
-	QualifiedID string                    `json:"qualified_id"`
-	Status      string                    `json:"status"`
-	Metadata    map[string]jsontext.Value `json:"metadata"`
-}
-
 // museStatus is the issue's status in Muse's words.
-func (i museIssue) museStatus() string {
-	if i.Status == "closed" {
+func museStatus(issue *generated.ListGlobalIssueOut) string {
+	if issue.Status == "closed" {
 		return museCompleted
 	}
 	return museActive
 }
 
-func (i museIssue) itemID() string { return cli.DecodeJSONString(i.Metadata[museIDKey]) }
+func museMeta(issue *generated.ListGlobalIssueOut, key string) string {
+	value, _ := issue.Metadata[key].(string)
+	return value
+}
 
-// seen is the last agreed status. A link made by hand has none and counts as
-// active.
-func (i museIssue) seen() string {
-	return cmp.Or(cli.DecodeJSONString(i.Metadata[museSeenKey]), museActive)
+// museSeen is the last agreed status. A link made by hand has none and counts
+// as active.
+func museSeen(issue *generated.ListGlobalIssueOut) string {
+	return cmp.Or(museMeta(issue, museSeenKey), museActive)
 }
 
 // museStep is the writes for one item: a new issue when issue is nil, and
 // otherwise a close or reopen when the two differ, then the record.
 type museStep struct {
 	item  museItem
-	issue *museIssue
+	issue *generated.ListGlobalIssueOut
 }
 
 func (s museStep) change() string {
 	switch {
 	case s.issue == nil:
 		return "created"
-	case s.item.Status == s.issue.museStatus():
+	case s.item.Status == museStatus(s.issue):
 		return ""
 	case s.item.Status == museCompleted:
 		return "closed"
@@ -154,10 +149,10 @@ func runMuseReconcile(cmd *cobra.Command, path string) error {
 		return err
 	}
 	takenAtPath := filepath.Join(home, museTakenAtFile)
-	if err := checkMuseTakenAt(takenAtPath, snapshot.TakenAt); err != nil {
-		return err
-	}
 	a, projectID, err := githubSyncProjectAPI(cmd, true)
+	if failure, ok := errors.AsType[*cli.Error](err); ok && failure.HTTPStatus != 0 {
+		return museDaemonError(failure)
+	}
 	if err != nil {
 		return err
 	}
@@ -169,6 +164,11 @@ func runMuseReconcile(cmd *cobra.Command, path string) error {
 	run := museRun{api: a, client: client, projectID: projectID, actor: actor}
 	issues, err := run.linkedIssues()
 	if err != nil {
+		return err
+	}
+	// Checked after the reads, so a newer run accepted during them refuses this
+	// one.
+	if err := checkMuseTakenAt(takenAtPath, snapshot.TakenAt); err != nil {
 		return err
 	}
 	result, steps := planMuse(snapshot.Items, issues)
@@ -249,12 +249,13 @@ func saveMuseTakenAt(path string, takenAt time.Time) error {
 
 // planMuse compares each item with its linked issues. It returns what needs no
 // write, and the steps that do.
-func planMuse(items []museItem, issues []museIssue) (museResult, []museStep) {
+func planMuse(items []museItem, issues []generated.ListGlobalIssueOut) (museResult, []museStep) {
 	var result museResult
 	var steps []museStep
-	linked := map[string][]*museIssue{}
+	linked := map[string][]*generated.ListGlobalIssueOut{}
 	for i := range issues {
-		linked[issues[i].itemID()] = append(linked[issues[i].itemID()], &issues[i])
+		id := museMeta(&issues[i], museIDKey)
+		linked[id] = append(linked[id], &issues[i])
 	}
 	listed := map[string]bool{}
 	for _, item := range items {
@@ -262,13 +263,31 @@ func planMuse(items []museItem, issues []museIssue) (museResult, []museStep) {
 		if len(linked[item.ID]) == 0 && item.Status == museActive {
 			steps = append(steps, museStep{item: item})
 		}
+		if len(linked[item.ID]) > 1 {
+			// Nothing says which issue the item stands for, so none is written.
+			row := museRow{ID: item.ID, Code: "linked_twice"}
+			for _, issue := range linked[item.ID] {
+				row.Candidates = append(row.Candidates, issue.QualifiedID)
+			}
+			result.Review = append(result.Review, row)
+			continue
+		}
 		for _, issue := range linked[item.ID] {
 			switch {
-			case item.Status == issue.museStatus() && item.Status == issue.seen():
+			case item.Status == museStatus(issue) && item.Status == museSeen(issue):
 				result.Unchanged++
-			case item.Status != issue.museStatus() && item.Status == issue.seen():
+			case item.Status != museStatus(issue) && item.Status == museSeen(issue):
 				// Kata changed: ask until a snapshot shows the new status.
-				result.Ask = append(result.Ask, museRow{ID: item.ID, Issue: issue.QualifiedID, Status: issue.museStatus()})
+				row := museRow{ID: item.ID, Issue: issue.QualifiedID}
+				// The work of a duplicate or superseded issue goes on elsewhere,
+				// so finishing the item would lose it.
+				if why := issue.ClosedReason; why != nil && (*why == "duplicate" || *why == "superseded") {
+					row.Code = "closed_as_" + *why
+					result.Review = append(result.Review, row)
+				} else {
+					row.Status = museStatus(issue)
+					result.Ask = append(result.Ask, row)
+				}
 			default:
 				steps = append(steps, museStep{item: item, issue: issue})
 			}
@@ -276,9 +295,9 @@ func planMuse(items []museItem, issues []museIssue) (museResult, []museStep) {
 	}
 	// A missing item never writes. Ask for it to be looked up unless both
 	// sides are known to have finished it.
-	for _, issue := range issues {
-		id := issue.itemID()
-		finished := issue.seen() == museCompleted && issue.museStatus() == museCompleted
+	for i := range issues {
+		id := museMeta(&issues[i], museIDKey)
+		finished := museSeen(&issues[i]) == museCompleted && museStatus(&issues[i]) == museCompleted
 		if id != "" && !listed[id] && !finished && !slices.Contains(result.Check, id) {
 			result.Check = append(result.Check, id)
 		}
@@ -317,7 +336,7 @@ type museRun struct {
 
 // linkedIssues reads every issue linked to a Muse item, in all projects, so an
 // issue moved to another project keeps its link.
-func (r museRun) linkedIssues() ([]museIssue, error) {
+func (r museRun) linkedIssues() ([]generated.ListGlobalIssueOut, error) {
 	response, callErr := r.client.ListAllIssuesWithResponse(r.api.Ctx, &generated.ListAllIssuesRequestOptions{
 		Query: &generated.ListAllIssuesQuery{Limit: new(int64(0)), Meta: []string{museIDKey}},
 	})
@@ -325,18 +344,15 @@ func (r museRun) linkedIssues() ([]museIssue, error) {
 		return nil, cli.ExternalCLITransportError(response, callErr)
 	}
 	if response.StatusCode >= http.StatusBadRequest {
-		return nil, museDaemonError(response.StatusCode, response.Body)
+		return nil, museDaemonError(cli.APIErrFromBody(response.StatusCode, response.Body))
 	}
 	if callErr != nil {
 		return nil, callErr
 	}
-	var list struct {
-		Issues []museIssue `json:"issues"`
+	if response.JSON200 == nil {
+		return nil, errors.New("daemon returned no issue list")
 	}
-	if err := json.Unmarshal(response.Body, &list); err != nil {
-		return nil, err
-	}
-	return list.Issues, nil
+	return response.JSON200.Issues, nil
 }
 
 func (r museRun) apply(step museStep, result *museResult) error {
@@ -368,16 +384,19 @@ func (r museRun) apply(step museStep, result *museResult) error {
 func (r museRun) create(item museItem, result *museResult) error {
 	body := &generated.CreateIssueBody{
 		Actor: &r.actor, Title: item.Title,
-		Metadata: map[string]any{museIDKey: item.ID, museSeenKey: museActive},
+		Metadata:               map[string]any{museIDKey: item.ID, museSeenKey: museActive},
+		Labels:                 []string{museLabel},
+		LookalikeExcludeLabels: []string{museLabel},
 	}
 	if item.Body != "" {
 		body.Body = &item.Body
 	}
 	// No force_new: work an agent already filed must not get a second issue.
+	// Issues sync created are left out of that check, so that a repeated errand
+	// gets its own.
 	response, callErr := r.client.CreateIssueWithResponse(r.api.Ctx, &generated.CreateIssueRequestOptions{
 		PathParams: &generated.CreateIssuePath{ProjectID: strconv.FormatInt(r.projectID, 10)},
 		Body:       body,
-		Header:     &generated.CreateIssueHeaders{IdempotencyKey: new("muse:" + item.ID)},
 	})
 	if response == nil {
 		return cli.ExternalCLITransportError(response, callErr)
@@ -386,15 +405,10 @@ func (r museRun) create(item museItem, result *museResult) error {
 	if !ok {
 		return err
 	}
-	var created struct {
-		Issue struct {
-			ShortID string `json:"short_id"`
-		} `json:"issue"`
+	if response.JSON200 == nil || response.Headers200 == nil {
+		return errors.New("daemon returned no created issue")
 	}
-	if err := json.Unmarshal(response.Body, &created); err != nil {
-		return err
-	}
-	ref := response.HTTPResponse.Header.Get("X-Kata-Project-Name") + "#" + created.Issue.ShortID
+	ref := cli.QualifiedIssueRef(response.JSON200.Issue.ShortID, response.Headers200.XKataProjectName)
 	result.Applied = append(result.Applied, museRow{ID: item.ID, Issue: ref, Change: "created"})
 	return nil
 }
@@ -436,7 +450,7 @@ func (r *museResult) accept(id, ref string, status int, body []byte, callErr err
 	switch status {
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests:
 	default:
-		return false, museDaemonError(status, body)
+		return false, museDaemonError(cli.APIErrFromBody(status, body))
 	}
 	refusal := cli.APIErrFromBody(status, body)
 	// Only refs are read from the refusal; the rest can quote titles.
@@ -457,11 +471,10 @@ func (r *museResult) accept(id, ref string, status int, body []byte, callErr err
 
 // museDaemonError keeps only the status and code of a failed request: Muse
 // reads this output, and Kata's messages can quote other issues' titles.
-func museDaemonError(status int, body []byte) error {
-	failure := cli.APIErrFromBody(status, body)
+func museDaemonError(failure *cli.Error) error {
 	return &cli.Error{
-		HTTPStatus: status, Code: failure.Code, Kind: failure.Kind, ExitCode: failure.ExitCode,
-		Message: strings.TrimSpace(fmt.Sprintf("daemon request failed: HTTP %d %s", status, failure.Code)),
+		HTTPStatus: failure.HTTPStatus, Code: failure.Code, Kind: failure.Kind, ExitCode: failure.ExitCode,
+		Message: strings.TrimSpace(fmt.Sprintf("daemon request failed: HTTP %d %s", failure.HTTPStatus, failure.Code)),
 	}
 }
 

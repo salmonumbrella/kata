@@ -19,33 +19,11 @@ import (
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/cli/clitest"
 	"go.kenn.io/kata/internal/cli/realdaemon"
+	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/pkg/client/generated"
 )
-
-type museTestItem struct {
-	ID     string `json:"id"`
-	Status string `json:"status"`
-	Title  string `json:"title"`
-	Body   string `json:"body,omitempty"`
-}
-
-type museTestRow struct {
-	ID         string   `json:"id"`
-	Issue      string   `json:"issue"`
-	Change     string   `json:"change"`
-	Status     string   `json:"status"`
-	Code       string   `json:"code"`
-	Candidates []string `json:"candidates"`
-}
-
-type museTestOutput struct {
-	Applied   []museTestRow `json:"applied"`
-	Ask       []museTestRow `json:"ask"`
-	Check     []string      `json:"check"`
-	Review    []museTestRow `json:"review"`
-	Unchanged int           `json:"unchanged"`
-}
 
 type museTest struct {
 	t   *testing.T
@@ -69,10 +47,10 @@ func writeMuseSnapshot(t *testing.T, content string) string {
 }
 
 // snapshot writes a snapshot taken one second after the last one.
-func (m *museTest) snapshot(items ...museTestItem) string {
+func (m *museTest) snapshot(items ...museItem) string {
 	m.t.Helper()
 	m.at = m.at.Add(time.Second)
-	data, err := json.Marshal(map[string]any{"taken_at": m.at, "items": append([]museTestItem{}, items...)})
+	data, err := json.Marshal(map[string]any{"taken_at": m.at, "items": append([]museItem{}, items...)})
 	require.NoError(m.t, err)
 	return writeMuseSnapshot(m.t, string(data))
 }
@@ -85,11 +63,11 @@ func (m *museTest) run(path string, flags ...string) (string, error) {
 	return out, err
 }
 
-func (m *museTest) reconcile(items ...museTestItem) museTestOutput {
+func (m *museTest) reconcile(items ...museItem) museResult {
 	m.t.Helper()
 	out, err := m.run(m.snapshot(items...), "--json")
 	require.NoError(m.t, err)
-	var got museTestOutput
+	var got museResult
 	require.NoError(m.t, json.Unmarshal([]byte(out), &got))
 	return got
 }
@@ -121,6 +99,39 @@ func (m *museTest) issueCount() int {
 	return len(issues)
 }
 
+// intercept sends later commands through a proxy that runs answer before each
+// request reaches the daemon. A true return means answer wrote the response.
+func (m *museTest) intercept(answer func(http.ResponseWriter, *http.Request) bool) {
+	m.t.Helper()
+	target, err := url.Parse(m.env.URL)
+	require.NoError(m.t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answer(w, r) {
+			return
+		}
+		r.Host = target.Host
+		proxy.ServeHTTP(w, r)
+	}))
+	m.t.Cleanup(server.Close)
+	m.env = &testenv.Env{URL: server.URL, DB: m.env.DB}
+}
+
+// closeAs closes the issue for a reason other than done.
+func (m *museTest) closeAs(ref, reason string, evidence ...generated.Evidence) {
+	m.t.Helper()
+	response, err := clitest.APIClient(m.t, m.env.URL).CloseIssueWithResponse(m.t.Context(), &generated.CloseIssueRequestOptions{
+		PathParams: &generated.CloseIssuePath{ProjectID: m.pid, Ref: ref},
+		Body: &generated.CloseIssueBody{
+			Actor: new("tester"), Reason: new(generated.CloseActionRequestBodyReason(reason)),
+			Message:  new("Nobody will do this example work here, so the issue is being closed."),
+			Evidence: evidence,
+		},
+	})
+	require.NoError(m.t, err)
+	require.Equal(m.t, http.StatusOK, response.StatusCode, string(response.Body))
+}
+
 // linked creates an issue linked to the item id, as a person would by hand.
 func (m *museTest) linked(id, status, seen string) string {
 	m.t.Helper()
@@ -129,25 +140,35 @@ func (m *museTest) linked(id, status, seen string) string {
 	if seen != "" {
 		realdaemon.SetIssueMetadata(m.t, m.env, m.pid, ref, "sync.muse.seen", seen)
 	}
-	if status == "closed" {
+	switch status {
+	case "closed":
 		realdaemon.CloseIssue(m.t, m.env, m.pid, ref, "tester")
+	case "wontfix":
+		m.closeAs(ref, status)
+	case "duplicate", "superseded":
+		other := realdaemon.CreateIssue(m.t, m.env, m.pid, "Replacement for "+id)
+		kind := map[string]string{"duplicate": "duplicate-of", "superseded": "superseded-by"}[status]
+		m.closeAs(ref, status, generated.Evidence{Type: kind, IssueRef: &other})
 	}
 	return ref
 }
 
 func TestMuseReconcileCarriesAFinishedTaskToTheOtherSide(t *testing.T) {
 	m := newMuseTest(t)
-	venue := museTestItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue"}
-	invite := museTestItem{ID: "goal_000000000002", Status: "active", Title: "Send the invitations"}
+	venue := museItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue"}
+	invite := museItem{ID: "goal_000000000002", Status: "active", Title: "Send the invitations"}
 	created := m.reconcile(venue, invite)
 	require.Len(t, created.Applied, 2)
 	venueRef, inviteRef := created.Applied[0].Issue, created.Applied[1].Issue
 
 	// Closing the issue asks until a snapshot shows the item completed.
 	realdaemon.CloseIssue(t, m.env, m.pid, strings.TrimPrefix(venueRef, "kata#"), "tester")
-	want := []museTestRow{{ID: venue.ID, Issue: venueRef, Status: "completed"}}
+	want := []museRow{{ID: venue.ID, Issue: venueRef, Status: "completed"}}
 	assert.Equal(t, want, m.reconcile(venue, invite).Ask)
-	assert.Equal(t, want, m.reconcile(venue, invite).Ask)
+	asked, err := m.run(m.snapshot(venue, invite), "--json")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"kata_api_version":1,"applied":[],"check":[],"review":[],"unchanged":1,`+
+		`"ask":[{"id":"goal_000000000001","issue":"`+venueRef+`","status":"completed"}]}`, asked)
 	venue.Status = "completed"
 	got := m.reconcile(venue, invite)
 	assert.Empty(t, got.Ask)
@@ -156,7 +177,7 @@ func TestMuseReconcileCarriesAFinishedTaskToTheOtherSide(t *testing.T) {
 	// Completing the item closes the issue.
 	invite.Status = "completed"
 	got = m.reconcile(venue, invite)
-	assert.Equal(t, []museTestRow{{ID: invite.ID, Issue: inviteRef, Change: "closed"}}, got.Applied)
+	assert.Equal(t, []museRow{{ID: invite.ID, Issue: inviteRef, Change: "closed"}}, got.Applied)
 	assert.Equal(t, "closed", m.status(inviteRef))
 
 	out, err := m.run(m.snapshot(venue, invite), "--json")
@@ -168,7 +189,7 @@ func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
 	m := newMuseTest(t)
 	cases := []struct {
 		item, issue, seen    string
-		change, ask          string
+		change, ask, code    string
 		wantStatus, wantSeen string
 	}{
 		{item: "active", issue: "open", wantStatus: "open"},
@@ -183,20 +204,27 @@ func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
 		{item: "completed", issue: "open", change: "closed", wantStatus: "closed", wantSeen: "completed"},
 		{item: "completed", issue: "open", seen: "active", change: "closed", wantStatus: "closed", wantSeen: "completed"},
 		{item: "completed", issue: "open", seen: "completed", ask: "active", wantStatus: "open", wantSeen: "completed"},
+		{item: "active", issue: "wontfix", ask: "completed", wantStatus: "closed"},
+		{item: "active", issue: "duplicate", code: "closed_as_duplicate", wantStatus: "closed"},
+		{item: "active", issue: "superseded", seen: "active", code: "closed_as_superseded", wantStatus: "closed", wantSeen: "active"},
+		{item: "completed", issue: "duplicate", wantStatus: "closed", wantSeen: "completed"},
 	}
-	items := make([]museTestItem, 0, len(cases))
+	items := make([]museItem, 0, len(cases))
 	refs := make([]string, 0, len(cases))
-	var applied, ask []museTestRow
+	var applied, ask, review []museRow
 	for i, tc := range cases {
 		id := "item-" + strconv.Itoa(i)
 		ref := m.linked(id, tc.issue, tc.seen)
 		refs = append(refs, ref)
-		items = append(items, museTestItem{ID: id, Status: tc.item, Title: "Linked work " + id})
+		items = append(items, museItem{ID: id, Status: tc.item, Title: "Linked work " + id})
 		if tc.change != "" {
-			applied = append(applied, museTestRow{ID: id, Issue: "kata#" + ref, Change: tc.change})
+			applied = append(applied, museRow{ID: id, Issue: "kata#" + ref, Change: tc.change})
 		}
 		if tc.ask != "" {
-			ask = append(ask, museTestRow{ID: id, Issue: "kata#" + ref, Status: tc.ask})
+			ask = append(ask, museRow{ID: id, Issue: "kata#" + ref, Status: tc.ask})
+		}
+		if tc.code != "" {
+			review = append(review, museRow{ID: id, Issue: "kata#" + ref, Code: tc.code})
 		}
 	}
 
@@ -204,19 +232,35 @@ func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
 
 	assert.Equal(t, applied, got.Applied)
 	assert.Equal(t, ask, got.Ask)
-	assert.Equal(t, len(cases)-len(applied)-len(ask), got.Unchanged)
-	assert.Empty(t, got.Review)
+	assert.Equal(t, len(cases)-len(applied)-len(ask)-len(review), got.Unchanged)
+	assert.Equal(t, review, got.Review)
 	for i, tc := range cases {
 		issue, meta := m.issue(refs[i])
 		assert.Equal(t, tc.wantStatus, issue.Status, "case %d", i)
 		assert.Equal(t, tc.wantSeen, meta["sync.muse.seen"], "case %d", i)
 	}
+
+	// Nothing says which of two issues an item stands for.
+	first := m.linked("twice", "open", "")
+	second := realdaemon.CreateIssue(t, m.env, m.pid, "Water the office plants")
+	realdaemon.SetIssueMetadata(t, m.env, m.pid, second, "sync.muse.id", "twice")
+	realdaemon.CloseIssue(t, m.env, m.pid, second, "tester")
+
+	got = m.reconcile(museItem{ID: "twice", Status: "completed", Title: "Linked work twice"})
+
+	require.Len(t, got.Review, 1)
+	assert.Equal(t, "linked_twice", got.Review[0].Code)
+	assert.ElementsMatch(t, []string{"kata#" + first, "kata#" + second}, got.Review[0].Candidates)
+	assert.Empty(t, got.Applied)
+	assert.Empty(t, got.Ask)
+	assert.Zero(t, got.Unchanged)
+	assert.Equal(t, "open", m.status(first))
 }
 
 func TestMuseReconcileCopiesAnItemOnce(t *testing.T) {
 	m := newMuseTest(t)
-	item := museTestItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue", Body: "For twenty people."}
-	done := museTestItem{ID: "goal_000000000002", Status: "completed", Title: "Order the chairs"}
+	item := museItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue", Body: "For twenty people."}
+	done := museItem{ID: "goal_000000000002", Status: "completed", Title: "Order the chairs"}
 
 	got := m.reconcile(item, done)
 
@@ -247,6 +291,22 @@ func TestMuseReconcileCopiesAnItemOnce(t *testing.T) {
 	assert.Empty(t, got.Applied)
 	_, meta = m.issue(ref)
 	assert.Equal(t, "completed", meta["sync.muse.seen"])
+
+	// The same errand under a new ID gets its own issue.
+	again := museItem{ID: "goal_000000000003", Status: "active", Title: "Book the venue", Body: "For twenty people."}
+	got = m.reconcile(item, again)
+	require.Len(t, got.Applied, 1, got.Review)
+	repeated := got.Applied[0].Issue
+	assert.NotEqual(t, ref, repeated)
+
+	// Unlinked while still listed, it gets an issue that is linked.
+	_, short, _ := strings.Cut(repeated, "#")
+	realdaemon.SetIssueMetadata(t, m.env, m.pid, short, "sync.muse.id", nil)
+	got = m.reconcile(item, again)
+	require.Len(t, got.Applied, 1, got.Review)
+	assert.NotEqual(t, repeated, got.Applied[0].Issue)
+	_, meta = m.issue(got.Applied[0].Issue)
+	assert.Equal(t, again.ID, meta["sync.muse.id"])
 }
 
 func TestMuseReconcileNeverWritesForAMissingItem(t *testing.T) {
@@ -269,18 +329,18 @@ func TestMuseReconcileNeverWritesForAMissingItem(t *testing.T) {
 
 func TestMuseReconcileRefusesTooManyChangesAndOlderSnapshots(t *testing.T) {
 	m := newMuseTest(t)
-	items := make([]museTestItem, 11)
+	items := make([]museItem, 11)
 	for i := range items {
 		// Titles differ in every word so that none looks like another.
 		word := strings.Repeat(string(rune('a'+i)), 8)
-		items[i] = museTestItem{ID: "item-" + strconv.Itoa(i), Status: "active", Title: word}
+		items[i] = museItem{ID: "item-" + strconv.Itoa(i), Status: "active", Title: word}
 	}
 	created := m.reconcile(items...)
 	require.Len(t, created.Applied, 11)
 	for i := range items {
 		items[i].Status = "completed"
 	}
-	extra := museTestItem{ID: "item-new", Status: "active", Title: "Water the office plants"}
+	extra := museItem{ID: "item-new", Status: "active", Title: "Water the office plants"}
 
 	_, err := m.run(m.snapshot(append(items, extra)...), "--json")
 
@@ -308,12 +368,28 @@ func TestMuseReconcileRefusesTooManyChangesAndOlderSnapshots(t *testing.T) {
 	// The lookup rerun keeps the same time.
 	m.at = newest.Add(-time.Second)
 	assert.Len(t, m.reconcile(append(items, extra)...).Applied, 1)
+
+	// A newer run accepted while this one reads Kata refuses it too.
+	home, err := config.KataHome()
+	require.NoError(t, err)
+	items[10].Status = "active"
+	path := m.snapshot(append(items, extra)...)
+	newer := m.at.Add(time.Second)
+	m.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/api/v1/issues" {
+			assert.NoError(t, saveMuseTakenAt(filepath.Join(home, museTakenAtFile), newer))
+		}
+		return false
+	})
+	_, err = m.run(path, "--json")
+	require.ErrorContains(t, err, "older")
+	assert.Equal(t, "closed", m.status(created.Applied[10].Issue))
 }
 
 func TestMuseReconcileKeepsKataTextOutOfRefusals(t *testing.T) {
 	m := newMuseTest(t)
-	parentItem := museTestItem{ID: "goal_000000000001", Status: "active", Title: "Plan the offsite"}
-	otherItem := museTestItem{ID: "goal_000000000002", Status: "active", Title: "Order the chairs"}
+	parentItem := museItem{ID: "goal_000000000001", Status: "active", Title: "Plan the offsite"}
+	otherItem := museItem{ID: "goal_000000000002", Status: "active", Title: "Order the chairs"}
 	created := m.reconcile(parentItem, otherItem)
 	require.Len(t, created.Applied, 2)
 	parent, other := created.Applied[0].Issue, created.Applied[1].Issue
@@ -321,12 +397,12 @@ func TestMuseReconcileKeepsKataTextOutOfRefusals(t *testing.T) {
 	realdaemon.CreateLinkViaHTTP(t, m.env, m.pid, child, "parent", strings.TrimPrefix(parent, "kata#"))
 	lookalike := realdaemon.CreateIssue(t, m.env, m.pid, "Reserve THE Catering!")
 	parentItem.Status, otherItem.Status = "completed", "completed"
-	catering := museTestItem{ID: "goal_000000000003", Status: "active", Title: "reserve the catering"}
+	catering := museItem{ID: "goal_000000000003", Status: "active", Title: "reserve the catering"}
 
 	got := m.reconcile(parentItem, otherItem, catering)
 
-	assert.Equal(t, []museTestRow{{ID: otherItem.ID, Issue: other, Change: "closed"}}, got.Applied)
-	assert.Equal(t, []museTestRow{
+	assert.Equal(t, []museRow{{ID: otherItem.ID, Issue: other, Change: "closed"}}, got.Applied)
+	assert.Equal(t, []museRow{
 		{ID: parentItem.ID, Issue: parent, Code: "parent_has_open_children"},
 		{ID: catering.ID, Code: "duplicate_candidates", Candidates: []string{"kata#" + lookalike}},
 	}, got.Review)
@@ -346,37 +422,43 @@ func TestMuseReconcileKeepsKataTextOutOfRefusals(t *testing.T) {
 }
 
 func TestMuseReconcileStopsOnAFailureWithoutKataText(t *testing.T) {
-	m := newMuseTest(t)
-	m.linked("item-1", "open", "")
-	target, err := url.Parse(m.env.URL)
-	require.NoError(t, err)
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/actions/close") {
-			clitest.WriteJSON(w, http.StatusInternalServerError, map[string]any{"error": map[string]any{
-				"code": "internal", "message": "Confidential title", "hint": "Confidential hint",
-			}})
-			return
-		}
-		r.Host = target.Host
-		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-	m.env = &testenv.Env{URL: server.URL, DB: m.env.DB}
+	for _, tc := range []struct {
+		path, code string
+		status     int
+		exit       int
+	}{
+		{"/projects/resolve", "project_not_initialized", http.StatusNotFound, cli.ExitNotFound},
+		{"/actions/close", "internal", http.StatusInternalServerError, cli.ExitInternal},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			m := newMuseTest(t)
+			m.linked("item-1", "open", "")
+			m.intercept(func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasSuffix(r.URL.Path, tc.path) {
+					return false
+				}
+				clitest.WriteJSON(w, tc.status, map[string]any{"error": map[string]any{
+					"code": tc.code, "message": "Confidential title", "hint": "Confidential hint",
+					"data": map[string]any{"title": "Confidential title"},
+				}})
+				return true
+			})
 
-	out, err := m.run(m.snapshot(museTestItem{ID: "item-1", Status: "completed", Title: "Linked"}), "--json")
+			out, err := m.run(m.snapshot(museItem{ID: "item-1", Status: "completed", Title: "Linked"}), "--json")
 
-	require.Error(t, err)
-	assert.Empty(t, out)
-	failure := clitest.RequireCLIError(t, err, cli.ExitInternal)
-	assert.Equal(t, "daemon request failed: HTTP 500 internal", failure.Message)
-	assert.Empty(t, failure.Hint)
-	assert.Empty(t, failure.Data)
+			require.Error(t, err)
+			assert.Empty(t, out)
+			failure := clitest.RequireCLIError(t, err, tc.exit)
+			assert.Equal(t, "daemon request failed: HTTP "+strconv.Itoa(tc.status)+" "+tc.code, failure.Message)
+			assert.Empty(t, failure.Hint)
+			assert.Empty(t, failure.Data)
+		})
+	}
 }
 
 func TestMuseReconcileFindsMovedIssuesAndWorksWhileTheHubIsAway(t *testing.T) {
 	m := newMuseTest(t)
-	item := museTestItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue"}
+	item := museItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue"}
 	created := m.reconcile(item)
 	issue, _ := m.issue(created.Applied[0].Issue)
 	events, err := m.env.DB.CreateProject(t.Context(), "events")
@@ -395,11 +477,11 @@ func TestMuseReconcileFindsMovedIssuesAndWorksWhileTheHubIsAway(t *testing.T) {
 	assert.Equal(t, 1, m.issueCount())
 
 	realdaemon.SeedLeaveSpoke(t, m.env, "spoke-project", realdaemon.FastFailCLIHubURL(t), 7)
-	spokeItem := museTestItem{ID: "goal_000000000002", Status: "active", Title: "Order the chairs"}
+	spokeItem := museItem{ID: "goal_000000000002", Status: "active", Title: "Order the chairs"}
 	for _, want := range []string{"created", "closed"} {
 		out, err := m.run(m.snapshot(item, spokeItem), "--json", "--project", "spoke-project")
 		require.NoError(t, err)
-		var spoke museTestOutput
+		var spoke museResult
 		require.NoError(t, json.Unmarshal([]byte(out), &spoke))
 		require.Len(t, spoke.Applied, 1, out)
 		assert.Equal(t, want, spoke.Applied[0].Change)
