@@ -205,7 +205,11 @@ func readMuseSnapshot(path string) (museSnapshot, error) {
 	}
 	// One time far ahead would block every later run.
 	if snapshot.TakenAt.IsZero() || snapshot.TakenAt.After(time.Now().Add(time.Minute)) {
-		return snapshot, cli.ExternalCLIValidation("taken_at is required and cannot be in the future")
+		return snapshot, cli.ExternalCLIValidation("taken_at is required and cannot be more than a minute in the future")
+	}
+	// An absent list is a broken snapshot, not an empty one.
+	if snapshot.Items == nil {
+		return snapshot, cli.ExternalCLIValidation("snapshot needs an items list; use [] when there are no items")
 	}
 	ids := map[string]bool{}
 	for _, item := range snapshot.Items {
@@ -214,6 +218,8 @@ func readMuseSnapshot(path string) (museSnapshot, error) {
 			return snapshot, cli.ExternalCLIValidation("every item needs an id")
 		case ids[item.ID]:
 			return snapshot, cli.ExternalCLIValidation("item " + item.ID + " is listed twice")
+		case strings.TrimSpace(item.Title) == "":
+			return snapshot, cli.ExternalCLIValidation("item " + item.ID + ": title is required")
 		case item.Status != museActive && item.Status != museCompleted:
 			return snapshot, cli.ExternalCLIValidation("item " + item.ID + ": status must be active or completed")
 		}

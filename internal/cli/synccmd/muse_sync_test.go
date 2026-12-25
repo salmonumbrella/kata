@@ -543,7 +543,12 @@ func TestMuseReconcileRefusesBadSnapshots(t *testing.T) {
 		"not JSON":       {`items`, "read snapshot"},
 		"unknown field":  {`{"taken_at":"` + at + `","items":[{"id":"a","status":"active","title":"t","notes":"n"}]}`, "unknown field at /items/0/notes"},
 		"no time":        {`{"items":[` + item + `]}`, "taken_at"},
-		"time ahead":     {`{"taken_at":"` + ahead + `","items":[` + item + `]}`, "taken_at"},
+		"time ahead":     {`{"taken_at":"` + ahead + `","items":[` + item + `]}`, "more than a minute in the future"},
+		"no items":       {`{"taken_at":"` + at + `"}`, "items list"},
+		"null items":     {`{"taken_at":"` + at + `","items":null}`, "items list"},
+		"no title":       {`{"taken_at":"` + at + `","items":[` + item + `,{"id":"goal_1","status":"active"}]}`, "item goal_1: title"},
+		"null title":     {`{"taken_at":"` + at + `","items":[` + item + `,{"id":"goal_2","status":"completed","title":null}]}`, "item goal_2: title"},
+		"blank title":    {`{"taken_at":"` + at + `","items":[` + item + `,{"id":"goal_3","status":"active","title":" \t"}]}`, "item goal_3: title"},
 		"blank id":       {`{"taken_at":"` + at + `","items":[{"id":" ","status":"active","title":"t"}]}`, "id"},
 		"repeated id":    {`{"taken_at":"` + at + `","items":[` + item + `,` + item + `]}`, "goal_48a882ad00d0"},
 		"status of Kata": {`{"taken_at":"` + at + `","items":[{"id":"a","status":"open","title":"t"}]}`, "active or completed"},
@@ -553,6 +558,8 @@ func TestMuseReconcileRefusesBadSnapshots(t *testing.T) {
 		_ = clitest.RequireCLIError(t, err, cli.ExitValidation)
 	}
 	assert.Zero(t, m.issueCount())
+	_, err := m.run(writeMuseSnapshot(t, `{"taken_at":"`+at+`","items":[]}`), "--json")
+	require.NoError(t, err, "an empty list is valid")
 
 	// The items Muse wrote when the capability was tried.
 	out, err := m.run(writeMuseSnapshot(t, `{"taken_at":"`+at+`","items":[`+item+
