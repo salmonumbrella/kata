@@ -1,6 +1,7 @@
 package synccmd
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -386,13 +387,25 @@ func TestMuseReconcileKeepsKataTextOutOfRefusals(t *testing.T) {
 	lookalike := realdaemon.CreateIssue(t, m.env, m.pid, "Reserve THE Catering!")
 	parentItem.Status, otherItem.Status = "completed", "completed"
 	catering := museItem{ID: "goal_000000000003", Status: "active", Title: "reserve the catering"}
+	// Closed work whose body was written apart from the item's still counts.
+	filed, err := clitest.APIClient(t, m.env.URL).CreateIssueWithResponse(t.Context(), &generated.CreateIssueRequestOptions{
+		PathParams: &generated.CreateIssuePath{ProjectID: clitest.Itoa(m.pid)},
+		Body: &generated.CreateIssueBody{
+			Actor: new("tester"), Title: "Book the venue", Body: new("Deposit paid to the hall on Elm Street."),
+		},
+	})
+	require.NoError(t, err)
+	booked := filed.JSON200.Issue.ShortID
+	realdaemon.CloseIssue(t, m.env, m.pid, booked, "tester")
+	venue := museItem{ID: "goal_000000000004", Status: "active", Title: "Book the venue", Body: "Room for twenty people."}
 
-	got := m.reconcile(parentItem, otherItem, catering)
+	got := m.reconcile(parentItem, otherItem, catering, venue)
 
 	assert.Equal(t, []museRow{{ID: otherItem.ID, Issue: other, Change: "closed"}}, got.Applied)
 	assert.Equal(t, []museRow{
 		{ID: parentItem.ID, Issue: parent, Code: "parent_has_open_children"},
 		{ID: catering.ID, Code: "duplicate_candidates", Candidates: []string{"kata#" + lookalike}},
+		{ID: venue.ID, Code: "duplicate_candidates", Candidates: []string{"kata#" + booked}},
 	}, got.Review)
 	_, meta := m.issue(parent)
 	assert.Equal(t, "active", meta["sync.muse.seen"])
@@ -414,13 +427,19 @@ func TestMuseReconcileStopsOnAFailureWithoutKataText(t *testing.T) {
 	}{
 		{"/projects/resolve", "project_not_initialized", http.StatusNotFound, cli.ExitNotFound},
 		{"/actions/close", "internal", http.StatusInternalServerError, cli.ExitInternal},
+		// A proxy's own 404 carries no Kata code.
+		{"/actions/close", "", http.StatusNotFound, cli.ExitNotFound},
 	} {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(cmp.Or(tc.code, "no code"), func(t *testing.T) {
 			m := newMuseTest(t)
 			m.linked("item-1", "open", "")
 			m.intercept(func(w http.ResponseWriter, r *http.Request) bool {
 				if !strings.HasSuffix(r.URL.Path, tc.path) {
 					return false
+				}
+				if tc.code == "" {
+					http.Error(w, "Confidential title", tc.status)
+					return true
 				}
 				clitest.WriteJSON(w, tc.status, map[string]any{"error": map[string]any{
 					"code": tc.code, "message": "Confidential title", "hint": "Confidential hint",
@@ -434,7 +453,8 @@ func TestMuseReconcileStopsOnAFailureWithoutKataText(t *testing.T) {
 			require.Error(t, err)
 			assert.Empty(t, out)
 			failure := clitest.RequireCLIError(t, err, tc.exit)
-			assert.Equal(t, "daemon request failed: HTTP "+strconv.Itoa(tc.status)+" "+tc.code, failure.Message)
+			want := strings.TrimSpace("daemon request failed: HTTP " + strconv.Itoa(tc.status) + " " + tc.code)
+			assert.Equal(t, want, failure.Message)
 			assert.Empty(t, failure.Hint)
 			assert.Empty(t, failure.Data)
 		})

@@ -396,13 +396,15 @@ func (r museRun) create(item museItem, result *museResult) error {
 		Metadata:               map[string]any{museIDKey: item.ID, museSeenKey: museActive},
 		Labels:                 []string{museLabel},
 		LookalikeExcludeLabels: []string{museLabel},
+		LookalikeBody:          new(generated.Ignore),
 	}
 	if item.Body != "" {
 		body.Body = &item.Body
 	}
 	// No force_new: work an agent already filed must not get a second issue.
 	// Issues sync created are left out of that check, so that a repeated errand
-	// gets its own.
+	// gets its own. The body is left out of it: Muse and an agent describe the
+	// same work independently, so a title match is enough to ask a person.
 	response, err := r.client.CreateIssueWithResponse(r.api.Ctx, &generated.CreateIssueRequestOptions{
 		PathParams: &generated.CreateIssuePath{ProjectID: strconv.FormatInt(r.projectID, 10)},
 		Body:       body,
@@ -454,8 +456,9 @@ func (r museRun) setStatus(step museStep) (int64, error) {
 // goes on. Any other failure is returned and stops it.
 func (r *museResult) refuse(id, ref string, err error) error {
 	refusal := museRefusal(err)
-	if refusal == nil {
-		return err
+	// A response without Kata's code, such as a proxy's, is no refusal.
+	if refusal == nil || refusal.Code == "" {
+		return museDaemonError(err)
 	}
 	switch refusal.HTTPStatus {
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests,
