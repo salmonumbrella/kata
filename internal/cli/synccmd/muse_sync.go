@@ -1,0 +1,486 @@
+package synccmd
+
+import (
+	"cmp"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"go.kenn.io/kit/atomicfile"
+
+	"go.kenn.io/kata/internal/cli"
+	"go.kenn.io/kata/internal/config"
+	kataclient "go.kenn.io/kata/pkg/client"
+	"go.kenn.io/kata/pkg/client/generated"
+)
+
+// Muse here is Meta's personal assistant. It has no API the daemon could
+// poll, so a Muse scheduled task writes its list to a snapshot file and runs
+// the reconcile command.
+const (
+	museIDKey       = "sync.muse.id"   // the Muse item an issue is linked to
+	museSeenKey     = "sync.muse.seen" // the status both sides last agreed on
+	museActive      = "active"
+	museCompleted   = "completed"
+	museChangeLimit = 10
+	museTakenAtFile = "muse-sync-taken-at"
+)
+
+type museSnapshot struct {
+	TakenAt time.Time  `json:"taken_at"`
+	Items   []museItem `json:"items"`
+}
+
+type museItem struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+}
+
+type museIssue struct {
+	ProjectID   int64                     `json:"project_id"`
+	ShortID     string                    `json:"short_id"`
+	QualifiedID string                    `json:"qualified_id"`
+	Status      string                    `json:"status"`
+	Metadata    map[string]jsontext.Value `json:"metadata"`
+}
+
+// museStatus is the issue's status in Muse's words.
+func (i museIssue) museStatus() string {
+	if i.Status == "closed" {
+		return museCompleted
+	}
+	return museActive
+}
+
+func (i museIssue) itemID() string { return cli.DecodeJSONString(i.Metadata[museIDKey]) }
+
+// seen is the last agreed status. A link made by hand has none and counts as
+// active.
+func (i museIssue) seen() string {
+	return cmp.Or(cli.DecodeJSONString(i.Metadata[museSeenKey]), museActive)
+}
+
+// museStep is the writes for one item: a new issue when issue is nil, and
+// otherwise a close or reopen when the two differ, then the record.
+type museStep struct {
+	item  museItem
+	issue *museIssue
+}
+
+func (s museStep) change() string {
+	switch {
+	case s.issue == nil:
+		return "created"
+	case s.item.Status == s.issue.museStatus():
+		return ""
+	case s.item.Status == museCompleted:
+		return "closed"
+	default:
+		return "reopened"
+	}
+}
+
+type museResult struct {
+	Applied   []museRow `json:"applied"`
+	Ask       []museRow `json:"ask"`
+	Check     []string  `json:"check"`
+	Review    []museRow `json:"review"`
+	Unchanged int       `json:"unchanged"`
+}
+
+// museRow is one entry of the applied, ask or review list.
+type museRow struct {
+	ID         string   `json:"id"`
+	Issue      string   `json:"issue,omitempty"`
+	Change     string   `json:"change,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	Code       string   `json:"code,omitempty"`
+	Candidates []string `json:"candidates,omitempty"`
+}
+
+func newMuseSyncCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "muse",
+		Short: "sync issues with the Muse assistant's tasks",
+	}
+	cmd.AddCommand(newMuseReconcileCmd())
+	return cmd
+}
+
+func newMuseReconcileCmd() *cobra.Command {
+	var path string
+	cmd := &cobra.Command{
+		Use:   "reconcile",
+		Short: "reconcile a snapshot of Muse's tasks with Kata issues",
+		Long: `Muse here is Meta's personal assistant, not the Muse Code terminal agent.
+A Muse scheduled task writes its tracked items to a file and runs this
+command, which creates issues for new items, closes or reopens linked issues,
+and lists what Muse has to change.
+
+The file is {"taken_at": <RFC3339>, "items": [{"id", "status", "title",
+"body"}]}, where status is active or completed.`,
+		Example: `  kata sync muse reconcile --snapshot snapshot.json --json`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runMuseReconcile(cmd, path)
+		},
+	}
+	cmd.Flags().StringVar(&path, "snapshot", "", "file listing Muse's tracked items (required)")
+	_ = cmd.MarkFlagRequired("snapshot")
+	return cmd
+}
+
+func runMuseReconcile(cmd *cobra.Command, path string) error {
+	snapshot, err := readMuseSnapshot(path)
+	if err != nil {
+		return err
+	}
+	home, err := config.KataHome()
+	if err != nil {
+		return err
+	}
+	takenAtPath := filepath.Join(home, museTakenAtFile)
+	if err := checkMuseTakenAt(takenAtPath, snapshot.TakenAt); err != nil {
+		return err
+	}
+	a, projectID, err := githubSyncProjectAPI(cmd, true)
+	if err != nil {
+		return err
+	}
+	client, err := kataclient.NewWithHTTPClient(a.BaseURL, a.Client)
+	if err != nil {
+		return err
+	}
+	actor, _ := cli.ResolveActor(a.Ctx, cli.Flags.As, nil)
+	run := museRun{api: a, client: client, projectID: projectID, actor: actor}
+	issues, err := run.linkedIssues()
+	if err != nil {
+		return err
+	}
+	result, steps := planMuse(snapshot.Items, issues)
+	if err := checkMuseChangeLimit(steps); err != nil {
+		return err
+	}
+	// Saved before the writes, and when there are none, so that no later run
+	// acts on an older snapshot.
+	if err := saveMuseTakenAt(takenAtPath, snapshot.TakenAt); err != nil {
+		return err
+	}
+	for _, step := range steps {
+		if err := run.apply(step, &result); err != nil {
+			return err
+		}
+	}
+	return printMuseResult(cmd.OutOrStdout(), result)
+}
+
+func readMuseSnapshot(path string) (museSnapshot, error) {
+	var snapshot museSnapshot
+	data, err := os.ReadFile(path) //nolint:gosec // the caller names the file
+	if err == nil {
+		// A misspelled field would be lost for good, since text is copied once.
+		err = json.Unmarshal(data, &snapshot, json.RejectUnknownMembers(true))
+	}
+	if err != nil {
+		return snapshot, cli.ExternalCLIValidation("read snapshot: " + err.Error())
+	}
+	// One time far ahead would block every later run.
+	if snapshot.TakenAt.IsZero() || snapshot.TakenAt.After(time.Now().Add(time.Minute)) {
+		return snapshot, cli.ExternalCLIValidation("taken_at is required and cannot be in the future")
+	}
+	ids := map[string]bool{}
+	for _, item := range snapshot.Items {
+		switch {
+		case strings.TrimSpace(item.ID) == "":
+			return snapshot, cli.ExternalCLIValidation("every item needs an id")
+		case ids[item.ID]:
+			return snapshot, cli.ExternalCLIValidation("item " + item.ID + " is listed twice")
+		case item.Status != museActive && item.Status != museCompleted:
+			return snapshot, cli.ExternalCLIValidation("item " + item.ID + ": status must be active or completed")
+		}
+		ids[item.ID] = true
+	}
+	return snapshot, nil
+}
+
+func checkMuseTakenAt(path string, takenAt time.Time) error {
+	saved, ok, err := cli.ReadIfExists(path)
+	if err != nil || !ok {
+		return err
+	}
+	last, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(saved))
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	// An equal time is the rerun after looking up missing items.
+	if takenAt.Before(last) {
+		return &cli.Error{
+			Message: "snapshot is older than one already reconciled (taken_at " + last.Format(time.RFC3339Nano) + "); nothing was changed",
+			Kind:    cli.KindConflict, ExitCode: cli.ExitConflict,
+		}
+	}
+	return nil
+}
+
+func saveMuseTakenAt(path string, takenAt time.Time) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(path, []byte(takenAt.UTC().Format(time.RFC3339Nano)+"\n"), atomicfile.WithPrivate())
+}
+
+// planMuse compares each item with its linked issues. It returns what needs no
+// write, and the steps that do.
+func planMuse(items []museItem, issues []museIssue) (museResult, []museStep) {
+	var result museResult
+	var steps []museStep
+	linked := map[string][]*museIssue{}
+	for i := range issues {
+		linked[issues[i].itemID()] = append(linked[issues[i].itemID()], &issues[i])
+	}
+	listed := map[string]bool{}
+	for _, item := range items {
+		listed[item.ID] = true
+		if len(linked[item.ID]) == 0 && item.Status == museActive {
+			steps = append(steps, museStep{item: item})
+		}
+		for _, issue := range linked[item.ID] {
+			switch {
+			case item.Status == issue.museStatus() && item.Status == issue.seen():
+				result.Unchanged++
+			case item.Status != issue.museStatus() && item.Status == issue.seen():
+				// Kata changed: ask until a snapshot shows the new status.
+				result.Ask = append(result.Ask, museRow{ID: item.ID, Issue: issue.QualifiedID, Status: issue.museStatus()})
+			default:
+				steps = append(steps, museStep{item: item, issue: issue})
+			}
+		}
+	}
+	// A missing item never writes. Ask for it to be looked up unless both
+	// sides are known to have finished it.
+	for _, issue := range issues {
+		id := issue.itemID()
+		finished := issue.seen() == museCompleted && issue.museStatus() == museCompleted
+		if id != "" && !listed[id] && !finished && !slices.Contains(result.Check, id) {
+			result.Check = append(result.Check, id)
+		}
+	}
+	return result, steps
+}
+
+// checkMuseChangeLimit refuses a run that would close or reopen many issues,
+// as a wrong snapshot would.
+func checkMuseChangeLimit(steps []museStep) error {
+	var closing, reopening []string
+	for _, step := range steps {
+		switch step.change() {
+		case "closed":
+			closing = append(closing, step.issue.QualifiedID)
+		case "reopened":
+			reopening = append(reopening, step.issue.QualifiedID)
+		}
+	}
+	if len(closing)+len(reopening) <= museChangeLimit {
+		return nil
+	}
+	return cli.ExternalCLIValidation(fmt.Sprintf(
+		"snapshot would close %d and reopen %d issues, over the limit of %d; nothing was changed. "+
+			"Close or reopen some by hand, then run again. Close: %s. Reopen: %s.",
+		len(closing), len(reopening), museChangeLimit,
+		cmp.Or(strings.Join(closing, " "), "none"), cmp.Or(strings.Join(reopening, " "), "none")))
+}
+
+type museRun struct {
+	api       cli.DaemonAPI
+	client    *kataclient.Client
+	projectID int64
+	actor     string
+}
+
+// linkedIssues reads every issue linked to a Muse item, in all projects, so an
+// issue moved to another project keeps its link.
+func (r museRun) linkedIssues() ([]museIssue, error) {
+	response, callErr := r.client.ListAllIssuesWithResponse(r.api.Ctx, &generated.ListAllIssuesRequestOptions{
+		Query: &generated.ListAllIssuesQuery{Limit: new(int64(0)), Meta: []string{museIDKey}},
+	})
+	if response == nil {
+		return nil, cli.ExternalCLITransportError(response, callErr)
+	}
+	if response.StatusCode >= http.StatusBadRequest {
+		return nil, museDaemonError(response.StatusCode, response.Body)
+	}
+	if callErr != nil {
+		return nil, callErr
+	}
+	var list struct {
+		Issues []museIssue `json:"issues"`
+	}
+	if err := json.Unmarshal(response.Body, &list); err != nil {
+		return nil, err
+	}
+	return list.Issues, nil
+}
+
+func (r museRun) apply(step museStep, result *museResult) error {
+	if step.issue == nil {
+		return r.create(step.item, result)
+	}
+	change := step.change()
+	if change != "" {
+		ok, err := r.setStatus(step, result)
+		if !ok {
+			return err
+		}
+		result.Applied = append(result.Applied, museRow{ID: step.item.ID, Issue: step.issue.QualifiedID, Change: change})
+	}
+	response, callErr := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, &generated.PatchIssueMetadataRequestOptions{
+		PathParams: &generated.PatchIssueMetadataPath{ProjectID: step.issue.ProjectID, Ref: step.issue.ShortID},
+		Body:       &generated.PatchIssueMetadataBody{Actor: &r.actor, Patch: map[string]any{museSeenKey: step.item.Status}},
+	})
+	if response == nil {
+		return cli.ExternalCLITransportError(response, callErr)
+	}
+	ok, err := result.accept(step.item.ID, step.issue.QualifiedID, response.StatusCode, response.Body, callErr)
+	if ok && change == "" {
+		result.Unchanged++
+	}
+	return err
+}
+
+func (r museRun) create(item museItem, result *museResult) error {
+	body := &generated.CreateIssueBody{
+		Actor: &r.actor, Title: item.Title,
+		Metadata: map[string]any{museIDKey: item.ID, museSeenKey: museActive},
+	}
+	if item.Body != "" {
+		body.Body = &item.Body
+	}
+	// No force_new: work an agent already filed must not get a second issue.
+	response, callErr := r.client.CreateIssueWithResponse(r.api.Ctx, &generated.CreateIssueRequestOptions{
+		PathParams: &generated.CreateIssuePath{ProjectID: strconv.FormatInt(r.projectID, 10)},
+		Body:       body,
+		Header:     &generated.CreateIssueHeaders{IdempotencyKey: new("muse:" + item.ID)},
+	})
+	if response == nil {
+		return cli.ExternalCLITransportError(response, callErr)
+	}
+	ok, err := result.accept(item.ID, "", response.StatusCode, response.Body, callErr)
+	if !ok {
+		return err
+	}
+	var created struct {
+		Issue struct {
+			ShortID string `json:"short_id"`
+		} `json:"issue"`
+	}
+	if err := json.Unmarshal(response.Body, &created); err != nil {
+		return err
+	}
+	ref := response.HTTPResponse.Header.Get("X-Kata-Project-Name") + "#" + created.Issue.ShortID
+	result.Applied = append(result.Applied, museRow{ID: item.ID, Issue: ref, Change: "created"})
+	return nil
+}
+
+// setStatus closes or reopens the issue to match the item.
+func (r museRun) setStatus(step museStep, result *museResult) (bool, error) {
+	id, issue := step.item.ID, step.issue
+	if step.item.Status == museActive {
+		response, callErr := r.client.ReopenIssueWithResponse(r.api.Ctx, &generated.ReopenIssueRequestOptions{
+			PathParams: &generated.ReopenIssuePath{ProjectID: issue.ProjectID, Ref: issue.ShortID},
+			Body:       &generated.ReopenIssueBody{Actor: &r.actor},
+		})
+		if response == nil {
+			return false, cli.ExternalCLITransportError(response, callErr)
+		}
+		return result.accept(id, issue.QualifiedID, response.StatusCode, response.Body, callErr)
+	}
+	response, callErr := r.client.CloseIssueWithResponse(r.api.Ctx, &generated.CloseIssueRequestOptions{
+		PathParams: &generated.CloseIssuePath{ProjectID: issue.ProjectID, Ref: issue.ShortID},
+		Body: &generated.CloseIssueBody{
+			Actor:    &r.actor,
+			Reason:   new(generated.CloseActionRequestBodyReason("done")),
+			Message:  new("Completed in Muse: the tracked item " + id + " is marked done."),
+			Evidence: []generated.Evidence{{Type: "external", Account: new("muse")}},
+		},
+	})
+	if response == nil {
+		return false, cli.ExternalCLITransportError(response, callErr)
+	}
+	return result.accept(id, issue.QualifiedID, response.StatusCode, response.Body, callErr)
+}
+
+// accept reports whether one item's request succeeded. A refusal of that item
+// becomes a review entry and the run goes on; any other failure stops it.
+func (r *museResult) accept(id, ref string, status int, body []byte, callErr error) (bool, error) {
+	if status < http.StatusBadRequest {
+		return callErr == nil, callErr
+	}
+	switch status {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests:
+	default:
+		return false, museDaemonError(status, body)
+	}
+	refusal := cli.APIErrFromBody(status, body)
+	// Only refs are read from the refusal; the rest can quote titles.
+	var data struct {
+		QualifiedID string `json:"qualified_id"`
+		Candidates  []struct {
+			QualifiedID string `json:"qualified_id"`
+		} `json:"candidates"`
+	}
+	_ = json.Unmarshal(refusal.Data, &data) // without data there are no refs
+	review := museRow{ID: id, Issue: cmp.Or(ref, data.QualifiedID), Code: refusal.Code}
+	for _, candidate := range data.Candidates {
+		review.Candidates = append(review.Candidates, candidate.QualifiedID)
+	}
+	r.Review = append(r.Review, review)
+	return false, nil
+}
+
+// museDaemonError keeps only the status and code of a failed request: Muse
+// reads this output, and Kata's messages can quote other issues' titles.
+func museDaemonError(status int, body []byte) error {
+	failure := cli.APIErrFromBody(status, body)
+	return &cli.Error{
+		HTTPStatus: status, Code: failure.Code, Kind: failure.Kind, ExitCode: failure.ExitCode,
+		Message: strings.TrimSpace(fmt.Sprintf("daemon request failed: HTTP %d %s", status, failure.Code)),
+	}
+}
+
+func printMuseResult(w io.Writer, result museResult) error {
+	if cli.CurrentOutputMode() == cli.OutputJSON {
+		return cli.EmitJSON(w, result)
+	}
+	count := func(name string, n int) cli.AgentField { return cli.AgentRowField(name, strconv.Itoa(n)) }
+	err := cli.WriteAgentOKLine(w, "muse-sync",
+		count("applied", len(result.Applied)), count("ask", len(result.Ask)), count("check", len(result.Check)),
+		count("review", len(result.Review)), count("unchanged", result.Unchanged))
+	check := make([]museRow, 0, len(result.Check))
+	for _, id := range result.Check {
+		check = append(check, museRow{ID: id})
+	}
+	lists := [][]museRow{result.Applied, result.Ask, check, result.Review}
+	for i, kind := range []string{"applied", "ask", "check", "review"} {
+		for _, row := range lists[i] {
+			if err == nil {
+				err = cli.WriteAgentKVRow(w, cli.AgentRowField("result", kind), cli.AgentRowField("id", row.ID),
+					cli.AgentOptionalRowField("issue", &row.Issue), cli.AgentOptionalRowField("change", &row.Change),
+					cli.AgentOptionalRowField("status", &row.Status), cli.AgentOptionalRowField("code", &row.Code),
+					cli.AgentRowListField("candidates", row.Candidates))
+			}
+		}
+	}
+	return err
+}
