@@ -118,6 +118,7 @@ machine, or on any computer that uses the same Kata project.
 | `linked_twice` | `candidates` names two or more issues linked to this item. Unlink all but one. |
 | `closed_as_duplicate`, `closed_as_superseded` | Link the issue that replaced this one, then unlink this one. Or complete the item in Muse. |
 | `parent_has_open_children` | Close the issue's open child issues, or reopen the item in Muse. |
+| `revision_conflict` | The issue changed during the run. Do nothing; the next run reads it again. |
 | Any other code | Kata refused the change for the reason the code names. Fix that, and the next run tries again. |
 
 To link an existing issue, and clear the status left by any earlier link:

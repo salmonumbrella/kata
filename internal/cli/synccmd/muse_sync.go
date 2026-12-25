@@ -2,6 +2,7 @@ package synccmd
 
 import (
 	"cmp"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -18,8 +19,10 @@ import (
 
 	"go.kenn.io/kit/atomicfile"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/config"
+	"go.kenn.io/kata/internal/recurrence/recurrenceclient"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
 )
@@ -87,6 +90,13 @@ func (s museStep) change() string {
 	default:
 		return "reopened"
 	}
+}
+
+// ifUnchanged makes a write conditional on the issue being as last read or
+// written, so that one relinked mid-run is not changed for its old item.
+func (s museStep) ifUnchanged(_ context.Context, req *http.Request) error {
+	req.Header.Set("If-Match", recurrenceclient.ETag(s.issue.Revision))
+	return nil
 }
 
 type museResult struct {
@@ -391,11 +401,11 @@ func (r museRun) record(step museStep, seen string, result *museResult) (bool, e
 	response, callErr := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, &generated.PatchIssueMetadataRequestOptions{
 		PathParams: &generated.PatchIssueMetadataPath{ProjectID: step.issue.ProjectID, Ref: step.issue.ShortID},
 		Body:       &generated.PatchIssueMetadataBody{Actor: &r.actor, Patch: map[string]any{museSeenKey: seen}},
-	})
+	}, step.ifUnchanged)
 	if response == nil {
 		return false, cli.ExternalCLITransportError(response, callErr)
 	}
-	return result.accept(step.item.ID, step.issue.QualifiedID, response.StatusCode, response.Body, callErr)
+	return result.accept(step.item.ID, step.issue, response.StatusCode, response.Body, callErr)
 }
 
 func (r museRun) create(item museItem, result *museResult) error {
@@ -418,7 +428,7 @@ func (r museRun) create(item museItem, result *museResult) error {
 	if response == nil {
 		return cli.ExternalCLITransportError(response, callErr)
 	}
-	ok, err := result.accept(item.ID, "", response.StatusCode, response.Body, callErr)
+	ok, err := result.accept(item.ID, nil, response.StatusCode, response.Body, callErr)
 	if !ok {
 		return err
 	}
@@ -437,11 +447,11 @@ func (r museRun) setStatus(step museStep, result *museResult) (bool, error) {
 		response, callErr := r.client.ReopenIssueWithResponse(r.api.Ctx, &generated.ReopenIssueRequestOptions{
 			PathParams: &generated.ReopenIssuePath{ProjectID: issue.ProjectID, Ref: issue.ShortID},
 			Body:       &generated.ReopenIssueBody{Actor: &r.actor},
-		})
+		}, step.ifUnchanged)
 		if response == nil {
 			return false, cli.ExternalCLITransportError(response, callErr)
 		}
-		return result.accept(id, issue.QualifiedID, response.StatusCode, response.Body, callErr)
+		return result.accept(id, issue, response.StatusCode, response.Body, callErr)
 	}
 	response, callErr := r.client.CloseIssueWithResponse(r.api.Ctx, &generated.CloseIssueRequestOptions{
 		PathParams: &generated.CloseIssuePath{ProjectID: issue.ProjectID, Ref: issue.ShortID},
@@ -450,22 +460,40 @@ func (r museRun) setStatus(step museStep, result *museResult) (bool, error) {
 			Reason:   new(generated.CloseActionRequestBodyReason("done")),
 			Message:  new("Completed in Muse: the tracked item " + id + " is marked done."),
 			Evidence: []generated.Evidence{{Type: "external", Account: new("muse")}},
+			// The daemon takes a conditional close only with this.
+			RetryProtocol: new(generated.CloseActionRequestBodyRetryProtocol(api.CloseRetryProtocol)),
 		},
-	})
+	}, step.ifUnchanged)
 	if response == nil {
 		return false, cli.ExternalCLITransportError(response, callErr)
 	}
-	return result.accept(id, issue.QualifiedID, response.StatusCode, response.Body, callErr)
+	return result.accept(id, issue, response.StatusCode, response.Body, callErr)
 }
 
 // accept reports whether one item's request succeeded. A refusal of that item
-// becomes a review entry and the run goes on; any other failure stops it.
-func (r *museResult) accept(id, ref string, status int, body []byte, callErr error) (bool, error) {
+// becomes a review entry and the run goes on; any other failure stops it. issue
+// is nil for a create, and otherwise takes the revision the write left, which
+// its next write expects.
+func (r *museResult) accept(id string, issue *generated.ListGlobalIssueOut, status int, body []byte, callErr error) (bool, error) {
+	var ref string
+	if issue != nil {
+		ref = issue.QualifiedID
+	}
 	if status < http.StatusBadRequest {
+		if callErr == nil && issue != nil {
+			var written struct {
+				Issue struct {
+					Revision int64 `json:"revision"`
+				} `json:"issue"`
+			}
+			callErr = json.Unmarshal(body, &written)
+			issue.Revision = written.Issue.Revision
+		}
 		return callErr == nil, callErr
 	}
 	switch status {
-	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests:
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests,
+		http.StatusPreconditionFailed:
 	default:
 		return false, museDaemonError(cli.APIErrFromBody(status, body))
 	}

@@ -500,6 +500,36 @@ func TestMuseReconcileKeepsDirectionWhenTheRecordIsLost(t *testing.T) {
 	}
 }
 
+func TestMuseReconcileLeavesAnIssueRelinkedDuringTheRun(t *testing.T) {
+	for _, tc := range []struct{ before, issue, seen, item, wantSeen string }{
+		{before: "/metadata", issue: "open", seen: "active", item: "completed", wantSeen: "active"},
+		{before: "/actions/close", issue: "open", seen: "active", item: "completed", wantSeen: "changing"},
+		{before: "/actions/reopen", issue: "closed", seen: "completed", item: "active", wantSeen: "changing"},
+	} {
+		t.Run(tc.before, func(t *testing.T) {
+			m := newMuseTest(t)
+			ref := m.linked("item-1", tc.issue, tc.seen)
+			direct := m.env
+			var relinked atomic.Bool
+			m.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
+				if strings.HasSuffix(r.URL.Path, tc.before) && !relinked.Swap(true) {
+					realdaemon.SetIssueMetadata(t, direct, m.pid, ref, "sync.muse.id", "item-2")
+				}
+				return false
+			})
+
+			got := m.reconcile(museItem{ID: "item-1", Status: tc.item, Title: "Linked"})
+
+			assert.Equal(t, []museRow{{ID: "item-1", Issue: "kata#" + ref, Code: "revision_conflict"}}, got.Review)
+			assert.Empty(t, got.Applied)
+			m.env = direct
+			issue, meta := m.issue(ref)
+			assert.Equal(t, tc.issue, issue.Status)
+			assert.Equal(t, tc.wantSeen, meta["sync.muse.seen"])
+		})
+	}
+}
+
 func TestMuseReconcileFindsMovedIssuesAndWorksWhileTheHubIsAway(t *testing.T) {
 	m := newMuseTest(t)
 	item := museItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue"}
