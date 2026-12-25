@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -378,21 +379,30 @@ func TestMuseReconcileRefusesTooManyChangesAndOlderSnapshots(t *testing.T) {
 	m.at = newest.Add(-time.Second)
 	assert.Len(t, m.reconcile(append(items, extra)...).Applied, 1)
 
-	// A newer run accepted while this one reads Kata refuses it too.
+	// Only one run at a time: another one changes nothing.
 	home, err := config.KataHome()
 	require.NoError(t, err)
+	lock := flock.New(filepath.Join(home, museTakenAtFile+".lock"))
+	locked, err := lock.TryLock()
+	require.NoError(t, err)
+	require.True(t, locked)
 	items[10].Status = "active"
-	path := m.snapshot(append(items, extra)...)
-	newer := m.at.Add(time.Second)
+	_, err = m.run(m.snapshot(append(items, extra)...), "--json")
+	require.ErrorContains(t, err, "another sync is running")
+	_ = clitest.RequireCLIError(t, err, cli.ExitConflict)
+	assert.Equal(t, "closed", m.status(created.Applied[10].Issue))
+	require.NoError(t, lock.Unlock())
+
+	// A run holds the lock through its last write.
 	m.intercept(func(_ http.ResponseWriter, r *http.Request) bool {
-		if r.URL.Path == "/api/v1/issues" {
-			assert.NoError(t, saveMuseTakenAt(filepath.Join(home, museTakenAtFile), newer))
+		if strings.HasSuffix(r.URL.Path, "/metadata") {
+			free, err := lock.TryLock()
+			assert.NoError(t, err)
+			assert.False(t, free)
 		}
 		return false
 	})
-	_, err = m.run(path, "--json")
-	require.ErrorContains(t, err, "older")
-	assert.Equal(t, "closed", m.status(created.Applied[10].Issue))
+	assert.Len(t, m.reconcile(append(items, extra)...).Applied, 1)
 }
 
 func TestMuseReconcileKeepsKataTextOutOfRefusals(t *testing.T) {

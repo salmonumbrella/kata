@@ -154,6 +154,7 @@ These refusals change nothing:
   error names the issues. If the list is right, close or reopen some by hand
   until 10 or fewer are left, then run the task again.
 - **The snapshot is older than the last one accepted.** Take a new snapshot.
+- **Another sync is running.** Wait for it to finish, then run the task again.
 - **The snapshot is invalid.** A field is misspelled, `items` is missing or null,
   an ID is blank or repeated, a title is missing or blank, a status isn't
   `active` or `completed`, or `taken_at` is missing or more than a minute in the

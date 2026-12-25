@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/spf13/cobra"
 
 	"go.kenn.io/kit/atomicfile"
@@ -160,6 +161,26 @@ func runMuseReconcile(cmd *cobra.Command, path string) error {
 		return err
 	}
 	takenAtPath := filepath.Join(home, museTakenAtFile)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	// Held to the last write: two runs at once could each create an issue for
+	// one item, or an older one could write over a newer one.
+	lock := flock.New(takenAtPath+".lock", flock.SetPermissions(0o600))
+	locked, err := lock.TryLock()
+	if err != nil {
+		return err
+	}
+	if !locked {
+		return &cli.Error{
+			Message: "another sync is running; nothing was changed",
+			Kind:    cli.KindConflict, ExitCode: cli.ExitConflict,
+		}
+	}
+	defer func() { _ = lock.Unlock() }()
+	if err := checkMuseTakenAt(takenAtPath, snapshot.TakenAt); err != nil {
+		return err
+	}
 	a, projectID, err := githubSyncProjectAPI(cmd, true)
 	if failure, ok := errors.AsType[*cli.Error](err); ok && failure.HTTPStatus != 0 {
 		return museDaemonError(failure)
@@ -175,11 +196,6 @@ func runMuseReconcile(cmd *cobra.Command, path string) error {
 	run := museRun{api: a, client: client, projectID: projectID, actor: actor}
 	issues, err := run.linkedIssues()
 	if err != nil {
-		return err
-	}
-	// Checked after the reads, so a newer run accepted during them refuses this
-	// one.
-	if err := checkMuseTakenAt(takenAtPath, snapshot.TakenAt); err != nil {
 		return err
 	}
 	result, steps := planMuse(snapshot.Items, issues)
@@ -258,9 +274,6 @@ func checkMuseTakenAt(path string, takenAt time.Time) error {
 }
 
 func saveMuseTakenAt(path string, takenAt time.Time) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
 	return atomicfile.WriteFile(path, []byte(takenAt.UTC().Format(time.RFC3339Nano)+"\n"), atomicfile.WithPrivate())
 }
 
