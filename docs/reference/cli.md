@@ -2615,10 +2615,8 @@ kata sync muse reconcile --snapshot snapshot.json
 A scheduled task in Muse, Meta's personal assistant, writes its tracked items to
 the snapshot file and runs this command. Kata creates issues for new active items
 in the selected project, closes or reopens linked issues in any unarchived
-project on the daemon, and lists what Muse has to change. It refuses a run that
-would close or reopen more than 10 issues, and a snapshot older than the last one
-accepted. For the task text, snapshot format, output, and limits, see
-[Muse sync](../operations/muse-sync.md).
+project on the daemon, and lists what Muse has to change. For the task text,
+output, refused runs, and limits, see [Muse sync](../operations/muse-sync.md).
 
 ### GitHub
 

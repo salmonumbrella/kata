@@ -11,10 +11,10 @@ issues. A new item becomes an issue. Finish or reopen either one, and the other
 follows. This is Muse, Meta's personal assistant, not Muse Code, the terminal
 agent.
 
-Muse has no API that Kata can poll, so Muse starts every sync. A scheduled task
-in Muse writes its list to a file, called a snapshot, and runs one command on
-Muse's hosted machine. Kata compares the snapshot with your issues, updates the
-issues, and prints what Muse has to change. Kata never signs in to Muse.
+Muse has no API that Kata can poll, so Muse starts every sync, and Kata never
+signs in to Muse. A scheduled task in Muse writes its list to a file, called a
+snapshot, and runs one command on Muse's hosted machine. Kata updates the issues
+and prints what Muse has to change.
 
 ## Set up Kata on Muse's machine
 
@@ -37,7 +37,8 @@ hub. In [federation](federation.md) terms, it's a spoke.
 ## Create the scheduled task
 
 The first run creates an issue for every active item, with no limit on how many.
-Remove any you don't want shared from Tracking first.
+Everyone who can read the project can read the copied titles and bodies, so first
+remove any you don't want shared from Tracking.
 
 Ask Muse to create a scheduled task with this text. If your project has another
 name, change `example-tasks`. Run the task once and read the result before you
@@ -155,10 +156,8 @@ These refusals change nothing:
   until 10 or fewer are left, then run the task again.
 - **The snapshot is older than the last one accepted.** Take a new snapshot.
 - **Another sync is running.** Wait for it to finish, then run the task again.
-- **The snapshot is invalid.** A field is misspelled, `items` is missing or null,
-  an ID is blank or repeated, a title is missing or blank, a status isn't
-  `active` or `completed`, or `taken_at` is missing or more than a minute in the
-  future.
+- **The snapshot is invalid.** The error says what is wrong, such as a misspelled
+  field, a blank title, or a `taken_at` more than a minute in the future.
 
 Any other error can stop a run partway. The next run picks up what's left.
 
@@ -175,7 +174,6 @@ Any other error can stop a run partway. The next run picks up what's left.
 - If you move a linked issue to another project, connect that project on Muse's
   machine too. Kata can't see the link in a project that is archived or not
   connected there, and can create a second issue.
-- Everyone who can read the project can read the copied titles and bodies.
 - Not yet tested: this task text in Muse, what a run costs, whether Muse shows a
   long list in pages, and whether checking an item off in the app works like
   completing it in chat.

@@ -2,7 +2,6 @@ package synccmd
 
 import (
 	"cmp"
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -23,6 +22,7 @@ import (
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/config"
+	"go.kenn.io/kata/internal/metadata/metadataclient"
 	"go.kenn.io/kata/internal/recurrence/recurrenceclient"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
@@ -92,13 +92,6 @@ func (s museStep) change() string {
 	}
 }
 
-// ifUnchanged makes a write conditional on the issue being as last read or
-// written, so that one relinked mid-run is not changed for its old item.
-func (s museStep) ifUnchanged(_ context.Context, req *http.Request) error {
-	req.Header.Set("If-Match", recurrenceclient.ETag(s.issue.Revision))
-	return nil
-}
-
 type museResult struct {
 	Applied   []museRow `json:"applied"`
 	Ask       []museRow `json:"ask"`
@@ -107,7 +100,6 @@ type museResult struct {
 	Unchanged int       `json:"unchanged"`
 }
 
-// museRow is one entry of the applied, ask or review list.
 type museRow struct {
 	ID         string   `json:"id"`
 	Issue      string   `json:"issue,omitempty"`
@@ -181,11 +173,8 @@ func runMuseReconcile(cmd *cobra.Command, path string) error {
 		return err
 	}
 	a, projectID, err := githubSyncProjectAPI(cmd, true)
-	if failure, ok := errors.AsType[*cli.Error](err); ok && failure.HTTPStatus != 0 {
-		return museDaemonError(failure)
-	}
 	if err != nil {
-		return err
+		return museDaemonError(err)
 	}
 	client, err := kataclient.NewWithHTTPClient(a.BaseURL, a.Client)
 	if err != nil {
@@ -203,7 +192,9 @@ func runMuseReconcile(cmd *cobra.Command, path string) error {
 	}
 	// Saved before the writes, and when there are none, so that no later run
 	// acts on an older snapshot.
-	if err := saveMuseTakenAt(takenAtPath, snapshot.TakenAt); err != nil {
+	err = atomicfile.WriteFile(takenAtPath,
+		[]byte(snapshot.TakenAt.UTC().Format(time.RFC3339Nano)+"\n"), atomicfile.WithPrivate())
+	if err != nil {
 		return err
 	}
 	for _, step := range steps {
@@ -272,10 +263,6 @@ func checkMuseTakenAt(path string, takenAt time.Time) error {
 	return nil
 }
 
-func saveMuseTakenAt(path string, takenAt time.Time) error {
-	return atomicfile.WriteFile(path, []byte(takenAt.UTC().Format(time.RFC3339Nano)+"\n"), atomicfile.WithPrivate())
-}
-
 // planMuse compares each item with its linked issues. It returns what needs no
 // write, and the steps that do.
 func planMuse(items []museItem, issues []generated.ListGlobalIssueOut) (museResult, []museStep) {
@@ -289,37 +276,42 @@ func planMuse(items []museItem, issues []generated.ListGlobalIssueOut) (museResu
 	listed := map[string]bool{}
 	for _, item := range items {
 		listed[item.ID] = true
-		if len(linked[item.ID]) == 0 && item.Status == museActive {
-			steps = append(steps, museStep{item: item})
+		matches := linked[item.ID]
+		if len(matches) == 0 {
+			if item.Status == museActive {
+				steps = append(steps, museStep{item: item})
+			}
+			continue
 		}
-		if len(linked[item.ID]) > 1 {
+		if len(matches) > 1 {
 			// Nothing says which issue the item stands for, so none is written.
 			row := museRow{ID: item.ID, Code: "linked_twice"}
-			for _, issue := range linked[item.ID] {
+			for _, issue := range matches {
 				row.Candidates = append(row.Candidates, issue.QualifiedID)
 			}
 			result.Review = append(result.Review, row)
 			continue
 		}
-		for _, issue := range linked[item.ID] {
-			switch {
-			case item.Status == museStatus(issue) && item.Status == museSeen(issue):
-				result.Unchanged++
-			case item.Status != museStatus(issue) && museSeen(issue) != museStatus(issue):
-				// Kata changed: ask until a snapshot shows the new status.
-				row := museRow{ID: item.ID, Issue: issue.QualifiedID}
-				// The work of a duplicate or superseded issue goes on elsewhere,
-				// so finishing the item would lose it.
-				if why := issue.ClosedReason; why != nil && (*why == "duplicate" || *why == "superseded") {
-					row.Code = "closed_as_" + *why
-					result.Review = append(result.Review, row)
-				} else {
-					row.Status = museStatus(issue)
-					result.Ask = append(result.Ask, row)
-				}
-			default:
-				steps = append(steps, museStep{item: item, issue: issue})
-			}
+		issue := matches[0]
+		status, seen := museStatus(issue), museSeen(issue)
+		if item.Status == status && item.Status == seen {
+			result.Unchanged++
+			continue
+		}
+		if item.Status == status || seen == status {
+			steps = append(steps, museStep{item: item, issue: issue})
+			continue
+		}
+		// Kata changed: ask until a snapshot shows the new status. The work of a
+		// duplicate or superseded issue goes on elsewhere, so finishing the item
+		// would lose it.
+		row := museRow{ID: item.ID, Issue: issue.QualifiedID}
+		if why := issue.ClosedReason; why != nil && (*why == "duplicate" || *why == "superseded") {
+			row.Code = "closed_as_" + *why
+			result.Review = append(result.Review, row)
+		} else {
+			row.Status = status
+			result.Ask = append(result.Ask, row)
 		}
 	}
 	// A missing item never writes. Ask for it to be looked up unless both
@@ -337,15 +329,13 @@ func planMuse(items []museItem, issues []generated.ListGlobalIssueOut) (museResu
 // checkMuseChangeLimit refuses a run that would close or reopen many issues,
 // as a wrong snapshot would.
 func checkMuseChangeLimit(steps []museStep) error {
-	var closing, reopening []string
+	refs := map[string][]string{}
 	for _, step := range steps {
-		switch step.change() {
-		case "closed":
-			closing = append(closing, step.issue.QualifiedID)
-		case "reopened":
-			reopening = append(reopening, step.issue.QualifiedID)
+		if step.issue != nil {
+			refs[step.change()] = append(refs[step.change()], step.issue.QualifiedID)
 		}
 	}
+	closing, reopening := refs["closed"], refs["reopened"]
 	if len(closing)+len(reopening) <= museChangeLimit {
 		return nil
 	}
@@ -366,20 +356,11 @@ type museRun struct {
 // linkedIssues reads every issue linked to a Muse item, in all projects, so an
 // issue moved to another project keeps its link.
 func (r museRun) linkedIssues() ([]generated.ListGlobalIssueOut, error) {
-	response, callErr := r.client.ListAllIssuesWithResponse(r.api.Ctx, &generated.ListAllIssuesRequestOptions{
+	response, err := r.client.ListAllIssuesWithResponse(r.api.Ctx, &generated.ListAllIssuesRequestOptions{
 		Query: &generated.ListAllIssuesQuery{Limit: new(int64(0)), Meta: []string{museIDKey}},
 	})
-	if response == nil {
-		return nil, cli.ExternalCLITransportError(response, callErr)
-	}
-	if response.StatusCode >= http.StatusBadRequest {
-		return nil, museDaemonError(cli.APIErrFromBody(response.StatusCode, response.Body))
-	}
-	if callErr != nil {
-		return nil, callErr
-	}
-	if response.JSON200 == nil {
-		return nil, errors.New("daemon returned no issue list")
+	if err != nil {
+		return nil, museDaemonError(err)
 	}
 	return response.JSON200.Issues, nil
 }
@@ -388,26 +369,25 @@ func (r museRun) apply(step museStep, result *museResult) error {
 	if step.issue == nil {
 		return r.create(step.item, result)
 	}
-	change := step.change()
+	id, issue, change := step.item.ID, step.issue, step.change()
+	revision := issue.Revision
 	if change != "" {
-		ok, err := r.setStatus(step, result)
-		if !ok {
-			return err
+		var err error
+		if revision, err = r.setStatus(step); err != nil {
+			return result.refuse(id, issue.QualifiedID, err)
 		}
-		result.Applied = append(result.Applied, museRow{ID: step.item.ID, Issue: step.issue.QualifiedID, Change: change})
+		result.Applied = append(result.Applied, museRow{ID: id, Issue: issue.QualifiedID, Change: change})
 	}
-	response, callErr := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, &generated.PatchIssueMetadataRequestOptions{
-		PathParams: &generated.PatchIssueMetadataPath{ProjectID: step.issue.ProjectID, Ref: step.issue.ShortID},
-		Body:       &generated.PatchIssueMetadataBody{Actor: &r.actor, Patch: map[string]any{museSeenKey: step.item.Status}},
-	}, step.ifUnchanged)
-	if response == nil {
-		return cli.ExternalCLITransportError(response, callErr)
+	options := metadataclient.PatchOptions(issue.ProjectID, issue.ShortID,
+		map[string]any{museSeenKey: step.item.Status}, recurrenceclient.ETag(revision))
+	options.Body.Actor = &r.actor
+	if _, err := r.client.PatchIssueMetadataWithResponse(r.api.Ctx, options); err != nil {
+		return result.refuse(id, issue.QualifiedID, err)
 	}
-	ok, err := result.accept(step.item.ID, step.issue, response.StatusCode, response.Body, callErr, nil)
-	if ok && change == "" {
+	if change == "" {
 		result.Unchanged++
 	}
-	return err
+	return nil
 }
 
 func (r museRun) create(item museItem, result *museResult) error {
@@ -423,80 +403,66 @@ func (r museRun) create(item museItem, result *museResult) error {
 	// No force_new: work an agent already filed must not get a second issue.
 	// Issues sync created are left out of that check, so that a repeated errand
 	// gets its own.
-	response, callErr := r.client.CreateIssueWithResponse(r.api.Ctx, &generated.CreateIssueRequestOptions{
+	response, err := r.client.CreateIssueWithResponse(r.api.Ctx, &generated.CreateIssueRequestOptions{
 		PathParams: &generated.CreateIssuePath{ProjectID: strconv.FormatInt(r.projectID, 10)},
 		Body:       body,
 	})
-	if response == nil {
-		return cli.ExternalCLITransportError(response, callErr)
-	}
-	ok, err := result.accept(item.ID, nil, response.StatusCode, response.Body, callErr, nil)
-	if !ok {
-		return err
-	}
-	if response.JSON200 == nil || response.Headers200 == nil {
-		return errors.New("daemon returned no created issue")
+	if err != nil {
+		return result.refuse(item.ID, "", err)
 	}
 	ref := cli.QualifiedIssueRef(response.JSON200.Issue.ShortID, response.Headers200.XKataProjectName)
 	result.Applied = append(result.Applied, museRow{ID: item.ID, Issue: ref, Change: "created"})
 	return nil
 }
 
-// setStatus closes or reopens the issue to match the item.
-func (r museRun) setStatus(step museStep, result *museResult) (bool, error) {
-	id, issue := step.item.ID, step.issue
+// setStatus closes or reopens the issue to match the item, and returns its new
+// revision. The write is refused if the issue changed since it was read, so that
+// one relinked mid-run is not changed for its old item.
+func (r museRun) setStatus(step museStep) (int64, error) {
+	issue := step.issue
+	unchanged := new(recurrenceclient.ETag(issue.Revision))
 	if step.item.Status == museActive {
-		response, callErr := r.client.ReopenIssueWithResponse(r.api.Ctx, &generated.ReopenIssueRequestOptions{
+		response, err := r.client.ReopenIssueWithResponse(r.api.Ctx, &generated.ReopenIssueRequestOptions{
 			PathParams: &generated.ReopenIssuePath{ProjectID: issue.ProjectID, Ref: issue.ShortID},
+			Header:     &generated.ReopenIssueHeaders{IfMatch: unchanged},
 			Body:       &generated.ReopenIssueBody{Actor: &r.actor},
-		}, step.ifUnchanged)
-		if response == nil {
-			return false, cli.ExternalCLITransportError(response, callErr)
+		})
+		if err != nil {
+			return 0, err
 		}
-		return result.accept(id, issue, response.StatusCode, response.Body, callErr, response.JSON200)
+		return response.JSON200.Issue.Revision, nil
 	}
-	response, callErr := r.client.CloseIssueWithResponse(r.api.Ctx, &generated.CloseIssueRequestOptions{
+	response, err := r.client.CloseIssueWithResponse(r.api.Ctx, &generated.CloseIssueRequestOptions{
 		PathParams: &generated.CloseIssuePath{ProjectID: issue.ProjectID, Ref: issue.ShortID},
+		Header:     &generated.CloseIssueHeaders{IfMatch: unchanged},
 		Body: &generated.CloseIssueBody{
 			Actor:    &r.actor,
 			Reason:   new(generated.CloseActionRequestBodyReason("done")),
-			Message:  new("Completed in Muse: the tracked item " + id + " is marked done."),
+			Message:  new("Completed in Muse: the tracked item " + step.item.ID + " is marked done."),
 			Evidence: []generated.Evidence{{Type: "external", Account: new("muse")}},
 			// The daemon takes a conditional close only with this.
 			RetryProtocol: new(generated.CloseActionRequestBodyRetryProtocol(api.CloseRetryProtocol)),
 		},
-	}, step.ifUnchanged)
-	if response == nil {
-		return false, cli.ExternalCLITransportError(response, callErr)
+	})
+	if err != nil {
+		return 0, err
 	}
-	return result.accept(id, issue, response.StatusCode, response.Body, callErr, response.JSON200)
+	return response.JSON200.Issue.Revision, nil
 }
 
-// accept reports whether one item's request succeeded. A refusal of that item
-// becomes a review entry and the run goes on; any other failure stops it. issue
-// is nil for a create. written answers a close or reopen, and issue takes its
-// revision, which the record then expects.
-func (r *museResult) accept(
-	id string, issue *generated.ListGlobalIssueOut, status int, body []byte, callErr error,
-	written *generated.MutationResponseBody,
-) (bool, error) {
-	var ref string
-	if issue != nil {
-		ref = issue.QualifiedID
+// refuse turns the daemon's refusal of one item into a review entry, so the run
+// goes on. Any other failure is returned and stops it.
+func (r *museResult) refuse(id, ref string, err error) error {
+	refusal := museRefusal(err)
+	if refusal == nil {
+		return err
 	}
-	if status < http.StatusBadRequest {
-		if callErr == nil && issue != nil && written != nil {
-			issue.Revision = written.Issue.Revision
-		}
-		return callErr == nil, callErr
-	}
-	switch status {
+	switch refusal.HTTPStatus {
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests,
 		http.StatusPreconditionFailed:
 	default:
-		return false, museDaemonError(cli.APIErrFromBody(status, body))
+		return museDaemonError(err)
 	}
-	refusal := cli.APIErrFromBody(status, body)
 	// Only refs are read from the refusal; the rest can quote titles.
 	var data struct {
 		QualifiedID string `json:"qualified_id"`
@@ -510,12 +476,30 @@ func (r *museResult) accept(
 		review.Candidates = append(review.Candidates, candidate.QualifiedID)
 	}
 	r.Review = append(r.Review, review)
-	return false, nil
+	return nil
+}
+
+// museRefusal is the error response the daemon sent, or nil when err is
+// anything else.
+func museRefusal(err error) *cli.Error {
+	if status := kataclient.StatusCode(err); status >= http.StatusBadRequest {
+		envelope, _ := errors.AsType[generated.ErrorEnvelope](err)
+		body, _ := json.Marshal(envelope) // decoded from JSON, so it encodes
+		return cli.APIErrFromBody(status, body)
+	}
+	if refusal, ok := errors.AsType[*cli.Error](err); ok && refusal.HTTPStatus != 0 {
+		return refusal
+	}
+	return nil
 }
 
 // museDaemonError keeps only the status and code of a failed request: Muse
 // reads this output, and Kata's messages can quote other issues' titles.
-func museDaemonError(failure *cli.Error) error {
+func museDaemonError(err error) error {
+	failure := museRefusal(err)
+	if failure == nil {
+		return err
+	}
 	return &cli.Error{
 		HTTPStatus: failure.HTTPStatus, Code: failure.Code, Kind: failure.Kind, ExitCode: failure.ExitCode,
 		Message: strings.TrimSpace(fmt.Sprintf("daemon request failed: HTTP %d %s", failure.HTTPStatus, failure.Code)),
