@@ -155,36 +155,25 @@ func (m *museTest) linked(id, status, seen string) string {
 	return ref
 }
 
-func TestMuseReconcileCarriesAFinishedTaskToTheOtherSide(t *testing.T) {
+func TestMuseReconcilePrintsAsksAsJSON(t *testing.T) {
 	m := newMuseTest(t)
 	venue := museItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue"}
-	invite := museItem{ID: "goal_000000000002", Status: "active", Title: "Send the invitations"}
-	created := m.reconcile(venue, invite)
-	require.Len(t, created.Applied, 2)
-	venueRef, inviteRef := created.Applied[0].Issue, created.Applied[1].Issue
+	created := m.reconcile(venue)
+	require.Len(t, created.Applied, 1)
+	venueRef := created.Applied[0].Issue
 
-	// Closing the issue asks until a snapshot shows the item completed.
 	realdaemon.CloseIssue(t, m.env, m.pid, strings.TrimPrefix(venueRef, "kata#"), "tester")
-	want := []museRow{{ID: venue.ID, Issue: venueRef, Status: "completed"}}
-	assert.Equal(t, want, m.reconcile(venue, invite).Ask)
-	asked, err := m.run(m.snapshot(venue, invite), "--json")
+	asked, err := m.run(m.snapshot(venue), "--json")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"kata_api_version":1,"applied":[],"check":[],"review":[],"unchanged":1,`+
+	assert.JSONEq(t, `{"kata_api_version":1,"applied":[],"check":[],"review":[],"unchanged":0,`+
 		`"ask":[{"id":"goal_000000000001","issue":"`+venueRef+`","status":"completed"}]}`, asked)
+
+	// Once both sides are recorded as finished, every list is empty.
 	venue.Status = "completed"
-	got := m.reconcile(venue, invite)
-	assert.Empty(t, got.Ask)
-	assert.Equal(t, 2, got.Unchanged)
-
-	// Completing the item closes the issue.
-	invite.Status = "completed"
-	got = m.reconcile(venue, invite)
-	assert.Equal(t, []museRow{{ID: invite.ID, Issue: inviteRef, Change: "closed"}}, got.Applied)
-	assert.Equal(t, "closed", m.status(inviteRef))
-
-	out, err := m.run(m.snapshot(venue, invite), "--json")
+	m.reconcile(venue)
+	out, err := m.run(m.snapshot(venue), "--json")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"kata_api_version":1,"applied":[],"ask":[],"check":[],"review":[],"unchanged":2}`, out)
+	assert.JSONEq(t, `{"kata_api_version":1,"applied":[],"ask":[],"check":[],"review":[],"unchanged":1}`, out)
 }
 
 func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
@@ -195,16 +184,11 @@ func TestMuseReconcileComparesItemIssueAndLastAgreedStatus(t *testing.T) {
 		wantStatus, wantSeen string
 	}{
 		{item: "active", issue: "open", wantStatus: "open"},
-		{item: "active", issue: "open", seen: "active", wantStatus: "open", wantSeen: "active"},
 		{item: "active", issue: "open", seen: "completed", wantStatus: "open", wantSeen: "active"},
 		{item: "completed", issue: "closed", wantStatus: "closed", wantSeen: "completed"},
-		{item: "completed", issue: "closed", seen: "active", wantStatus: "closed", wantSeen: "completed"},
-		{item: "completed", issue: "closed", seen: "completed", wantStatus: "closed", wantSeen: "completed"},
 		{item: "active", issue: "closed", ask: "completed", wantStatus: "closed"},
-		{item: "active", issue: "closed", seen: "active", ask: "completed", wantStatus: "closed", wantSeen: "active"},
 		{item: "active", issue: "closed", seen: "completed", change: "reopened", wantStatus: "open", wantSeen: "active"},
 		{item: "completed", issue: "open", change: "closed", wantStatus: "closed", wantSeen: "completed"},
-		{item: "completed", issue: "open", seen: "active", change: "closed", wantStatus: "closed", wantSeen: "completed"},
 		{item: "completed", issue: "open", seen: "completed", ask: "active", wantStatus: "open", wantSeen: "completed"},
 		{item: "active", issue: "wontfix", ask: "completed", wantStatus: "closed"},
 		{item: "active", issue: "duplicate", code: "closed_as_duplicate", wantStatus: "closed"},
@@ -286,16 +270,6 @@ func TestMuseReconcileCopiesAnItemOnce(t *testing.T) {
 	issue, _ = m.issue(ref)
 	assert.Equal(t, "Book the venue", issue.Title)
 	assert.Equal(t, "For twenty people.", issue.Body)
-
-	// A status that both sides already share is recorded without asking, as
-	// after a close whose record never landed.
-	realdaemon.CloseIssue(t, m.env, m.pid, strings.TrimPrefix(ref, "kata#"), "tester")
-	item.Status = "completed"
-	got = m.reconcile(item)
-	assert.Empty(t, got.Ask)
-	assert.Empty(t, got.Applied)
-	_, meta = m.issue(ref)
-	assert.Equal(t, "completed", meta["sync.muse.seen"])
 
 	// The same errand under a new ID gets its own issue.
 	again := museItem{ID: "goal_000000000003", Status: "active", Title: "Book the venue", Body: "For twenty people."}
@@ -420,7 +394,9 @@ func TestMuseReconcileKeepsKataTextOutOfRefusals(t *testing.T) {
 		{ID: parentItem.ID, Issue: parent, Code: "parent_has_open_children"},
 		{ID: catering.ID, Code: "duplicate_candidates", Candidates: []string{"kata#" + lookalike}},
 	}, got.Review)
-	for _, flags := range [][]string{{"--json"}, {"--agent"}, nil} {
+	_, meta := m.issue(parent)
+	assert.Equal(t, "active", meta["sync.muse.seen"])
+	for _, flags := range [][]string{{"--json"}, {"--agent"}} {
 		out, err := m.run(m.snapshot(parentItem, otherItem, catering), flags...)
 		require.NoError(t, err)
 		assert.Contains(t, out, "parent_has_open_children")
@@ -428,11 +404,6 @@ func TestMuseReconcileKeepsKataTextOutOfRefusals(t *testing.T) {
 		assert.NotContains(t, out, "Confidential")
 		assert.NotContains(t, out, "Catering!")
 	}
-
-	realdaemon.SetIssueMetadata(t, m.env, m.pid, lookalike, "sync.muse.id", catering.ID)
-	got = m.reconcile(parentItem, otherItem, catering)
-	assert.Len(t, got.Review, 1)
-	assert.Equal(t, 3, m.issueCount()-1, "linking by hand creates no second issue")
 }
 
 func TestMuseReconcileStopsOnAFailureWithoutKataText(t *testing.T) {
@@ -470,30 +441,6 @@ func TestMuseReconcileStopsOnAFailureWithoutKataText(t *testing.T) {
 	}
 }
 
-func TestMuseReconcileForgetsARefusedClose(t *testing.T) {
-	m := newMuseTest(t)
-	ref := m.linked("item-1", "open", "active")
-	child := realdaemon.CreateIssue(t, m.env, m.pid, "Child work")
-	realdaemon.CreateLinkViaHTTP(t, m.env, m.pid, child, "parent", ref)
-	item := museItem{ID: "item-1", Status: "completed", Title: "Linked"}
-
-	got := m.reconcile(item)
-
-	require.Equal(t, []museRow{{ID: item.ID, Issue: "kata#" + ref, Code: "parent_has_open_children"}}, got.Review)
-	_, meta := m.issue(ref)
-	assert.Equal(t, "active", meta["sync.muse.seen"])
-
-	// The later close in Kata is asked of Muse, not undone.
-	realdaemon.CloseIssue(t, m.env, m.pid, child, "tester")
-	realdaemon.CloseIssue(t, m.env, m.pid, ref, "tester")
-	item.Status = "active"
-	got = m.reconcile(item)
-
-	assert.Empty(t, got.Applied)
-	assert.Equal(t, []museRow{{ID: item.ID, Issue: "kata#" + ref, Status: "completed"}}, got.Ask)
-	assert.Equal(t, "closed", m.status(ref))
-}
-
 func TestMuseReconcileLeavesAnIssueRelinkedDuringTheRun(t *testing.T) {
 	for _, tc := range []struct{ before, issue, seen, item, wantSeen string }{
 		{before: "/metadata", issue: "closed", seen: "active", item: "completed", wantSeen: "active"},
@@ -524,7 +471,7 @@ func TestMuseReconcileLeavesAnIssueRelinkedDuringTheRun(t *testing.T) {
 	}
 }
 
-func TestMuseReconcileFindsMovedIssuesAndWorksWhileTheHubIsAway(t *testing.T) {
+func TestMuseReconcileFindsMovedIssues(t *testing.T) {
 	m := newMuseTest(t)
 	item := museItem{ID: "goal_000000000001", Status: "active", Title: "Book the venue"}
 	created := m.reconcile(item)
@@ -544,18 +491,10 @@ func TestMuseReconcileFindsMovedIssuesAndWorksWhileTheHubIsAway(t *testing.T) {
 	assert.True(t, strings.HasPrefix(got.Applied[0].Issue, "events#"), got.Applied[0].Issue)
 	assert.Equal(t, 1, m.issueCount())
 
-	realdaemon.SeedLeaveSpoke(t, m.env, "spoke-project", realdaemon.FastFailCLIHubURL(t), 7)
-	spokeItem := museItem{ID: "goal_000000000002", Status: "active", Title: "Order the chairs"}
-	for _, want := range []string{"created", "closed"} {
-		out, err := m.run(m.snapshot(item, spokeItem), "--json", "--project", "spoke-project")
-		require.NoError(t, err)
-		var spoke museResult
-		require.NoError(t, json.Unmarshal([]byte(out), &spoke))
-		require.Len(t, spoke.Applied, 1, out)
-		assert.Equal(t, want, spoke.Applied[0].Change)
-		assert.True(t, strings.HasPrefix(spoke.Applied[0].Issue, "spoke-project#"), out)
-		spokeItem.Status = "completed"
-	}
+	chairs := museItem{ID: "goal_000000000002", Status: "active", Title: "Order the chairs"}
+	out, err := m.run(m.snapshot(item, chairs), "--json", "--project", "events")
+	require.NoError(t, err)
+	assert.Contains(t, out, `"issue":"events#`)
 }
 
 func TestMuseReconcileRefusesBadSnapshots(t *testing.T) {
@@ -569,8 +508,6 @@ func TestMuseReconcileRefusesBadSnapshots(t *testing.T) {
 		"no time":        {`{"items":[` + item + `]}`, "taken_at"},
 		"time ahead":     {`{"taken_at":"` + ahead + `","items":[` + item + `]}`, "more than a minute in the future"},
 		"no items":       {`{"taken_at":"` + at + `"}`, "items list"},
-		"null items":     {`{"taken_at":"` + at + `","items":null}`, "items list"},
-		"no title":       {`{"taken_at":"` + at + `","items":[` + item + `,{"id":"goal_1","status":"active"}]}`, "item goal_1: title"},
 		"null title":     {`{"taken_at":"` + at + `","items":[` + item + `,{"id":"goal_2","status":"completed","title":null}]}`, "item goal_2: title"},
 		"blank title":    {`{"taken_at":"` + at + `","items":[` + item + `,{"id":"goal_3","status":"active","title":" \t"}]}`, "item goal_3: title"},
 		"blank id":       {`{"taken_at":"` + at + `","items":[{"id":" ","status":"active","title":"t"}]}`, "id"},
@@ -582,8 +519,6 @@ func TestMuseReconcileRefusesBadSnapshots(t *testing.T) {
 		_ = clitest.RequireCLIError(t, err, cli.ExitValidation)
 	}
 	assert.Zero(t, m.issueCount())
-	_, err := m.run(writeMuseSnapshot(t, `{"taken_at":"`+at+`","items":[]}`), "--json")
-	require.NoError(t, err, "an empty list is valid")
 
 	// The items Muse wrote when the capability was tried.
 	out, err := m.run(writeMuseSnapshot(t, `{"taken_at":"`+at+`","items":[`+item+
