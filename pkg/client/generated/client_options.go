@@ -5672,6 +5672,7 @@ func (o *GetIssueSyncStatusRequestOptions) GetHeader() (map[string]string, error
 type ListIssuesRequestOptions struct {
 	PathParams *ListIssuesPath
 	Query      *ListIssuesQuery
+	Header     *ListIssuesHeaders
 }
 
 // Validate validates all the fields in the options.
@@ -5691,6 +5692,14 @@ func (o *ListIssuesRequestOptions) Validate() error {
 		if v, ok := any(o.Query).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("Query", err)
+			}
+		}
+	}
+
+	if o.Header != nil {
+		if v, ok := any(o.Header).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Header", err)
 			}
 		}
 	}
@@ -5718,7 +5727,7 @@ func (o *ListIssuesRequestOptions) GetBody() any {
 
 // GetHeader returns the headers as a map.
 func (o *ListIssuesRequestOptions) GetHeader() (map[string]string, error) {
-	return nil, nil
+	return runtime.AsMap[string](o.Header)
 }
 
 // CreateIssueRequestOptions is the options needed to make a request to CreateIssue.

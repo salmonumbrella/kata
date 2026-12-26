@@ -190,6 +190,9 @@ blocker. Other rows omit it. In a project synced directly from a hub, semantic a
 hybrid searches also return the hub's own results, which never have the marker.
 There, a missing marker doesn't mean that the issue is ready.
 
+With [`kata list --mine`](cli.md#claims-and-sessions), rows add
+`assignment_expires_on=<UTC time>` after `owner`.
+
 When the daemon returns page metadata, list and search headers include
 `complete=true|false`. A page you can continue adds `next_cursor=...`, and a
 list requested with `--include-total` also adds `total=<n>`. Treat the cursor

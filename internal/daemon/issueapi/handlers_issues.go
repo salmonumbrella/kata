@@ -396,12 +396,33 @@ func registerIssuesHandlers(humaAPI huma.API, cfg httpd.Config) {
 			Meta:          metaFilters,
 			IssueScope:    httpd.IssueScopeFromContext(ctx),
 		}
-		hash := httpd.ListPageHash(cfg, "project-list", params)
+		session := strings.ToLower(in.Session)
+		if session != "" {
+			if in.IncludeTotal {
+				return nil, api.NewError(400, "validation", api.ClaimSessionHeader+" cannot be combined with include_total", "", nil)
+			}
+			params.Status = "open"
+			params.Owner = strings.TrimSpace(httpd.ActorFor(ctx, in.Owner))
+			if err := httpd.ValidateActor(params.Owner); err != nil {
+				return nil, err
+			}
+			binding, err := cfg.DB.FederationBindingByProject(ctx, in.ProjectID)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return nil, httpd.InternalAPIError(err)
+			}
+			if err == nil && binding.Enabled && binding.Role == db.FederationRoleSpoke && binding.PushEnabled {
+				// The hub assigns the owner, which may be a relay's account.
+				params.Owner = ""
+			}
+		}
+		hash := httpd.ListPageHash(cfg, "project-list"+session, params)
 		params.After, err = pagination.Decode(in.Cursor, hash)
 		if err != nil {
 			return nil, api.NewError(400, "validation", err.Error(), "", nil)
 		}
-		issues, err := cfg.DB.ListIssues(ctx, httpd.ScopedListParams(params))
+		scoped := httpd.ScopedListParams(params)
+		scoped.ClaimSession = session
+		issues, err := cfg.DB.ListIssues(ctx, scoped)
 		if err != nil {
 			return nil, httpd.InternalAPIError(err)
 		}

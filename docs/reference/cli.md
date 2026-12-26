@@ -980,6 +980,7 @@ the request and can cause `idempotency_mismatch`.
 kata list [--status open|closed|all] [--sort oldest|created] [--limit N]
 kata list [--label LABEL] [--no-label LABEL] [--owner NAME] [--unowned]
 kata list [--meta key[=value]] [--cursor CURSOR] [--include-total]
+kata list --mine
 kata list --all [--status open|closed|all] [--sort oldest|created] [--limit N]
               [--priority N | --max-priority N | --priority-unset]
               [--owner NAME | --unowned]
@@ -1171,7 +1172,8 @@ is absent because it did not match the filters, belongs to another project, or
 fell outside `--limit`, its child stays visible as a top-level row. JSON and
 agent output stay flat in the server's order.
 
-If the first page of an open or closed `kata list` is empty, Kata counts
+If the first page of an open or closed `kata list` is empty, and you didn't pass
+[`--mine`](#claims-and-sessions), Kata counts
 matching issues with the other status and prints a hint to stderr, for example
 `Hint: no open issues; 4 closed; see kata list --status all`. `--quiet`
 suppresses the hint. JSON output includes a `hints` entry with code
@@ -1855,14 +1857,34 @@ name until a session renews it. Output says whether a claim is session-bound.
 To give an issue back only if you still hold it, run `kata unassign <ref> --mine`.
 Unless your actor and session hold an unexpired timed claim on it, the command
 fails with `claim_not_held` and changes nothing. After a lost reply, that error
-can mean the first attempt worked. `--mine` also needs a known session.
+can mean the first attempt worked.
+
+To find your claims again, for example after a restart, run `kata list --mine`. It
+shows the open issues in this project, blocked ones included, on which your actor
+and session hold an unexpired timed claim. Each row shows when the claim expires:
+
+```text
+○ abc4        Fix login race (bot until 2026-12-26T15:30:00Z)
+```
+
+You can't combine it with `--all`, `--owner`, `--unowned`, `--status`, or
+`--include-total`. Claims from an earlier session ID aren't listed. Both `--mine`
+commands fail if Kata can't identify your session.
 
 Sessions need API `0.160.0` on the daemon and, for a spoke, on its hub and any
-relay. With an older one, claims work by name and `--mine` fails.
+relay. With an older one, claims work by name, `unassign --mine` fails, and
+`list --mine` leaves those claims out. `list --mine` also fails unless the daemon
+you connect to has API `0.161.0`.
 
-On a spoke, `--mine` returns `claim_not_held` without contacting the hub if the
-spoke shows a permanent owner. This protects a reassignment that hasn't reached
-the hub yet. If a lost reply left the spoke showing an older permanent owner,
+On a push-enabled spoke, `list --mine` matches only your session, because the hub
+chooses the owner name. It reads the spoke's copy, so it works while the hub is
+unreachable, but can show a claim someone else has taken over until the spoke
+next pulls. It can also miss one of your own claims until then, if the hub granted
+the claim but its reply was lost.
+
+On a spoke, `unassign --mine` returns `claim_not_held` without contacting the hub
+if the spoke shows a permanent owner. This protects a reassignment that hasn't
+reached the hub yet. If a lost reply left the spoke showing an older permanent owner,
 pull the timed claim from the hub before retrying. The hub decides all other
 `--mine` releases and timed claims.
 
