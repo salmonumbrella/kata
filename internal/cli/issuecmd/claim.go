@@ -114,11 +114,15 @@ func writeClient(ctx context.Context, baseURL string, session *string) (*http.Cl
 	if session == nil {
 		return cli.HTTPClientFor(ctx, baseURL)
 	}
+	return claimClient(ctx, baseURL, true, cli.APIVersionClaimCheck, "--mine on writes")
+}
+
+func claimClient(ctx context.Context, baseURL string, checkVersion bool, version, feature string) (*http.Client, error) {
 	client, err := cli.HTTPClientWithTimeout(ctx, baseURL, cli.EnvHTTPTimeout(claimHTTPTimeout))
-	if err != nil {
-		return nil, err
+	if err != nil || !checkVersion {
+		return client, err
 	}
-	return client, cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionClaimCheck, "--mine on writes")
+	return client, cli.RequireDaemonAPIVersion(ctx, client, baseURL, version, feature)
 }
 
 func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {
@@ -136,14 +140,9 @@ func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) err
 		return err
 	}
 	actor, _ := cli.ResolveActor(ctx, cli.Flags.As, nil)
-	client, err := cli.HTTPClientWithTimeout(ctx, baseURL, cli.EnvHTTPTimeout(claimHTTPTimeout))
+	client, err := claimClient(ctx, baseURL, release, cli.APIVersionClaimRelease, "unassign --mine")
 	if err != nil {
 		return err
-	}
-	if release {
-		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionClaimRelease, "unassign --mine"); err != nil {
-			return err
-		}
 	}
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
 	if err != nil {

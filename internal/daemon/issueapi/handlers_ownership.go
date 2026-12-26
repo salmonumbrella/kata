@@ -699,7 +699,15 @@ func forwardTimedAssignmentClaim(
 			}
 			return nil, true, claimTimeoutError(ctx, cfg, "hub_claim", projectName, hubHost, startedAt, budget, sent, err)
 		}
-		return nil, true, assignmentClaimForwardError(err)
+		forwardErr := assignmentClaimForwardError(err)
+		if body.Check && cred.Token != "" {
+			// A hub or proxy may echo the enrollment token in its diagnostics.
+			if e, ok := errors.AsType[*api.APIError](forwardErr); ok {
+				e.Message = strings.ReplaceAll(e.Message, cred.Token, "[redacted]")
+				e.Hint = strings.ReplaceAll(e.Hint, cred.Token, "[redacted]")
+			}
+		}
+		return nil, true, forwardErr
 	}
 	if body.Check {
 		// A check has no assignment events to apply. Never refresh the

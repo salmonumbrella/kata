@@ -1873,6 +1873,10 @@ command fails with `claim_not_held` and changes nothing. After a lost reply to
 `unassign` or `close`, that error can mean the first attempt worked. Exact keyed
 retries skip the claim check.
 
+`comment --mine` checks your claim on `<ref>`, the issue you post on, not on the
+issue holding the comment you reply to; to require the claim on a finding's issue,
+post the verdict on that issue.
+
 To find your claims again, for example after a restart, run `kata list --mine`. It
 shows the open issues in this project, blocked ones included, on which your actor
 and session hold an unexpired timed claim. Each row shows when the claim expires:

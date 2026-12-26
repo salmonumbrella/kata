@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/daemon/httpd"
@@ -29,7 +30,7 @@ func requireHeldClaim(ctx context.Context, cfg httpd.Config, issue db.Issue, act
 		// The hub chose and verified the owner.
 		claim.Owner = ""
 		claim.HubExpiresOn = reply.Body.Issue.AssignmentExpiresOn
-		if claim.HubExpiresOn == nil {
+		if claim.HubExpiresOn == nil || !claim.HubExpiresOn.After(db.ClaimNow(time.Time{})) {
 			return db.HeldClaim{}, claimNotHeldError()
 		}
 	}
@@ -52,8 +53,15 @@ func readHeldClaim(ctx context.Context, store db.Storage, issue db.Issue, claim 
 }
 
 func claimCheckError(err error) error {
-	if e, ok := errors.AsType[*api.APIError](err); ok && e.Status < 500 {
-		return err
+	message, hint := err.Error(), "retry when the hub is available"
+	if e, ok := errors.AsType[*api.APIError](err); ok {
+		if e.Status > 0 && e.Status < 500 {
+			return err
+		}
+		message = e.Message
+		if e.Hint != "" {
+			hint = e.Hint
+		}
 	}
-	return api.NewError(503, "federation_offline", "could not confirm the claim with the hub; nothing was written", "retry when the hub is available", nil)
+	return api.NewError(503, "federation_offline", "could not confirm the claim with the hub; nothing was written: "+message, hint, nil)
 }

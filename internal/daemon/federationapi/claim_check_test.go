@@ -64,7 +64,7 @@ func checkSpokeWrite(t *testing.T, route, body string) {
 					http.Error(w, "lost", http.StatusBadGateway)
 					return
 				case "offline":
-					http.Error(w, "offline", http.StatusServiceUnavailable)
+					http.Error(w, `{"status":503,"error":{"code":"federation_offline","message":"relay unavailable `+r.Header.Get("Authorization")+`","hint":"check the relay connection"}}`, http.StatusServiceUnavailable)
 					return
 				}
 			}
@@ -80,7 +80,7 @@ func checkSpokeWrite(t *testing.T, route, body string) {
 		code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","force":true,"ttl_seconds":3600}`, map[string]string{api.ClaimSessionHeader: session})
 		require.Equal(t, 200, code, string(raw))
 	}
-	post := func(session string, want int) string {
+	post := func(session string, want int, body string) string {
 		t.Helper()
 		local := context.WithValue(ctx, http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7777})
 		req := httptest.NewRequestWithContext(local, "POST", daemontest.IssuePathRef(f.project.ID, issue.ShortID, route), strings.NewReader(body))
@@ -105,32 +105,41 @@ func checkSpokeWrite(t *testing.T, route, body string) {
 		return result
 	}
 	before := snapshot()
-	require.Contains(t, post(a, 409), "claim_not_held")
+	require.Contains(t, post(a, 409, body), "claim_not_held")
 	for _, failure := range []string{"offline", "lost", "old"} {
 		mode.Store(failure)
 		if failure == "old" {
-			require.Contains(t, post(b, 400), "upgrade the hub")
+			require.Contains(t, post(b, 400, body), "upgrade the hub")
 		} else {
-			raw := post(b, 503)
+			raw := post(b, 503, body)
 			require.Contains(t, raw, "federation_offline")
 			require.Contains(t, raw, "nothing was written")
+			if failure == "offline" {
+				require.Contains(t, raw, "relay unavailable")
+				require.Contains(t, raw, "check the relay connection")
+				require.NotContains(t, raw, f.credential.Token)
+			}
 		}
 		require.Equal(t, before, snapshot())
 	}
 	// The spoke still has a longer expiry than the hub confirmed.
 	for _, failure := range []string{"expired", "missing"} {
 		mode.Store(failure)
-		require.Contains(t, post(b, 409), "claim_not_held")
+		if failure == "expired" && route == "actions/close" {
+			preview := strings.Replace(body, "{", `{"dry_run":true,`, 1)
+			require.Contains(t, post(b, 409, preview), "claim_not_held")
+		}
+		require.Contains(t, post(b, 409, body), "claim_not_held")
 		require.Equal(t, before, snapshot())
 	}
 	mode.Store("")
 	_, err = f.hub.DB.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: before[0].ID, Actor: "tester", TTL: time.Hour, Session: a, Force: true})
 	require.NoError(t, err)
 	before = snapshot()
-	require.Contains(t, post(b, 409), "claim_not_held")
-	require.Contains(t, post(a, 409), "claim_not_held")
+	require.Contains(t, post(b, 409, body), "claim_not_held")
+	require.Contains(t, post(a, 409, body), "claim_not_held")
 	require.Equal(t, before, snapshot())
 	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":7200}`, map[string]string{api.ClaimSessionHeader: a})
 	require.Equal(t, 200, code, string(raw))
-	post(a, 200)
+	post(a, 200, body)
 }
