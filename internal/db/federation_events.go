@@ -1,7 +1,6 @@
 package db
 
 import (
-	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -129,8 +128,8 @@ func validateFederationEntries(eventType, eventUID string, payloadJSON jsontext.
 	case "issue.assigned", "issue.assignment_renewed", "issue.snapshot", "issue.restated":
 		if raw, present := PayloadMap(payloadJSON)["claim_session"]; present {
 			session, ok := StringValue(raw)
-			if _, err := hex.DecodeString(session); !ok || len(session) != 64 || err != nil {
-				return fmt.Errorf("%w: event %s %s claim_session must be 64 hex digits", ErrFederationIngestValidation, eventUID, eventType)
+			if !ok || !ValidReplayContentHash(session) {
+				return fmt.Errorf("%w: event %s %s claim_session must be 64 lowercase hex digits", ErrFederationIngestValidation, eventUID, eventType)
 			}
 		}
 	}
