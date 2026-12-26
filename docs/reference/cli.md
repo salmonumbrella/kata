@@ -1854,7 +1854,7 @@ Unless your actor and session hold an unexpired timed claim on it, the command
 fails with `claim_not_held` and changes nothing. After a lost reply, that error
 can mean the first attempt worked. `--mine` also needs a known session.
 
-Sessions need API `0.159.0` on the daemon and, for a spoke, on its hub and any
+Sessions need API `0.160.0` on the daemon and, for a spoke, on its hub and any
 relay. With an older one, claims work by name and `--mine` fails.
 
 On a spoke, `--mine` returns `claim_not_held` without contacting the hub if the

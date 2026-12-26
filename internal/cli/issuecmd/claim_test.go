@@ -173,9 +173,9 @@ func TestClaimSession(t *testing.T) {
 				return
 			}
 
-			old := newBoundFakeDaemon(t, withAPIVersion("0.158.0"))
+			old := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
 			_, _, err := old.Run("unassign", "abc4", "--mine")
-			require.ErrorContains(t, err, "0.159.0")
+			require.ErrorContains(t, err, "0.160.0")
 			require.Empty(t, old.Requests("POST", claimPath))
 			_, _, err = d.Run("unassign", "abc4", "--mine", "--expect-owner", "tester")
 			require.Error(t, err)

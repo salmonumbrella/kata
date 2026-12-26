@@ -601,7 +601,8 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
-| `0.159.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
+| `0.160.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
+| `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
 | `0.158.0` | Close audit rows include recorded transcripts and accept `issue` and `session` filters. |
 | `0.157.0` | Claim the next ready issue in one request. See [Claim the next ready issue](#claim-the-next-ready-issue). Federation status can also report `history_starts_at`, when a direct spoke's copy of the project's history starts. |
 | `0.156.0` | Issue edits can report open blocking cycles through newly added links in `blocking_cycles`. |
@@ -1185,7 +1186,7 @@ The rules are in [Claims and sessions](cli.md#claims-and-sessions).
 To release a claim, send `"release": true` to the issue's `actions/claim` route
 with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this
 session doesn't hold the claim, the daemon returns `409 claim_not_held`. Daemons
-before `0.159.0` ignore the header and reject `release`.
+before `0.160.0` ignore the header and reject `release`.
 
 ## Resolving projects inside mutations
 
