@@ -1876,7 +1876,8 @@ you connect to has API `0.161.0`.
 On a push-enabled spoke, `list --mine` matches only your session, because the hub
 chooses the owner name. It reads the spoke's copy, so it works while the hub is
 unreachable, but can show a claim someone else has taken over until the spoke
-next pulls.
+next pulls. It can also miss one of your own claims until then, if the hub granted
+the claim but its reply was lost.
 
 On a spoke, `unassign --mine` returns `claim_not_held` without contacting the hub
 if the spoke shows a permanent owner. This protects a reassignment that hasn't
