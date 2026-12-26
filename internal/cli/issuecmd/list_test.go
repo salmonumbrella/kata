@@ -330,6 +330,7 @@ func TestList_Mine(t *testing.T) {
 	for _, flag := range []string{"--all", "--owner=bot", "--unowned", "--status=open", "--include-total"} {
 		_, _, err := d.Run("list", "--mine", flag)
 		require.ErrorContains(t, err, "mine")
+		assert.Equal(t, cli.KindValidation, clitest.RequireCLIError(t, err, cli.ExitValidation).Kind)
 	}
 	respondList(d, completePage)
 	require.Equal(t, "OK list count=0 complete=true\n", d.Output("list", "--mine", "--agent"))

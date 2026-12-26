@@ -60,6 +60,13 @@ For what to work on next, use kata ready or kata next instead.`,
 			if cmd.Flags().Changed("max-priority") && (maxPriority < 0 || maxPriority > 4) {
 				return &cli.Error{Message: "--max-priority must be between 0 and 4", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
 			}
+			if mine {
+				for _, flag := range []string{"all", "owner", "unowned", "status", "include-total"} {
+					if cmd.Flags().Changed(flag) {
+						return &cli.Error{Message: "--mine and --" + flag + " are mutually exclusive", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
+					}
+				}
+			}
 			if unowned && owner != "" {
 				return &cli.Error{Message: "--unowned and --owner are mutually exclusive", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
 			}
@@ -388,9 +395,6 @@ For what to work on next, use kata ready or kata next instead.`,
 	cmd.Flags().StringArrayVar(&meta, "meta", nil,
 		"filter by metadata key or key=value (repeatable, AND logic)")
 	cmd.Flags().BoolVar(&mine, "mine", false, "list open issues with live timed claims held by this session, including blocked issues")
-	for _, flag := range []string{"all", "owner", "unowned", "status", "include-total"} {
-		cmd.MarkFlagsMutuallyExclusive("mine", flag)
-	}
 	return cmd
 }
 

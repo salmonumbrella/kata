@@ -9,7 +9,7 @@ import (
 const FormerInstanceUIDMetaPrefix = "former_instance_uid."
 
 // ReadFormerInstanceUIDs reads the former identities from installation metadata.
-func ReadFormerInstanceUIDs(ctx context.Context, q SQLQueryer) ([]string, error) {
+func ReadFormerInstanceUIDs(ctx context.Context, q SpokeNameReader) ([]string, error) {
 	rows, err := q.QueryContext(ctx, `SELECT key FROM meta WHERE substr(key,1,$1)=$2 ORDER BY key`, len(FormerInstanceUIDMetaPrefix), FormerInstanceUIDMetaPrefix)
 	if err != nil {
 		return nil, err
