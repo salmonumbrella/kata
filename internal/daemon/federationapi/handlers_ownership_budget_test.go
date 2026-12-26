@@ -1393,7 +1393,7 @@ func TestClaim_SpokeSessions(t *testing.T) {
 	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if offline.Load() || (pushDown.Load() && !strings.HasSuffix(r.URL.Path, "/actions/claim")) {
-				http.Error(w, "offline", 502)
+				http.Error(w, "offline", http.StatusBadGateway)
 				return
 			}
 			r.Host = target.Host
@@ -1402,7 +1402,7 @@ func TestClaim_SpokeSessions(t *testing.T) {
 				_, _ = attempts.Write([]byte(id + " "))
 				if first {
 					proxy.ServeHTTP(httptest.NewRecorder(), r)
-					http.Error(w, "lost", 502)
+					http.Error(w, "lost", http.StatusBadGateway)
 					return
 				}
 			}

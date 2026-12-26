@@ -20,7 +20,7 @@ func ReadClaimSession(ctx context.Context, q interface {
 	if err != nil {
 		return "", err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var eventType string
 		var raw []byte
@@ -56,7 +56,7 @@ func SessionForClaim(ctx context.Context, tx *sql.Tx, issue Issue, p ClaimOwnerP
 	if err != nil || session == "" {
 		return "", err
 	}
-	if p.Session != "" && p.Session != session && !(p.Force && p.TTL > 0) {
+	if p.Session != "" && p.Session != session && (!p.Force || p.TTL <= 0) {
 		return session, ErrAlreadyAssigned
 	}
 	if *issue.Owner != p.Actor {
