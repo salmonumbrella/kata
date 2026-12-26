@@ -1432,7 +1432,7 @@ type ClaimNextReadyIssueResponse struct {
 // ClaimNextReadyIssueResponseBody reports the current assignment.
 type ClaimNextReadyIssueResponseBody struct {
 	SessionBound bool      `json:"session_bound"`
-	Held         bool      `json:"held" doc:"True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, and, when both sessions are known, the caller's session matches the current claim. Start work only when it is true. The issue can still be reassigned before the reply arrives."`
+	Held         bool      `json:"held" doc:"True if, when the daemon answered, the issue was open, the caller's actor name owned it, the ownership had not expired, and no other session held the claim. If the request or the claim has no session, only actor names are compared. Start work only when it is true. The issue can still be reassigned before the reply arrives."`
 	Issue        *IssueOut `json:"issue"`
 	Changed      bool      `json:"changed"`
 }

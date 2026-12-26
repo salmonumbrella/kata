@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-25
+last_edited: 2026-12-26
 ---
 
 # CLI reference
@@ -1763,7 +1763,7 @@ kata label rm <ref> <label> [--comment TEXT]
 kata labels
 
 kata assign <ref> <owner> [--comment TEXT]
-kata unassign <ref> [--expect-owner <owner>] [--comment TEXT]
+kata unassign <ref> [--expect-owner <owner> | --mine] [--comment TEXT]
 kata claim <ref> [--ttl <duration>] [--force | --if-unowned] [--comment TEXT]
 ```
 
@@ -1772,7 +1772,8 @@ someone else already holds it, unless you pass `--force`. To make the assignment
 temporary, pass `--ttl` with a whole number of seconds from one minute through
 24 hours, such as `10m` or `1h30m`.
 
-If the same actor repeats a temporary claim, Kata renews its expiry. Repeating a
+If the same actor repeats a temporary claim, Kata renews its expiry, unless
+[another session holds it](#claims-and-sessions). Repeating a
 permanent claim keeps an existing temporary expiry; to create a permanent
 assignment, omit `--ttl` when claiming an unassigned issue. Once a timed
 assignment expires, `ready` and `next` treat the issue as unassigned even before
@@ -1792,7 +1793,8 @@ assignment has no expiry.
 
 On a push-enabled federated spoke, timed claims use the enrollment's bound actor
 as the owner. People sharing that enrollment share one claim identity, and their
-timed claims renew the same assignment. For distinct personal claims, use
+timed claims renew the same assignment unless they belong to different
+[sessions](#claims-and-sessions). For distinct personal claims, use
 separate spokes enrolled as each person, or connect directly to the hub with
 individual identity tokens. See
 [federation identities](../operations/federation.md#token-boundaries).
@@ -1808,7 +1810,7 @@ that does not answer).
 If the hub stalls before the claim is sent, Kata exits with code 7 and
 `federation_offline`, naming the project and hub leg. If the request was already
 written to the hub, Kata exits with code 7 and `claim_pending`; retrying the
-same `--if-unowned --ttl` command on that spoke recovers the assignment if the
+same `--if-unowned --ttl` command in that session on that spoke recovers the assignment if the
 first attempt committed on the hub, without taking over another session's claim.
 Raise `KATA_HTTP_TIMEOUT` when a slow hub needs more time.
 
@@ -1819,8 +1821,35 @@ removing a temporary assignment's expiry also advances the revision.
 
 `kata unassign --expect-owner <owner>` clears ownership only when the current
 owner matches the expected value, returning a conflict without changing the
-issue on a mismatch. Omitting `--expect-owner` unassigns the issue
-unconditionally.
+issue on a mismatch. To check the session too, use [`--mine`](#claims-and-sessions)
+instead. With neither flag, `unassign` is unconditional.
+
+### Claims and sessions
+
+When Kata can [identify your agent session](configuration.md#sessions-on-timed-claims),
+a timed claim belongs to that session as well as to your actor name. Until it
+expires, `kata claim` treats callers with the same name like this:
+
+| Caller | Result |
+| --- | --- |
+| The session that holds the claim | `--ttl` renews it. Without `--ttl`, nothing changes. |
+| Another session | Refused with `already_claimed`, even with `--force` alone. `--force --ttl` takes the claim over. |
+| A caller with no known session | Works by name: `--ttl` renews the claim, which still belongs to the original session. |
+
+A timed claim made without a session works by name until a session renews it.
+Output marks a claim that belongs to a session with `(session-bound)`,
+`Session-Bound: true` in agent mode, or `session_bound` in JSON.
+
+To give an issue back only if you still hold it, run `kata unassign <ref> --mine`.
+Unless your actor and session hold an unexpired timed claim on it, the command
+fails with `claim_not_held` and changes nothing. It also refuses if Kata can't
+identify your session or the daemon is older than API `0.159.0`. If you retry
+after a lost reply, `claim_not_held` can mean the first attempt worked.
+
+On a spoke, the hub and any relay in between also need API `0.159.0`. Otherwise
+claims work by name with `session_bound` set to `false`, and `--mine` fails. After
+a session's claim expires, a session with the same name may need `--ttl` to claim
+the issue again, because the spoke's copy can be behind the hub.
 
 ## Issue checklists
 
@@ -2307,17 +2336,18 @@ can claim a second issue. If no issue was ready, the key stays unused and you ca
 send it again. Purging the issue also removes its key, so the same key can then
 claim another issue.
 
-JSON and agent output add two fields:
+JSON and agent output add three fields:
 
 - `changed` is `true` if this command assigned the issue.
-- `held` is `true` if the issue is open, your actor name owns it, and that
-  ownership hasn't expired. Start work only when it is `true`.
+- `held` is `true` if the issue is open, your actor name owns it, that
+  ownership hasn't expired, and no other session holds the claim. Start work only
+  when it is `true`.
+- `session_bound` is `true` if the claim [belongs to a session](#claims-and-sessions).
 
 Otherwise, a retry prints the issue with `held` set to `false` and exits with a
-conflict error. `held` compares actor names, not claims: a retry also reports
-`true` if the issue was released or expired and then claimed again under your
-actor name. If concurrent runs need to tell their claims apart, give each run a
-different actor name with `--as`.
+conflict error. If your session or the claim's session is unknown, `held`
+compares only actor names, so it can be `true` for another run's claim. To avoid
+that, give each run its own session, or its own actor name with `--as`.
 
 If no issue is ready, the command still succeeds. With `--quiet`, it prints only
 the issue's reference, and prints nothing if you don't hold an issue.
@@ -2334,8 +2364,9 @@ must [meet the enrollment requirements](../operations/federation.md#claiming-the
 Otherwise the command fails and claims nothing.
 
 The hub assigns the issue to the name the spoke is enrolled under and ignores
-`--as`. Agents on the same spoke share that name, so `held` can't tell their
-claims apart. Give each run its own `--idempotency-key`.
+`--as`. Agents on the same spoke share that name, so `held` tells their claims
+apart only [by session](#claims-and-sessions). Give each run its own
+`--idempotency-key`.
 
 If the hub can't confirm the claim, the command exits with code 7:
 

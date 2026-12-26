@@ -767,7 +767,7 @@ func (c ClaimNextReadyIssueRequestBody) Validate() error {
 type ClaimNextReadyIssueResponseBody struct {
 	Changed bool `json:"changed"`
 
-	// Held True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, and, when both sessions are known, the caller's session matches the current claim. Start work only when it is true. The issue can still be reassigned before the reply arrives.
+	// Held True if, when the daemon answered, the issue was open, the caller's actor name owned it, the ownership had not expired, and no other session held the claim. If the request or the claim has no session, only actor names are compared. Start work only when it is true. The issue can still be reassigned before the reply arrives.
 	Held         bool      `json:"held"`
 	Issue        *IssueOut `json:"issue"`
 	SessionBound bool      `json:"session_bound"`

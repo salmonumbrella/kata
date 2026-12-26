@@ -29,10 +29,12 @@ the client-selected actor when present. Both kata whoami and kata status <ref>
 show your local actor. Check kata status for the current owner.
 For --ttl, kata status reports the actor the hub assigns when known.
 The claim response gives the final owner.
-Refuses when another actor owns it unless --force.
+Refuses when another actor owns it unless --force. Also refuses when another
+agent session holds a timed claim under your name, unless --force and --ttl.
 --ttl releases the claim after 1m-24h. Renew it before it expires by claiming
 again with --ttl, without --if-unowned.
-Use kata unassign <ref> --mine to release this session’s live timed claim.`,
+kata assign sets a different owner. kata unassign --mine releases this
+session's timed claim; kata unassign --expect-owner releases by name.`,
 		Example: `  kata claim abc4 --if-unowned --ttl 2h --agent  # take unowned work
   kata claim abc4 --ttl 2h --agent  # renew before expiry`,
 		Args: cobra.ExactArgs(1),
@@ -87,7 +89,7 @@ func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) err
 	session := config.ClaimSession()
 	release := body.Release != nil && *body.Release
 	if release && session == nil {
-		return cli.ExternalCLIValidation("--mine requires one valid agent session")
+		return cli.ExternalCLIValidation("--mine could not identify your agent session; set KATA_TRANSCRIPT_AGENT and KATA_TRANSCRIPT_SESSION_ID to the values you claimed with")
 	}
 	comment, handle, err := cli.PrepareFollowupComment(cmd)
 	if err != nil {

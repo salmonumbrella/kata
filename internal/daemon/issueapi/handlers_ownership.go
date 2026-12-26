@@ -193,7 +193,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		in.Session = strings.ToLower(in.Session)
 		if in.Body.Release && (in.Session == "" || in.Body.TTLSeconds != nil || in.Body.Force || in.Body.IfUnowned) {
-			return nil, api.NewError(400, "validation", "release requires a claim session and excludes ttl_seconds, force and if_unowned", "", nil)
+			return nil, api.NewError(400, "validation", "release needs the X-Kata-Claim-Session header and cannot be combined with ttl_seconds, force or if_unowned", "", nil)
 		}
 		if principal.Enrollment && in.Body.TTLSeconds == nil && !in.Body.Release {
 			return nil, api.NewError(400, "validation",
@@ -332,6 +332,9 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if err != nil {
 			releaseClaimLock()
 			if in.Body.Release {
+				if errors.Is(err, db.ErrClaimNotHeld) {
+					return nil, api.NewError(409, "claim_not_held", "this session does not hold an unexpired timed claim on the issue", "check kata status <ref> for the current owner", nil)
+				}
 				return nil, claimapi.StoreAPIError(err)
 			}
 			return nil, httpd.InternalAPIError(err)
@@ -381,7 +384,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 }
 
 func lapsedSpokeClaim() error {
-	return api.NewError(409, "already_claimed", "the local session-bound assignment has expired and may be stale", "pass --ttl to check with the hub", nil)
+	return api.NewError(409, "already_claimed", "the last claim synced to this spoke has expired, but the hub may have a newer one", "claim again with --ttl so the hub can decide", nil)
 }
 
 // enrollmentAssignmentEventTypes lists the event types whose payloads carry
