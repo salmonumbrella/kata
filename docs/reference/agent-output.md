@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-25
+last_edited: 2026-12-26
 ---
 
 # Agent output format
@@ -186,7 +186,8 @@ OK list count=3
 ```
 
 In `kata list` and `kata search`, `blocked=true` marks an open issue with an open blocker. Other
-rows omit it.
+rows omit it. With [`kata list --mine`](cli.md#claims-and-sessions), rows add
+`assignment_expires_on=<UTC time>` after `owner`.
 
 When the daemon returns page metadata, list and search headers include
 `complete=true|false`. A page you can continue adds `next_cursor=...`, and a
