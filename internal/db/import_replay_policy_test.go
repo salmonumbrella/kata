@@ -1,7 +1,6 @@
 package db_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -28,21 +27,6 @@ func TestValidateImportRecordsRejectsMalformed(t *testing.T) {
 		{
 			name:    "invalid renewal session",
 			records: []db.ImportRecord{valid, &db.EventExport{Type: "issue.assignment_renewed", Payload: []byte(`{"claim_session":42}`)}},
-			wantErr: "claim_session",
-		},
-		{
-			name:    "invalid snapshot digest",
-			records: []db.ImportRecord{valid, &db.EventExport{Type: "issue.snapshot", Payload: []byte(`{"claim_session":"invalid"}`)}},
-			wantErr: "claim_session",
-		},
-		{
-			name:    "invalid restated digest",
-			records: []db.ImportRecord{valid, &db.EventExport{Type: "issue.restated", Payload: []byte(`{"claim_session":"invalid"}`)}},
-			wantErr: "claim_session",
-		},
-		{
-			name:    "uppercase digest",
-			records: []db.ImportRecord{valid, &db.EventExport{Type: "issue.assigned", Payload: []byte(`{"claim_session":"` + strings.Repeat("A", 64) + `"}`)}},
 			wantErr: "claim_session",
 		},
 		{

@@ -314,7 +314,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if err != nil {
 			releaseClaimLock()
 			if errors.Is(err, db.ErrClaimNotHeld) {
-				return nil, api.NewError(409, "claim_not_held", "this session does not hold an unexpired timed claim on the issue", "check kata status <ref> for the current owner", nil)
+				return nil, claimNotHeldError()
 			}
 			return nil, httpd.InternalAPIError(err)
 		}
@@ -476,25 +476,8 @@ func assignmentReplayEvents(
 	return append([]db.Event(nil), events[anchorIndex:finalIndex]...), nil
 }
 
-// claimPushTarget returns the issue's latest unsent event that the hub needs
-// before it decides a claim, or zero. A release needs every event, so that it
-// cannot overwrite a reassignment made on this spoke.
-func claimPushTarget(ctx context.Context, store db.Storage, binding db.FederationBinding, issueUID string, release bool) (int64, error) {
-	latest := db.PendingFederationMaterializingEventID
-	if release {
-		latest = db.PendingFederationMoveSourceEventID
-	}
-	return latest(ctx, store, binding.ProjectID, binding.PushCursorEventID, issueUID)
-}
-
-// claimPushPending reports whether a claim must still wait for the push.
-func claimPushPending(ctx context.Context, store db.Storage, binding db.FederationBinding, issueUID string, release bool) (bool, error) {
-	pending, err := claimapi.PendingPushMayMaterializeIssue(ctx, store, binding, issueUID)
-	if err != nil || pending || !release {
-		return pending, err
-	}
-	id, err := claimPushTarget(ctx, store, binding, issueUID, release)
-	return id > 0, err
+func claimNotHeldError() *api.APIError {
+	return api.NewError(409, "claim_not_held", "this session does not hold an unexpired timed claim on the issue", "check kata status <ref> for the current owner", nil)
 }
 
 func forwardTimedAssignmentClaim(
@@ -546,6 +529,10 @@ func forwardTimedAssignmentClaim(
 		// error instead of forwarding a local-only write.
 		return nil, false, nil
 	}
+	// The hub may not have seen a permanent reassignment on this spoke yet.
+	if in.Body.Release && issue.Owner != nil && issue.AssignmentExpiresOn == nil {
+		return nil, true, claimNotHeldError()
+	}
 
 	projectName := claimProjectLabel(claimCtx, cfg.DB, issue.ProjectID)
 	hubHost := hubHostLabel(binding.HubURL)
@@ -576,7 +563,7 @@ func forwardTimedAssignmentClaim(
 			return nil, true, httpd.InternalAPIError(err)
 		}
 		if !kept {
-			targetID, err := claimPushTarget(claimCtx, cfg.DB, binding, issue.UID, in.Body.Release)
+			targetID, err := db.PendingFederationMaterializingEventID(claimCtx, cfg.DB, binding.ProjectID, binding.PushCursorEventID, issue.UID)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, true, ctx.Err()
@@ -615,7 +602,7 @@ func forwardTimedAssignmentClaim(
 						"retry the claim after federation sync settles",
 						map[string]any{"leg": "push_pending", "project": projectName, "hub": hubHost, "sent": false})
 				}
-				pending, err := claimPushPending(claimCtx, cfg.DB, current, issue.UID, in.Body.Release)
+				pending, err := claimapi.PendingPushMayMaterializeIssue(claimCtx, cfg.DB, current, issue.UID)
 				if err := ctx.Err(); err != nil {
 					return nil, true, err
 				}

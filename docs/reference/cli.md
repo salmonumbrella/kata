@@ -1848,8 +1848,13 @@ can mean the first attempt worked. `--mine` also needs a known session.
 Sessions need API `0.159.0` on the daemon and, for a spoke, on its hub and any
 relay. With an older one, claims work by name and `--mine` fails.
 
-On a spoke, the hub decides timed claims and `--mine` releases. Without `--ttl`,
-`kata claim` checks only the spoke's own copy of the issue. If a newer claim
+On a spoke, `--mine` returns `claim_not_held` without contacting the hub if the
+spoke shows a permanent owner. This protects a reassignment that hasn't reached
+the hub yet. If a lost reply left the spoke showing an older permanent owner,
+pull the timed claim from the hub before retrying. The hub decides all other
+`--mine` releases and timed claims.
+
+Without `--ttl`, `kata claim` checks only the spoke's copy. If a newer claim
 hasn't reached that copy, the command can succeed, and its permanent assignment
 may later replace the newer claim on the hub.
 

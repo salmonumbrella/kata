@@ -54,24 +54,6 @@ func TestAssignmentOutput(t *testing.T) {
 	})
 }
 
-func TestUnassignMine(t *testing.T) {
-	clearTranscriptEnv(t)
-	clitest.SetupKataEnv(t)
-	t.Setenv("CLAUDE_CODE_SESSION_ID", "00000000-0000-4000-8000-000000000001")
-	d := newBoundFakeDaemon(t, withAPIVersion("0.158.0"))
-	_, _, err := d.Run("unassign", "abc4", "--mine")
-	require.ErrorContains(t, err, "0.159.0")
-	require.Empty(t, d.Requests("POST", claimPath))
-	d = newBoundFakeDaemon(t)
-	_, _, err = d.Run("unassign", "abc4", "--mine", "--expect-owner", "tester")
-	require.Error(t, err)
-	d.Respond("POST "+claimPath, api.ClaimResponse{Body: api.ClaimResponseBody{Issue: fakeIssue("abc4", "work").Issue, Changed: true}})
-	require.Contains(t, d.Output("--as", "tester", "unassign", "abc4", "--mine"), "unassigned")
-	req := d.Request("POST", claimPath)
-	require.JSONEq(t, `{"actor":"tester","release":true}`, string(req.Body))
-	require.Equal(t, "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd", req.Header.Get("X-Kata-Claim-Session"))
-}
-
 // The comment is a second request, sent only after the owner changed.
 func TestAssignmentRequests(t *testing.T) {
 	for _, tc := range []struct {

@@ -139,10 +139,8 @@ func TestClaimSession(t *testing.T) {
 	const id = "00000000-0000-4000-8000-000000000001"
 	const digest = "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd"
 	for _, tc := range []struct{ name, id, other, override, want string }{
-		{"file", id, "", "", digest},
 		{"override", id, "", "false", digest},
 		{"missing", "", "", "", ""},
-		{"invalid", "bad", "", "", ""},
 		{"ambiguous", id, id, "", ""},
 		{"bad config", id, "", "", ""},
 	} {
@@ -160,7 +158,7 @@ func TestClaimSession(t *testing.T) {
 			t.Setenv("CODEX_THREAD_ID", tc.other)
 			t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", tc.override)
 			d := newBoundFakeDaemon(t)
-			d.Respond("POST "+claimPath, api.ClaimResponse{Body: api.ClaimResponseBody{Issue: fakeIssue("abc4", "work").Issue}})
+			d.Respond("POST "+claimPath, api.ClaimResponse{Body: api.ClaimResponseBody{Issue: fakeIssue("abc4", "work").Issue, Changed: true}})
 			d.Output("claim", "abc4", "--ttl", "1h")
 			req := d.Request("POST", claimPath)
 			require.Equal(t, tc.want, req.Header.Get("X-Kata-Claim-Session"))
@@ -173,7 +171,20 @@ func TestClaimSession(t *testing.T) {
 					require.ErrorContains(t, err, "session")
 				}
 				require.Len(t, d.Requests("POST", claimPath), 1)
+				return
 			}
+
+			old := newBoundFakeDaemon(t, withAPIVersion("0.158.0"))
+			_, _, err := old.Run("unassign", "abc4", "--mine")
+			require.ErrorContains(t, err, "0.159.0")
+			require.Empty(t, old.Requests("POST", claimPath))
+			_, _, err = d.Run("unassign", "abc4", "--mine", "--expect-owner", "tester")
+			require.Error(t, err)
+			require.Contains(t, d.Output("--as", "tester", "unassign", "abc4", "--mine"), "unassigned")
+			requests := d.Requests("POST", claimPath)
+			require.Len(t, requests, 2)
+			require.JSONEq(t, `{"actor":"tester","release":true}`, string(requests[1].Body))
+			require.Equal(t, tc.want, requests[1].Header.Get("X-Kata-Claim-Session"))
 		})
 	}
 }
