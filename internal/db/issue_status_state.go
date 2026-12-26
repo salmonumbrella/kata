@@ -10,7 +10,7 @@ import (
 
 // IssueStatusProviderPredicate selects providers that support status sync.
 // Queries using it must alias issue_sync_bindings as b.
-const IssueStatusProviderPredicate = "b.provider IN ('notion','github','plane','linear','twenty','todoist','ticktick','gitlab')"
+const IssueStatusProviderPredicate = "b.provider IN ('notion','github','plane','linear','twenty','todoist','ticktick','gitlab','jira')"
 
 // IssueStatusState is private to an import identity. Desired status and order
 // are obtained from the referenced event, never copied into this checkpoint.

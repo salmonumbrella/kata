@@ -1,7 +1,7 @@
 ---
 title: Configuration
 description: Reference Kata environment variables, workspace files, daemon settings, authentication, and integrations.
-last_edited: 2026-12-23
+last_edited: 2026-12-24
 ---
 
 # Configuration
@@ -287,6 +287,8 @@ none.
 | `KATA_HTTP_TIMEOUT` | Timeout for configured-remote connectivity probes and non-streaming CLI requests, such as `30s` or `2m`. Defaults to `5s` per daemon request, `15s` for `kata claim`, and `25s` for `kata federation bridge connect`, `bridge disconnect`, and `rebind`, whose daemon request waits on the hub. After a busy refusal, Kata has `11s` by default to start retries; each daemon request has its own timeout. This variable overrides both. It also overrides the federation sync client's separate 60-second request budget, including in autostarted local-profile daemons; under `16s`, spokes stop holding polls at their hubs. Larger values increase how long an unreachable remote can delay a command or sync attempt. For a hub or daemon on another host, values under `11s` count as `11s`: each connection attempt gets 6 seconds across the addresses the hub name resolves to, and the request needs time left to finish on the next address. |
 | `KATA_AUTOSTART` | Internal process marker for an automatically started daemon; it does not override the client `autostart` policy. |
 | `KATA_AUTOSTART_IDLE_TIMEOUT` | Overrides `autostart_idle_timeout`. Empty or `0` disables idle shutdown; positive values must be at least `10s`. |
+| `KATA_JIRA_TOKEN` | Default daemon-side Jira token or password; `[jira_sync].token_env` can select another environment variable. |
+| `KATA_JIRA_USER` | Default daemon-side Jira username for Basic authentication; unset selects Bearer. `[jira_sync].user_env` can select another environment variable. |
 | `KATA_LINEAR_TOKEN` | Default daemon-owned Linear credential; `[linear_sync].token_env` selects another variable. |
 | `KATA_TWENTY_TOKEN` | Default daemon-side Twenty API key; `[twenty_sync].token_env` can select another environment variable. |
 | `KATA_GITLAB_TOKEN` | Default daemon-side GitLab token, sent only to `[gitlab_sync].token_host` (default `gitlab.com`); `[gitlab_sync].token_env` can select another environment variable. Other hosts use `glab` credentials for that exact host. |
@@ -884,7 +886,7 @@ configured interval. Ordinary health probes do not renew the timeout. A running
 sends marked `GET /api/v1/ping` keepalives after applicable listener policy
 checks in both stdio and streamable-HTTP modes, so the bridge remains usable
 for its full lifetime. Scheduled backups keep an auto-started daemon running
-until backups are disabled. If GitHub, GitLab, Notion, Plane, Linear, Twenty, or
+until backups are disabled. If GitHub, GitLab, Jira, Notion, Plane, Linear, Twenty, or
 TickTick sync, federation, or timed-claim maintenance must stay continuously scheduled
 without a client present, run an explicit daemon service.
 
@@ -1840,6 +1842,13 @@ origin through `X-API-Key`, and rejects redirects. Binding requests cannot
 choose origins or credentials. Set workspace, project UUID, cutoff, interval,
 and title presentation with `kata sync plane enable`. See
 [Plane sync](../operations/plane-sync.md).
+
+## Jira credentials
+
+`[jira_sync]` sets one installation `base_url` for the daemon. Set `token_env`
+(default `KATA_JIRA_TOKEN`) and `user_env` (default `KATA_JIRA_USER`) to
+environment variable names. A username selects Basic authentication. Leave
+the username unset for Bearer. See [Jira sync](../operations/jira-sync.md).
 
 ## Linear credentials
 

@@ -40,6 +40,7 @@ import (
 	"go.kenn.io/kata/internal/gitlabsync"
 	"go.kenn.io/kata/internal/hooks"
 	"go.kenn.io/kata/internal/issuesync"
+	"go.kenn.io/kata/internal/jirasync"
 	"go.kenn.io/kata/internal/linearsync"
 	"go.kenn.io/kata/internal/mcpevents"
 	"go.kenn.io/kata/internal/notionsync"
@@ -128,6 +129,9 @@ type GitHubSyncConfig struct {
 // PlaneSyncConfig selects the daemon-owned Plane origins and token selector.
 // The API key is resolved from the environment and never stored in bindings.
 type PlaneSyncConfig struct{ APIOrigin, WebOrigin, TokenEnv string }
+
+// JiraSyncConfig selects a Jira installation and daemon-owned credential selectors.
+type JiraSyncConfig struct{ BaseURL, UserEnv, TokenEnv string }
 
 // LinearSyncConfig selects a daemon-owned credential and its authorization type.
 type LinearSyncConfig struct{ TokenEnv, AuthType string }
@@ -225,6 +229,7 @@ type Config struct {
 	GitHubSync   GitHubSyncConfig
 	NotionSync   NotionSyncConfig
 	PlaneSync    PlaneSyncConfig
+	JiraSync     JiraSyncConfig
 	LinearSync   LinearSyncConfig
 	TwentySync   TwentySyncConfig
 	TodoistSync  TodoistSyncConfig
@@ -311,6 +316,9 @@ type Service struct {
 	gitLabSyncFetcher      gitlabsync.Fetcher
 	gitLabSyncProgress     *issuesync.ProgressTracker
 	planeSyncWake          chan struct{}
+	jiraSyncWake           chan struct{}
+	jiraSyncClient         *jirasync.Client
+	jiraSyncProgress       *issuesync.ProgressTracker
 	twentySyncWake         chan struct{}
 	planeSyncFetcher       planesync.Fetcher
 	twentySyncFetcher      twentysync.Fetcher
@@ -417,6 +425,11 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 	if err != nil {
 		return nil, fmt.Errorf("kata: Plane sync config: %w", err)
 	}
+	jiraSyncConfig, err := config.NormalizeJiraSyncConfig(config.JiraSyncConfig{BaseURL: cfg.JiraSync.BaseURL, UserEnv: cfg.JiraSync.UserEnv, TokenEnv: cfg.JiraSync.TokenEnv})
+	if err != nil {
+		return nil, fmt.Errorf("kata: Jira sync config: %w", err)
+	}
+	jiraSyncClient, _ := jirasync.NewClient(jiraSyncConfig, nil)
 	linearSyncConfig, err := config.NormalizeLinearSyncConfig(config.LinearSyncConfig{TokenEnv: cfg.LinearSync.TokenEnv, AuthType: cfg.LinearSync.AuthType})
 	if err != nil {
 		return nil, fmt.Errorf("kata: Linear sync config: %w", err)
@@ -541,6 +554,9 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 	}
 	notionSyncProgress := issuesync.NewProgressTracker()
 	planeSyncWake := make(chan struct{}, 1)
+	jiraSyncWake := make(chan struct{}, 1)
+	jiraSyncProgress := issuesync.NewProgressTracker()
+	wakeJiraSync := func() { signalWake(jiraSyncWake) }
 	wakePlaneSync := func() { signalWake(planeSyncWake) }
 	planeSyncFetcher := deps.planeSyncFetcher
 	if planeSyncFetcher == nil {
@@ -669,6 +685,9 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		PlaneSyncProgress:         planeSyncProgress,
 		TwentySyncProgress:        twentySyncProgress,
 		PlaneSyncConfig:           planeSyncConfig,
+		JiraSyncConfig:            jiraSyncConfig,
+		JiraSyncProgress:          jiraSyncProgress,
+		JiraSyncWake:              wakeJiraSync,
 		TwentySyncConfig:          twentySyncConfig,
 		PlaneSyncWake:             wakePlaneSync,
 		LinearSyncFetcher:         linearSyncFetcher,
@@ -729,6 +748,9 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		gitLabSyncFetcher:      gitLabSyncFetcher,
 		gitLabSyncProgress:     gitLabSyncProgress,
 		planeSyncWake:          planeSyncWake,
+		jiraSyncWake:           jiraSyncWake,
+		jiraSyncClient:         jiraSyncClient,
+		jiraSyncProgress:       jiraSyncProgress,
 		twentySyncWake:         twentySyncWake,
 		planeSyncFetcher:       planeSyncFetcher,
 		twentySyncFetcher:      twentySyncFetcher,
@@ -1184,6 +1206,10 @@ func (s *Service) serviceWorkers() []namedWorker {
 			return nil
 		},
 	})
+	jiraSyncRunner := jirasync.NewRunner(issuesync.RunnerConfig{Progress: s.jiraSyncProgress, Store: s.store, Logger: s.logger, Interval: 30 * time.Second, Wake: s.jiraSyncWake, EventSink: func(_ context.Context, projectID int64, events []db.Event) error {
+		s.publishWorkerEvents(projectID, events)
+		return nil
+	}}, s.jiraSyncClient)
 	linearSyncRunner := linearsync.NewRunner(linearsync.RunnerConfig{
 		Progress: s.linearSyncProgress,
 		Store:    s.store,
@@ -1261,6 +1287,7 @@ func (s *Service) serviceWorkers() []namedWorker {
 		{name: "github-sync", run: gitHubSyncRunner.Run},
 		{name: "notion-sync", run: notionSyncRunner.Run},
 		{name: "plane-sync", run: planeSyncRunner.Run},
+		{name: "jira-sync", run: jiraSyncRunner.Run},
 		{name: "linear-sync", run: linearSyncRunner.Run},
 		{name: "twenty-sync", run: twentySyncRunner.Run},
 		{name: "todoist-sync", run: todoistSyncRunner.Run},

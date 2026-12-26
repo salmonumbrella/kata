@@ -87,6 +87,7 @@ type DaemonConfig struct {
 	GitHubSync   GitHubSyncConfig   `toml:"github_sync"`
 	NotionSync   NotionSyncConfig   `toml:"notion_sync"`
 	PlaneSync    PlaneSyncConfig    `toml:"plane_sync"`
+	JiraSync     JiraSyncConfig     `toml:"jira_sync"`
 	LinearSync   LinearSyncConfig   `toml:"linear_sync"`
 	TwentySync   TwentySyncConfig   `toml:"twenty_sync"`
 	TodoistSync  TodoistSyncConfig  `toml:"todoist_sync"`
@@ -691,6 +692,11 @@ func readDaemonConfig(path string, mergeEnv, skipSupervisedAuth bool) (*DaemonCo
 		return nil, err
 	}
 	cfg.PlaneSync = planeSync
+	jiraSync, err := NormalizeJiraSyncConfig(cfg.JiraSync)
+	if err != nil {
+		return nil, err
+	}
+	cfg.JiraSync = jiraSync
 	linearSync, err := NormalizeLinearSyncConfig(cfg.LinearSync)
 	if err != nil {
 		return nil, err

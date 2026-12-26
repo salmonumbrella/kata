@@ -24,6 +24,8 @@ func issueSyncLabel(provider string) string {
 		return "Todoist"
 	case "plane":
 		return "Plane"
+	case "jira":
+		return "Jira"
 	case "linear":
 		return "Linear"
 	case "ticktick":

@@ -84,3 +84,14 @@ func TestTwentyStatusConfigSeparatesClassificationFromWriteTarget(t *testing.T) 
 		})
 	}
 }
+
+func TestJiraWriteSettingsKeepContentCursor(t *testing.T) {
+	before := jsontext.Value(`{"project_id":"100","title_prefix":true}`)
+	after := jsontext.Value(`{"project_id":"100","title_prefix":true,"issue_type_id":"11","resolution":"Fixed"}`)
+	match, err := db.IssueSyncContentConfigMatches(before, after)
+	require.NoError(t, err)
+	require.True(t, match)
+	match, err = db.IssueSyncConfigMatches(before, after)
+	require.NoError(t, err)
+	require.False(t, match)
+}

@@ -21,6 +21,8 @@ type PublishSession interface {
 	// sends one create. It must call admit immediately before that single
 	// mutation, after any pacing, and must never retry it. A returned
 	// ExternalID is a confirmed identity even when the error is non-nil.
+	// Leave Status empty if the create response only supplies an identity.
+	// The publisher persists it before calling ReadCreated for the observation.
 	Create(ctx context.Context, issue db.Issue, admit func(context.Context) error) (db.IssuePublicationRemote, error)
 	// ReadCreated verifies an existing object in the bound source and never
 	// creates one. The identity is an operator's ID for adoption, or the saved
@@ -298,6 +300,12 @@ func (r *publishRun) create(ctx context.Context) (db.IssuePublicationRemote, *db
 	attempt.Phase, attempt.Remote = db.IssuePublicationCreated, &remote
 	if err != nil {
 		return zero, nil, r.failure(ctx, "publication_create_unconfirmed", attempt)
+	}
+	if remote.Status == "" {
+		remote, err = session.ReadCreated(ctx, remote)
+		if err != nil {
+			return zero, nil, r.failure(ctx, publicationValidationCode(err, "publication_recovery_read_failed"), attempt)
+		}
 	}
 	return remote, attempt, nil
 }

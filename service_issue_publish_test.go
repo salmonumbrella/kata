@@ -17,12 +17,12 @@ import (
 
 func TestIssuePublishServiceStartupAllProviders(t *testing.T) {
 	upstream := testenv.InstallPublicationUpstream(t)
-	for _, provider := range []string{"github", "notion", "linear", "plane", "ticktick", "todoist", "twenty"} {
+	for _, provider := range []string{"github", "jira", "notion", "linear", "plane", "ticktick", "todoist", "twenty"} {
 		t.Run(provider, func(t *testing.T) {
 			// Providers pace their requests, so run them on a fake clock. A network
 			// server would stop that clock, so call the handler directly.
 			synctest.Test(t, func(t *testing.T) {
-				service, err := New(t.Context(), Config{DSN: filepath.Join(t.TempDir(), "service.db"), Auth: AuthConfig{TrustCallerAuthentication: true}})
+				service, err := New(t.Context(), Config{JiraSync: JiraSyncConfig{BaseURL: upstream.JiraURL}, DSN: filepath.Join(t.TempDir(), "service.db"), Auth: AuthConfig{TrustCallerAuthentication: true}})
 				require.NoError(t, err)
 				defer func() { require.NoError(t, service.Close()) }()
 				p, err := service.store.CreateProject(t.Context(), "example-"+provider)

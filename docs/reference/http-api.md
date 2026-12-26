@@ -1793,8 +1793,8 @@ discarding the reachable graph.
 ## Issue Sync Endpoints
 
 Issue sync endpoints are project-scoped and provider-qualified, configuring
-one-way external issue sync into a Kata project. The `github` and `notion`
-providers back the `kata sync github ...` and `kata sync notion ...` commands.
+external issue sync into a Kata project with optional two-way status. The
+provider in the route matches the name in `kata sync <provider>`.
 Each project can have one external issue-sync binding per provider.
 
 The daemon handles all GitHub access itself. For the `github` provider, v1
@@ -1948,6 +1948,15 @@ groups, and empty strings clear those overrides. Pass either `interval` or
 and rejected in request config. Source identity is immutable, and validation
 reads the project and states before a guarded upsert. See
 [Plane sync](../operations/plane-sync.md).
+
+Jira uses the same issue-sync routes with provider `jira`. Initial enable
+requires a project key or ID in `config.project`; the daemon resolves its stable
+ID and owns the base URL and credentials. Set `status_sync` to `two-way` to
+deliver closes and reopens. Optional `config` keys are `open_status`,
+`closed_status`, `resolution`, `issue_type`, `since`, and the boolean
+`title_prefix`. Status, resolution and type selectors accept IDs or exact names.
+An empty string clears `open_status`, `closed_status`, `resolution` or `since`.
+Publish accepts a Jira key or ID for adoption. See [Jira sync](../operations/jira-sync.md).
 
 Linear uses the same issue-sync routes with provider `linear`. Initial enable
 `config` requires UUID strings `workspace_id` and `team_id`, and an optional

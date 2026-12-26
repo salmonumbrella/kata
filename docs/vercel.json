@@ -293,6 +293,16 @@
       "permanent": true
     },
     {
+      "source": "/operations/jira-sync/",
+      "destination": "/docs/operations/jira-sync/",
+      "permanent": true
+    },
+    {
+      "source": "/operations/jira-sync.md",
+      "destination": "/docs/operations/jira-sync.md",
+      "permanent": true
+    },
+    {
       "source": "/operations/notion-sync/",
       "destination": "/docs/operations/notion-sync/",
       "permanent": true

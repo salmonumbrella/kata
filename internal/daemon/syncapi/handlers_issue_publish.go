@@ -14,6 +14,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/githubsync"
 	"go.kenn.io/kata/internal/issuesync"
+	"go.kenn.io/kata/internal/jirasync"
 	"go.kenn.io/kata/internal/linearsync"
 	"go.kenn.io/kata/internal/notionsync"
 	"go.kenn.io/kata/internal/planesync"
@@ -65,6 +66,9 @@ func issuePublishAdapter(cfg httpd.Config, provider string) issuesync.PublishAda
 	switch provider {
 	case "github":
 		return githubsync.NewPublishAdapter(githubSyncFetcher(cfg))
+	case "jira":
+		client, _ := jirasync.NewClient(cfg.JiraSyncConfig, nil)
+		return &jirasync.Adapter{Client: client}
 	case "notion":
 		return notionsync.NewAdapter(cfg.DB, notionSyncFetcher(cfg))
 	case "linear":

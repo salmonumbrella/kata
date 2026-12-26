@@ -15,6 +15,7 @@ import (
 
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/githubsync"
+	"go.kenn.io/kata/internal/jirasync"
 	"go.kenn.io/kata/internal/linearsync"
 	"go.kenn.io/kata/internal/notionsync"
 	"go.kenn.io/kata/internal/planesync"
@@ -33,6 +34,7 @@ const publicationObject = "55555555-5555-4555-8555-555555555555"
 // PublicationUpstream exercises real startup-created provider clients without
 // external network access. Install only in nonparallel tests, before startup.
 type PublicationUpstream struct {
+	JiraURL string
 	mu      sync.Mutex
 	creates map[string]int
 	local   http.RoundTripper
@@ -45,9 +47,13 @@ func InstallPublicationUpstream(t *testing.T) *PublicationUpstream {
 	f := &PublicationUpstream{creates: map[string]int{}, local: http.DefaultTransport}
 	http.DefaultTransport = f
 	t.Cleanup(func() { http.DefaultTransport = f.local })
-	for _, provider := range []string{"GITHUB", "NOTION", "LINEAR", "PLANE", "TICKTICK", "TODOIST", "TWENTY"} {
+	for _, provider := range []string{"GITHUB", "JIRA", "NOTION", "LINEAR", "PLANE", "TICKTICK", "TODOIST", "TWENTY"} {
 		t.Setenv("KATA_"+provider+"_TOKEN", "fixture-token")
 	}
+	// Intercept Jira on a synthetic loopback origin so publication works
+	// inside testing/synctest without a network server.
+	f.JiraURL = "https://localhost"
+	t.Setenv("KATA_JIRA_USER", "fixture@example.invalid")
 	return f
 }
 
@@ -64,6 +70,10 @@ func (f *PublicationUpstream) Binding(t *testing.T, projectID int64, provider st
 	b := db.UpsertIssueSyncBindingParams{ProjectID: projectID, Provider: provider, DisplayName: "Example source", IntervalSeconds: 3600}
 	var err error
 	switch provider {
+	case "jira":
+		c := jirasync.Config{BaseURL: f.JiraURL, ProjectID: "100", IssueTypeID: "10"}
+		b.SourceKey, b.RemoteID = c.SourceKey(), c.ProjectID
+		b.Config, err = jirasync.EncodeConfig(c)
 	case "github":
 		b.SourceKey = "github:R_example"
 		b.RemoteID = "R_example"
@@ -109,7 +119,7 @@ func (f *PublicationUpstream) RoundTrip(r *http.Request) (*http.Response, error)
 	if ip := net.ParseIP(r.URL.Hostname()); ip != nil && ip.IsLoopback() {
 		return f.local.RoundTrip(r)
 	}
-	provider := map[string]string{"api.github.com": "github", "api.notion.com": "notion", "api.linear.app": "linear", "api.plane.so": "plane", "api.ticktick.com": "ticktick", "api.todoist.com": "todoist", "api.twenty.com": "twenty"}[r.URL.Hostname()]
+	provider := map[string]string{"localhost": "jira", "api.github.com": "github", "api.notion.com": "notion", "api.linear.app": "linear", "api.plane.so": "plane", "api.ticktick.com": "ticktick", "api.todoist.com": "todoist", "api.twenty.com": "twenty"}[r.URL.Hostname()]
 	if provider == "" {
 		return nil, fmt.Errorf("unexpected fixture origin %s", r.URL.Host)
 	}
@@ -131,6 +141,16 @@ func (f *PublicationUpstream) RoundTrip(r *http.Request) (*http.Response, error)
 	create := false
 	var body any
 	switch provider {
+	case "jira":
+		switch path {
+		case "/rest/api/2/serverInfo":
+			body = map[string]any{"baseUrl": "https://jira.example", "deploymentType": "Cloud"}
+		case "/rest/api/2/issue":
+			create = r.Method == http.MethodPost
+			body = map[string]any{"id": "101"}
+		case "/rest/api/2/issue/101":
+			body = map[string]any{"id": "101", "key": "ABC-1", "fields": map[string]any{"project": map[string]string{"id": "100"}, "status": map[string]any{"id": "1", "statusCategory": map[string]string{"key": "new"}}, "updated": "2026-01-01T00:00:00Z"}}
+		}
 	case "github":
 		if path == "/repos/example-owner/example-repo" {
 			body = map[string]any{"id": 123, "node_id": "R_example", "full_name": "example-owner/example-repo", "has_issues": true, "archived": false}

@@ -12,6 +12,7 @@ import (
 
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/lazyre"
+	"go.kenn.io/kata/internal/timeparse"
 )
 
 var uuidPattern = lazyre.New(`^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`)
@@ -65,24 +66,7 @@ func ParseDatabaseLocator(value string) (string, error) {
 }
 
 // ParseSince accepts the same whole-second RFC3339 or UTC-date cutoff as GitHub.
-func ParseSince(value string) (*time.Time, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return nil, nil
-	}
-	parsed, err := time.Parse(time.RFC3339, value)
-	if err != nil {
-		parsed, err = time.Parse(time.DateOnly, value)
-	}
-	if err != nil || strings.ContainsAny(value, ".,") {
-		return nil, fmt.Errorf("notion sync since must be YYYY-MM-DD or RFC3339 with whole seconds")
-	}
-	parsed = parsed.UTC()
-	if parsed.Year() < 1 || parsed.Year() > 9999 {
-		return nil, fmt.Errorf("notion sync since must remain a four-digit RFC3339 year in UTC")
-	}
-	return &parsed, nil
-}
+func ParseSince(value string) (*time.Time, error) { return timeparse.SyncSince("notion", value) }
 
 func normalizeConfig(c Config) (Config, error) {
 	var err error

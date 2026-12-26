@@ -2355,7 +2355,7 @@ kata sync <provider> publish abc4 --adopt <remote-id>
 kata sync <provider> publish abc4 --resolve-not-created --attempt <attempt-uid> --message "Inspected the source and confirmed no object was created."
 ```
 
-`<provider>` is `github`, `notion`, `linear`, `plane`, `ticktick`, `todoist`,
+`<provider>` is `github`, `jira`, `notion`, `linear`, `plane`, `ticktick`, `todoist`,
 or `twenty`. Publish sends only the initial title and body of an open native
 issue through the enabled binding for the named provider. Archived projects,
 federation spokes, conflicting external ownership, and a mismatched provider
@@ -2386,7 +2386,7 @@ and `--agent` output report the outcome and remote identity when present.
 During setup and preflight, locally validated publication failures return a
 specific error code and remedy for content limits, invalid bindings, unavailable destinations,
 missing write permission, and incompatible fields or workflow targets. These
-checks cover all seven providers. Correct the reported setting or content and
+checks cover all eight providers. Correct the reported setting or content and
 publish again. Provider response diagnostics remain private; an unclassified
 setup or preflight failure reports a generic binding/access hint.
 
@@ -2406,7 +2406,7 @@ identity. Neither exposes issue content.
    a retained claim can require waiting up to 30 minutes before recovery.
 2. If Kata retained a confirmed remote identity, rerun the plain publish command
    to read it and finish attachment. If the identity is unknown, use `--adopt`
-   with the confirmed remote identity. GitHub takes an issue number; Notion,
+   with the confirmed remote identity. GitHub takes an issue number. Jira takes a key or numeric ID. Notion,
    Linear, Plane, and Twenty take UUIDs; TickTick and Todoist take task IDs.
    Kata verifies the object belongs to the same bound source and never creates
    an object during adoption.
@@ -2504,6 +2504,27 @@ cancelled groups close with `wontfix`, and other groups map to open. When
 back to Plane, while other local fields stay in Kata. For permissions,
 self-hosting, timestamp ownership, polling limits, and recovery, see
 [Plane sync](../operations/plane-sync.md).
+
+### Jira
+
+```sh
+kata sync jira enable --jira-project ABC --status-sync two-way
+kata sync jira enable --closed-status Done --open-status Ready --issue-type Task
+kata sync jira enable --resolution Fixed
+kata sync jira enable --interval 5m --since 2026-01-01 --title-prefix=false
+kata sync jira once
+kata sync jira status
+kata sync jira publish abc4
+kata sync jira disable
+```
+
+The first enable needs a project key or ID. Use exact names or IDs for
+statuses, issue type and resolution. `--resolution` applies to every close whose
+Jira transition offers a resolution, whatever the Kata close reason. Re-enable
+keeps omitted settings. Pass an empty `--since=`, `--resolution=`,
+`--closed-status=` or `--open-status=` to clear that setting. The default is one-way
+with a five-minute poll interval and a title prefix. See
+[Jira sync](../operations/jira-sync.md) for Cloud and Data Center credentials, workflow permissions, and publication recovery.
 
 ### Linear
 

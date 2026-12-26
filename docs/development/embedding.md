@@ -881,6 +881,11 @@ The embedded service does not read a listener address, install signal handlers,
 or take over the host application's logger. Pass a `*slog.Logger` in
 `Config.Logger` when kata should use an application-specific logger.
 
+For Jira, set `Config.JiraSync` to a `JiraSyncConfig` with `BaseURL` and
+optional `UserEnv` and `TokenEnv` variable names. The host process supplies
+the credentials. `Run` starts polling and delivers pending status changes.
+See [Jira sync](../operations/jira-sync.md).
+
 Plane polling uses `Config.PlaneSync` with `APIOrigin`, `WebOrigin`, and `TokenEnv`.
 Defaults match `[plane_sync]`; service construction validates origins without
 reading secrets. `Run` starts the Plane worker alongside Notion/GitHub workers.

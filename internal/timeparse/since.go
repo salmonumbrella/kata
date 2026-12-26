@@ -89,3 +89,23 @@ func Window(since, until string, now time.Time) (string, string, error) {
 	}
 	return instant.Format(time.RFC3339Nano), until, nil
 }
+
+// SyncSince accepts the same whole-second RFC3339 or UTC-date cutoff as GitHub.
+func SyncSince(provider, value string) (*time.Time, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		parsed, err = time.Parse(time.DateOnly, value)
+	}
+	if err != nil || strings.ContainsAny(value, ".,") {
+		return nil, fmt.Errorf("%s sync since must be YYYY-MM-DD or RFC3339 with whole seconds", provider)
+	}
+	parsed = parsed.UTC()
+	if parsed.Year() < 1 || parsed.Year() > 9999 {
+		return nil, fmt.Errorf("%s sync since must remain a four-digit RFC3339 year in UTC", provider)
+	}
+	return &parsed, nil
+}
