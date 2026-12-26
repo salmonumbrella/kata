@@ -22,6 +22,7 @@ type IssueDocumentPayload struct {
 	Author                 string                 `json:"author"`
 	Owner                  *string                `json:"owner,omitempty"`
 	AssignmentExpiresOn    *string                `json:"assignment_expires_on,omitempty"`
+	ClaimSession           string                 `json:"claim_session,omitempty"`
 	Priority               *int64                 `json:"priority,omitempty"`
 	Status                 string                 `json:"status"`
 	ClosedReason           *string                `json:"closed_reason,omitempty"`

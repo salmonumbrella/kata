@@ -1466,9 +1466,6 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	taken, err := store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
 	require.Equal(t, b, taken.Session)
-	stored, err := store.ClaimSession(ctx, taken.Issue)
-	require.NoError(t, err)
-	require.Equal(t, b, stored)
 	p.Session = a
 	for _, mode := range []struct {
 		ttl   time.Duration

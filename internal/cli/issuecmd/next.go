@@ -129,7 +129,8 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttl time.Duration, k
 			Actor: &actor, TTLSeconds: *seconds, Labels: options.Labels, ExcludeLabels: options.NoLabels,
 		},
 	}
-	req.Header = &generated.ClaimNextReadyIssueHeaders{XKataClaimSession: config.ClaimSession()}
+	session, _ := config.ClaimSession() // Plain claims can still work by name.
+	req.Header = &generated.ClaimNextReadyIssueHeaders{XKataClaimSession: session}
 	if key != "" {
 		req.Header.IdempotencyKey = &key
 	}

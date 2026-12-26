@@ -2079,6 +2079,15 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 	assert.Equal(t, "pushed comment", comments[0].Body)
 	assert.Empty(t, comments[0].Teammate)
 
+	invalid := NewRemoteEvent(t, hub, &issueUID, "issue.assigned", "sync-agent", spokeUID, 302,
+		jsontext.Value(`{"owner":"sync-agent","assignment_expires_on":"2099-05-23T12:00:00.000Z","claim_session":42}`))
+	_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{
+		ProjectID: hub.ID, SpokeInstanceUID: spokeUID, BoundActor: "sync-agent",
+		Events: []db.FederationIngestEvent{{SourceEventID: 12, Event: invalid}},
+	})
+	assert.ErrorIs(t, err, db.ErrFederationIngestValidation)
+	assert.ErrorContains(t, err, "claim_session")
+
 	retry, err := store.IngestFederationEvents(ctx, params)
 	if err != nil {
 		return err
@@ -2777,6 +2786,9 @@ func checkFederationProjectAdoption(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return err
 	}
+	timed := db.ClaimOwnerParams{IssueID: first.ID, Actor: "alice", Session: strings.Repeat("a", 64), TTL: time.Hour}
+	_, err = store.ClaimOwner(ctx, timed)
+	require.NoError(t, err)
 	claimInstanceUID, err := uid.New()
 	if err != nil {
 		return err
@@ -2880,6 +2892,9 @@ func checkFederationProjectAdoption(t *testing.T, store db.Storage) error {
 	}
 	require.NotZero(t, firstSnapshot.ID)
 	payload := db.PayloadMap(jsontext.Value(firstSnapshot.Payload))
+	timed.Session = strings.Repeat("b", 64)
+	_, err = store.ClaimOwner(ctx, timed)
+	require.ErrorIs(t, err, db.ErrAlreadyAssigned)
 	author, ok := db.StringValue(payload["author"])
 	assert.True(t, ok)
 	assert.Equal(t, "alice", author)

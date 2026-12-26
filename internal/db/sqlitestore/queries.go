@@ -2477,11 +2477,6 @@ func (d *Store) claimOwner(ctx context.Context, p db.ClaimOwnerParams) (db.Claim
 	return result, nil
 }
 
-// ClaimSession reads the binding for a stored assignment, even after expiry.
-func (s *Store) ClaimSession(ctx context.Context, issue db.Issue) (string, error) {
-	return db.ReadClaimSession(ctx, s, issue)
-}
-
 // claimOwnerTx writes ownership and its event batch from the stored row.
 // The caller commits only after the entire batch succeeds.
 func (d *Store) claimOwnerTx(

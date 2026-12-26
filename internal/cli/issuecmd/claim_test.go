@@ -144,11 +144,18 @@ func TestClaimSession(t *testing.T) {
 		{"missing", "", "", "", ""},
 		{"invalid", "bad", "", "", ""},
 		{"ambiguous", id, id, "", ""},
+		{"bad config", id, "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clearTranscriptEnv(t)
 			home := clitest.SetupKataEnv(t)
-			require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[close.transcript]\nenabled=false\n[close.transcript.session_id_env]\nclaude='EXAMPLE_SESSION'\n"), 0600))
+			enabled := "false"
+			if tc.name == "bad config" {
+				enabled = "'yes'"
+				t.Setenv("KATA_TRANSCRIPT_AGENT", "claude")
+				t.Setenv("KATA_TRANSCRIPT_SESSION_ID", id)
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[close.transcript]\nenabled="+enabled+"\n[close.transcript.session_id_env]\nclaude='EXAMPLE_SESSION'\n"), 0600))
 			t.Setenv("EXAMPLE_SESSION", tc.id)
 			t.Setenv("CODEX_THREAD_ID", tc.other)
 			t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", tc.override)
@@ -160,7 +167,11 @@ func TestClaimSession(t *testing.T) {
 			require.NotContains(t, string(req.Body), id)
 			if tc.want == "" {
 				_, _, err := d.Run("unassign", "abc4", "--mine")
-				require.ErrorContains(t, err, "session")
+				if tc.name == "bad config" {
+					require.ErrorContains(t, err, "close.transcript.enabled")
+				} else {
+					require.ErrorContains(t, err, "session")
+				}
 				require.Len(t, d.Requests("POST", claimPath), 1)
 			}
 		})

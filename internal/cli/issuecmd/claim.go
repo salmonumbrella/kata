@@ -86,8 +86,11 @@ func assignmentTTLSeconds(cmd *cobra.Command, ttl time.Duration) (*int64, error)
 const claimHTTPTimeout = 15 * time.Second
 
 func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {
-	session := config.ClaimSession()
+	session, err := config.ClaimSession()
 	release := body.Release != nil && *body.Release
+	if release && err != nil {
+		return cli.ExternalCLIValidation(err.Error())
+	}
 	if release && session == nil {
 		return cli.ExternalCLIValidation("--mine could not identify your agent session; set KATA_TRANSCRIPT_AGENT and KATA_TRANSCRIPT_SESSION_ID to the values you claimed with")
 	}

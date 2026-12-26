@@ -206,23 +206,6 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 				return forwarded, forwardErr
 			}
 		}
-		// Refuse stale local ownership before the lease gate tries to refresh
-		// from a possibly unreachable hub. The store rechecks before writing.
-		if in.Session != "" && !in.Body.Release && in.Body.TTLSeconds == nil && issue.Owner != nil && *issue.Owner == actor && issue.AssignmentExpiresOn != nil && !issue.AssignmentExpiresOn.After(time.Now()) {
-			binding, err := cfg.DB.FederationBindingByProject(ctx, issue.ProjectID)
-			if err != nil && !errors.Is(err, db.ErrNotFound) {
-				return nil, httpd.InternalAPIError(err)
-			}
-			if binding.Enabled && binding.Role == db.FederationRoleSpoke {
-				session, err := cfg.DB.ClaimSession(ctx, issue)
-				if err != nil {
-					return nil, httpd.InternalAPIError(err)
-				}
-				if session != "" {
-					return nil, lapsedSpokeClaim()
-				}
-			}
-		}
 		if err := claimapi.RequireFederatedIssueClaimForPrincipal(ctx, cfg, issue.ProjectID, issue, principal.ClaimPrincipal); err != nil {
 			return nil, err
 		}
@@ -823,13 +806,13 @@ func claimTimeoutError(
 	}
 	switch leg {
 	case "sync_moved_destination":
-		msg = fmt.Sprintf("timed out waiting on hub %s to sync moved destination project for %s; claim result is pending", hubHost, projectName)
+		msg = fmt.Sprintf("timed out waiting on hub %s to sync moved destination project for %s; result is pending", hubHost, projectName)
 	case "apply_local":
-		msg = fmt.Sprintf("timed out applying confirmed hub claim locally for project %s; claim result is pending", projectName)
+		msg = fmt.Sprintf("timed out applying the hub response locally for project %s; result is pending", projectName)
 	default:
-		msg = fmt.Sprintf("timed out waiting on hub %s to confirm timed claim for project %s; claim result is pending", hubHost, projectName)
+		msg = fmt.Sprintf("timed out waiting on hub %s for project %s; result is pending", hubHost, projectName)
 	}
-	hint = "retry the same claim command shortly, or raise KATA_HTTP_TIMEOUT"
+	hint = "retry the same command shortly, or raise KATA_HTTP_TIMEOUT"
 	httpd.LogSlowForwardClaim(ctx, cfg, leg, msg, projectName, hubHost, startedAt, budget, true, cause)
 	data := map[string]any{"leg": leg, "project": projectName, "sent": true, "pending": true}
 	if hubHost != "" {
@@ -958,6 +941,9 @@ func assignmentClaimForwardError(err error) error {
 	if statusErr, ok := errors.AsType[*claimapi.ClaimHubStatusError](err); ok {
 		var envelope api.ErrorEnvelope
 		if json.Unmarshal([]byte(statusErr.Body), &envelope) == nil && envelope.Error.Code != "" {
+			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "release: unexpected property") {
+				envelope.Error.Hint = "upgrade the hub to use unassign --mine"
+			}
 			return api.NewError(statusErr.StatusCode, envelope.Error.Code, envelope.Error.Message,
 				envelope.Error.Hint, map[string]any(envelope.Error.Data))
 		}

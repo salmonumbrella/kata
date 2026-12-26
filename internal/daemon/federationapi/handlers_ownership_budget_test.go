@@ -355,6 +355,8 @@ func TestClaim_TimedAssignmentLocalApplyTimeoutReturnsPendingAndRetainsAttempt(t
 	daemontest.AssertAPIError(t, status, raw, http.StatusGatewayTimeout, api.CodeClaimPending)
 	var env api.ErrorEnvelope
 	require.NoError(t, json.Unmarshal(raw, &env))
+	assert.NotContains(t, env.Error.Message, "claim")
+	assert.Contains(t, env.Error.Hint, "retry the same command")
 	assert.Equal(t, "apply_local", env.Error.Data["leg"])
 	assert.Equal(t, true, env.Error.Data["sent"])
 	assert.Equal(t, true, env.Error.Data["pending"])
@@ -1245,7 +1247,7 @@ func TestClaim_TimedAssignmentHubTimeoutReturnsPendingAndSafeIfUnownedRetryRecov
 
 	var env api.ErrorEnvelope
 	require.NoError(t, json.Unmarshal(raw, &env))
-	assert.Contains(t, env.Error.Message, "confirm timed claim")
+	assert.Contains(t, env.Error.Message, "result is pending")
 	assert.Contains(t, env.Error.Message, "spoke-project")
 	assert.Equal(t, "hub_claim", env.Error.Data["leg"])
 	assert.Equal(t, true, env.Error.Data["sent"])
@@ -1330,14 +1332,37 @@ func TestClaim_TimedAssignmentGateway502AfterHubCommitRecoversOnRetry(t *testing
 	assert.Equal(t, "tester", *out.Issue.Owner)
 }
 
+func TestClaim_SpokeSessionsBaseline(t *testing.T) {
+	f := newSpokeBudgetFixture(t, nil, nil)
+	ctx := t.Context()
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	issue, _, err := f.hub.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.hubProject.ID, Title: "queue", Author: "tester"})
+	require.NoError(t, err)
+	_, err = f.hub.DB.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "tester", Session: a, TTL: time.Hour})
+	require.NoError(t, err)
+	hb, _, err := f.hub.DB.RefreshProjectFederationBaseline(ctx, f.hubProject.ID, "tester")
+	require.NoError(t, err)
+	binding := f.binding
+	binding.ReplayHorizonEventID, binding.PullCursorEventID = hb.ReplayHorizonEventID, hb.ReplayHorizonEventID-1
+	binding, err = f.spokeDB.UpsertFederationBinding(ctx, binding)
+	require.NoError(t, err)
+	cred := f.credential
+	enr := daemontest.CreateClaimEnrollment(t, f.hub, f.hubProject.ID, f.spokeDB.InstanceUID(), "pull,claim,push")
+	cred.Token, cred.Capabilities = enr.Token, "pull,claim,push"
+	require.NoError(t, federation.SyncFederationOnce(ctx, f.spokeDB, binding, cred))
+	local, err := f.spokeDB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	require.NotNil(t, local.AssignmentExpiresOn, "spoke has the live claim")
+	code, raw := f.postClaimWithHeaders(ctx, local.ShortID, `{"actor":"tester"}`, map[string]string{"X-Kata-Claim-Session": b})
+	daemontest.AssertAPIError(t, code, raw, http.StatusConflict, "already_claimed")
+}
+
 func TestClaim_SpokeSessionsLapsed(t *testing.T) {
 	var offline atomic.Bool
-	var unexpected atomic.Int32
 	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if offline.Load() {
-				unexpected.Add(1)
-				http.Error(w, "offline", 502)
+				http.Error(w, `{"status":503,"error":{"code":"federation_offline","message":"offline"}}`, http.StatusServiceUnavailable)
 				return
 			}
 			r.Host = target.Host
@@ -1370,7 +1395,6 @@ func TestClaim_SpokeSessionsLapsed(t *testing.T) {
 		_, err = f.spokeDB.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "tester", Session: session})
 		require.ErrorIs(t, err, db.ErrAlreadyAssigned)
 	}
-	require.Zero(t, unexpected.Load())
 	local, err := f.spokeDB.IssueByID(ctx, issue.ID)
 	require.NoError(t, err)
 	require.Equal(t, old.Issue.Revision, local.Revision)
@@ -1396,7 +1420,7 @@ func TestClaim_SpokeSessionsOldHub(t *testing.T) {
 			decoder := json.NewDecoder(io.TeeReader(r.Body, &buf))
 			decoder.DisallowUnknownFields()
 			if err := decoder.Decode(&body); err != nil {
-				http.Error(w, err.Error(), 400)
+				http.Error(w, `{"status":400,"error":{"code":"validation","message":"validation failed: release: unexpected property"}}`, 400)
 				return
 			}
 			r.Body = io.NopCloser(&buf)
@@ -1426,6 +1450,7 @@ func TestClaim_SpokeSessionsOldHub(t *testing.T) {
 	require.Contains(t, string(raw), `"session_bound":false`)
 	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","release":true}`, headers)
 	require.Equal(t, 400, code, string(raw))
+	require.Contains(t, string(raw), "upgrade the hub")
 	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
 		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
 		require.NoError(t, err)

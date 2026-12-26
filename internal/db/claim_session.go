@@ -16,7 +16,7 @@ func ReadClaimSession(ctx context.Context, q interface {
 		return "", nil
 	}
 	rows, err := q.QueryContext(ctx, `SELECT payload FROM events WHERE issue_uid=$1
- AND type IN ('issue.assigned','issue.assignment_renewed') ORDER BY id DESC`, issue.UID)
+ AND type IN ('issue.assigned','issue.assignment_renewed','issue.snapshot') ORDER BY id DESC`, issue.UID)
 	if err != nil {
 		return "", err
 	}

@@ -1837,8 +1837,10 @@ expires, `kata claim` treats callers with the same name like this:
 | A caller with no known session | Works by name: `--ttl` renews the claim, which still belongs to the original session. |
 
 A timed claim made without a session works by name until a session renews it.
-Output marks a claim that belongs to a session with `(session-bound)`,
-`Session-Bound: true` in agent mode, or `session_bound` in JSON.
+The MCP tool `kata_claim` works by name. Both `kata claim` and `kata next --claim`
+mark a claim that belongs to a session with `(session-bound)` or `session_bound`
+in JSON. In agent mode, `claim` prints `Session-Bound: true` and `next --claim`
+prints `session_bound=true`.
 
 To give an issue back only if you still hold it, run `kata unassign <ref> --mine`.
 Unless your actor and session hold an unexpired timed claim on it, the command
@@ -1846,7 +1848,8 @@ fails with `claim_not_held` and changes nothing. It also refuses if Kata can't
 identify your session or the daemon is older than API `0.159.0`. If you retry
 after a lost reply, `claim_not_held` can mean the first attempt worked.
 
-On a spoke, the hub and any relay in between also need API `0.159.0`. Otherwise
+A spoke checks `kata claim` without `--ttl` against its own copy of the issue.
+For timed claims and releases, the hub and any relay need API `0.159.0`. Otherwise
 claims work by name with `session_bound` set to `false`, and `--mine` fails. After
 a session's claim expires, a session with the same name may need `--ttl` to claim
 the issue again, because the spoke's copy can be behind the hub.

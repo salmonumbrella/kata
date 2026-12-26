@@ -1995,6 +1995,10 @@ func federationIssuesForSnapshot(ctx context.Context, tx *sql.Tx, projectID int6
 }
 
 func (d *Store) federationIssueSnapshotPayload(ctx context.Context, tx *sql.Tx, issue db.Issue) (string, error) {
+	session, err := db.ReadClaimSession(ctx, tx, issue)
+	if err != nil {
+		return "", err
+	}
 	labels, err := federationIssueLabels(ctx, tx, issue.ID)
 	if err != nil {
 		return "", err
@@ -2022,6 +2026,7 @@ func (d *Store) federationIssueSnapshotPayload(ctx context.Context, tx *sql.Tx, 
 		Body:                issue.Body,
 		Author:              issue.Author,
 		Owner:               issue.Owner,
+		ClaimSession:        session,
 		AssignmentExpiresOn: formatOptionalSQLiteTime(issue.AssignmentExpiresOn),
 		Priority:            issue.Priority,
 		Status:              issue.Status,
