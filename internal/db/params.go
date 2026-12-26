@@ -1162,8 +1162,9 @@ func CloseActorSubject(subject string) string {
 }
 
 // HeldClaim requires an unexpired timed assignment when Session is set.
-// A spoke checks only the session because its hub chooses the owner.
+// A spoke omits the hub-chosen owner and checks both expiries.
 type HeldClaim struct {
-	Session string
-	Owner   string
+	HubExpiresOn *time.Time
+	Session      string
+	Owner        string
 }

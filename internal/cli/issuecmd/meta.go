@@ -109,6 +109,7 @@ func newMetaUnsetCmd() *cobra.Command {
 			return runMetaPatchGuarded(cmd, args[0], args[1], jsontext.Value("null"), ifMatch, "unset", guard)
 		},
 	}
+	addMineFlag(cmd)
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
 	cmd.Flags().StringVar(&ifValue, "if-value", "", "clear only when the key has this value")
 	cmd.Flags().BoolVar(&jsonValue, "json-value", false, "treat --if-value as raw JSON")

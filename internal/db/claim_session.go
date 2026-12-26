@@ -104,7 +104,8 @@ func CheckHeldClaim(ctx context.Context, tx *sql.Tx, issue Issue, p HeldClaim) e
 	if err != nil {
 		return err
 	}
-	if session != p.Session || !issue.AssignmentExpiresOn.After(ClaimNow(time.Time{})) {
+	now := ClaimNow(time.Time{})
+	if session != p.Session || !issue.AssignmentExpiresOn.After(now) || (p.HubExpiresOn != nil && !p.HubExpiresOn.After(now)) {
 		return ErrClaimNotHeld
 	}
 	return nil

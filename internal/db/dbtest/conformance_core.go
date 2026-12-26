@@ -1599,6 +1599,10 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
 	progress(b, nil)
+	_, _, _, err = store.CloseIssueGuarded(ctx, db.CloseIssueParams{
+		IssueID: issue.ID, Actor: "bot", Reason: "done", Claim: db.HeldClaim{Session: a, Owner: "bot"},
+	})
+	require.ErrorIs(t, err, db.ErrClaimNotHeld)
 	return nil
 }
 

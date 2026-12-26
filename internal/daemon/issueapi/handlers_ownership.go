@@ -707,9 +707,6 @@ func forwardTimedAssignmentClaim(
 		if forwarded.Issue.UID != issue.UID || !forwarded.SessionBound {
 			return nil, true, claimNotHeldError()
 		}
-		if principal.Enrollment {
-			shapeEnrollmentClaimResponse(&forwarded)
-		}
 		return &api.ClaimResponse{Body: forwarded}, true, nil
 	}
 	if forwarded.Issue.ProjectUID != "" && forwarded.Issue.ProjectUID != binding.HubProjectUID {

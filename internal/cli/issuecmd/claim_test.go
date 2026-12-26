@@ -299,6 +299,7 @@ func TestClaimSessionWrites(t *testing.T) {
 	}{
 		{meta, []string{"checklist", "add", "abc4", "step"}},
 		{meta, []string{"meta", "set", "abc4", "checklist", "[]", "--json-value"}},
+		{meta, []string{"meta", "unset", "abc4", "checklist"}},
 		{commentPath, []string{"comment", "abc4", "-m", "finding"}},
 		{closePath, []string{"close", "abc4", "--wontfix", "-m", closeMessage}},
 	} {
@@ -339,18 +340,26 @@ func TestClaimSessionWrites(t *testing.T) {
 				_, _, err = noop.Run("close", "abc4", "--done", "-m", closeMessage, "--mine", "--docbank", "note")
 				require.ErrorContains(t, err, "--mine")
 				require.Empty(t, noop.Requests("POST", closePath))
-				_, _, err = noop.Run(append(guarded, "--comment", "note")...)
-				require.ErrorContains(t, err, "comment")
-				require.Empty(t, noop.Requests("POST", fakeIssuePath("abc4", "/comments")))
-
 				replay := newBoundFakeDaemon(t)
 				receipt := fakeRepeatClosed(t)
 				receipt.Body.Reused = true
 				replay.Respond("POST "+closePath, receipt)
 				path := fakeIssuePath(receipt.Body.Issue.UID, "/comments")
 				respondComment(t, replay, path, closePath)
-				replay.Output(append(guarded, "--comment", "note", "--idempotency-key", "retry-1")...)
+				retry := append(guarded, "--comment", "note", "--idempotency-key", "retry-1")
+				replay.Output(retry...)
 				require.Equal(t, []string{"note"}, commentBodies(t, replay, path))
+
+				// A replay returns the current issue, now reopened and claimed by another session.
+				reopened := newBoundFakeDaemon(t)
+				receipt.Body.Issue.Status = "open"
+				receipt.Body.Issue.ClosedReason = nil
+				receipt.Body.Issue.Owner = new("bot")
+				reopened.Respond("POST "+closePath, receipt)
+				respondComment(t, reopened, path, closePath)
+				_, _, err = reopened.Run(retry...)
+				require.ErrorContains(t, err, "comment was not added")
+				require.Empty(t, reopened.Requests("POST", path))
 			}
 		})
 	}

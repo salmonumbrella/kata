@@ -2,6 +2,7 @@ package federationapi_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,12 +21,41 @@ import (
 )
 
 func TestClaim_Check(t *testing.T) {
+	for _, tc := range []struct{ route, body string }{
+		{"comments", `{"actor":"local-user","body":"progress","require_claim":true}`},
+		{"metadata", `{"actor":"local-user","patch":{"checklist":[]},"require_claim":true}`},
+		{"actions/close", `{"actor":"local-user","reason":"wontfix","message":"This example is complete and no additional work is planned for this sample.","require_claim":true}`},
+	} {
+		t.Run(tc.route, func(t *testing.T) {
+			checkSpokeWrite(t, tc.route, tc.body)
+		})
+	}
+}
+
+func checkSpokeWrite(t *testing.T, route, body string) {
 	var mode atomic.Value
 	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			r.Host = target.Host
 			if strings.HasSuffix(r.URL.Path, "/actions/claim") {
 				switch mode.Load() {
+				case "expired", "missing":
+					rec := httptest.NewRecorder()
+					proxy.ServeHTTP(rec, r)
+					var reply api.ClaimResponseBody
+					if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+						t.Error(err)
+						return
+					}
+					reply.Issue.AssignmentExpiresOn = nil
+					if mode.Load() == "expired" {
+						reply.Issue.AssignmentExpiresOn = new(time.Now().Add(-time.Second))
+					}
+					w.Header().Set("Content-Type", "application/json")
+					if err := json.MarshalWrite(w, reply); err != nil {
+						t.Error(err)
+					}
+					return
 				case "old":
 					http.Error(w, `{"status":400,"error":{"code":"validation","message":"validation failed: check: unexpected property"}}`, http.StatusBadRequest)
 					return
@@ -53,7 +83,7 @@ func TestClaim_Check(t *testing.T) {
 	post := func(session string, want int) string {
 		t.Helper()
 		local := context.WithValue(ctx, http.LocalAddrContextKey, &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 7777})
-		req := httptest.NewRequestWithContext(local, "POST", daemontest.IssuePathRef(f.project.ID, issue.ShortID, "comments"), strings.NewReader(`{"actor":"local-user","body":"progress","require_claim":true}`))
+		req := httptest.NewRequestWithContext(local, "POST", daemontest.IssuePathRef(f.project.ID, issue.ShortID, route), strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set(api.ClaimSessionHeader, session)
 		req.RemoteAddr = "127.0.0.1:1234"
@@ -85,6 +115,12 @@ func TestClaim_Check(t *testing.T) {
 			require.Contains(t, raw, "federation_offline")
 			require.Contains(t, raw, "nothing was written")
 		}
+		require.Equal(t, before, snapshot())
+	}
+	// The spoke still has a longer expiry than the hub confirmed.
+	for _, failure := range []string{"expired", "missing"} {
+		mode.Store(failure)
+		require.Contains(t, post(b, 409), "claim_not_held")
 		require.Equal(t, before, snapshot())
 	}
 	mode.Store("")

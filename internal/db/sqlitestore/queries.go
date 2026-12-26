@@ -1800,14 +1800,14 @@ func (d *Store) closeIssueGuarded(
 	if p.IfMatchRev != nil && issue.Revision != *p.IfMatchRev {
 		return db.Issue{}, nil, false, &db.RevisionConflictError{CurrentRevision: issue.Revision}
 	}
+	if err := db.CheckHeldClaim(ctx, tx, issue, p.Claim); err != nil {
+		return db.Issue{}, nil, false, err
+	}
 	if issue.Status == "closed" {
 		if err := tx.Commit(); err != nil {
 			return db.Issue{}, nil, false, err
 		}
 		return issue, nil, false, nil
-	}
-	if err := db.CheckHeldClaim(ctx, tx, issue, p.Claim); err != nil {
-		return db.Issue{}, nil, false, err
 	}
 	if p.DisallowRecurrenceEffects && p.Reason == "done" && issue.RecurrenceID != nil && issue.OccurrenceKey != nil {
 		return db.Issue{}, nil, false, db.ErrRecurrenceEffectsForbidden

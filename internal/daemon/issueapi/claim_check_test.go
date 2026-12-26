@@ -66,6 +66,10 @@ func TestClaimCheck(t *testing.T) {
 				require.Contains(t, post(a, 200), `"changed":false`)
 				delete(headers, "Idempotency-Key")
 			}
+			if route == "actions/close" {
+				post(b, 200)
+				require.Contains(t, post(a, 409), "claim_not_held")
+			}
 			delete(body, "require_claim")
 			post(a, 200)
 		})

@@ -1594,8 +1594,8 @@ kata close <ref> --done --message <text> \
 
 `kata close` removes the issue's `needs-review` label; reopening does not restore it.
 
-Closing an issue that's already closed succeeds, but saves neither the message nor
-the evidence, and `kata close` says so. Use `kata comment` to keep the message.
+By default, closing an already closed issue succeeds, but saves neither the
+message nor the evidence. Use `kata comment` to keep the message.
 With `--idempotency-key`, it fails with a conflict instead, unless it's an exact
 retry of the close that closed the issue.
 
@@ -1633,9 +1633,8 @@ the original close advanced the issue state.
 
 `--mine` closes the issue only if [your session holds it](#claims-and-sessions),
 and `--dry-run` reports the same refusal. A `--comment` follows the close without
-its own check. If the issue was already closed, the comment isn't added and the
-command fails, unless this is an exact keyed retry. `--mine` rejects `--docbank`;
-link the files first.
+its own check. On an exact keyed retry, the command adds the comment only if
+the issue is still closed. `--mine` rejects `--docbank`; link the files first.
 
 An opt-in
 [closing-session transcript setting](configuration.md#closing-session-transcripts)
@@ -1862,7 +1861,7 @@ A timed claim made without a session, or with the MCP tool `kata_claim`, works b
 name until a session renews it. Output says whether a claim is session-bound.
 
 To change an issue only if you still hold it, add `--mine` to `kata unassign`,
-`comment`, `close`, `meta set`, or any `kata checklist` edit:
+`comment`, `close`, `meta set`, `meta unset`, or any `kata checklist` edit:
 
 ```sh
 kata checklist done abc4 01ARZ3NDEKTSV4RRFFQ69G5FAV --mine
@@ -1871,8 +1870,8 @@ kata comment abc4 --confirm c:abcdef --body "Reproduced on main with the steps a
 
 Unless your actor and session hold an unexpired timed claim on that issue, the
 command fails with `claim_not_held` and changes nothing. After a lost reply to
-`unassign`, that error can mean the first attempt worked. Exact keyed retries and
-closing an already closed issue skip the check, because they change nothing.
+`unassign` or `close`, that error can mean the first attempt worked. Exact keyed
+retries skip the claim check.
 
 To find your claims again, for example after a restart, run `kata list --mine`. It
 shows the open issues in this project, blocked ones included, on which your actor
@@ -1906,8 +1905,9 @@ later. If that copy doesn't show your claim yet, the write is refused until the
 next pull or until you run `kata claim <ref> --ttl <duration>`. Two cases aren't
 caught:
 
-- Another session takes the claim over through another daemon, with
-  `--force --ttl`, after the hub answers and before the spoke saves.
+- Someone takes over or reassigns the issue after the hub answers, and the spoke
+  saves your write before it has applied that change. This can happen through
+  the hub or through this spoke.
 - A change saved while you held the claim reaches the hub after a takeover.
 
 On a spoke, `--mine` writes return `claim_not_held` without contacting the hub
@@ -1962,7 +1962,7 @@ kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-mat
 kata schedule <ref> --repeat - [--if-match <rev>]
 kata deadline <ref> <date-or-time|-> [--if-match <rev>]
 kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>] [--mine]
-kata meta unset <ref> <key> [--if-match <rev>]
+kata meta unset <ref> <key> [--if-match <rev>] [--mine]
 kata meta get <ref> [key]
 ```
 

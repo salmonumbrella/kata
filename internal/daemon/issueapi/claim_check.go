@@ -21,13 +21,17 @@ func requireHeldClaim(ctx context.Context, cfg httpd.Config, issue db.Issue, act
 	}
 	claim := db.HeldClaim{Session: strings.ToLower(session), Owner: strings.TrimSpace(actor)}
 	in := &api.ClaimRequest{Session: claim.Session, Body: api.ClaimRequestBody{Check: true}}
-	_, handled, err := forwardTimedAssignmentClaim(ctx, cfg, in, issue, claim.Owner, httpd.ClaimPrincipal{})
+	reply, handled, err := forwardTimedAssignmentClaim(ctx, cfg, in, issue, claim.Owner, httpd.ClaimPrincipal{})
 	if err != nil {
 		return db.HeldClaim{}, claimCheckError(err)
 	}
 	if handled {
 		// The hub chose and verified the owner.
 		claim.Owner = ""
+		claim.HubExpiresOn = reply.Body.Issue.AssignmentExpiresOn
+		if claim.HubExpiresOn == nil {
+			return db.HeldClaim{}, claimNotHeldError()
+		}
 	}
 	_, err = readHeldClaim(ctx, cfg.DB, issue, claim)
 	return claim, err

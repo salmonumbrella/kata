@@ -426,12 +426,12 @@ func (s *Store) closeIssueWithEvents(
 		if p.IfMatchRev != nil && current.Revision != *p.IfMatchRev {
 			return &db.RevisionConflictError{CurrentRevision: current.Revision}
 		}
+		if err := db.CheckHeldClaim(ctx, tx, current, p.Claim); err != nil {
+			return err
+		}
 		if current.Status == "closed" {
 			issue = current
 			return nil
-		}
-		if err := db.CheckHeldClaim(ctx, tx, current, p.Claim); err != nil {
-			return err
 		}
 		if p.DisallowRecurrenceEffects && p.Reason == "done" && current.RecurrenceID != nil && current.OccurrenceKey != nil {
 			return db.ErrRecurrenceEffectsForbidden

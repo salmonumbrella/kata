@@ -129,6 +129,10 @@ func registerActionsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, api.NewError(412, "revision_conflict",
 				fmt.Sprintf("issue revision is %d", issue.Revision), "", nil)
 		}
+		claim, err := requireHeldClaim(ctx, cfg, issue, actor, in.Session, in.Body.RequireClaim)
+		if err != nil {
+			return nil, err
+		}
 		// Already-closed short-circuit. CloseIssue itself returns
 		// changed=false for this case; short-circuiting before the
 		// guards (and substance / evidence validation) keeps idempotent
@@ -147,10 +151,6 @@ func registerActionsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return out, nil
 		}
 		if err := claimapi.RequireFederatedIssueClaim(ctx, cfg, in.ProjectID, issue, actor); err != nil {
-			return nil, err
-		}
-		claim, err := requireHeldClaim(ctx, cfg, issue, actor, in.Session, in.Body.RequireClaim)
-		if err != nil {
 			return nil, err
 		}
 		if !tuiBypass {

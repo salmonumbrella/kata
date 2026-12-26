@@ -406,11 +406,12 @@ func runActionWithHeaders(
 		}
 		bs = response.Body
 		result := response.JSON200
-		saved := result != nil && (result.Changed || result.Reused != nil && *result.Reused)
-		if session != nil && comment != "" && extra["dry_run"] != true && !saved {
-			return cli.ExternalCLIValidation("this command did not close the issue; the comment was not added")
-		}
-		if body := response.JSON200; body != nil {
+		if body := result; body != nil {
+			reused := body.Reused != nil && *body.Reused
+			if session != nil && comment != "" && reused && body.Issue.Status != "closed" {
+				return cli.ExternalCLIValidation("the issue was reopened; the comment was not added")
+			}
+			saved := body.Changed || reused
 			parent = body.ParentReady
 			if body.Successor != nil {
 				for _, dep := range body.Unblocked {
