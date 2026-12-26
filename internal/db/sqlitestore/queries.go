@@ -1167,15 +1167,9 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 		args = append(args, stamp, stamp, stamp, p.After.ID)
 	}
 
-	if p.ShortestBodyFirst {
-		q.WriteString(" ORDER BY length(i.body), i.id")
-	} else if p.OldestFirst {
-		q.WriteString(" ORDER BY " + creationKeySQL("i") + " ASC, i.id ASC")
-	} else if p.CreatedFirst {
-		q.WriteString(" ORDER BY " + creationKeySQL("i") + " DESC, i.id DESC")
-	} else {
-		q.WriteString(` ORDER BY i.updated_at DESC, i.id DESC`)
-	}
+	q.WriteString(" ORDER BY " + p.OrderBySQL(func() string {
+		return creationKeySQL("i")
+	}))
 	if p.Limit > 0 && p.ClaimSession == "" {
 		fmt.Fprintf(&q, ` LIMIT %d`, p.Limit)
 	}

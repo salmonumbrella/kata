@@ -144,6 +144,20 @@ type ListIssuesParams struct {
 	IssueScope      *APITokenScope
 }
 
+// OrderBySQL builds the list ordering, computing the store's creation key only when needed.
+func (p ListIssuesParams) OrderBySQL(creationKey func() string) string {
+	switch {
+	case p.ShortestBodyFirst:
+		return "length(i.body), i.id"
+	case p.OldestFirst:
+		return creationKey() + " ASC, i.id ASC"
+	case p.CreatedFirst:
+		return creationKey() + " DESC, i.id DESC"
+	default:
+		return "i.updated_at DESC, i.id DESC"
+	}
+}
+
 // MetaFilter is one parsed metadata filter for ListIssues. Key is the flat
 // metadata key, which MAY contain dots (e.g. "work.branch") — it is always a
 // literal top-level key, never a JSON path. When HasValue is false the filter

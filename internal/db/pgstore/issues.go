@@ -424,16 +424,7 @@ func buildListIssuesQuery(ctx context.Context, params db.ListIssuesParams, count
 		conditions = append(conditions, fmt.Sprintf("(i.created_at, i.id) %s ($%d, $%d)", op, len(args)-1, len(args)))
 	}
 
-	order := `i.updated_at DESC, i.id DESC`
-	if params.CreatedFirst {
-		order = `i.created_at DESC, i.id DESC`
-	}
-	if params.OldestFirst {
-		order = `i.created_at ASC, i.id ASC`
-	}
-	if params.ShortestBodyFirst {
-		order = `length(i.body), i.id`
-	}
+	order := params.OrderBySQL(func() string { return "i.created_at" })
 	query := issueSelect + ` WHERE ` + strings.Join(conditions, " AND ") + ` ORDER BY ` + order
 	if params.Limit > 0 && params.ClaimSession == "" {
 		args = append(args, params.Limit)
