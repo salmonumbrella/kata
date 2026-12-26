@@ -2348,6 +2348,9 @@ func (d *Store) updateOwner(ctx context.Context, p db.UpdateOwnerParams) (db.Iss
 	if p.IfMatchRev != nil && *p.IfMatchRev != issue.Revision {
 		return db.Issue{}, nil, false, &db.RevisionConflictError{CurrentRevision: issue.Revision}
 	}
+	if err := db.CheckRelease(ctx, tx, issue, p); err != nil {
+		return issue, nil, false, err
+	}
 	if p.ExpectedOwner != nil && !ownerEqual(issue.Owner, p.ExpectedOwner) {
 		return issue, nil, false, db.ErrOwnerMismatch
 	}
@@ -2474,6 +2477,11 @@ func (d *Store) claimOwner(ctx context.Context, p db.ClaimOwnerParams) (db.Claim
 	return result, nil
 }
 
+// ClaimSession reads the binding for a stored assignment, even after expiry.
+func (s *Store) ClaimSession(ctx context.Context, issue db.Issue) (string, error) {
+	return db.ReadClaimSession(ctx, s, issue)
+}
+
 // claimOwnerTx writes ownership and its event batch from the stored row.
 // The caller commits only after the entire batch succeeds.
 func (d *Store) claimOwnerTx(
@@ -2481,6 +2489,10 @@ func (d *Store) claimOwnerTx(
 	issue db.Issue, projectName string,
 ) (db.ClaimResult, error) {
 	p.Actor = strings.TrimSpace(p.Actor)
+	session, sessionErr := db.SessionForClaim(ctx, tx, issue, p)
+	if sessionErr != nil {
+		return db.ClaimResult{Issue: issue, CurrentOwner: issue.Owner, Session: session}, sessionErr
+	}
 	now := p.Now
 	nowText := now.Format(sqliteTimeFormat)
 	var newExpiry *time.Time
@@ -2547,10 +2559,10 @@ func (d *Store) claimOwnerTx(
 	// A handed-off owner is open to any claimant, so none of the checks against
 	// the current owner apply.
 	if p.IfUnowned && issue.Owner != nil && !handedOff {
-		return db.ClaimResult{Issue: issue, CurrentOwner: issue.Owner}, db.ErrAlreadyAssigned
+		return db.ClaimResult{Issue: issue, Session: session, CurrentOwner: issue.Owner}, db.ErrAlreadyAssigned
 	}
 	if issue.Owner != nil && *issue.Owner == p.Actor && p.TTL == 0 && !handedOff {
-		return db.ClaimResult{Issue: issue}, nil
+		return db.ClaimResult{Issue: issue, Session: session}, nil
 	}
 	if issue.Owner != nil && *issue.Owner != p.Actor && !p.Force && !handedOff {
 		return db.ClaimResult{Issue: issue, CurrentOwner: issue.Owner}, db.ErrAlreadyAssigned
@@ -2563,6 +2575,12 @@ func (d *Store) claimOwnerTx(
 		payload["idempotency_fingerprint"] = p.IdempotencyFingerprint
 	}
 	if newExpiry != nil {
+		if p.Session != "" {
+			session = p.Session
+		}
+		if session != "" {
+			payload["claim_session"] = session
+		}
 		payload["assignment_expires_on"] = newExpiry.UTC().Format(sqliteTimeFormat)
 	}
 	if issue.Owner != nil && *issue.Owner == p.Actor && issue.AssignmentExpiresOn != nil {
@@ -2601,6 +2619,7 @@ func (d *Store) claimOwnerTx(
 	}
 
 	result := db.ClaimResult{
+		Session:       session,
 		Issue:         issue,
 		Events:        events,
 		Changed:       true,

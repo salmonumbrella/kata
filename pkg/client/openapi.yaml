@@ -509,7 +509,7 @@ components:
         changed:
           type: boolean
         held:
-          description: True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, even if it was released or expired and claimed again under that name. Concurrent runs that need to tell their claims apart should use different actor names. Start work only when it is true. The issue can still be reassigned before the reply arrives.
+          description: True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, and, when both sessions are known, the caller's session matches the current claim. Start work only when it is true. The issue can still be reassigned before the reply arrives.
           type: boolean
         issue:
           nullable: true
@@ -640,7 +640,10 @@ components:
             - updated_at
           type: object
           x-omitempty: false
+        session_bound:
+          type: boolean
       required:
+        - session_bound
         - held
         - issue
         - changed
@@ -667,6 +670,8 @@ components:
           type: boolean
         if_unowned:
           type: boolean
+        release:
+          type: boolean
         ttl_seconds:
           format: int64
           maximum: 86400
@@ -691,7 +696,10 @@ components:
           items:
             $ref: "#/components/schemas/Event"
           type: array
+        session_bound:
+          type: boolean
       required:
+        - session_bound
         - issue
         - events
         - changed
@@ -10094,7 +10102,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.158.0
+  version: 0.159.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:
@@ -14810,6 +14818,11 @@ paths:
     post:
       operationId: claimIssue
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - in: path
           name: project_id
           required: true
@@ -16554,6 +16567,11 @@ paths:
     post:
       operationId: claimNextReadyIssue
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - in: path
           name: project_id
           required: true

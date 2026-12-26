@@ -37,7 +37,7 @@ func TestClaimNextReadyFederation(t *testing.T) {
 			var store db.Storage
 			var project db.Project
 			var issue db.Issue
-			headers := map[string]string{"Idempotency-Key": "run-one"}
+			headers := map[string]string{"Idempotency-Key": "run-one", "X-Kata-Claim-Session": strings.Repeat("a", 64)}
 			if relay {
 				root := federationtest.NewRecoveryRoot(t, "sqlite")
 				node := federationtest.NewRelayMatrixNode(t, "sqlite", "local-member")
@@ -63,8 +63,11 @@ func TestClaimNextReadyFederation(t *testing.T) {
 			first := claim()
 			require.True(t, first.Changed)
 			require.True(t, first.Held)
+			require.True(t, first.SessionBound)
 			require.Equal(t, issue.UID, first.Issue.UID)
 			require.False(t, claim().Changed)
+			headers["X-Kata-Claim-Session"] = strings.Repeat("b", 64)
+			require.False(t, claim().Held)
 			delete(headers, "Idempotency-Key")
 			require.Nil(t, claim().Issue)
 			_, err := store.LeaveFederationReplica(t.Context(), project.ID)

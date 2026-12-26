@@ -191,15 +191,36 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, api.NewError(400, "validation",
 				"force and if_unowned are mutually exclusive", "choose one claim mode", nil)
 		}
-		if principal.Enrollment && in.Body.TTLSeconds == nil {
+		in.Session = strings.ToLower(in.Session)
+		if in.Body.Release && (in.Session == "" || in.Body.TTLSeconds != nil || in.Body.Force || in.Body.IfUnowned) {
+			return nil, api.NewError(400, "validation", "release requires a claim session and excludes ttl_seconds, force and if_unowned", "", nil)
+		}
+		if principal.Enrollment && in.Body.TTLSeconds == nil && !in.Body.Release {
 			return nil, api.NewError(400, "validation",
 				"federation claim credentials require ttl_seconds",
 				"pass ttl_seconds to bound the assignment; enrollment claims cannot be permanent", nil)
 		}
-		if in.Body.TTLSeconds != nil {
+		if in.Body.TTLSeconds != nil || in.Body.Release {
 			forwarded, handled, forwardErr := forwardTimedAssignmentClaim(ctx, cfg, in, issue, actor, principal)
 			if handled {
 				return forwarded, forwardErr
+			}
+		}
+		// Refuse stale local ownership before the lease gate tries to refresh
+		// from a possibly unreachable hub. The store rechecks before writing.
+		if in.Session != "" && !in.Body.Release && in.Body.TTLSeconds == nil && issue.Owner != nil && *issue.Owner == actor && issue.AssignmentExpiresOn != nil && !issue.AssignmentExpiresOn.After(time.Now()) {
+			binding, err := cfg.DB.FederationBindingByProject(ctx, issue.ProjectID)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return nil, httpd.InternalAPIError(err)
+			}
+			if binding.Enabled && binding.Role == db.FederationRoleSpoke {
+				session, err := cfg.DB.ClaimSession(ctx, issue)
+				if err != nil {
+					return nil, httpd.InternalAPIError(err)
+				}
+				if session != "" {
+					return nil, lapsedSpokeClaim()
+				}
 			}
 		}
 		if err := claimapi.RequireFederatedIssueClaimForPrincipal(ctx, cfg, issue.ProjectID, issue, principal.ClaimPrincipal); err != nil {
@@ -237,7 +258,15 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		var result db.ClaimResult
 		err = cfg.DB.RetryTransient(ctx, func() error {
 			var err error
+			if in.Body.Release {
+				result.Issue, result.Event, result.Changed, err = cfg.DB.UpdateOwnerGuarded(ctx, db.UpdateOwnerParams{IssueID: issue.ID, Actor: actor, ExpectedSession: in.Session})
+				if err == nil && result.Event != nil {
+					result.Events = []db.Event{*result.Event}
+				}
+				return err
+			}
 			result, err = cfg.DB.ClaimOwner(ctx, db.ClaimOwnerParams{
+				Session: in.Session,
 				IssueID: issue.ID, Actor: actor, Force: in.Body.Force, IfUnowned: in.Body.IfUnowned,
 				TTL: ttl, Now: time.Now().UTC(), HandoffActor: handoffActor,
 			})
@@ -246,6 +275,14 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if errors.Is(err, db.ErrAlreadyAssigned) {
 			expiry := result.Issue.AssignmentExpiresOn
 			ownsTimedClaim := expiry != nil && result.CurrentOwner != nil && *result.CurrentOwner == actor
+			if ownsTimedClaim && result.Session != "" && in.Session != "" {
+				if ttl == 0 && !expiry.After(time.Now()) {
+					return nil, lapsedSpokeClaim()
+				}
+				if result.Session != in.Session {
+					return nil, api.NewError(409, "already_claimed", fmt.Sprintf("issue is already assigned to another session of %s until %s", actor, expiry.UTC().Format(time.RFC3339Nano)), "choose another issue or wait for the claim to expire", map[string]any{"current_owner": actor, "assignment_expires_on": expiry})
+				}
+			}
 			if trackAttempt && ownsTimedClaim {
 				if committedEvents, matched := cfg.ForwardedClaims.MatchCommitted(
 					attemptKey, attemptID, principal.HolderInstanceUID,
@@ -265,6 +302,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 					out.Body.Event = claimEvent
 					out.Body.Events = claimapi.NonNilEvents(claimEvents)
 					out.Body.Changed = false
+					out.Body.SessionBound = result.Session != ""
 					if principal.Enrollment {
 						shapeEnrollmentClaimResponse(&out.Body)
 					}
@@ -293,6 +331,9 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		if err != nil {
 			releaseClaimLock()
+			if in.Body.Release {
+				return nil, claimapi.StoreAPIError(err)
+			}
 			return nil, httpd.InternalAPIError(err)
 		}
 
@@ -330,12 +371,17 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		out.Body.Events = claimapi.NonNilEvents(claimEvents)
 		out.Body.ReplayEvents = replayEvents
 		out.Body.Changed = result.Changed
+		out.Body.SessionBound = result.Session != ""
 		out.Body.PreviousOwner = result.PreviousOwner
 		if principal.Enrollment {
 			shapeEnrollmentClaimResponse(&out.Body)
 		}
 		return out, nil
 	})
+}
+
+func lapsedSpokeClaim() error {
+	return api.NewError(409, "already_claimed", "the local session-bound assignment has expired and may be stale", "pass --ttl to check with the hub", nil)
 }
 
 // enrollmentAssignmentEventTypes lists the event types whose payloads carry
@@ -596,6 +642,7 @@ func forwardTimedAssignmentClaim(
 	body := in.Body
 	body.Actor = actor
 	attemptKey := httpd.ClaimAttemptKey{
+		Session:           in.Session,
 		IssueUID:          issue.UID,
 		Actor:             actor,
 		CallerInstanceUID: principal.HolderInstanceUID,
@@ -630,7 +677,7 @@ func forwardTimedAssignmentClaim(
 
 	claimDetail := fmt.Sprintf("waiting on hub %s to confirm timed claim for project %s", hubHost, projectName)
 	httpd.SetRequestProgress(ctx, "claimIssue", "hub_claim", claimDetail, projectName, hubHost)
-	forwarded, sent, err := sendForwardedClaim(claimCtx, remote, cred.HubProjectID, issue.UID, body, attemptID)
+	forwarded, sent, err := sendForwardedClaim(claimCtx, remote, cred.HubProjectID, issue.UID, body, attemptID, in.Session)
 	if err != nil {
 		now := time.Now().UTC()
 		if managePending && attemptID != "" && sent && claimapi.IsAmbiguousClaimError(err) {
@@ -696,7 +743,7 @@ func sendForwardedClaim(
 	hubProjectID int64,
 	issueUID string,
 	body api.ClaimRequestBody,
-	attemptID string,
+	attemptID, session string,
 ) (api.ClaimResponseBody, bool, error) {
 	var sent atomic.Bool
 	traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
@@ -709,7 +756,7 @@ func sendForwardedClaim(
 			}
 		},
 	})
-	forwarded, err := remote.ClaimIssue(traceCtx, hubProjectID, issueUID, body, attemptID)
+	forwarded, err := remote.ClaimIssue(traceCtx, hubProjectID, issueUID, body, attemptID, session)
 	return forwarded, sent.Load(), err
 }
 

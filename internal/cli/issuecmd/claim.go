@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"go.kenn.io/kata/internal/cli"
+	"go.kenn.io/kata/internal/config"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
 )
@@ -31,7 +32,7 @@ The claim response gives the final owner.
 Refuses when another actor owns it unless --force.
 --ttl releases the claim after 1m-24h. Renew it before it expires by claiming
 again with --ttl, without --if-unowned.
-kata assign sets a different owner; kata unassign --expect-owner releases.`,
+Use kata unassign <ref> --mine to release this session’s live timed claim.`,
 		Example: `  kata claim abc4 --if-unowned --ttl 2h --agent  # take unowned work
   kata claim abc4 --ttl 2h --agent  # renew before expiry`,
 		Args: cobra.ExactArgs(1),
@@ -40,7 +41,7 @@ kata assign sets a different owner; kata unassign --expect-owner releases.`,
 			if err != nil {
 				return err
 			}
-			return runClaim(cmd, args[0], force, ifUnowned, ttlSeconds)
+			return runClaim(cmd, args[0], generated.ClaimIssueBody{Force: &force, IfUnowned: &ifUnowned, TTLSeconds: ttlSeconds})
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "force claim even if already owned by another actor")
@@ -82,7 +83,12 @@ func assignmentTTLSeconds(cmd *cobra.Command, ttl time.Duration) (*int64, error)
 // second of headroom, which leaves the forward about 14 s.
 const claimHTTPTimeout = 15 * time.Second
 
-func runClaim(cmd *cobra.Command, raw string, force, ifUnowned bool, ttlSeconds *int64) error {
+func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {
+	session := config.ClaimSession()
+	release := body.Release != nil && *body.Release
+	if release && session == nil {
+		return cli.ExternalCLIValidation("--mine requires one valid agent session")
+	}
 	comment, handle, err := cli.PrepareFollowupComment(cmd)
 	if err != nil {
 		return err
@@ -96,11 +102,21 @@ func runClaim(cmd *cobra.Command, raw string, force, ifUnowned bool, ttlSeconds 
 	if err != nil {
 		return err
 	}
+	if release {
+		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionClaimRelease, "unassign --mine"); err != nil {
+			return err
+		}
+	}
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
 	if err != nil {
 		return err
 	}
-	response, callErr := apiClient.ClaimIssueWithResponse(ctx, &generated.ClaimIssueRequestOptions{PathParams: &generated.ClaimIssuePath{ProjectID: pid, Ref: issue.RefForAPI}, Body: &generated.ClaimIssueBody{Actor: &actor, Force: &force, IfUnowned: &ifUnowned, TTLSeconds: ttlSeconds}})
+	body.Actor = &actor
+	response, callErr := apiClient.ClaimIssueWithResponse(ctx, &generated.ClaimIssueRequestOptions{
+		PathParams: &generated.ClaimIssuePath{ProjectID: pid, Ref: issue.RefForAPI},
+		Header:     &generated.ClaimIssueHeaders{XKataClaimSession: session},
+		Body:       &body,
+	})
 	if response == nil {
 		return cli.ExternalCLITransportError(response, callErr)
 	}
@@ -110,6 +126,9 @@ func runClaim(cmd *cobra.Command, raw string, force, ifUnowned bool, ttlSeconds 
 	bs := response.Body
 	if err := cli.PostFollowupComment(ctx, client, baseURL, pid, issue.RefForAPI, actor, comment, handle); err != nil {
 		return err
+	}
+	if release {
+		return printAssignMutation(cmd, bs, true, issue.ProjectName)
 	}
 	return printClaimMutation(cmd, bs, issue.ProjectName)
 }
@@ -138,6 +157,9 @@ func printClaimMutation(cmd *cobra.Command, bs []byte, requestedProject string) 
 				if err := cli.WriteAgentField(w, "Assignment-Expires-On", cli.AgentValue(*m.Issue.AssignmentExpiresOn)); err != nil {
 					return err
 				}
+				if err := cli.WriteAgentField(w, "Session-Bound", fmt.Sprint(m.SessionBound)); err != nil {
+					return err
+				}
 			}
 			if m.PreviousOwner != nil && *m.PreviousOwner != "" {
 				return cli.WriteAgentField(w, "Previous-Owner", cli.AgentValue(*m.PreviousOwner))
@@ -151,6 +173,7 @@ func printClaimMutation(cmd *cobra.Command, bs []byte, requestedProject string) 
 			Owner               *string `json:"owner"`
 			AssignmentExpiresOn *string `json:"assignment_expires_on"`
 		} `json:"issue"`
+		SessionBound  bool    `json:"session_bound"`
 		Changed       bool    `json:"changed"`
 		PreviousOwner *string `json:"previous_owner,omitempty"`
 	}
@@ -165,13 +188,14 @@ func printClaimMutation(cmd *cobra.Command, bs []byte, requestedProject string) 
 	if cli.Flags.Quiet {
 		return nil
 	}
+	suffix := claimExpirySuffix(b.Issue.AssignmentExpiresOn, b.SessionBound)
 	if !b.Changed {
 		owner := ""
 		if b.Issue.Owner != nil {
 			owner = *b.Issue.Owner
 		}
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s already assigned to %s%s (no-op)\n",
-			b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn))
+			b.Issue.ShortID, owner, suffix)
 		return err
 	}
 	owner := ""
@@ -180,10 +204,18 @@ func printClaimMutation(cmd *cobra.Command, bs []byte, requestedProject string) 
 	}
 	if b.PreviousOwner != nil && *b.PreviousOwner != "" {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s assigned to %s%s (was: %s)\n",
-			b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn), *b.PreviousOwner)
+			b.Issue.ShortID, owner, suffix, *b.PreviousOwner)
 		return err
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s assigned to %s%s\n",
-		b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn))
+		b.Issue.ShortID, owner, suffix)
 	return err
+}
+
+func claimExpirySuffix(expiry *string, bound bool) string {
+	suffix := cli.AssignmentExpirySuffix(expiry)
+	if bound && expiry != nil {
+		suffix += " (session-bound)"
+	}
+	return suffix
 }

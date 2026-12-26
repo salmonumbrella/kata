@@ -269,6 +269,7 @@ type EditIssueParams struct {
 // ClaimOwnerParams describes one atomic ownership claim. TTL zero preserves
 // the existing permanent-claim behavior. Now zero uses the store clock.
 type ClaimOwnerParams struct {
+	Session                                string
 	IdempotencyKey, IdempotencyFingerprint string
 	IssueID                                int64
 	Actor                                  string
@@ -285,6 +286,7 @@ type ClaimOwnerParams struct {
 // ClaimNextReadyParams selects unowned work in priority order at Now.
 // The store resolves keyed requests in the same transaction as selection.
 type ClaimNextReadyParams struct {
+	Session                string
 	Actor                  string
 	Principal              ClaimPrincipal
 	TTL                    time.Duration
@@ -297,6 +299,7 @@ type ClaimNextReadyParams struct {
 // ClaimResult contains the result of a ClaimOwner or ClaimNextReady operation. Event is the
 // final event for compatibility; Events preserves an expiry+assignment batch.
 type ClaimResult struct {
+	Session           string
 	ReplayFingerprint string
 	ReplayActor       string
 	ReplayOrigin      string
@@ -509,11 +512,12 @@ type ReopenIssueParams struct {
 
 // UpdateOwnerParams carries inputs for UpdateOwnerGuarded (assign and unassign).
 type UpdateOwnerParams struct {
-	IssueID       int64
-	Owner         *string
-	Actor         string
-	ExpectedOwner *string
-	IfMatchRev    *int64
+	ExpectedSession string
+	IssueID         int64
+	Owner           *string
+	Actor           string
+	ExpectedOwner   *string
+	IfMatchRev      *int64
 }
 
 // UpdatePriorityParams carries inputs for UpdatePriorityGuarded.

@@ -131,6 +131,20 @@ func ReadCloseTranscriptConfig() (CloseTranscriptConfig, error) {
 	return cfg, nil
 }
 
+// ClaimSession discovers the caller even when transcript recording is off.
+// Missing, invalid or conflicting session settings leave claims name-based.
+func ClaimSession() *string {
+	cfg, err := readCloseTranscriptFile()
+	if err != nil {
+		return nil
+	}
+	ref, _, err := transcript.Discover(os.Getenv, cfg.SessionIDEnv)
+	if err != nil || ref == nil {
+		return nil
+	}
+	return new(ref.ClaimKey())
+}
+
 func readCloseTranscriptFile() (CloseTranscriptConfig, error) {
 	path, err := DaemonConfigPath()
 	if err != nil {

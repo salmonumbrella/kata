@@ -1365,6 +1365,7 @@ type UnassignRequest struct {
 
 // ClaimRequest is POST /api/v1/projects/{id}/issues/{ref}/actions/claim.
 type ClaimRequest struct {
+	Session       string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectID     int64  `path:"project_id" required:"true"`
 	Ref           string `path:"ref" required:"true"`
 	Authorization string `header:"Authorization"`
@@ -1373,6 +1374,7 @@ type ClaimRequest struct {
 
 // ClaimRequestBody contains the issue-assignment claim options.
 type ClaimRequestBody struct {
+	Release    bool   `json:"release,omitempty,omitzero"`
 	Actor      string `json:"actor,omitempty"`
 	Force      bool   `json:"force,omitempty,omitzero"`
 	IfUnowned  bool   `json:"if_unowned,omitempty,omitzero"`
@@ -1387,8 +1389,9 @@ type ClaimResponse struct {
 // ClaimResponseBody returns the resulting issue and committed events in order.
 // Event remains the final assignment event for existing clients.
 type ClaimResponseBody struct {
-	Issue db.Issue  `json:"issue"`
-	Event *db.Event `json:"event,omitempty"`
+	SessionBound bool      `json:"session_bound"`
+	Issue        db.Issue  `json:"issue"`
+	Event        *db.Event `json:"event,omitempty"`
 	// Events is a required array, never null: construction sites normalize a
 	// nil slice to the empty array at the response boundary.
 	Events []db.Event `json:"events"`
@@ -1406,6 +1409,7 @@ const NextClaimAPIVersion = "0.157.0"
 
 // ClaimNextReadyIssueRequest selects and assigns one ready issue in the project.
 type ClaimNextReadyIssueRequest struct {
+	Session        string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectID      int64  `path:"project_id" required:"true"`
 	Authorization  string `header:"Authorization"`
 	IdempotencyKey string `header:"Idempotency-Key" maxLength:"256"`
@@ -1427,9 +1431,10 @@ type ClaimNextReadyIssueResponse struct {
 
 // ClaimNextReadyIssueResponseBody reports the current assignment.
 type ClaimNextReadyIssueResponseBody struct {
-	Held    bool      `json:"held" doc:"True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, even if it was released or expired and claimed again under that name. Concurrent runs that need to tell their claims apart should use different actor names. Start work only when it is true. The issue can still be reassigned before the reply arrives."`
-	Issue   *IssueOut `json:"issue"`
-	Changed bool      `json:"changed"`
+	SessionBound bool      `json:"session_bound"`
+	Held         bool      `json:"held" doc:"True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, and, when both sessions are known, the caller's session matches the current claim. Start work only when it is true. The issue can still be reassigned before the reply arrives."`
+	Issue        *IssueOut `json:"issue"`
+	Changed      bool      `json:"changed"`
 }
 
 // TransformSchema preserves the required null value for an empty queue.

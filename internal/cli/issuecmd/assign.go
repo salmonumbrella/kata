@@ -34,14 +34,18 @@ func NewAssignCmd() *cobra.Command {
 // NewUnassignCmd builds the `kata unassign` command.
 func NewUnassignCmd() *cobra.Command {
 	var expectedOwner string
+	var mine bool
 	cmd := &cobra.Command{
 		Use:   "unassign <issue-ref>",
 		Short: "clear the owner of an issue",
 		Long: `Clear the owner. A bare unassign clears whoever owns it; pass
---expect-owner <you> to release only your own claim.`,
+--expect-owner <name> to match an owner or --mine to release only this session’s live timed claim.`,
 		Example: `  kata unassign abc4 --expect-owner alice --agent`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if mine {
+				return runClaim(cmd, args[0], generated.ClaimIssueBody{Release: new(true)})
+			}
 			var expected *string
 			if cmd.Flags().Changed("expect-owner") {
 				trimmed := strings.TrimSpace(expectedOwner)
@@ -55,7 +59,9 @@ func NewUnassignCmd() *cobra.Command {
 			return runAssign(cmd, args[0], "", true, expected)
 		},
 	}
+	cmd.Flags().BoolVar(&mine, "mine", false, "release only this session’s live timed claim")
 	cmd.Flags().StringVar(&expectedOwner, "expect-owner", "", "clear ownership only if it matches this owner")
+	cmd.MarkFlagsMutuallyExclusive("mine", "expect-owner")
 	cli.AddCommentFlag(cmd)
 	return cmd
 }

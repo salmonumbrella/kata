@@ -68,7 +68,7 @@ func (d *Store) claimNextReadyTx(ctx context.Context, tx *sql.Tx, projectID int6
 	}
 	if p.IdempotencyKey != "" {
 		row := tx.QueryRowContext(ctx, nextClaimQuery, projectID, p.IdempotencyKey, p.IdempotencyFingerprint)
-		replay, err := db.ReadNextClaim(row, func(uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) })
+		replay, err := db.ReadNextClaim(ctx, tx, row, func(uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) })
 		if err != nil || replay.ReplayFingerprint != "" {
 			return replay, err
 		}

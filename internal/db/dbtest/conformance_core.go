@@ -1447,6 +1447,75 @@ func checkConcurrentGuardedOwnerClaim(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func checkTimedClaimSession(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "session-project")
+	require.NoError(t, err)
+	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "queue", Author: "tester"})
+	require.NoError(t, err)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	release := func(actor, session string) error {
+		_, _, _, err := store.UpdateOwnerGuarded(ctx, db.UpdateOwnerParams{IssueID: issue.ID, Actor: actor, ExpectedSession: session})
+		return err
+	}
+	p := db.ClaimOwnerParams{IssueID: issue.ID, Actor: "bot", Session: a, TTL: time.Minute, Now: time.Now().Add(-time.Hour)}
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	p.Now, p.Session, p.TTL = time.Now(), b, time.Hour
+	taken, err := store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.Equal(t, b, taken.Session)
+	stored, err := store.ClaimSession(ctx, taken.Issue)
+	require.NoError(t, err)
+	require.Equal(t, b, stored)
+	p.Session = a
+	for _, mode := range []struct {
+		ttl   time.Duration
+		force bool
+	}{{time.Hour, false}, {0, false}, {0, true}} {
+		p.TTL, p.Force = mode.ttl, mode.force
+		_, err = store.ClaimOwner(ctx, p)
+		require.ErrorIs(t, err, db.ErrAlreadyAssigned)
+	}
+	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	require.ErrorIs(t, release("other", b), db.ErrClaimNotHeld)
+	current, err := store.IssueByID(ctx, issue.ID)
+	require.NoError(t, err)
+	require.Equal(t, taken.Issue.Revision, current.Revision)
+	require.Equal(t, taken.Issue.Owner, current.Owner)
+	require.Equal(t, taken.Issue.AssignmentExpiresOn, current.AssignmentExpiresOn)
+	p.Force, p.Session = false, b
+	noop, err := store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.False(t, noop.Changed)
+	require.Equal(t, b, noop.Session)
+	p.TTL = 2 * time.Hour
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	p.Session, p.TTL = "", 3*time.Hour
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.NoError(t, release("bot", b))
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.ErrorIs(t, release("bot", b), db.ErrClaimNotHeld)
+	p.Session = b
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	p.Session, p.Force = a, true
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.ErrorIs(t, release("bot", b), db.ErrClaimNotHeld)
+	require.NoError(t, release("bot", a))
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	_, _, _, err = store.UpdateOwner(ctx, issue.ID, &p.Actor, "tester")
+	require.NoError(t, err)
+	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	return nil
+}
+
 func checkTimedAssignmentOwnerMutations(t *testing.T, store db.Storage) error {
 	t.Helper()
 	ctx := t.Context()
