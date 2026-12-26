@@ -258,13 +258,12 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if errors.Is(err, db.ErrAlreadyAssigned) {
 			expiry := result.Issue.AssignmentExpiresOn
 			ownsTimedClaim := expiry != nil && result.CurrentOwner != nil && *result.CurrentOwner == actor
-			if ownsTimedClaim && result.Session != "" && in.Session != "" {
-				if ttl == 0 && !expiry.After(time.Now()) {
-					return nil, lapsedSpokeClaim()
+			if expiry != nil && result.CurrentOwner != nil && result.Session != "" && in.Session != "" && result.Session != in.Session {
+				hint := "choose another issue or wait for the claim to expire"
+				if in.Body.Force {
+					hint = "pass --ttl with --force to take over the claim"
 				}
-				if result.Session != in.Session {
-					return nil, api.NewError(409, "already_claimed", fmt.Sprintf("issue is already assigned to another session of %s until %s", actor, expiry.UTC().Format(time.RFC3339Nano)), "choose another issue or wait for the claim to expire", map[string]any{"current_owner": actor, "assignment_expires_on": expiry})
-				}
+				return nil, api.NewError(409, "already_claimed", fmt.Sprintf("issue is already assigned to another session of %s until %s", *result.CurrentOwner, expiry.UTC().Format(time.RFC3339Nano)), hint, map[string]any{"current_owner": *result.CurrentOwner, "assignment_expires_on": expiry})
 			}
 			if trackAttempt && ownsTimedClaim {
 				if committedEvents, matched := cfg.ForwardedClaims.MatchCommitted(
@@ -364,10 +363,6 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		return out, nil
 	})
-}
-
-func lapsedSpokeClaim() error {
-	return api.NewError(409, "already_claimed", "the last claim synced to this spoke has expired, but the hub may have a newer one", "claim again with --ttl so the hub can decide", nil)
 }
 
 // enrollmentAssignmentEventTypes lists the event types whose payloads carry

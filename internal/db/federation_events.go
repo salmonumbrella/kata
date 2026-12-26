@@ -126,7 +126,7 @@ func validateFederationPlanningZones(eventType, eventUID string, payloadJSON jso
 
 func validateFederationEntries(eventType, eventUID string, payloadJSON jsontext.Value) error {
 	switch eventType {
-	case "issue.assigned", "issue.assignment_renewed", "issue.snapshot":
+	case "issue.assigned", "issue.assignment_renewed", "issue.snapshot", "issue.restated":
 		if raw, present := PayloadMap(payloadJSON)["claim_session"]; present {
 			session, ok := StringValue(raw)
 			if _, err := hex.DecodeString(session); !ok || len(session) != 64 || err != nil {

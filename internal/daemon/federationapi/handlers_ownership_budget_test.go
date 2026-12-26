@@ -1357,53 +1357,6 @@ func TestClaim_SpokeSessionsBaseline(t *testing.T) {
 	daemontest.AssertAPIError(t, code, raw, http.StatusConflict, "already_claimed")
 }
 
-func TestClaim_SpokeSessionsLapsed(t *testing.T) {
-	var offline atomic.Bool
-	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			if offline.Load() {
-				http.Error(w, `{"status":503,"error":{"code":"federation_offline","message":"offline"}}`, http.StatusServiceUnavailable)
-				return
-			}
-			r.Host = target.Host
-			if strings.HasSuffix(r.URL.Path, "/actions/claim") {
-				proxy.ServeHTTP(httptest.NewRecorder(), r)
-				offline.Store(true)
-				http.Error(w, "lost", 502)
-				return
-			}
-			proxy.ServeHTTP(w, r)
-		}
-	}, nil)
-	ctx := t.Context()
-	issue, _, err := f.spokeDB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.project.ID, Title: "lapsed", Author: "tester"})
-	require.NoError(t, err)
-	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
-	old, err := f.spokeDB.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "tester", Session: a, TTL: time.Minute, Now: time.Now().Add(-time.Hour)})
-	require.NoError(t, err)
-	require.NoError(t, federation.DirectSpokePushPending(f.spokeDB, nil)(ctx, f.binding, f.credential))
-	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":3600,"if_unowned":true}`, map[string]string{"X-Kata-Claim-Session": b})
-	require.Equal(t, 502, code, string(raw))
-	hub, err := f.hub.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
-	require.NoError(t, err)
-	require.NotNil(t, hub.AssignmentExpiresOn)
-	require.True(t, hub.AssignmentExpiresOn.After(time.Now()))
-	for _, session := range []string{a, b} {
-		code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester"}`, map[string]string{"X-Kata-Claim-Session": session})
-		daemontest.AssertAPIError(t, code, raw, 409, "already_claimed")
-		require.Contains(t, string(raw), "--ttl")
-		_, err = f.spokeDB.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "tester", Session: session})
-		require.ErrorIs(t, err, db.ErrAlreadyAssigned)
-	}
-	local, err := f.spokeDB.IssueByID(ctx, issue.ID)
-	require.NoError(t, err)
-	require.Equal(t, old.Issue.Revision, local.Revision)
-	after, err := f.hub.DB.IssueByID(ctx, hub.ID)
-	require.NoError(t, err)
-	require.Equal(t, hub.Owner, after.Owner)
-	require.Equal(t, hub.AssignmentExpiresOn, after.AssignmentExpiresOn)
-}
-
 func TestClaim_SpokeSessionsOldHub(t *testing.T) {
 	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -1503,6 +1456,15 @@ func TestClaim_SpokeSessions(t *testing.T) {
 	require.NotEqual(t, ids[0], ids[1])
 	require.Equal(t, ids[0], ids[2])
 	require.Contains(t, post("b", `{"actor":"tester"}`, 409), "already_claimed")
+	before, err := f.spokeDB.IssueByID(ctx, issue.ID)
+	require.NoError(t, err)
+	conflict = post("b", `{"actor":"local-user","force":true}`, 409)
+	require.Contains(t, conflict, "another session of tester")
+	require.Contains(t, conflict, "pass --ttl with --force")
+	after, err := f.spokeDB.IssueByID(ctx, issue.ID)
+	require.NoError(t, err)
+	require.Equal(t, before.Owner, after.Owner)
+	require.Equal(t, before.AssignmentExpiresOn, after.AssignmentExpiresOn)
 	require.Contains(t, post("b", release, 409), "claim_not_held")
 	offline.Store(true)
 	post("a", release, 502)

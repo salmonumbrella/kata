@@ -35,6 +35,11 @@ func TestValidateImportRecordsRejectsMalformed(t *testing.T) {
 			wantErr: "claim_session",
 		},
 		{
+			name:    "invalid restated digest",
+			records: []db.ImportRecord{valid, &db.EventExport{Type: "issue.restated", Payload: []byte(`{"claim_session":"invalid"}`)}},
+			wantErr: "claim_session",
+		},
+		{
 			name:    "nil interface",
 			records: []db.ImportRecord{valid, nil},
 			wantErr: "import record 1",

@@ -15,15 +15,16 @@ func ReadClaimSession(ctx context.Context, q interface {
 	if issue.AssignmentExpiresOn == nil {
 		return "", nil
 	}
-	rows, err := q.QueryContext(ctx, `SELECT payload FROM events WHERE issue_uid=$1
- AND type IN ('issue.assigned','issue.assignment_renewed','issue.snapshot') ORDER BY id DESC`, issue.UID)
+	rows, err := q.QueryContext(ctx, `SELECT type, payload FROM events WHERE issue_uid=$1
+ AND type IN ('issue.assigned','issue.assignment_renewed','issue.snapshot','issue.restated') ORDER BY id DESC`, issue.UID)
 	if err != nil {
 		return "", err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var eventType string
 		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&eventType, &raw); err != nil {
 			return "", err
 		}
 		var assignment struct {
@@ -33,6 +34,11 @@ func ReadClaimSession(ctx context.Context, q interface {
 		if err := json.Unmarshal(raw, &assignment); err != nil {
 			return "", err
 		}
+		// Older copies can omit the session. An assignment or renewal
+		// without one is authoritative even if an expiry was reused.
+		if assignment.Session == "" && (eventType == "issue.snapshot" || eventType == "issue.restated") {
+			continue
+		}
 		if assignment.Expires.Equal(*issue.AssignmentExpiresOn) {
 			return assignment.Session, nil
 		}
@@ -40,30 +46,21 @@ func ReadClaimSession(ctx context.Context, q interface {
 	return "", rows.Err()
 }
 
-// SessionForClaim checks a same-owner claim before expiry cleanup or any
-// other write. Only a timed takeover can replace a known live session.
+// SessionForClaim returns the session of the claimant's own live claim. Under
+// any owner name, only a timed takeover can replace another session's claim.
 func SessionForClaim(ctx context.Context, tx *sql.Tx, issue Issue, p ClaimOwnerParams) (string, error) {
-	if issue.Owner == nil || *issue.Owner != p.Actor || issue.AssignmentExpiresOn == nil {
+	if issue.Owner == nil || issue.AssignmentExpiresOn == nil || !issue.AssignmentExpiresOn.After(p.Now) {
 		return "", nil
 	}
 	session, err := ReadClaimSession(ctx, tx, issue)
 	if err != nil || session == "" {
 		return "", err
 	}
-	if !issue.AssignmentExpiresOn.After(p.Now) {
-		if p.Session != "" && p.TTL == 0 {
-			var spoke bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM federation_bindings WHERE project_id=$1 AND role='spoke' AND enabled=1)`, issue.ProjectID).Scan(&spoke); err != nil {
-				return "", err
-			}
-			if spoke {
-				return session, ErrAlreadyAssigned
-			}
-		}
-		return "", nil
-	}
 	if p.Session != "" && p.Session != session && !(p.Force && p.TTL > 0) {
 		return session, ErrAlreadyAssigned
+	}
+	if *issue.Owner != p.Actor {
+		return "", nil
 	}
 	return session, nil
 }

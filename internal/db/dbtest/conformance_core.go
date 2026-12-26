@@ -1475,6 +1475,10 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 		_, err = store.ClaimOwner(ctx, p)
 		require.ErrorIs(t, err, db.ErrAlreadyAssigned)
 	}
+	p.Actor = "other"
+	_, err = store.ClaimOwner(ctx, p)
+	require.ErrorIs(t, err, db.ErrAlreadyAssigned)
+	p.Actor = "bot"
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
 	require.ErrorIs(t, release("other", b), db.ErrClaimNotHeld)
 	current, err := store.IssueByID(ctx, issue.ID)

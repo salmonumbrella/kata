@@ -30,7 +30,7 @@ show your local actor. Check kata status for the current owner.
 For --ttl, kata status reports the actor the hub assigns when known.
 The claim response gives the final owner.
 Refuses when another actor owns it unless --force. Also refuses when another
-agent session holds a timed claim under your name, unless --force and --ttl.
+agent session holds a timed claim under any name, unless --force and --ttl.
 --ttl releases the claim after 1m-24h. Renew it before it expires by claiming
 again with --ttl, without --if-unowned.
 kata assign sets a different owner. kata unassign --mine releases this

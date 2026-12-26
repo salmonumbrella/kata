@@ -123,6 +123,7 @@ type repeatedImportPayload struct {
 	Body                string                    `json:"body"`
 	Owner               *string                   `json:"owner"`
 	AssignmentExpiresOn *string                   `json:"assignment_expires_on"`
+	ClaimSession        string                    `json:"claim_session,omitempty"`
 	Priority            *int64                    `json:"priority"`
 	Status              string                    `json:"status,omitempty"`
 	ClosedReason        *string                   `json:"closed_reason"`
@@ -173,7 +174,7 @@ func RepeatedSnapshotDeltas(actor string, current, incoming jsontext.Value, look
 	}
 
 	restated := repeatedImportPayload{
-		Title: want.Title, Body: want.Body, Owner: want.Owner, AssignmentExpiresOn: want.AssignmentExpiresOn,
+		Title: want.Title, Body: want.Body, Owner: want.Owner, AssignmentExpiresOn: want.AssignmentExpiresOn, ClaimSession: want.ClaimSession,
 		Priority: want.Priority, Status: want.Status, ClosedReason: want.ClosedReason, ClosedAt: want.ClosedAt,
 		DeletedAt: want.DeletedAt, Metadata: map[string]jsontext.Value{},
 		Labels: slices.Sorted(slices.Values(want.Labels)), Comments: []repeatedImportComment{}, UpdatedAt: want.UpdatedAt,
