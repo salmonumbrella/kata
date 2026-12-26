@@ -1466,6 +1466,20 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	taken, err := store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
 	require.Equal(t, b, taken.Session)
+
+	// A's older assignment arrives after B's with the same expiry.
+	origin, err := uid.New()
+	require.NoError(t, err)
+	require.NotNil(t, taken.Event)
+	payload, err := json.Marshal(map[string]any{
+		"owner": p.Actor, "assignment_expires_on": taken.Issue.AssignmentExpiresOn, "claim_session": a,
+	})
+	require.NoError(t, err)
+	older := NewRemoteEvent(t, project, &issue.UID, "issue.assigned", p.Actor, origin, taken.Event.HLCPhysicalMS-1, payload)
+	inserted, err := store.InsertRemoteEvent(ctx, project.ID, older)
+	require.NoError(t, err)
+	require.True(t, inserted)
+
 	p.Session = a
 	for _, mode := range []struct {
 		ttl   time.Duration

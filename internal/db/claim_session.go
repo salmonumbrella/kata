@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// ReadClaimSession matches the materialized expiry, since a replicated event
-// can arrive out of order and need not have a local issue_id.
+// ReadClaimSession matches the materialized expiry in reverse CompareClock order.
+// Replicated events can arrive out of order and lack a local issue_id.
 func ReadClaimSession(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, issue Issue) (string, error) {
@@ -16,7 +16,8 @@ func ReadClaimSession(ctx context.Context, q interface {
 		return "", nil
 	}
 	rows, err := q.QueryContext(ctx, `SELECT type, payload FROM events WHERE issue_uid=$1
- AND type IN ('issue.assigned','issue.assignment_renewed','issue.snapshot','issue.restated') ORDER BY id DESC`, issue.UID)
+ AND type IN ('issue.assigned','issue.assignment_renewed','issue.snapshot','issue.restated')
+ ORDER BY hlc_physical_ms DESC, hlc_counter DESC, origin_instance_uid DESC, uid DESC`, issue.UID)
 	if err != nil {
 		return "", err
 	}
