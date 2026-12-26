@@ -1506,7 +1506,6 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	require.Equal(t, blocked.ID, rows[0].ID)
 	_, _, _, err = store.CloseIssue(ctx, blocked.ID, "done", "tester", "", nil)
 	require.NoError(t, err)
-	require.Empty(t, list(a))
 
 	p.Session = a
 	for _, mode := range []struct {

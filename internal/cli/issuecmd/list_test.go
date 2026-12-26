@@ -339,10 +339,10 @@ func TestList_Mine(t *testing.T) {
 	d = newBoundFakeDaemon(t)
 	issue := fakeIssue("abc4", "work")
 	issue.Owner = new("bot")
-	issue.AssignmentExpiresOn = new(time.Date(2026, 9, 17, 21, 30, 0, 0, time.UTC))
+	issue.AssignmentExpiresOn = new(time.Date(2099, 9, 17, 21, 30, 0, 0, time.UTC))
 	respondList(d, completePage, issue)
-	require.Contains(t, d.Output("list", "--mine"), "(bot until 2026-09-17T21:30:00Z)")
-	require.Contains(t, d.Output("list", "--mine", "--agent"), "owner=bot assignment_expires_on=2026-09-17T21:30:00Z")
+	require.Contains(t, d.Output("list", "--mine"), "(bot until 2099-09-17T21:30:00Z)")
+	require.Contains(t, d.Output("list", "--mine", "--agent"), "owner=bot assignment_expires_on=2099-09-17T21:30:00Z")
 	require.NotContains(t, d.Output("list", "--agent"), "assignment_expires_on")
 	require.NotContains(t, d.Output("list"), "until")
 }
