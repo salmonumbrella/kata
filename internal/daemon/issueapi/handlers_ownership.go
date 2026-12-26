@@ -313,11 +313,8 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		if err != nil {
 			releaseClaimLock()
-			if in.Body.Release {
-				if errors.Is(err, db.ErrClaimNotHeld) {
-					return nil, api.NewError(409, "claim_not_held", "this session does not hold an unexpired timed claim on the issue", "check kata status <ref> for the current owner", nil)
-				}
-				return nil, claimapi.StoreAPIError(err)
+			if errors.Is(err, db.ErrClaimNotHeld) {
+				return nil, api.NewError(409, "claim_not_held", "this session does not hold an unexpired timed claim on the issue", "check kata status <ref> for the current owner", nil)
 			}
 			return nil, httpd.InternalAPIError(err)
 		}
