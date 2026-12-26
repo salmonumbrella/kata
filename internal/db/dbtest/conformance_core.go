@@ -1454,6 +1454,14 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "queue", Author: "tester"})
 	require.NoError(t, err)
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	list := func(session string) []db.Issue {
+		t.Helper()
+		rows, err := store.ListIssues(ctx, db.ListIssuesParams{
+			ProjectID: project.ID, Status: "open", Owner: "bot", ClaimSession: session, OldestFirst: true, Limit: 1,
+		})
+		require.NoError(t, err)
+		return rows
+	}
 	release := func(actor, session string) error {
 		_, _, _, err := store.UpdateOwnerGuarded(ctx, db.UpdateOwnerParams{IssueID: issue.ID, Actor: actor, ExpectedSession: session})
 		return err
@@ -1461,6 +1469,7 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	p := db.ClaimOwnerParams{IssueID: issue.ID, Actor: "bot", Session: a, TTL: time.Minute, Now: time.Now().Add(-time.Hour)}
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
+	require.Empty(t, list(a))
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
 	p.Now, p.Session, p.TTL = time.Now(), b, time.Hour
 	taken, err := store.ClaimOwner(ctx, p)
@@ -1479,6 +1488,25 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	inserted, err := store.InsertRemoteEvent(ctx, project.ID, older)
 	require.NoError(t, err)
 	require.True(t, inserted)
+
+	require.Empty(t, list(a))
+	rows := list(b)
+	require.Len(t, rows, 1)
+	require.Equal(t, taken.Issue.AssignmentExpiresOn, rows[0].AssignmentExpiresOn)
+
+	// The older claim belongs to B and must not consume A's limit.
+	blocked, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "blocked", Author: "tester"})
+	require.NoError(t, err)
+	_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: blocked.ID, Type: "blocks", Author: "tester"})
+	require.NoError(t, err)
+	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: blocked.ID, Actor: "bot", Session: a, TTL: time.Hour})
+	require.NoError(t, err)
+	rows = list(a)
+	require.Len(t, rows, 1)
+	require.Equal(t, blocked.ID, rows[0].ID)
+	_, _, _, err = store.CloseIssue(ctx, blocked.ID, "done", "tester", "", nil)
+	require.NoError(t, err)
+	require.Empty(t, list(a))
 
 	p.Session = a
 	for _, mode := range []struct {
@@ -1511,6 +1539,9 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	p.Session, p.TTL = "", 3*time.Hour
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
+	rows = list(b)
+	require.Len(t, rows, 1)
+	require.Equal(t, issue.ID, rows[0].ID)
 	require.NoError(t, release("bot", b))
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
@@ -1528,6 +1559,7 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	_, _, _, err = store.UpdateOwner(ctx, issue.ID, &p.Actor, "tester")
 	require.NoError(t, err)
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	require.Empty(t, list(a))
 	return nil
 }
 

@@ -612,6 +612,7 @@ type LookalikeCandidate struct {
 // survives Huma's query parsing (which forbids pointer query types). Empty
 // string means no filter; otherwise parsed as 0..4.
 type ListIssuesRequest struct {
+	Session      string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	Cursor       string `query:"cursor,omitempty" doc:"Opaque next_cursor from a matching stable-order page"`
 	IncludeTotal bool   `query:"include_total,omitempty" doc:"Count all matching issues, ignoring cursor and limit"`
 	Compact      bool   `query:"compact,omitempty" doc:"Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read"`

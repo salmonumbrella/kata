@@ -28,7 +28,7 @@ func NewListCmd() *cobra.Command {
 	var labels []string
 	var noLabels []string
 	var meta []string
-	var all bool
+	var all, mine bool
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "list issues with filters (default: open, this project)",
@@ -38,6 +38,7 @@ project, newest created first, with no default row limit.
 --meta key or key=value filters metadata, for example work.attention=stuck.
 For what to work on next, use kata ready or kata next instead.`,
 		Example: `  kata list --agent
+  kata list --mine --agent
   kata list --status all --label bug --owner alice --agent
   kata list --meta work.attention=stuck --all --agent`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -69,6 +70,15 @@ For what to work on next, use kata ready or kata next instead.`,
 				return err
 			}
 			ctx := cmd.Context()
+			var session *string
+			if mine {
+				var err error
+				session, err = claimSession(true)
+				if err != nil {
+					return err
+				}
+				owner, _ = cli.ResolveActor(ctx, cli.Flags.As, nil)
+			}
 			ctx, baseURL, err := cli.EnsureDaemonContext(ctx)
 			if err != nil {
 				return err
@@ -77,7 +87,11 @@ For what to work on next, use kata ready or kata next instead.`,
 			if err != nil {
 				return err
 			}
-			if cursor != "" || includeTotal || priorityUnset || sortOrder == "created" {
+			if mine {
+				if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionListMine, "list --mine"); err != nil {
+					return err
+				}
+			} else if cursor != "" || includeTotal || priorityUnset || sortOrder == "created" {
 				if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionDiscoveryPagination, "paginated list"); err != nil {
 					return err
 				}
@@ -166,6 +180,7 @@ For what to work on next, use kata ready or kata next instead.`,
 				}
 				countProjectID = &pid
 				response, callErr := apiClient.ListIssuesWithResponse(ctx, &generated.ListIssuesRequestOptions{
+					Header:     &generated.ListIssuesHeaders{XKataClaimSession: session},
 					PathParams: &generated.ListIssuesPath{ProjectID: pid}, Query: params,
 				})
 				if err := cli.ExternalCLITransportError(response, callErr); err != nil {
@@ -178,7 +193,7 @@ For what to work on next, use kata ready or kata next instead.`,
 				empty = response.JSON200 != nil && len(response.JSON200.Issues) == 0
 			}
 			opposite := map[string]string{"open": "closed", "closed": "open"}[status]
-			if empty && cursor == "" && opposite != "" && (!cli.Flags.Quiet || cli.CurrentOutputMode() == cli.OutputJSON) {
+			if empty && !mine && cursor == "" && opposite != "" && (!cli.Flags.Quiet || cli.CurrentOutputMode() == cli.OutputJSON) {
 				probe := allQuery
 				probe.ProjectID, probe.Status, probe.Limit, probe.IncludeTotal = countProjectID, new(generated.ListAllIssuesQueryStatus(opposite)), new(int64(1)), new(true)
 				count, err := apiClient.ListAllIssuesWithResponse(ctx, &generated.ListAllIssuesRequestOptions{Query: &probe})
@@ -217,19 +232,20 @@ For what to work on next, use kata ready or kata next instead.`,
 				NextCursor string `json:"next_cursor"`
 				Total      *int64 `json:"total"`
 				Issues     []struct {
-					ShortID      string               `json:"short_id"`
-					QualifiedID  string               `json:"qualified_id"`
-					ProjectName  string               `json:"project_name"`
-					Title        string               `json:"title"`
-					Status       string               `json:"status"`
-					Owner        *string              `json:"owner"`
-					Priority     *int64               `json:"priority"`
-					Revision     int64                `json:"revision"`
-					Labels       []string             `json:"labels"`
-					Blocked      bool                 `json:"blocked"`
-					ClosedReason *string              `json:"closed_reason"`
-					Successor    *cli.SuccessorForCLI `json:"successor"`
-					Parent       *struct {
+					ShortID             string               `json:"short_id"`
+					QualifiedID         string               `json:"qualified_id"`
+					ProjectName         string               `json:"project_name"`
+					Title               string               `json:"title"`
+					Status              string               `json:"status"`
+					Owner               *string              `json:"owner"`
+					AssignmentExpiresOn *string              `json:"assignment_expires_on"`
+					Priority            *int64               `json:"priority"`
+					Revision            int64                `json:"revision"`
+					Labels              []string             `json:"labels"`
+					Blocked             bool                 `json:"blocked"`
+					ClosedReason        *string              `json:"closed_reason"`
+					Successor           *cli.SuccessorForCLI `json:"successor"`
+					Parent              *struct {
 						QualifiedID string `json:"qualified_id"`
 					} `json:"parent"`
 				} `json:"issues"`
@@ -258,7 +274,10 @@ For what to work on next, use kata ready or kata next instead.`,
 						ref = i.QualifiedID
 					}
 					successor := listSuccessor(i.Successor, i.QualifiedID, i.ShortID, all)
-					var blocked cli.AgentField
+					var blocked, expiry cli.AgentField
+					if mine {
+						expiry = cli.AgentOptionalRowField("assignment_expires_on", i.AssignmentExpiresOn)
+					}
 					if i.Blocked {
 						blocked = cli.AgentRowField("blocked", "true")
 					}
@@ -267,6 +286,7 @@ For what to work on next, use kata ready or kata next instead.`,
 						cli.AgentRowField("status", i.Status),
 						cli.AgentRowIntField("priority", i.Priority),
 						cli.AgentOptionalRowField("owner", i.Owner),
+						expiry,
 						cli.AgentRowListField("labels", i.Labels),
 						cli.AgentRowField("title", i.Title),
 						cli.AgentRowField("revision", fmt.Sprint(i.Revision)),
@@ -294,6 +314,9 @@ For what to work on next, use kata ready or kata next instead.`,
 				owner := "unowned"
 				if i.Owner != nil && *i.Owner != "" {
 					owner = *i.Owner
+					if mine {
+						owner += cli.AssignmentExpirySuffix(i.AssignmentExpiresOn)
+					}
 				}
 				rows[idx] = cli.IssueRow{
 					ID:       i.ShortID,
@@ -364,6 +387,10 @@ For what to work on next, use kata ready or kata next instead.`,
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
 	cmd.Flags().StringArrayVar(&meta, "meta", nil,
 		"filter by metadata key or key=value (repeatable, AND logic)")
+	cmd.Flags().BoolVar(&mine, "mine", false, "list open issues with live timed claims held by this session, including blocked issues")
+	for _, flag := range []string{"all", "owner", "unowned", "status", "include-total"} {
+		cmd.MarkFlagsMutuallyExclusive("mine", flag)
+	}
 	return cmd
 }
 

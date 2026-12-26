@@ -120,6 +120,7 @@ type CloseIssueParams struct {
 
 // ListIssuesParams filters single-project list output.
 type ListIssuesParams struct {
+	ClaimSession      string               // only live timed claims held by this session
 	PriorityUnset     bool                 // only issues with no priority
 	CreatedFirst      bool                 // created_at DESC; OldestFirst selects ASC
 	ShortestBodyFirst bool                 // body length ASC, id ASC

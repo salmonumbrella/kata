@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -3096,4 +3097,43 @@ func TestShowIssue_UnlabeledIssueHasEmptyLabelArray(t *testing.T) {
 	labels, ok := out.Issue["labels"]
 	require.True(t, ok, "issue.labels must be present")
 	assert.JSONEq(t, `[]`, string(labels))
+}
+
+func TestListIssues_ClaimSession(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"), testenv.WithRequireTokenIdentity())
+	pid := daemontest.MakeProject(t, env, "github.com/test/a", "a")
+	_, _, err := env.DB.CreateAPIToken(t.Context(), db.CreateAPITokenParams{
+		PlaintextToken: "alice-token", Actor: "alice", AdminActor: db.BootstrapActor,
+	})
+	require.NoError(t, err)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, row := range []struct{ title, actor, session string }{
+		{"other actor", "bob", a}, {"other session", "alice", b}, {"first", "alice", a}, {"second", "alice", a},
+	} {
+		issue := daemontest.MakeIssue(t, env, pid, row.title)
+		_, err := env.DB.ClaimOwner(t.Context(), db.ClaimOwnerParams{IssueID: issue.ID, Actor: row.actor, Session: row.session, TTL: time.Hour})
+		require.NoError(t, err)
+	}
+	list := func(session, query string, want int) api.ListIssuesResponse {
+		t.Helper()
+		resp, raw := daemontest.EnvDoRaw(t, env, http.MethodGet, daemontest.ProjectPath(pid)+"/issues?owner=bob&sort=oldest&limit=1"+query,
+			nil, map[string]string{"Authorization": "Bearer alice-token", api.ClaimSessionHeader: session})
+		require.Equal(t, want, resp.StatusCode, string(raw))
+		var out api.ListIssuesResponse
+		if want == http.StatusOK {
+			require.NoError(t, json.Unmarshal(raw, &out.Body))
+		}
+		return out
+	}
+	page := list(strings.ToUpper(a), "&status=closed", 200)
+	require.Len(t, page.Body.Issues, 1)
+	require.Equal(t, "first", page.Body.Issues[0].Title)
+	require.NotEmpty(t, page.Body.NextCursor)
+	next := "&cursor=" + page.Body.NextCursor
+	page = list(a, next, 200)
+	require.Len(t, page.Body.Issues, 1)
+	require.Equal(t, "second", page.Body.Issues[0].Title)
+	require.True(t, page.Body.Complete)
+	list(b, next, 400)
+	list(a, "&include_total=true", 400)
 }

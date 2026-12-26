@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -314,4 +315,33 @@ func TestList_EmptyStatusHintRequests(t *testing.T) {
 			assert.Equal(t, []any{map[string]any{"code": "excluded_closed", "message": "no open issues; 4 closed; see " + next, "next": next}}, got["hints"])
 		})
 	}
+}
+
+func TestList_Mine(t *testing.T) {
+	clearTranscriptEnv(t)
+	clitest.SetupKataEnv(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "00000000-0000-4000-8000-000000000001")
+	old := newBoundFakeDaemon(t, withAPIVersion("0.160.0"))
+	_, _, err := old.Run("list", "--mine")
+	require.ErrorContains(t, err, "0.161.0")
+	require.Empty(t, old.Requests("GET", listPath))
+
+	d := newBoundFakeDaemon(t)
+	for _, flag := range []string{"--all", "--owner=bot", "--unowned", "--status=open", "--include-total"} {
+		_, _, err := d.Run("list", "--mine", flag)
+		require.ErrorContains(t, err, "mine")
+	}
+	respondList(d, completePage)
+	require.Equal(t, "OK list count=0 complete=true\n", d.Output("list", "--mine", "--agent"))
+	require.Empty(t, d.Requests("GET", "/api/v1/issues"))
+
+	d = newBoundFakeDaemon(t)
+	issue := fakeIssue("abc4", "work")
+	issue.Owner = new("bot")
+	issue.AssignmentExpiresOn = new(time.Date(2026, 9, 17, 21, 30, 0, 0, time.UTC))
+	respondList(d, completePage, issue)
+	require.Contains(t, d.Output("list", "--mine"), "(bot until 2026-09-17T21:30:00Z)")
+	require.Contains(t, d.Output("list", "--mine", "--agent"), "owner=bot assignment_expires_on=2026-09-17T21:30:00Z")
+	require.NotContains(t, d.Output("list", "--agent"), "assignment_expires_on")
+	require.NotContains(t, d.Output("list"), "until")
 }

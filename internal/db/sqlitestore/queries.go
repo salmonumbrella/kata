@@ -1116,6 +1116,9 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 		args = append(args, *p.MaxPriority)
 	}
 	// Apply owner filters
+	if p.ClaimSession != "" {
+		q.WriteString(` AND i.assignment_expires_on IS NOT NULL`)
+	}
 	if p.Unowned {
 		q.WriteString(` AND i.owner IS NULL`)
 	} else if p.Owner != "" {
@@ -1173,7 +1176,7 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 	} else {
 		q.WriteString(` ORDER BY i.updated_at DESC, i.id DESC`)
 	}
-	if p.Limit > 0 {
+	if p.Limit > 0 && p.ClaimSession == "" {
 		fmt.Fprintf(&q, ` LIMIT %d`, p.Limit)
 	}
 	return q.String(), args
@@ -1195,7 +1198,10 @@ func (d *Store) ListIssues(ctx context.Context, p db.ListIssuesParams) ([]db.Iss
 		}
 		out = append(out, i)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return db.FilterClaimSession(ctx, d, out, p)
 }
 
 // CountIssues counts matching project issues independently of the cursor and limit.

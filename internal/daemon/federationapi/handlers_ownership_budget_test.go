@@ -1420,6 +1420,24 @@ func TestClaim_SpokeSessions(t *testing.T) {
 		require.Equal(t, want, code, string(raw))
 		return string(raw)
 	}
+	checkList := func(session string, held bool) {
+		t.Helper()
+		path := daemontest.ProjectPath(f.project.ID) + "/issues?owner=local-user"
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+		req.RemoteAddr = "127.0.0.1:1234"
+		req.Header.Set(api.ClaimSessionHeader, strings.Repeat(session, 64))
+		rec := httptest.NewRecorder()
+		f.spoke.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var out api.ListIssuesResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out.Body))
+		if held {
+			require.Len(t, out.Body.Issues, 1)
+			require.Equal(t, issue.ShortID, out.Body.Issues[0].ShortID)
+		} else {
+			require.Empty(t, out.Body.Issues)
+		}
+	}
 	const take = `{"actor":"tester","if_unowned":true,"ttl_seconds":3600}`
 	const release = `{"actor":"tester","release":true}`
 	post("a", take, 502)
@@ -1437,6 +1455,8 @@ func TestClaim_SpokeSessions(t *testing.T) {
 	require.Contains(t, conflict, "pass --ttl with --force")
 	require.Contains(t, post("b", release, 409), "claim_not_held")
 	offline.Store(true)
+	checkList("a", true)
+	checkList("b", false)
 	post("a", release, 502)
 	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
 		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
@@ -1445,6 +1465,11 @@ func TestClaim_SpokeSessions(t *testing.T) {
 	}
 	offline.Store(false)
 	post("a", release, 200)
+	post("a", take, 200)
+	post("b", `{"actor":"local-user","force":true,"ttl_seconds":3600}`, 200)
+	checkList("a", false)
+	checkList("b", true)
+	post("b", release, 200)
 	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
 		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
 		require.NoError(t, err)
