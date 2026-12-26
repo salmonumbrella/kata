@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-24
+last_edited: 2026-12-26
 ---
 
 # Agent workflows
@@ -1107,6 +1107,94 @@ kata unassign abc4 --expect-owner agent-a --agent
 Pass the owner reported by `status` as `--expect-owner`. If ownership changes
 before the command arrives, the unassign fails instead of clearing the new
 owner's assignment.
+
+### Hold a list of steps
+
+To keep a list of small steps, claim one issue and put the steps in its
+[checklist](../reference/cli.md#issue-checklists):
+
+```sh
+kata claim abc4 --if-unowned --ttl 2h --agent
+kata checklist add abc4 "Read the old importer" --mine --agent
+kata checklist add abc4 "Write the new one" --mine --agent
+kata checklist done abc4 <item-id> --mine --agent
+kata claim abc4 --ttl 2h --agent    # renew well before the claim expires
+```
+
+With `--mine`, Kata makes the change only while your session holds the claim. If
+your session restarts with the same ID, find the issue and its remaining steps:
+
+```sh
+kata list --mine --agent
+kata show abc4 --agent
+```
+
+See [Claims and sessions](../reference/cli.md#claims-and-sessions) for how Kata
+tells sessions apart and which commands accept `--mine`.
+
+### Hand a list to a delegate
+
+Give each delegate one child issue with its own checklist. Two sessions can share
+an actor name, such as `bot`, but each needs its own session ID. Claude Code and
+Codex subagents don't have their own ID that Kata can use, so
+[set one](../reference/configuration.md#sessions-on-timed-claims) and reuse it if
+the delegate restarts.
+
+1. The lead creates the child, adds the steps in order, and then gives the
+   delegate its exact ref, here `d4ex`:
+
+    ```sh
+    kata create "Add importer tests" --parent abc4 --owner bot \
+      --idempotency-key importer-tests --agent
+    kata checklist add d4ex "Test empty files" --agent
+    kata checklist add d4ex "Test bad rows" --agent
+    ```
+
+    Set `--owner` to the name the delegate runs as. Without an owner, another
+    session's `next --claim` can take the child first.
+
+2. The delegate claims that ref before it starts:
+
+    ```sh
+    kata claim d4ex --ttl 2h --agent
+    kata show d4ex --agent
+    ```
+
+    Leave out `--if-unowned`, which fails because the child already has an owner.
+    Don't use `next --claim`, which skips this child and may claim other work.
+
+3. The delegate ticks each finished step, renews early, and closes the child when
+   the work is verified:
+
+    ```sh
+    kata checklist done d4ex <item-id> --mine --agent
+    kata claim d4ex --ttl 2h --agent
+    kata close d4ex --done --mine \
+      --message "Added tests for empty files and bad rows; the suite passes." \
+      --test "make test" --agent
+    ```
+
+If the delegate restarts with the same ID, `kata list --mine` finds the child
+again.
+
+Once the claim expires, the delegate's `--mine` writes fail and any session can
+take the child, with the finished steps still ticked. After another session takes
+it, the first delegate can't renew either. When a renewal or a `--mine` write is
+refused, the delegate should stop and tell the lead, not retry with `--force` or
+without `--mine`.
+
+If the delegate never starts, the child stays assigned to `bot`, because an owner
+set with `--owner` doesn't expire. The lead can give the same ref to a new
+delegate, which starts at step 2, or return the child to the queue:
+
+```sh
+kata claim d4ex --ttl 1m --agent
+kata unassign d4ex --mine --agent
+```
+
+If the first delegate did start, its live claim makes both options fail and stays
+in place. Don't use `unassign --expect-owner bot` here: it checks only the name,
+so it would clear that claim.
 
 ## Keep durable notes
 
