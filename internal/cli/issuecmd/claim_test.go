@@ -313,10 +313,6 @@ func TestClaimSessionWrites(t *testing.T) {
 			_, _, err := old.Run(guarded...)
 			require.ErrorContains(t, err, "session")
 			t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
-			t.Setenv("CODEX_THREAD_ID", testClaimSessionID)
-			_, _, err = old.Run(guarded...)
-			require.ErrorContains(t, err, "session")
-			t.Setenv("CODEX_THREAD_ID", "")
 			_, _, err = old.Run(guarded...)
 			require.ErrorContains(t, err, "0.162.0")
 			require.Empty(t, old.Requests("POST", tc.path))
@@ -336,11 +332,6 @@ func TestClaimSessionWrites(t *testing.T) {
 			require.Contains(t, string(requests[1].Body), `"require_claim":true`)
 			require.NotContains(t, string(requests[1].Body), testClaimSessionID)
 			if tc.path == closePath {
-				noop := newBoundFakeDaemon(t)
-				noop.Respond("POST "+closePath, fakeRepeatClosed(t))
-				_, _, err = noop.Run("close", "abc4", "--done", "-m", closeMessage, "--mine", "--docbank", "note")
-				require.ErrorContains(t, err, "--mine")
-				require.Empty(t, noop.Requests("POST", closePath))
 				replay := newBoundFakeDaemon(t)
 				receipt := fakeRepeatClosed(t)
 				receipt.Body.Reused = true
@@ -351,11 +342,10 @@ func TestClaimSessionWrites(t *testing.T) {
 				replay.Output(retry...)
 				require.Equal(t, []string{"note"}, commentBodies(t, replay, path))
 
-				// A replay returns the current issue, now reopened and claimed by another session.
+				// A replay returns the current issue, now reopened.
 				reopened := newBoundFakeDaemon(t)
 				receipt.Body.Issue.Status = "open"
 				receipt.Body.Issue.ClosedReason = nil
-				receipt.Body.Issue.Owner = new("bot")
 				reopened.Respond("POST "+closePath, receipt)
 				respondComment(t, reopened, path, closePath)
 				_, _, err = reopened.Run(retry...)

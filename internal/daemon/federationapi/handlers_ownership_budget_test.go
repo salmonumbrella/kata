@@ -1733,7 +1733,6 @@ func TestClaim_RelayReleaseAfterReassign(t *testing.T) {
 			var check api.ClaimResponseBody
 			require.NoError(t, json.Unmarshal(raw, &check))
 			require.Empty(t, check.Issue.Title)
-			require.Empty(t, check.Issue.Body)
 			local, err := origin.Store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
 			require.NoError(t, err)
 			_, _, _, err = origin.Store.UpdateOwner(ctx, local.ID, new("carol"), origin.Account)

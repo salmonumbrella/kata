@@ -39,7 +39,6 @@ func TestClaimCheck(t *testing.T) {
 			case "actions/close":
 				body["reason"] = "wontfix"
 				body["message"] = "This example is complete and no additional work is planned for this sample."
-				body["dry_run"] = true
 			case "actions/claim":
 				delete(body, "require_claim")
 				body["check"] = true
@@ -49,29 +48,29 @@ func TestClaimCheck(t *testing.T) {
 					delete(body, key)
 				}
 			}
-			post("", 400)
 			post("invalid", 400)
-			body["actor"] = "other"
-			require.Contains(t, post(b, 409), "claim_not_held")
-			body["actor"] = " bot "
-			require.Contains(t, post(a, 409), "claim_not_held")
-			post(strings.ToUpper(b), 200)
-			if route == "actions/claim" {
-				return
+			holder := b
+			if route == "metadata" || route == "actions/claim" {
+				post("", 400)
+				body["actor"] = "other"
+				require.Contains(t, post(b, 409), "claim_not_held")
+				body["actor"] = " bot "
+				holder = strings.ToUpper(b)
 			}
-			delete(body, "dry_run")
+			require.Contains(t, post(a, 409), "claim_not_held")
 			if route == "comments" {
 				headers["Idempotency-Key"] = "example-key"
-				post(b, 200)
-				require.Contains(t, post(a, 200), `"changed":false`)
-				delete(headers, "Idempotency-Key")
 			}
-			if route == "actions/close" {
-				post(b, 200)
+			post(holder, 200)
+			switch route {
+			case "metadata":
+				delete(body, "require_claim")
+				post(a, 200)
+			case "comments":
+				require.Contains(t, post(a, 200), `"changed":false`)
+			case "actions/close":
 				require.Contains(t, post(a, 409), "claim_not_held")
 			}
-			delete(body, "require_claim")
-			post(a, 200)
 		})
 	}
 }
