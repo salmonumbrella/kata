@@ -39,6 +39,7 @@ work.attention_msg, and add the needs-review label.`,
   kata comment abc4 --body-file notes.md --agent`,
 		Args: cobra.ExactArgs(1),
 	}
+	addMineFlag(cmd)
 	cmd.Flags().StringVar(&reply, "reply", "", "reply to a comment reference")
 	cmd.Flags().StringVar(&confirm, "confirm", "", "verify or reproduce a comment with at least 40 characters of evidence")
 	cmd.Flags().StringVar(&refute, "refute", "", "refute a comment with at least 40 characters of evidence")
@@ -72,6 +73,10 @@ work.attention_msg, and add the needs-review label.`,
 				}
 				replyTo, kind = link.ref, link.kind
 			}
+		}
+		session, err := writeSession(cmd)
+		if err != nil {
+			return err
 		}
 		if replyTo != "" || force {
 			a, err := cli.DialDaemon(cmd.Context())
@@ -113,13 +118,23 @@ work.attention_msg, and add the needs-review label.`,
 		if handle != "" {
 			payload.Teammate = &handle
 		}
+		if session != nil {
+			project.API.Client, err = writeClient(project.API.Ctx, project.API.BaseURL, session)
+			if err != nil {
+				return err
+			}
+			payload.RequireClaim = new(true)
+		}
 		apiClient, err := project.GeneratedClient()
 		if err != nil {
 			return err
 		}
-		options := &generated.CreateCommentRequestOptions{PathParams: &generated.CreateCommentPath{ProjectID: project.Selector, Ref: issue.RefForAPI}, Body: payload}
+		options := &generated.CreateCommentRequestOptions{
+			PathParams: &generated.CreateCommentPath{ProjectID: project.Selector, Ref: issue.RefForAPI},
+			Body:       payload, Header: &generated.CreateCommentHeaders{XKataClaimSession: session},
+		}
 		if idempotencyKey != "" {
-			options.Header = &generated.CreateCommentHeaders{IdempotencyKey: &idempotencyKey}
+			options.Header.IdempotencyKey = &idempotencyKey
 		}
 		var created *generated.CreateCommentResp
 		bs, err := project.Send(func() (*http.Response, []byte, error) {

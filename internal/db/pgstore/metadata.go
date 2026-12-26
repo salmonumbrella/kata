@@ -53,6 +53,9 @@ func (s *Store) patchIssueMetadata(
 		if input.IfMatchRev != nil && *input.IfMatchRev != current.Revision {
 			return &db.RevisionConflictError{CurrentRevision: current.Revision}
 		}
+		if err := db.CheckHeldClaim(ctx, tx, current, input.Claim); err != nil {
+			return err
+		}
 		patch, err := db.ResolveMetadataPatch(ctx, tx, current, input.Patch)
 		if err != nil {
 			return err

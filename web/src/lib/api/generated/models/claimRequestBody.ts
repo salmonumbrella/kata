@@ -4,6 +4,7 @@
 
 export interface ClaimRequestBody {
   actor?: string
+  check?: boolean
   force?: boolean
   if_unowned?: boolean
   release?: boolean

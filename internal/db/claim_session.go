@@ -92,19 +92,20 @@ func SessionForClaim(ctx context.Context, tx *sql.Tx, issue Issue, p ClaimOwnerP
 	return session, nil
 }
 
-// CheckRelease checks the current owner and session in the unassign transaction.
-func CheckRelease(ctx context.Context, tx *sql.Tx, issue Issue, p UpdateOwnerParams) error {
-	if p.ExpectedSession == "" {
+// CheckHeldClaim verifies the timed assignment inside the write transaction.
+func CheckHeldClaim(ctx context.Context, tx *sql.Tx, issue Issue, p HeldClaim) error {
+	if p.Session == "" {
 		return nil
 	}
-	if issue.Owner == nil || *issue.Owner != p.Actor || issue.AssignmentExpiresOn == nil {
+	if issue.Owner == nil || (p.Owner != "" && *issue.Owner != p.Owner) || issue.AssignmentExpiresOn == nil {
 		return ErrClaimNotHeld
 	}
 	session, err := ReadClaimSession(ctx, tx, issue)
 	if err != nil {
 		return err
 	}
-	if session != p.ExpectedSession || !issue.AssignmentExpiresOn.After(ClaimNow(time.Time{})) {
+	now := ClaimNow(time.Time{})
+	if session != p.Session || !issue.AssignmentExpiresOn.After(now) || (p.HubExpiresOn != nil && !p.HubExpiresOn.After(now)) {
 		return ErrClaimNotHeld
 	}
 	return nil

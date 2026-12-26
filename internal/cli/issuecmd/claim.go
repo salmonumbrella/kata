@@ -2,10 +2,12 @@ package issuecmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -96,6 +98,33 @@ func claimSession(required bool) (*string, error) {
 	return session, nil
 }
 
+func addMineFlag(cmd *cobra.Command) {
+	cmd.Flags().Bool("mine", false, "require this session to hold a live timed claim on the issue")
+}
+
+func writeSession(cmd *cobra.Command) (*string, error) {
+	mine, _ := cmd.Flags().GetBool("mine")
+	if !mine {
+		return nil, nil
+	}
+	return claimSession(true)
+}
+
+func writeClient(ctx context.Context, baseURL string, session *string) (*http.Client, error) {
+	if session == nil {
+		return cli.HTTPClientFor(ctx, baseURL)
+	}
+	return claimClient(ctx, baseURL, true, cli.APIVersionClaimCheck, "--mine on writes")
+}
+
+func claimClient(ctx context.Context, baseURL string, checkVersion bool, version, feature string) (*http.Client, error) {
+	client, err := cli.HTTPClientWithTimeout(ctx, baseURL, cli.EnvHTTPTimeout(claimHTTPTimeout))
+	if err != nil || !checkVersion {
+		return client, err
+	}
+	return client, cli.RequireDaemonAPIVersion(ctx, client, baseURL, version, feature)
+}
+
 func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {
 	release := body.Release != nil && *body.Release
 	session, err := claimSession(release)
@@ -111,14 +140,9 @@ func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) err
 		return err
 	}
 	actor, _ := cli.ResolveActor(ctx, cli.Flags.As, nil)
-	client, err := cli.HTTPClientWithTimeout(ctx, baseURL, cli.EnvHTTPTimeout(claimHTTPTimeout))
+	client, err := claimClient(ctx, baseURL, release, cli.APIVersionClaimRelease, "unassign --mine")
 	if err != nil {
 		return err
-	}
-	if release {
-		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionClaimRelease, "unassign --mine"); err != nil {
-			return err
-		}
 	}
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
 	if err != nil {

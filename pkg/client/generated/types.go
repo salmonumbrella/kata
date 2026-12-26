@@ -800,6 +800,7 @@ func (c ClaimPrincipalOut) Validate() error {
 
 type ClaimRequestBody struct {
 	Actor      *string `json:"actor,omitempty"`
+	Check      *bool   `json:"check,omitempty"`
 	Force      *bool   `json:"force,omitempty"`
 	IfUnowned  *bool   `json:"if_unowned,omitempty"`
 	Release    *bool   `json:"release,omitempty"`
@@ -921,6 +922,7 @@ type CloseActionRequestBody struct {
 	Evidence            []Evidence                           `json:"evidence,omitempty"`
 	Message             *string                              `json:"message,omitempty"`
 	Reason              *CloseActionRequestBodyReason        `json:"reason,omitempty"`
+	RequireClaim        *bool                                `json:"require_claim,omitempty"`
 	RetryProtocol       *CloseActionRequestBodyRetryProtocol `json:"retry_protocol,omitempty"`
 	Source              *CloseActionRequestBodySource        `json:"source,omitempty"`
 	Transcript          *Transcript                          `json:"transcript,omitempty"`
@@ -1164,9 +1166,10 @@ type CommentRequestBody struct {
 	Force *bool   `json:"force,omitempty"`
 
 	// Kind reply is a general response; confirm asserts verification or reproduction
-	Kind     *CommentRequestBodyKind `json:"kind,omitempty"`
-	ReplyTo  *string                 `json:"reply_to,omitempty"`
-	Teammate *string                 `json:"teammate,omitempty"`
+	Kind         *CommentRequestBodyKind `json:"kind,omitempty"`
+	ReplyTo      *string                 `json:"reply_to,omitempty"`
+	RequireClaim *bool                   `json:"require_claim,omitempty"`
+	Teammate     *string                 `json:"teammate,omitempty"`
 }
 
 func (c CommentRequestBody) Validate() error {
@@ -6956,9 +6959,10 @@ func (o OpenRefutation) Validate() error {
 }
 
 type PatchIssueMetadataRequestBody struct {
-	Actor *string             `json:"actor,omitempty"`
-	Guard *MetadataPatchGuard `json:"guard,omitempty"`
-	Patch map[string]any      `json:"patch"`
+	Actor        *string             `json:"actor,omitempty"`
+	Guard        *MetadataPatchGuard `json:"guard,omitempty"`
+	Patch        map[string]any      `json:"patch"`
+	RequireClaim *bool               `json:"require_claim,omitempty"`
 }
 
 func (p PatchIssueMetadataRequestBody) Validate() error {

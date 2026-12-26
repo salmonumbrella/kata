@@ -1505,11 +1505,11 @@ Comment:
 
 ```sh
 kata comment <ref> [--body TEXT | --body-file PATH | --body-stdin] \
-  [--idempotency-key KEY]
-kata comment <ref> --reply COMMENT [--idempotency-key KEY] [--force] --body TEXT
-kata comment <ref> --confirm COMMENT --body TEXT
-kata comment <ref> --refute COMMENT --body TEXT
-kata comment <ref> --supersede COMMENT --body TEXT
+  [--idempotency-key KEY] [--mine]
+kata comment <ref> --reply COMMENT [--idempotency-key KEY] [--force] [--mine] --body TEXT
+kata comment <ref> --confirm COMMENT [--mine] --body TEXT
+kata comment <ref> --refute COMMENT [--mine] --body TEXT
+kata comment <ref> --supersede COMMENT [--mine] --body TEXT
 kata comment edit <ref> <comment-uid-or-handle> \
   [--body TEXT | --body-file PATH | --body-stdin]
 ```
@@ -1588,13 +1588,14 @@ kata close <ref> --done --message <text> \
   [--evidence <type:value>] \
   [--idempotency-key <key>] \
   [--if-match <revision>] \
+  [--mine] \
   [--dry-run]
 ```
 
 `kata close` removes the issue's `needs-review` label; reopening does not restore it.
 
-Closing an issue that's already closed succeeds, but saves neither the message nor
-the evidence, and `kata close` says so. Use `kata comment` to keep the message.
+By default, closing an already closed issue succeeds, but saves neither the
+message nor the evidence. Use `kata comment` to keep the message.
 With `--idempotency-key`, it fails with a conflict instead, unless it's an exact
 retry of the close that closed the issue.
 
@@ -1629,6 +1630,11 @@ post the comment twice; keep the comment text unchanged when you retry.
 close transaction and returns a revision conflict if it has changed. An exact
 retry with a matching idempotency key returns the committed receipt even after
 the original close advanced the issue state.
+
+`--mine` closes the issue only if [your session holds it](#claims-and-sessions),
+and `--dry-run` reports the same refusal. A `--comment` follows the close without
+its own check. On an exact keyed retry, the command adds the comment only if
+the issue is still closed. `--mine` rejects `--docbank`; link the files first.
 
 An opt-in
 [closing-session transcript setting](configuration.md#closing-session-transcripts)
@@ -1854,10 +1860,17 @@ expires, `kata claim` depends on who runs it:
 A timed claim made without a session, or with the MCP tool `kata_claim`, works by
 name until a session renews it. Output says whether a claim is session-bound.
 
-To give an issue back only if you still hold it, run `kata unassign <ref> --mine`.
-Unless your actor and session hold an unexpired timed claim on it, the command
-fails with `claim_not_held` and changes nothing. After a lost reply, that error
-can mean the first attempt worked.
+To change an issue only if you still hold it, add `--mine` to `kata unassign`,
+`comment`, `close`, `meta set`, `meta unset`, or any `kata checklist` edit.
+
+Unless your actor and session hold an unexpired timed claim on that issue, the
+command fails with `claim_not_held` and changes nothing. After a lost reply to
+`unassign` or `close`, that error can mean the first attempt worked. Exact keyed
+retries skip the claim check.
+
+`comment --mine` checks your claim on `<ref>`, the issue you post on, not on the
+issue holding the comment you reply to; to require the claim on a finding's issue,
+post the verdict on that issue.
 
 To find your claims again, for example after a restart, run `kata list --mine`. It
 shows the open issues in this project, blocked ones included, on which your actor
@@ -1868,13 +1881,15 @@ and session hold an unexpired timed claim. Each row shows when the claim expires
 ```
 
 You can't combine it with `--all`, `--owner`, `--unowned`, `--status`, or
-`--include-total`. Claims from an earlier session ID aren't listed. Both `--mine`
-commands fail if Kata can't identify your session.
+`--include-total`. Claims from an earlier session ID aren't listed. Every `--mine`
+command fails if Kata can't identify your session.
 
 Sessions need API `0.160.0` on the daemon and, for a spoke, on its hub and any
 relay. With an older one, claims work by name, `unassign --mine` fails, and
 `list --mine` leaves those claims out. `list --mine` also fails unless the daemon
-you connect to has API `0.161.0`.
+you connect to has API `0.161.0`. For comments, closes, metadata, and
+checklists, `--mine` needs `0.162.0` on the daemon, hub, and any relay, and
+otherwise fails without writing.
 
 On a push-enabled spoke, `list --mine` matches only your session, because the hub
 chooses the owner name. It reads the spoke's copy, so it works while the hub is
@@ -1882,7 +1897,19 @@ unreachable, but can show a claim someone else has taken over until the spoke
 next pulls. It can also miss one of your own claims until then, if the hub granted
 the claim but its reply was lost.
 
-On a spoke, `unassign --mine` returns `claim_not_held` without contacting the hub
+On a push-enabled spoke, `--mine` on a comment, close, metadata, or checklist
+write asks the hub first. If the hub can't confirm the claim, nothing is written.
+The spoke then checks the session in its own copy, saves the change, and pushes it
+later. If that copy doesn't show your claim yet, the write is refused until the
+next pull or until you run `kata claim <ref> --ttl <duration>`. Two cases aren't
+caught:
+
+- Someone takes over or reassigns the issue after the hub answers, and the spoke
+  saves your write before it has applied that change. This can happen through
+  the hub or through this spoke.
+- A change saved while you held the claim reaches the hub after a takeover.
+
+On a spoke, `--mine` writes return `claim_not_held` without contacting the hub
 if the spoke shows a permanent owner. This protects a reassignment that hasn't
 reached the hub yet. If a lost reply left the spoke showing an older permanent owner,
 pull the timed claim from the hub before retrying. The hub decides all other
@@ -1921,9 +1948,10 @@ Each checklist command reads the current array, keeps unrecognized item
 fields, and writes only `checklist` using the issue revision it read. Add
 `--if-match <rev>` to require a revision you saw earlier. A stale edit fails
 with `revision_conflict` and changes nothing; run `kata show <ref>` and review
-the changes before retrying. On federated projects, checklist edits made on two
-daemons before they sync do not merge item by item. One checklist replaces the
-other.
+the changes before retrying. Add `--mine` to require that
+[your session still holds the issue](#claims-and-sessions). On federated
+projects, checklist edits made on two daemons before they sync do not merge item
+by item. One checklist replaces the other.
 
 ## Issue metadata
 
@@ -1932,8 +1960,8 @@ kata schedule <ref> <date-or-time|-> [--if-match <rev>]
 kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-match <rev>]
 kata schedule <ref> --repeat - [--if-match <rev>]
 kata deadline <ref> <date-or-time|-> [--if-match <rev>]
-kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>]
-kata meta unset <ref> <key> [--if-match <rev>]
+kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>] [--mine]
+kata meta unset <ref> <key> [--if-match <rev>] [--mine]
 kata meta get <ref> [key]
 ```
 

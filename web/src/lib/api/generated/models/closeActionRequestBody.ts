@@ -14,6 +14,7 @@ export interface CloseActionRequestBody {
   evidence?: Evidence[]
   message?: string
   reason?: CloseActionRequestBodyReason
+  require_claim?: boolean
   retry_protocol?: CloseActionRequestBodyRetryProtocol
   source?: CloseActionRequestBodySource
   transcript?: Transcript
