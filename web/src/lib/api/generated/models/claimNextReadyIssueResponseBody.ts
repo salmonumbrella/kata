@@ -5,9 +5,10 @@ import type { ClaimNextReadyIssueResponseBodyIssue } from './claimNextReadyIssue
 
 export interface ClaimNextReadyIssueResponseBody {
   changed: boolean
-  /** True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, even if it was released or expired and claimed again under that name. Concurrent runs that need to tell their claims apart should use different actor names. Start work only when it is true. The issue can still be reassigned before the reply arrives. */
+  /** True if, when the daemon answered, the issue was open, the caller's actor name owned it, the ownership had not expired, and no other session held the claim. If the request or the claim has no session, only actor names are compared. Start work only when it is true. The issue can still be reassigned before the reply arrives. */
   held: boolean
   /** @nullable */
   issue: ClaimNextReadyIssueResponseBodyIssue
+  session_bound: boolean
   [key: string]: unknown
 }

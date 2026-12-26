@@ -598,8 +598,8 @@ func forwardTimedAssignmentClaim(
 				}
 				if routeErr != nil || !claimapi.SameDocbankForwardRoute(current, binding) {
 					return nil, true, api.NewError(http.StatusServiceUnavailable, "federation_offline",
-						fmt.Sprintf("federation route changed for project %s while pushing pending events; claim was not sent", projectName),
-						"retry the claim after federation sync settles",
+						fmt.Sprintf("federation route changed for project %s while pushing pending events; the request was not sent", projectName),
+						"retry after federation sync settles",
 						map[string]any{"leg": "push_pending", "project": projectName, "hub": hubHost, "sent": false})
 				}
 				pending, err := claimapi.PendingPushMayMaterializeIssue(claimCtx, cfg.DB, current, issue.UID)
@@ -617,7 +617,7 @@ func forwardTimedAssignmentClaim(
 						return nil, true, busy
 					}
 					return nil, true, api.NewError(http.StatusServiceUnavailable, "federation_offline",
-						fmt.Sprintf("failed to push pending events for project %s to hub %s; claim was not sent", projectName, hubHost),
+						fmt.Sprintf("failed to push pending events for project %s to hub %s; the request was not sent", projectName, hubHost),
 						"retry once federation sync catches up",
 						map[string]any{"leg": "push_pending", "project": projectName, "hub": hubHost, "sent": false})
 				}
@@ -785,16 +785,16 @@ func claimTimeoutError(
 	if !sent {
 		switch leg {
 		case "federation_transport":
-			msg = fmt.Sprintf("timed out waiting for federation sync lock on project %s; claim was not sent", projectName)
+			msg = fmt.Sprintf("timed out waiting for federation sync lock on project %s; the request was not sent", projectName)
 			hint = "retry shortly, or raise KATA_HTTP_TIMEOUT"
 		case "hub_client":
-			msg = fmt.Sprintf("timed out preparing hub connection to %s for project %s; claim was not sent", hubHost, projectName)
+			msg = fmt.Sprintf("timed out preparing hub connection to %s for project %s; the request was not sent", hubHost, projectName)
 			hint = "retry shortly, or raise KATA_HTTP_TIMEOUT"
 		case "push_pending":
-			msg = fmt.Sprintf("timed out waiting on hub %s to ingest pending events for project %s; claim was not sent", hubHost, projectName)
+			msg = fmt.Sprintf("timed out waiting on hub %s to ingest pending events for project %s; the request was not sent", hubHost, projectName)
 			hint = "retry once federation sync catches up, or raise KATA_HTTP_TIMEOUT"
 		default:
-			msg = fmt.Sprintf("timed out connecting to hub %s for timed claim on project %s; claim was not sent", hubHost, projectName)
+			msg = fmt.Sprintf("timed out connecting to hub %s for project %s; the request was not sent", hubHost, projectName)
 			hint = "retry shortly, or raise KATA_HTTP_TIMEOUT"
 		}
 		httpd.LogSlowForwardClaim(ctx, cfg, leg, msg, projectName, hubHost, startedAt, budget, false, cause)

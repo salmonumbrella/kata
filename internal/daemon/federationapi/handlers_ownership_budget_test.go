@@ -199,7 +199,7 @@ func TestClaim_TimedAssignmentPushTimeoutReturnsOfflineBeforeClientBudgetAndLogs
 		require.NoError(t, json.Unmarshal(raw, &env))
 		assert.Contains(t, env.Error.Message, "waiting on hub")
 		assert.Contains(t, env.Error.Message, "spoke-project")
-		assert.Contains(t, env.Error.Message, "claim was not sent")
+		assert.Contains(t, env.Error.Message, "the request was not sent")
 		assert.Equal(t, "push_pending", env.Error.Data["leg"])
 		assert.Equal(t, "spoke-project", env.Error.Data["project"])
 		assert.Equal(t, false, env.Error.Data["sent"])

@@ -134,28 +134,28 @@ func ReadCloseTranscriptConfig() (CloseTranscriptConfig, error) {
 // ClaimSession discovers the caller even when transcript recording is off.
 // Missing, invalid or conflicting session settings leave claims name-based.
 func ClaimSession() (*string, error) {
-	cfg, err := readCloseTranscriptFile()
+	raw, _, err := decodeCloseTranscriptFile()
 	if err != nil {
 		return nil, err
 	}
-	ref, _, err := transcript.Discover(os.Getenv, cfg.SessionIDEnv)
+	ref, _, err := transcript.Discover(os.Getenv, raw.SessionIDEnv)
 	if err != nil || ref == nil {
 		return nil, nil
 	}
 	return new(ref.ClaimKey()), nil
 }
 
-func readCloseTranscriptFile() (CloseTranscriptConfig, error) {
+func decodeCloseTranscriptFile() (closeTranscriptFile, string, error) {
 	path, err := DaemonConfigPath()
 	if err != nil {
-		return CloseTranscriptConfig{}, err
+		return closeTranscriptFile{}, path, err
 	}
 	data, err := os.ReadFile(path) // #nosec G304 -- derived from KATA_HOME
 	if errors.Is(err, os.ErrNotExist) {
-		return CloseTranscriptConfig{}, nil
+		return closeTranscriptFile{}, path, nil
 	}
 	if err != nil {
-		return CloseTranscriptConfig{}, fmt.Errorf("read %s: %w", path, err)
+		return closeTranscriptFile{}, path, fmt.Errorf("read %s: %w", path, err)
 	}
 	var file struct {
 		Close struct {
@@ -163,9 +163,16 @@ func readCloseTranscriptFile() (CloseTranscriptConfig, error) {
 		} `toml:"close"`
 	}
 	if _, err = toml.Decode(string(data), &file); err != nil {
-		return CloseTranscriptConfig{}, fmt.Errorf("parse %s: %w", path, err)
+		return closeTranscriptFile{}, path, fmt.Errorf("parse %s: %w", path, err)
 	}
-	raw := file.Close.Transcript
+	return file.Close.Transcript, path, nil
+}
+
+func readCloseTranscriptFile() (CloseTranscriptConfig, error) {
+	raw, path, err := decodeCloseTranscriptFile()
+	if err != nil {
+		return CloseTranscriptConfig{}, err
+	}
 	cfg := CloseTranscriptConfig{AgentsViewURL: raw.AgentsViewURL, SessionIDEnv: raw.SessionIDEnv}
 	if mode, err := fileCloseTranscriptMode(path, "close.transcript.enabled", raw.Enabled); err != nil {
 		return CloseTranscriptConfig{}, err

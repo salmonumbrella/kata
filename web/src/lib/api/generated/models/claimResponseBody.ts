@@ -11,5 +11,6 @@ export interface ClaimResponseBody {
   issue: Issue
   previous_owner?: string
   replay_events?: Event[]
+  session_bound: boolean
   [key: string]: unknown
 }
