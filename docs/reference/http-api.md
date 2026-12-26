@@ -1281,9 +1281,9 @@ authorization for every selected project.
 To list only the [claims a session holds](cli.md#claims-and-sessions), send
 `X-Kata-Claim-Session` to the project route, with the claiming actor as `owner`.
 If your credentials identify an actor, the daemon uses that one instead. It
-returns only open issues, ignoring `status`, and rejects `include_total`. A cursor
-works only with the session it came from. Check for API 0.161.0 first: older
-daemons ignore the header and return everything that owner holds.
+returns only open issues, ignoring `status`, and rejects `include_total`. Check
+for API 0.161.0 first: older daemons ignore the header and return everything that
+owner holds.
 
 If you omit `sort` or send an empty value, the project route defaults to
 `updated_at` descending and the global route defaults to `created_at`
