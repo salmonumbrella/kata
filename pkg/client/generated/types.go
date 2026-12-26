@@ -767,9 +767,10 @@ func (c ClaimNextReadyIssueRequestBody) Validate() error {
 type ClaimNextReadyIssueResponseBody struct {
 	Changed bool `json:"changed"`
 
-	// Held True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, even if it was released or expired and claimed again under that name. Concurrent runs that need to tell their claims apart should use different actor names. Start work only when it is true. The issue can still be reassigned before the reply arrives.
-	Held  bool      `json:"held"`
-	Issue *IssueOut `json:"issue"`
+	// Held True if, when the daemon answered, the issue was open, the caller's actor name owned it, the ownership had not expired, and no other session held the claim. If the request or the claim has no session, only actor names are compared. Start work only when it is true. The issue can still be reassigned before the reply arrives.
+	Held         bool      `json:"held"`
+	Issue        *IssueOut `json:"issue"`
+	SessionBound bool      `json:"session_bound"`
 }
 
 func (c ClaimNextReadyIssueResponseBody) Validate() error {
@@ -801,6 +802,7 @@ type ClaimRequestBody struct {
 	Actor      *string `json:"actor,omitempty"`
 	Force      *bool   `json:"force,omitempty"`
 	IfUnowned  *bool   `json:"if_unowned,omitempty"`
+	Release    *bool   `json:"release,omitempty"`
 	TTLSeconds *int64  `json:"ttl_seconds,omitempty" validate:"omitempty,gte=60,lte=86400"`
 }
 
@@ -815,6 +817,7 @@ type ClaimResponseBody struct {
 	Issue         Issue   `json:"issue"`
 	PreviousOwner *string `json:"previous_owner,omitempty"`
 	ReplayEvents  []Event `json:"replay_events,omitempty"`
+	SessionBound  bool    `json:"session_bound"`
 }
 
 func (c ClaimResponseBody) Validate() error {

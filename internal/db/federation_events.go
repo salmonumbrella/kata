@@ -82,7 +82,7 @@ func remoteEventCreatedAt(event RemoteEvent) string {
 	return event.CreatedAt.UTC().Format(EventTimestampFormat)
 }
 
-// ValidateFederationEntries checks comment teammate attribution and requires
+// ValidateFederationEntries checks claim sessions and comment attribution and requires
 // embedded comments and links to be JSON objects on created and snapshot events.
 // Ingest and pull paths must call it before persisting the event.
 func ValidateFederationEntries(eventType, eventUID string, payloadJSON jsontext.Value) error {
@@ -124,6 +124,15 @@ func validateFederationPlanningZones(eventType, eventUID string, payloadJSON jso
 }
 
 func validateFederationEntries(eventType, eventUID string, payloadJSON jsontext.Value) error {
+	switch eventType {
+	case "issue.assigned", "issue.assignment_renewed", "issue.snapshot", "issue.restated":
+		if raw, present := PayloadMap(payloadJSON)["claim_session"]; present {
+			session, ok := StringValue(raw)
+			if !ok || !ValidReplayContentHash(session) {
+				return fmt.Errorf("%w: event %s %s claim_session must be 64 lowercase hex digits", ErrFederationIngestValidation, eventUID, eventType)
+			}
+		}
+	}
 	if eventType == "issue.closed" {
 		return validateFileEvidencePayload(payloadJSON)
 	}

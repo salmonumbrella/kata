@@ -29,7 +29,8 @@ const (
 
 // AgentIssueMutation is the part of a write response that agent output prints.
 type AgentIssueMutation struct {
-	Issue struct {
+	SessionBound bool `json:"session_bound,omitzero"`
+	Issue        struct {
 		ShortID             string  `json:"short_id"`
 		QualifiedID         string  `json:"qualified_id"`
 		Title               string  `json:"title"`

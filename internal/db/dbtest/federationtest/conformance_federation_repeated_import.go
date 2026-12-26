@@ -370,19 +370,32 @@ func checkFederationRepeatedImport(t *testing.T, source db.Storage, backend dbte
 		Principal: db.ClaimPrincipal{HolderInstanceUID: holder, Holder: "holder"},
 	})
 	require.NoError(t, err)
-	claimedOrigin, claimedEnrollment, claimed := h.repeatedImportCopy(t, h.target, func(issueUID string, payload map[string]any) {
-		repeatedImportShiftUpdatedAt(t, payload, 72*time.Hour)
-		if issueUID == h.issueUID {
-			payload["title"] = "Changed under a claim"
+	// A newer copy carries the timed claim. A later copy from an older
+	// client can omit the session without releasing that claim.
+	for i, title := range []string{"Changed under a claim", "Copied without a session"} {
+		origin, enrollment, copied := h.repeatedImportCopy(t, h.target, func(issueUID string, payload map[string]any) {
+			repeatedImportShiftUpdatedAt(t, payload, time.Duration(72+i)*time.Hour)
+			if issueUID == h.issueUID {
+				payload["title"] = title
+				payload["status"] = "open"
+				payload["owner"] = "alice"
+				payload["assignment_expires_on"] = "2099-01-01T00:00:00.000Z"
+				if i == 0 {
+					payload["claim_session"] = strings.Repeat("a", 64)
+				}
+			}
+		})
+		result, err := pushRepeatedImportBaseline(t, hub, h.target.ID, enrollment, origin, copied)
+		require.NoError(t, err)
+		var eventTypes []string
+		for _, event := range result.Events {
+			eventTypes = append(eventTypes, event.Type)
 		}
-	})
-	result, err = pushRepeatedImportBaseline(t, hub, h.target.ID, claimedEnrollment, claimedOrigin, claimed)
-	require.NoError(t, err)
-	var eventTypes []string
-	for _, event := range result.Events {
-		eventTypes = append(eventTypes, event.Type)
+		require.Contains(t, eventTypes, "claim.violated")
+		require.Contains(t, eventTypes, "issue.restated")
+		_, err = hub.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "alice", Session: strings.Repeat("b", 64), TTL: time.Hour})
+		require.ErrorIs(t, err, db.ErrAlreadyAssigned)
 	}
-	require.Contains(t, eventTypes, "claim.violated")
 
 	// Outside an adoption baseline the create-only guard still applies.
 	for _, eventType := range []string{"issue.snapshot", "issue.created"} {

@@ -2780,6 +2780,9 @@ func checkFederationProjectAdoption(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return err
 	}
+	timed := db.ClaimOwnerParams{IssueID: first.ID, Actor: "alice", Session: strings.Repeat("a", 64), TTL: time.Hour}
+	_, err = store.ClaimOwner(ctx, timed)
+	require.NoError(t, err)
 	claimInstanceUID, err := uid.New()
 	if err != nil {
 		return err
@@ -2883,6 +2886,9 @@ func checkFederationProjectAdoption(t *testing.T, store db.Storage) error {
 	}
 	require.NotZero(t, firstSnapshot.ID)
 	payload := db.PayloadMap(jsontext.Value(firstSnapshot.Payload))
+	timed.Session = strings.Repeat("b", 64)
+	_, err = store.ClaimOwner(ctx, timed)
+	require.ErrorIs(t, err, db.ErrAlreadyAssigned)
 	author, ok := db.StringValue(payload["author"])
 	assert.True(t, ok)
 	assert.Equal(t, "alice", author)

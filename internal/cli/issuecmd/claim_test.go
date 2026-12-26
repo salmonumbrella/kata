@@ -3,6 +3,8 @@ package issuecmd
 import (
 	"bytes"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -133,6 +135,59 @@ func TestClaimSendsItsOptions(t *testing.T) {
 	}
 }
 
+func TestClaimSession(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	const digest = "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd"
+	for _, tc := range []struct{ name, id, other, override, enabled, explicit, want string }{
+		{"override", id, "", "false", "false", "", digest},
+		{"missing", "", "", "", "false", "", ""},
+		{"ambiguous", id, id, "", "false", "", ""},
+		{"invalid recording mode", id, "", "", "'maybe'", "", digest},
+		{"invalid recording mode with explicit session", "", "", "", "'maybe'", id, digest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearTranscriptEnv(t)
+			home := clitest.SetupKataEnv(t)
+			if tc.explicit != "" {
+				t.Setenv("KATA_TRANSCRIPT_AGENT", "claude")
+				t.Setenv("KATA_TRANSCRIPT_SESSION_ID", tc.explicit)
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[close.transcript]\nenabled="+tc.enabled+"\n[close.transcript.session_id_env]\nclaude='EXAMPLE_SESSION'\n"), 0600))
+			t.Setenv("EXAMPLE_SESSION", tc.id)
+			t.Setenv("CODEX_THREAD_ID", tc.other)
+			t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", tc.override)
+			d := newBoundFakeDaemon(t)
+			d.Respond("POST "+claimPath, api.ClaimResponse{Body: api.ClaimResponseBody{Issue: fakeIssue("abc4", "work").Issue, Changed: true}})
+			d.Output("claim", "abc4", "--ttl", "1h")
+			req := d.Request("POST", claimPath)
+			assert.Equal(t, tc.want, req.Header.Get("X-Kata-Claim-Session"))
+			const nextPath = "/api/v1/projects/7/ready/actions/claim"
+			d.Respond("POST "+nextPath, api.ClaimNextReadyIssueResponseBody{Issue: &nextFixture, Held: true, Changed: true})
+			d.Output("next", "--claim", "--ttl", "1h")
+			require.Equal(t, tc.want, d.Request("POST", nextPath).Header.Get("X-Kata-Claim-Session"))
+			require.NotContains(t, string(req.Body), id)
+			if tc.want == "" {
+				_, _, err := d.Run("unassign", "abc4", "--mine")
+				require.ErrorContains(t, err, "session")
+				require.Len(t, d.Requests("POST", claimPath), 1)
+				return
+			}
+
+			old := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
+			_, _, err := old.Run("unassign", "abc4", "--mine")
+			require.ErrorContains(t, err, "0.160.0")
+			require.Empty(t, old.Requests("POST", claimPath))
+			_, _, err = d.Run("unassign", "abc4", "--mine", "--expect-owner", "tester")
+			require.Error(t, err)
+			require.Contains(t, d.Output("--as", "tester", "unassign", "abc4", "--mine"), "unassigned")
+			requests := d.Requests("POST", claimPath)
+			require.Len(t, requests, 2)
+			require.JSONEq(t, `{"actor":"tester","release":true}`, string(requests[1].Body))
+			require.Equal(t, tc.want, requests[1].Header.Get("X-Kata-Claim-Session"))
+		})
+	}
+}
+
 func TestClaimOutput(t *testing.T) {
 	expires := time.Date(2026, 9, 17, 21, 30, 0, 0, time.UTC)
 	owned := func(i *api.IssueOut) { i.Owner = new("worker") }
@@ -150,7 +205,12 @@ func TestClaimOutput(t *testing.T) {
 		{
 			"timed", api.ClaimResponseBody{Issue: fakeIssue("abc4", "plain work", owned, timed).Issue, Changed: true},
 			"example-project#abc4 assigned to worker until 2026-09-17T21:30:00Z\n",
-			"OK claim example-project#abc4\nIssue: example-project#abc4 \"plain work\"\nStatus: open\nOwner: worker\nAssignment-Expires-On: 2026-09-17T21:30:00Z\n",
+			"OK claim example-project#abc4\nIssue: example-project#abc4 \"plain work\"\nStatus: open\nOwner: worker\nAssignment-Expires-On: 2026-09-17T21:30:00Z\nSession-Bound: false\n",
+		},
+		{
+			"bound", api.ClaimResponseBody{Issue: fakeIssue("abc4", "plain work", owned, timed).Issue, Changed: true, SessionBound: true},
+			"example-project#abc4 assigned to worker until 2026-09-17T21:30:00Z (session-bound)\n",
+			"OK claim example-project#abc4\nIssue: example-project#abc4 \"plain work\"\nStatus: open\nOwner: worker\nAssignment-Expires-On: 2026-09-17T21:30:00Z\nSession-Bound: true\n",
 		},
 		{
 			"already owned", api.ClaimResponseBody{Issue: fakeIssue("abc4", "plain work", owned).Issue},
@@ -182,7 +242,7 @@ func TestClaimReportsARefusal(t *testing.T) {
 		refusal      api.ErrorEnvelope
 	}{
 		{http.StatusConflict, cli.ExitConflict, cli.KindConflict, fakeErrorHint("already_claimed", "issue is already assigned to other-worker", "choose another issue")},
-		{http.StatusServiceUnavailable, cli.ExitDaemonUnavail, cli.KindFederationOffline, fakeErrorHint("federation_offline", "failed to push pending events for project spoke-project; claim was not sent", "retry once federation sync catches up")},
+		{http.StatusServiceUnavailable, cli.ExitDaemonUnavail, cli.KindFederationOffline, fakeErrorHint("federation_offline", "failed to push pending events for project spoke-project; the request was not sent", "retry once federation sync catches up")},
 	} {
 		t.Run(tc.refusal.Error.Code, func(t *testing.T) {
 			d := newBoundFakeDaemon(t)

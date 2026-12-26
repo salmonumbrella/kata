@@ -1,7 +1,7 @@
 ---
 title: Configuration
 description: Reference Kata environment variables, workspace files, daemon settings, authentication, and integrations.
-last_edited: 2026-12-25
+last_edited: 2026-12-26
 ---
 
 # Configuration
@@ -224,7 +224,7 @@ A workspace still bound to a project's former name after a rename or merge
 records no session on that write, and the write repairs the binding so later
 writes are recorded. The web UI, a person in
 the TUI or a shell with no session, the daemon's own writes, assignment and
-claim events, and imported or replicated history get no session.
+claim events, and imported or replicated history get no `transcript`.
 
 This is silent: no output, warning, or extra request, and a missing, invalid,
 or ambiguous session simply records nothing. Write responses, including
@@ -235,6 +235,22 @@ transcript.
 A recorded session stays in the issue's history and replicates with it,
 including after a move. Turning attachment off stops new records and removes
 none.
+
+### Sessions on timed claims
+
+For [timed claims](cli.md#claims-and-sessions), the CLI finds your session by the
+rules above, even when transcript recording is off. The claim event stores a hash
+of the agent name and session ID, never the ID or a transcript link.
+
+Claude Code subagents inherit their lead's ID, so Kata treats them all as one
+session. Codex subagents carry two different IDs, so Kata can't identify theirs.
+To let a subagent hold its own claims, give it its own ID each time it runs
+`claim`, `next --claim`, or `unassign --mine`:
+
+```sh
+KATA_TRANSCRIPT_AGENT=worker KATA_TRANSCRIPT_SESSION_ID=run-17-worker-2 \
+kata claim abc4 --if-unowned --ttl 2h
+```
 
 ## Environment variables
 
@@ -253,7 +269,7 @@ none.
 | `KATA_TEAMMATE` | Default teammate for CLI issue writes. `--teammate` overrides it. Leave it unset to infer Claude Code or Codex for display only, or set `KATA_TEAMMATE=` to opt out of [session attribution](cli.md#session-attribution). |
 | `KATA_CLOSE_TRANSCRIPT_ENABLED` | Overrides `[close.transcript].enabled` for the process that runs `kata close`. Takes `true`, `false` or `auto`; `false` also ignores the file's other transcript settings. An invalid value warns and the close proceeds without a transcript. Set it again when retrying a keyed close that used it. |
 | `KATA_TRANSCRIPT_AGENT` | Agent name for an explicit `KATA_TRANSCRIPT_SESSION_ID`, using the token rules above; setting it skips variable discovery, and an agent alone warns and skips attachment. Preserves the original agent when replaying a keyed close from another shell. |
-| `KATA_TRANSCRIPT_SESSION_ID` | Explicit current closing session ID. Used only when close transcript attachment is enabled; overrides the configured session variables. |
+| `KATA_TRANSCRIPT_SESSION_ID` | Explicit current session ID. Used for [timed claims](#sessions-on-timed-claims), and for transcripts when attachment is enabled; overrides the configured session variables. |
 | `KATA_INBOX_USER` | Exact actor or `actor/teammate` inbox address for `kata inbox` when `--for` is omitted and the TUI Attention view (`T`), which otherwise falls back to the authenticated actor. It does not set attribution and is independent of `KATA_AUTHOR` and `KATA_TEAMMATE`. |
 | `KATA_SERVER` | Explicit daemon endpoint: HTTP(S), or `unix:///absolute/path/daemon.sock`. Skips local discovery and auto-start. |
 | `KATA_AUTH_TOKEN` | Bearer token for daemon API auth. |

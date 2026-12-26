@@ -61,6 +61,8 @@ const (
 	// forwarded --if-unowned --ttl claims so the hub can distinguish a retry of
 	// an ambiguous earlier attempt from a competing session sharing an actor.
 	ClaimAttemptHeader = "X-Kata-Claim-Attempt"
+	// ClaimSessionHeader carries a digest of the calling agent and session ID.
+	ClaimSessionHeader = "X-Kata-Claim-Session"
 )
 
 // BusyRefusal classifies a 429 body and returns its busy message and code.

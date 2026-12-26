@@ -31,6 +31,7 @@ import (
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/federation"
+	"go.kenn.io/kata/internal/federation/federationtest"
 	"go.kenn.io/kata/internal/testenv"
 	"go.kenn.io/kata/internal/testfix"
 )
@@ -198,7 +199,7 @@ func TestClaim_TimedAssignmentPushTimeoutReturnsOfflineBeforeClientBudgetAndLogs
 		require.NoError(t, json.Unmarshal(raw, &env))
 		assert.Contains(t, env.Error.Message, "waiting on hub")
 		assert.Contains(t, env.Error.Message, "spoke-project")
-		assert.Contains(t, env.Error.Message, "claim was not sent")
+		assert.Contains(t, env.Error.Message, "the request was not sent")
 		assert.Equal(t, "push_pending", env.Error.Data["leg"])
 		assert.Equal(t, "spoke-project", env.Error.Data["project"])
 		assert.Equal(t, false, env.Error.Data["sent"])
@@ -355,6 +356,7 @@ func TestClaim_TimedAssignmentLocalApplyTimeoutReturnsPendingAndRetainsAttempt(t
 	daemontest.AssertAPIError(t, status, raw, http.StatusGatewayTimeout, api.CodeClaimPending)
 	var env api.ErrorEnvelope
 	require.NoError(t, json.Unmarshal(raw, &env))
+	assert.Contains(t, env.Error.Hint, "retry the same command")
 	assert.Equal(t, "apply_local", env.Error.Data["leg"])
 	assert.Equal(t, true, env.Error.Data["sent"])
 	assert.Equal(t, true, env.Error.Data["pending"])
@@ -1245,7 +1247,7 @@ func TestClaim_TimedAssignmentHubTimeoutReturnsPendingAndSafeIfUnownedRetryRecov
 
 	var env api.ErrorEnvelope
 	require.NoError(t, json.Unmarshal(raw, &env))
-	assert.Contains(t, env.Error.Message, "confirm timed claim")
+	assert.Contains(t, env.Error.Message, "result is pending")
 	assert.Contains(t, env.Error.Message, "spoke-project")
 	assert.Equal(t, "hub_claim", env.Error.Data["leg"])
 	assert.Equal(t, true, env.Error.Data["sent"])
@@ -1328,6 +1330,147 @@ func TestClaim_TimedAssignmentGateway502AfterHubCommitRecoversOnRetry(t *testing
 	assert.Contains(t, out.Event.Payload, `"attributed_teammate":"worker-1"`)
 	require.NotNil(t, out.Issue.Owner)
 	assert.Equal(t, "tester", *out.Issue.Owner)
+}
+
+func TestClaim_SpokeSessionsOldHub(t *testing.T) {
+	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			r.Host = target.Host
+			if !strings.HasSuffix(r.URL.Path, "/actions/claim") {
+				proxy.ServeHTTP(w, r)
+				return
+			}
+			var body struct {
+				Actor string `json:"actor"`
+				TTL   int    `json:"ttl_seconds"`
+			}
+			var buf bytes.Buffer
+			decoder := json.NewDecoder(io.TeeReader(r.Body, &buf))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&body); err != nil {
+				http.Error(w, `{"status":400,"error":{"code":"validation","message":"validation failed: release: unexpected property"}}`, 400)
+				return
+			}
+			r.Body = io.NopCloser(&buf)
+			r.Header.Del("X-Kata-Claim-Session")
+			r.Header.Set("Accept-Encoding", "identity")
+			rec := httptest.NewRecorder()
+			proxy.ServeHTTP(rec, r)
+			var reply map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil {
+				t.Error(err)
+				return
+			}
+			delete(reply, "session_bound")
+			w.WriteHeader(rec.Code)
+			if err := json.NewEncoder(w).Encode(reply); err != nil {
+				t.Error(err)
+			}
+		}
+	}, nil)
+	ctx := t.Context()
+	issue, _, err := f.spokeDB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.project.ID, Title: "old hub", Author: "tester"})
+	require.NoError(t, err)
+	require.NoError(t, federation.DirectSpokePushPending(f.spokeDB, nil)(ctx, f.binding, f.credential))
+	headers := map[string]string{"X-Kata-Claim-Session": strings.Repeat("a", 64)}
+	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":3600}`, headers)
+	require.Equal(t, 200, code, string(raw))
+	require.Contains(t, string(raw), `"session_bound":false`)
+	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","release":true}`, headers)
+	require.Equal(t, 400, code, string(raw))
+	require.Contains(t, string(raw), "upgrade the hub")
+	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
+		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.NotNil(t, current.AssignmentExpiresOn)
+		require.Equal(t, new("tester"), current.Owner)
+	}
+}
+
+func TestClaim_SpokeSessions(t *testing.T) {
+	var attempts syncBuffer
+	var offline, pushDown atomic.Bool
+	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if offline.Load() || (pushDown.Load() && !strings.HasSuffix(r.URL.Path, "/actions/claim")) {
+				http.Error(w, "offline", http.StatusBadGateway)
+				return
+			}
+			r.Host = target.Host
+			if id := r.Header.Get(api.ClaimAttemptHeader); id != "" {
+				first := attempts.String() == ""
+				_, _ = attempts.Write([]byte(id + " "))
+				if first {
+					proxy.ServeHTTP(httptest.NewRecorder(), r)
+					http.Error(w, "lost", http.StatusBadGateway)
+					return
+				}
+			}
+			proxy.ServeHTTP(w, r)
+		}
+	}, nil)
+	ctx := t.Context()
+	issue, _, err := f.spokeDB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.project.ID, Title: "session task", Author: "tester"})
+	require.NoError(t, err)
+	push := federation.DirectSpokePushPending(f.spokeDB, nil)
+	require.NoError(t, push(ctx, f.binding, f.credential))
+	post := func(session, body string, want int) string {
+		t.Helper()
+		code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, body, map[string]string{"X-Kata-Claim-Session": strings.Repeat(session, 64)})
+		require.Equal(t, want, code, string(raw))
+		return string(raw)
+	}
+	const take = `{"actor":"tester","if_unowned":true,"ttl_seconds":3600}`
+	const release = `{"actor":"tester","release":true}`
+	post("a", take, 502)
+	conflict := post("b", take, 409)
+	require.Contains(t, conflict, "another session of tester")
+	require.NotContains(t, conflict, "--force")
+	require.Contains(t, post("a", take, 200), `"session_bound":true`)
+	ids := strings.Fields(attempts.String())
+	require.Len(t, ids, 3)
+	require.NotEqual(t, ids[0], ids[1])
+	require.Equal(t, ids[0], ids[2])
+	require.Contains(t, post("b", `{"actor":"tester"}`, 409), "already_claimed")
+	conflict = post("b", `{"actor":"local-user","force":true}`, 409)
+	require.Contains(t, conflict, "another session of tester")
+	require.Contains(t, conflict, "pass --ttl with --force")
+	require.Contains(t, post("b", release, 409), "claim_not_held")
+	offline.Store(true)
+	post("a", release, 502)
+	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
+		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.NotNil(t, current.AssignmentExpiresOn)
+	}
+	offline.Store(false)
+	post("a", release, 200)
+	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
+		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.Nil(t, current.Owner)
+	}
+
+	post("a", take, 200)
+	_, _, _, err = f.spokeDB.UpdateOwner(ctx, issue.ID, new("carol"), "tester")
+	require.NoError(t, err)
+
+	pushDown.Store(true)
+	require.Contains(t, post("a", release, 409), "claim_not_held")
+	onHub, err := f.hub.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	require.Equal(t, new("tester"), onHub.Owner)
+
+	pushDown.Store(false)
+	require.Contains(t, post("a", release, 409), "claim_not_held")
+	binding, err := f.spokeDB.FederationBindingByProject(ctx, f.project.ID)
+	require.NoError(t, err)
+	require.NoError(t, push(ctx, binding, f.credential))
+	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
+		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.Equal(t, new("carol"), current.Owner)
+	}
 }
 
 func TestClaim_TimedAssignmentIfUnownedRetryRejectsCompetingSessions(t *testing.T) {
@@ -1529,4 +1672,47 @@ func TestRequestBudgetMiddlewareLogsCanceledTrackedClaim(t *testing.T) {
 		assert.Contains(t, logText, "project=spoke-project")
 		assert.Contains(t, logText, "client_budget=5s")
 	})
+}
+
+func TestClaim_RelayReleaseAfterReassign(t *testing.T) {
+	for _, behindRelay := range []bool{false, true} {
+		name := "direct"
+		if behindRelay {
+			name = "behind relay"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			var origin, root *federationtest.RelayMatrixNode
+			var issue db.Issue
+			if behindRelay {
+				root, _, origin, issue = federationtest.NewRelayClaimChain(t)
+			} else {
+				root = federationtest.NewRecoveryRoot(t, "sqlite")
+				origin = federationtest.NewRelayMatrixNode(t, "sqlite", "local-member")
+				var err error
+				issue, _, err = root.Store.CreateIssue(db.WithRootAttribution(ctx, root.Signer, root.Account), db.CreateIssueParams{ProjectID: root.Project.ID, Author: root.Account, Title: "claim target"})
+				require.NoError(t, err)
+				federationtest.EnrollRelayMatrixReplica(t, root, origin, "relay-project", false)
+				federationtest.SyncRelayMatrixNode(t, origin)
+			}
+			env := &testenv.Env{URL: origin.HTTP.URL, HTTP: origin.HTTP.Client()}
+			headers := map[string]string{"Authorization": "Bearer " + origin.UserToken, "X-Kata-Claim-Session": strings.Repeat("a", 64)}
+			post := func(body map[string]any) (int, []byte) {
+				resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.IssuePathRef(origin.Project.ID, issue.UID, "actions/claim"), body, headers)
+				return resp.StatusCode, raw
+			}
+			code, raw := post(map[string]any{"actor": origin.Account, "ttl_seconds": 3600})
+			require.Equal(t, 200, code, string(raw))
+			local, err := origin.Store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+			require.NoError(t, err)
+			_, _, _, err = origin.Store.UpdateOwner(ctx, local.ID, new("carol"), origin.Account)
+			require.NoError(t, err)
+
+			code, raw = post(map[string]any{"actor": origin.Account, "release": true})
+			daemontest.AssertAPIError(t, code, raw, http.StatusConflict, "claim_not_held")
+			onRoot, err := root.Store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+			require.NoError(t, err)
+			assert.NotNil(t, onRoot.Owner, "root lost the owner")
+		})
+	}
 }

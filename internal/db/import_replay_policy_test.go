@@ -25,6 +25,11 @@ func TestValidateImportRecordsRejectsMalformed(t *testing.T) {
 		wantErr string
 	}{
 		{
+			name:    "invalid renewal session",
+			records: []db.ImportRecord{valid, &db.EventExport{Type: "issue.assignment_renewed", Payload: []byte(`{"claim_session":42}`)}},
+			wantErr: "claim_session",
+		},
+		{
 			name:    "nil interface",
 			records: []db.ImportRecord{valid, nil},
 			wantErr: "import record 1",

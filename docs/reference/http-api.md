@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-24
+last_edited: 2026-12-26
 ---
 
 # HTTP API schema
@@ -601,6 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.160.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
 | `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
 | `0.158.0` | Close audit rows include recorded transcripts and accept `issue` and `session` filters. |
 | `0.157.0` | Claim the next ready issue in one request. See [Claim the next ready issue](#claim-the-next-ready-issue). Federation status can also report `history_starts_at`, when a direct spoke's copy of the project's history starts. |
@@ -1083,12 +1084,14 @@ arrays. The daemon picks the highest-priority ready issue that has no owner and
 assigns it to the caller in one transaction, so two callers can't take the same
 issue.
 
-The response has three fields:
+The response has four fields:
 
 - `issue` is the claimed issue, or `null` if no issue is ready.
 - `changed` is `true` if this request assigned the issue.
-- `held` is `true` if the issue is open, the caller's actor name owns it, and that
-  ownership hasn't expired. Start work only when it is `true`.
+- `held` is `true` if the issue is open, the caller's actor name owns it, that
+  ownership hasn't expired, and no other session holds the claim. Start work only
+  when it is `true`.
+- `session_bound` is `true` if the claim belongs to a [session](#claim-sessions).
 
 To retry safely, send an `Idempotency-Key` header (up to 256 characters). Within
 a project, repeating a request with the same key returns the same issue, with
@@ -1096,10 +1099,7 @@ its current details. If no issue was ready, the key stays unused and you can sen
 it again. Purging the issue also removes its key, so the same key can then claim
 another issue.
 
-`held` compares actor names, not claims. A retry also reports `true` if the issue
-was released or expired and then claimed again under the same actor name. If
-concurrent runs need to tell their claims apart, use a different actor name for
-each run.
+If the request or the claim has no session, `held` compares only actor names.
 
 The daemon returns HTTP 409 if:
 
@@ -1135,7 +1135,8 @@ retries after the spoke leaves its hub.
 `POST /api/v1/projects/{project_id}/issues/{ref}/actions/claim` accepts an
 optional `ttl_seconds` integer from 60 through 86400. If you omit it on an
 unassigned issue, the daemon creates a permanent assignment. When the current
-actor repeats a timed claim, the daemon renews its expiry; repeating a
+actor repeats a timed claim, the daemon renews its expiry unless
+[another session](#claim-sessions) holds it; repeating a
 permanent claim preserves any existing expiry. `if_unowned` refuses every live
 assignment, including one held by the same actor, while `force` can replace
 another actor.
@@ -1173,7 +1174,19 @@ written to the hub, a timeout returns `504 claim_pending` (`sent: true`,
 claims, the spoke correlates ambiguous attempts with `X-Kata-Claim-Attempt` so
 retrying the same claim on that spoke recovers the assignment if the earlier
 attempt committed on the hub while still rejecting claims held by other sessions
-or spokes.
+or spokes. Send the same `X-Kata-Claim-Session` on the retry.
+
+### Claim sessions
+
+To tie a timed claim to one agent session, send `X-Kata-Claim-Session` with 64
+hexadecimal digits on either claim request. The CLI sends the SHA-256 of the agent
+name, a NUL byte, and the session ID. The claim event stores it as `claim_session`.
+The rules are in [Claims and sessions](cli.md#claims-and-sessions).
+
+To release a claim, send `"release": true` to the issue's `actions/claim` route
+with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this
+session doesn't hold the claim, the daemon returns `409 claim_not_held`. Daemons
+before `0.160.0` ignore the header and reject `release`.
 
 ## Resolving projects inside mutations
 

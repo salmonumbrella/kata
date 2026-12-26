@@ -25,7 +25,7 @@ func TestClaimForwardDisplayContribution(t *testing.T) {
 	ctx := selection.WithRequest(t.Context(), "worker-1")
 	_, err = client.AcquireClaim(ctx, 42, "abc1", api.ClaimActionBody{})
 	require.NoError(t, err)
-	_, err = client.ClaimIssue(ctx, 42, "abc1", api.ClaimRequestBody{}, "attempt-1")
+	_, err = client.ClaimIssue(ctx, 42, "abc1", api.ClaimRequestBody{}, "attempt-1", "")
 	require.NoError(t, err)
 	_, err = client.ClaimStatus(ctx, 42, "abc1")
 	require.NoError(t, err)
