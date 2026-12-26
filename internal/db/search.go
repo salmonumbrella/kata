@@ -32,7 +32,7 @@ const SearchCommentJoin = `
 
 // ReadSearchComments reads only the selected page. A peer can lengthen a handle
 // only if it shares the suffix and is visible independently of search filters.
-func ReadSearchComments(ctx context.Context, q SpokeNameReader, p SearchFTSParams, hits []SearchCandidate, scope func(*strings.Builder, *[]any)) error {
+func ReadSearchComments(ctx context.Context, q SQLQueryer, p SearchFTSParams, hits []SearchCandidate, scope func(*strings.Builder, *[]any)) error {
 	var args []any
 	matches := make(map[int64]*SearchCommentMatch)
 	issueUIDs := make(map[int64]string)

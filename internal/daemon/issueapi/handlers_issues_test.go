@@ -3136,4 +3136,19 @@ func TestListIssues_ClaimSession(t *testing.T) {
 	require.True(t, page.Body.Complete)
 	list(b, next, 400)
 	list(a, "&include_total=true", 400)
+
+	t.Run("local actor with surrounding spaces", func(t *testing.T) {
+		env := testenv.New(t)
+		pid := daemontest.MakeProject(t, env, "github.com/test/a", "a")
+		issue := daemontest.MakeIssue(t, env, pid, "work")
+		_, err := env.DB.ClaimOwner(t.Context(), db.ClaimOwnerParams{IssueID: issue.ID, Actor: " bot ", Session: a, TTL: time.Hour})
+		require.NoError(t, err)
+		resp, raw := daemontest.EnvDoRaw(t, env, http.MethodGet, daemontest.ProjectPath(pid)+"/issues?owner=%20bot%20",
+			nil, map[string]string{api.ClaimSessionHeader: a})
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+		var out api.ListIssuesResponse
+		require.NoError(t, json.Unmarshal(raw, &out.Body))
+		require.Len(t, out.Body.Issues, 1)
+		require.Equal(t, issue.ShortID, out.Body.Issues[0].ShortID)
+	})
 }

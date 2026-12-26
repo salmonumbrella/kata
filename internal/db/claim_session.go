@@ -7,20 +7,16 @@ import (
 	"time"
 )
 
-type claimSessionQuery interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
 // FilterClaimSession applies the limit after matching the ordered candidates.
 // The current assignment's session lives in the event log.
-func FilterClaimSession(ctx context.Context, q claimSessionQuery, issues []Issue, p ListIssuesParams) ([]Issue, error) {
+func FilterClaimSession(ctx context.Context, q SQLQueryer, issues []Issue, p ListIssuesParams) ([]Issue, error) {
 	if p.ClaimSession == "" {
 		return issues, nil
 	}
 	now := ClaimNow(time.Time{})
 	out := issues[:0]
 	for _, issue := range issues {
-		if issue.AssignmentExpiresOn == nil || !issue.AssignmentExpiresOn.After(now) {
+		if !issue.AssignmentExpiresOn.After(now) {
 			continue
 		}
 		session, err := ReadClaimSession(ctx, q, issue)
@@ -39,7 +35,7 @@ func FilterClaimSession(ctx context.Context, q claimSessionQuery, issues []Issue
 
 // ReadClaimSession matches the materialized expiry in reverse CompareClock order.
 // Replicated events can arrive out of order and lack a local issue_id.
-func ReadClaimSession(ctx context.Context, q claimSessionQuery, issue Issue) (string, error) {
+func ReadClaimSession(ctx context.Context, q SQLQueryer, issue Issue) (string, error) {
 	if issue.AssignmentExpiresOn == nil {
 		return "", nil
 	}

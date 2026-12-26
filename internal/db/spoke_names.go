@@ -34,13 +34,13 @@ func ValidateFederationSpokeName(uid, name string) error {
 	return nil
 }
 
-// SpokeNameReader is the common database/sql read surface used by both backends.
-type SpokeNameReader interface {
+// SQLQueryer is the common database/sql read surface used by both backends.
+type SQLQueryer interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
 // ReadFederationSpokeNames loads labels in one query for an entire response.
-func ReadFederationSpokeNames(ctx context.Context, q SpokeNameReader) (map[string]string, error) {
+func ReadFederationSpokeNames(ctx context.Context, q SQLQueryer) (map[string]string, error) {
 	rows, err := q.QueryContext(ctx, `SELECT key,value FROM meta WHERE substr(key,1,$1)=$2`, len(FederationSpokeNamePrefix), FederationSpokeNamePrefix)
 	if err != nil {
 		return nil, err

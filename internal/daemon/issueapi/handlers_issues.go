@@ -398,11 +398,11 @@ func registerIssuesHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		session := strings.ToLower(in.Session)
 		if session != "" {
-			if in.IncludeTotal || in.Unowned {
-				return nil, api.NewError(400, "validation", api.ClaimSessionHeader+" cannot be combined with include_total or unowned", "", nil)
+			if in.IncludeTotal {
+				return nil, api.NewError(400, "validation", api.ClaimSessionHeader+" cannot be combined with include_total", "", nil)
 			}
 			params.Status = "open"
-			params.Owner = httpd.ActorFor(ctx, in.Owner)
+			params.Owner = strings.TrimSpace(httpd.ActorFor(ctx, in.Owner))
 			if err := httpd.ValidateActor(params.Owner); err != nil {
 				return nil, err
 			}
@@ -428,7 +428,7 @@ func registerIssuesHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		issues, page := httpd.PageBoundary(issues, in.Limit, hash, in.Sort != "")
 		if in.IncludeTotal {
-			count, countErr := cfg.DB.CountIssues(ctx, scoped)
+			count, countErr := cfg.DB.CountIssues(ctx, httpd.ScopedListParams(params))
 			if countErr != nil {
 				return nil, httpd.InternalAPIError(countErr)
 			}
