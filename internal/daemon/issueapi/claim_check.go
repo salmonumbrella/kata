@@ -58,7 +58,7 @@ func claimCheckError(err error) error {
 		if e.Status > 0 && e.Status < 500 {
 			return err
 		}
-		message = e.Message
+		message = strings.TrimSuffix(e.Message, "; result is pending")
 		if e.Hint != "" {
 			hint = e.Hint
 		}

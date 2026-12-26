@@ -51,6 +51,9 @@ func TestClaim_Check(t *testing.T) {
 				case "lost":
 					http.Error(w, "lost", http.StatusBadGateway)
 					return
+				case "timeout":
+					http.Error(w, `{"status":504,"error":{"code":"claim_pending","message":"timed out waiting on hub hub.example for project sample; result is pending"}}`, http.StatusGatewayTimeout)
+					return
 				case "offline":
 					http.Error(w, `{"status":503,"error":{"code":"federation_offline","message":"relay unavailable","hint":"check the relay connection"}}`, http.StatusServiceUnavailable)
 					return
@@ -91,7 +94,7 @@ func TestClaim_Check(t *testing.T) {
 	}
 	before := snapshot()
 	require.Contains(t, post(a, 409, body), "claim_not_held")
-	for _, failure := range []string{"offline", "lost", "old"} {
+	for _, failure := range []string{"offline", "lost", "timeout", "old"} {
 		mode.Store(failure)
 		if failure == "old" {
 			require.Contains(t, post(b, 400, body), "upgrade the hub")
@@ -102,6 +105,9 @@ func TestClaim_Check(t *testing.T) {
 			if failure == "offline" {
 				require.Contains(t, raw, "relay unavailable")
 				require.Contains(t, raw, "check the relay connection")
+			} else if failure == "timeout" {
+				require.Contains(t, raw, "timed out waiting on hub hub.example for project sample")
+				require.NotContains(t, raw, "result is pending")
 			}
 		}
 		require.Equal(t, before, snapshot())
