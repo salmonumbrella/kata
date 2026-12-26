@@ -479,6 +479,27 @@ func assignmentReplayEvents(
 	return append([]db.Event(nil), events[anchorIndex:finalIndex]...), nil
 }
 
+// claimPushTarget returns the issue's latest unsent event that the hub needs
+// before it decides a claim, or zero. A release needs every event, so that it
+// cannot overwrite a reassignment made on this spoke.
+func claimPushTarget(ctx context.Context, store db.Storage, binding db.FederationBinding, issueUID string, release bool) (int64, error) {
+	latest := db.PendingFederationMaterializingEventID
+	if release {
+		latest = db.PendingFederationMoveSourceEventID
+	}
+	return latest(ctx, store, binding.ProjectID, binding.PushCursorEventID, issueUID)
+}
+
+// claimPushPending reports whether a claim must still wait for the push.
+func claimPushPending(ctx context.Context, store db.Storage, binding db.FederationBinding, issueUID string, release bool) (bool, error) {
+	pending, err := claimapi.PendingPushMayMaterializeIssue(ctx, store, binding, issueUID)
+	if err != nil || pending || !release {
+		return pending, err
+	}
+	id, err := claimPushTarget(ctx, store, binding, issueUID, release)
+	return id > 0, err
+}
+
 func forwardTimedAssignmentClaim(
 	ctx context.Context,
 	cfg httpd.Config,
@@ -558,7 +579,7 @@ func forwardTimedAssignmentClaim(
 			return nil, true, httpd.InternalAPIError(err)
 		}
 		if !kept {
-			targetID, err := db.PendingFederationMaterializingEventID(claimCtx, cfg.DB, binding.ProjectID, binding.PushCursorEventID, issue.UID)
+			targetID, err := claimPushTarget(claimCtx, cfg.DB, binding, issue.UID, in.Body.Release)
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, true, ctx.Err()
@@ -597,7 +618,7 @@ func forwardTimedAssignmentClaim(
 						"retry the claim after federation sync settles",
 						map[string]any{"leg": "push_pending", "project": projectName, "hub": hubHost, "sent": false})
 				}
-				pending, err := claimapi.PendingPushMayMaterializeIssue(claimCtx, cfg.DB, current, issue.UID)
+				pending, err := claimPushPending(claimCtx, cfg.DB, current, issue.UID, in.Body.Release)
 				if err := ctx.Err(); err != nil {
 					return nil, true, err
 				}

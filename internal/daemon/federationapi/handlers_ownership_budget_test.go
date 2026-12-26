@@ -1682,3 +1682,48 @@ func TestRequestBudgetMiddlewareLogsCanceledTrackedClaim(t *testing.T) {
 		assert.Contains(t, logText, "client_budget=5s")
 	})
 }
+
+func TestClaim_SpokeSessionReleaseAfterReassign(t *testing.T) {
+	var pushDown atomic.Bool
+	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if pushDown.Load() && !strings.HasSuffix(r.URL.Path, "/actions/claim") {
+				http.Error(w, "offline", 502)
+				return
+			}
+			r.Host = target.Host
+			proxy.ServeHTTP(w, r)
+		}
+	}, nil)
+	ctx := t.Context()
+	push := federation.DirectSpokePushPending(f.spokeDB, nil)
+	issue, _, err := f.spokeDB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.project.ID, Title: "reassigned", Author: "tester"})
+	require.NoError(t, err)
+	require.NoError(t, push(ctx, f.binding, f.credential))
+	headers := map[string]string{"X-Kata-Claim-Session": strings.Repeat("a", 64)}
+	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":3600}`, headers)
+	require.Equal(t, 200, code, string(raw))
+	_, _, _, err = f.spokeDB.UpdateOwner(ctx, issue.ID, new("carol"), "tester")
+	require.NoError(t, err)
+
+	const release = `{"actor":"tester","release":true}`
+	pushDown.Store(true)
+	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, release, headers)
+	daemontest.AssertAPIError(t, code, raw, http.StatusServiceUnavailable, "federation_offline")
+	require.Contains(t, string(raw), "claim was not sent")
+	onHub, err := f.hub.DB.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	require.Equal(t, new("tester"), onHub.Owner)
+
+	pushDown.Store(false)
+	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, release, headers)
+	daemontest.AssertAPIError(t, code, raw, http.StatusConflict, "claim_not_held")
+	binding, err := f.spokeDB.FederationBindingByProject(ctx, f.project.ID)
+	require.NoError(t, err)
+	require.NoError(t, push(ctx, binding, f.credential))
+	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
+		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.Equal(t, new("carol"), current.Owner)
+	}
+}
