@@ -206,9 +206,6 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if in.Body.TTLSeconds != nil || in.Body.Release || in.Body.Check {
 			forwarded, handled, forwardErr := forwardTimedAssignmentClaim(ctx, cfg, in, issue, actor, principal)
 			if handled {
-				if in.Body.Check && forwardErr != nil {
-					return nil, claimCheckError(forwardErr)
-				}
 				return forwarded, forwardErr
 			}
 		}
@@ -712,9 +709,6 @@ func forwardTimedAssignmentClaim(
 	if body.Check {
 		// A check has no assignment events to apply. Never refresh the
 		// local copy from a read-only answer.
-		if forwarded.Issue.UID != issue.UID || !forwarded.SessionBound {
-			return nil, true, claimNotHeldError()
-		}
 		return &api.ClaimResponse{Body: forwarded}, true, nil
 	}
 	if forwarded.Issue.ProjectUID != "" && forwarded.Issue.ProjectUID != binding.HubProjectUID {

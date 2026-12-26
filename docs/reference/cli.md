@@ -1861,12 +1861,7 @@ A timed claim made without a session, or with the MCP tool `kata_claim`, works b
 name until a session renews it. Output says whether a claim is session-bound.
 
 To change an issue only if you still hold it, add `--mine` to `kata unassign`,
-`comment`, `close`, `meta set`, `meta unset`, or any `kata checklist` edit:
-
-```sh
-kata checklist done abc4 01ARZ3NDEKTSV4RRFFQ69G5FAV --mine
-kata comment abc4 --confirm c:abcdef --body "Reproduced on main with the steps above." --mine
-```
+`comment`, `close`, `meta set`, `meta unset`, or any `kata checklist` edit.
 
 Unless your actor and session hold an unexpired timed claim on that issue, the
 command fails with `claim_not_held` and changes nothing. After a lost reply to

@@ -405,13 +405,10 @@ func runActionWithHeaders(
 			return err
 		}
 		bs = response.Body
-		result := response.JSON200
-		if body := result; body != nil {
-			reused := body.Reused != nil && *body.Reused
-			if session != nil && comment != "" && reused && body.Issue.Status != "closed" {
+		if body := response.JSON200; body != nil {
+			if session != nil && comment != "" && body.Reused != nil && *body.Reused && body.Issue.Status != "closed" {
 				return cli.ExternalCLIValidation("the issue was reopened; the comment was not added")
 			}
-			saved := body.Changed || reused
 			parent = body.ParentReady
 			if body.Successor != nil {
 				for _, dep := range body.Unblocked {
@@ -420,7 +417,7 @@ func runActionWithHeaders(
 			}
 			// A repeat close succeeds but saves nothing. A replayed receipt saved
 			// the first time, and a dry run never saves.
-			if !saved && extra["dry_run"] != true {
+			if !body.Changed && (body.Reused == nil || !*body.Reused) && extra["dry_run"] != true {
 				message, _ := extra["message"].(string)
 				evidence, _ := extra["evidence"].([]api.Evidence)
 				hint, err := alreadyClosedHint(cmd, raw, message, len(evidence) > 0)
@@ -430,7 +427,7 @@ func runActionWithHeaders(
 				hints = append(hints, hint)
 			}
 		}
-		if result != nil && result.Changed {
+		if result := response.JSON200; result != nil && result.Changed {
 			closed := result.Issue
 			if closed.RecurrenceID != nil && closed.ClosedReason != nil && *closed.ClosedReason != "done" {
 				// Best effort: a token that may not list recurrences still closes the issue.
