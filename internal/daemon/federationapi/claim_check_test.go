@@ -102,10 +102,11 @@ func TestClaim_Check(t *testing.T) {
 			raw := post(b, 503, body)
 			require.Contains(t, raw, "federation_offline")
 			require.Contains(t, raw, "nothing was written")
-			if failure == "offline" {
+			switch failure {
+			case "offline":
 				require.Contains(t, raw, "relay unavailable")
 				require.Contains(t, raw, "check the relay connection")
-			} else if failure == "timeout" {
+			case "timeout":
 				require.Contains(t, raw, "timed out waiting on hub hub.example for project sample")
 				require.NotContains(t, raw, "result is pending")
 			}
