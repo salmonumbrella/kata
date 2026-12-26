@@ -238,14 +238,12 @@ none.
 
 ### Sessions on timed claims
 
-A timed claim [belongs to the session that made it](cli.md#claims-and-sessions).
-The CLI finds that session by the rules above, including `session_id_env`, even
-when transcript recording is off. The claim event stores a hash of the agent name
-and session ID, never the ID or a transcript link. If the session is missing,
-invalid, or ambiguous, claims work by actor name.
+For [timed claims](cli.md#claims-and-sessions), the CLI finds your session by the
+rules above, even when transcript recording is off. The claim event stores a hash
+of the agent name and session ID, never the ID or a transcript link.
 
 Claude Code subagents inherit their lead's ID, so Kata treats them all as one
-session. Codex subagents carry two different IDs, so their session is ambiguous.
+session. Codex subagents carry two different IDs, so Kata can't identify theirs.
 To let a subagent hold its own claims, give it its own ID each time it runs
 `claim`, `next --claim`, or `unassign --mine`:
 

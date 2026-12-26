@@ -1772,7 +1772,7 @@ someone else already holds it, unless you pass `--force`. To make the assignment
 temporary, pass `--ttl` with a whole number of seconds from one minute through
 24 hours, such as `10m` or `1h30m`.
 
-If the same actor repeats a temporary claim, Kata renews its expiry, unless
+If the same actor repeats a temporary claim, Kata renews its expiry unless
 [another session holds it](#claims-and-sessions). Repeating a
 permanent claim keeps an existing temporary expiry; to create a permanent
 assignment, omit `--ttl` when claiming an unassigned issue. Once a timed
@@ -1810,8 +1810,9 @@ that does not answer).
 If the hub stalls before the claim is sent, Kata exits with code 7 and
 `federation_offline`, naming the project and hub leg. If the request was already
 written to the hub, Kata exits with code 7 and `claim_pending`; retrying the
-same `--if-unowned --ttl` command in that session on that spoke recovers the assignment if the
+same `--if-unowned --ttl` command on that spoke recovers the assignment if the
 first attempt committed on the hub, without taking over another session's claim.
+Retry from the same session.
 Raise `KATA_HTTP_TIMEOUT` when a slow hub needs more time.
 
 An actual owner change advances the issue revision, while a repeated permanent
@@ -1828,31 +1829,29 @@ instead. With neither flag, `unassign` is unconditional.
 
 When Kata can [identify your agent session](configuration.md#sessions-on-timed-claims),
 a timed claim belongs to that session as well as to your actor name. Until it
-expires, `kata claim` treats callers with the same name like this:
+expires, `kata claim` depends on who runs it:
 
 | Caller | Result |
 | --- | --- |
-| The session that holds the claim | `--ttl` renews it. Without `--ttl`, nothing changes. |
-| Another session | Refused with `already_claimed`, even with `--force` alone. `--force --ttl` takes the claim over. |
-| A caller with no known session | Works by name: `--ttl` renews the claim, which still belongs to the original session. |
+| The same session and name | `--ttl` renews the claim. Without `--ttl`, nothing changes. |
+| Another session, under any name | Refused with `already_claimed`, even with `--force` alone. `--force --ttl` takes the claim over. |
+| No known session | Only names are compared. Under the same name, `--ttl` renews the claim for its original session. |
 
-A timed claim made without a session works by name until a session renews it.
-The MCP tool `kata_claim` works by name. Both `kata claim` and `kata next --claim`
-mark a claim that belongs to a session with `(session-bound)` or `session_bound`
-in JSON. In agent mode, `claim` prints `Session-Bound: true` and `next --claim`
-prints `session_bound=true`.
+A timed claim made without a session, or with the MCP tool `kata_claim`, works by
+name until a session renews it. Output says whether a claim is session-bound.
 
 To give an issue back only if you still hold it, run `kata unassign <ref> --mine`.
 Unless your actor and session hold an unexpired timed claim on it, the command
-fails with `claim_not_held` and changes nothing. It also refuses if Kata can't
-identify your session or the daemon is older than API `0.159.0`. If you retry
-after a lost reply, `claim_not_held` can mean the first attempt worked.
+fails with `claim_not_held` and changes nothing. After a lost reply, that error
+can mean the first attempt worked. `--mine` also needs a known session.
 
-A spoke checks `kata claim` without `--ttl` against its own copy of the issue.
-For timed claims and releases, the hub and any relay need API `0.159.0`. Otherwise
-claims work by name with `session_bound` set to `false`, and `--mine` fails. After
-a session's claim expires, a session with the same name may need `--ttl` to claim
-the issue again, because the spoke's copy can be behind the hub.
+Sessions need API `0.159.0` on the daemon and, for a spoke, on its hub and any
+relay. With an older one, claims work by name and `--mine` fails.
+
+On a spoke, the hub decides timed claims and `--mine` releases. Without `--ttl`,
+`kata claim` checks only the spoke's own copy of the issue. If a newer claim
+hasn't reached that copy, the command can succeed, and its permanent assignment
+may later replace the newer claim on the hub.
 
 ## Issue checklists
 
@@ -2367,8 +2366,8 @@ must [meet the enrollment requirements](../operations/federation.md#claiming-the
 Otherwise the command fails and claims nothing.
 
 The hub assigns the issue to the name the spoke is enrolled under and ignores
-`--as`. Agents on the same spoke share that name, so `held` tells their claims
-apart only [by session](#claims-and-sessions). Give each run its own
+`--as`. Agents on the same spoke share that name, so `held` can tell their
+claims apart only [by session](#claims-and-sessions). Give each run its own
 `--idempotency-key`.
 
 If the hub can't confirm the claim, the command exits with code 7:

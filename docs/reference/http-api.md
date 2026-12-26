@@ -1098,8 +1098,7 @@ its current details. If no issue was ready, the key stays unused and you can sen
 it again. Purging the issue also removes its key, so the same key can then claim
 another issue.
 
-If the request or the claim has no session, `held` compares only actor names. To
-tell concurrent runs apart, send a session or use a different actor name for each.
+If the request or the claim has no session, `held` compares only actor names.
 
 The daemon returns HTTP 409 if:
 
@@ -1172,24 +1171,21 @@ project, and hub, with `sent: false` in `error.data`. Once the request has been
 written to the hub, a timeout returns `504 claim_pending` (`sent: true`,
 `pending: true`) and logs the slow leg in `daemon.log`. For `--if-unowned` timed
 claims, the spoke correlates ambiguous attempts with `X-Kata-Claim-Attempt` so
-retrying the same claim in the same session on that spoke recovers the assignment if the earlier
+retrying the same claim on that spoke recovers the assignment if the earlier
 attempt committed on the hub while still rejecting claims held by other sessions
-or spokes.
+or spokes. Send the same `X-Kata-Claim-Session` on the retry.
 
 ### Claim sessions
 
 To tie a timed claim to one agent session, send `X-Kata-Claim-Session` with 64
 hexadecimal digits on either claim request. The CLI sends the SHA-256 of the agent
-name, a NUL byte, and the session ID. The daemon stores the value as
-`claim_session` in the claim event. [Claims and sessions](cli.md#claims-and-sessions)
-covers who can renew or take over a claim, and what a spoke needs from its hub.
+name, a NUL byte, and the session ID. The claim event stores it as `claim_session`.
+The rules are in [Claims and sessions](cli.md#claims-and-sessions).
 
 To release a claim, send `"release": true` to the issue's `actions/claim` route
-with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If the
-actor and session don't hold an unexpired timed claim, the daemon returns
-`409 claim_not_held` and changes nothing. A spoke forwards the release to its hub.
-
-Daemons before `0.159.0` ignore the header and reject `release`.
+with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this
+session doesn't hold the claim, the daemon returns `409 claim_not_held`. Daemons
+before `0.159.0` ignore the header and reject `release`.
 
 ## Resolving projects inside mutations
 
