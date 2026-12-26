@@ -288,3 +288,70 @@ func TestClaimSendsBudgetThatOutlivesHubForward(t *testing.T) {
 	assert.Greater(t, budget, 12_000)
 	assert.LessOrEqual(t, budget, 15_000)
 }
+
+func TestClaimSessionWrites(t *testing.T) {
+	const id = "00000000-0000-4000-8000-000000000001"
+	const digest = "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd"
+	meta := fakeIssuePath("abc4", "/metadata")
+	for _, tc := range []struct {
+		path string
+		args []string
+	}{
+		{meta, []string{"checklist", "add", "abc4", "step"}},
+		{meta, []string{"meta", "set", "abc4", "checklist", "[]", "--json-value"}},
+		{commentPath, []string{"comment", "abc4", "-m", "finding"}},
+		{closePath, []string{"close", "abc4", "--wontfix", "-m", closeMessage}},
+	} {
+		t.Run(tc.args[0], func(t *testing.T) {
+			clearTranscriptEnv(t)
+			clitest.SetupKataEnv(t)
+			t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", "false")
+			guarded := append(tc.args, "--mine")
+			old := newBoundFakeDaemon(t, withAPIVersion("0.161.0"))
+			_, _, err := old.Run(guarded...)
+			require.ErrorContains(t, err, "session")
+			t.Setenv("CLAUDE_CODE_SESSION_ID", id)
+			t.Setenv("CODEX_THREAD_ID", id)
+			_, _, err = old.Run(guarded...)
+			require.ErrorContains(t, err, "session")
+			t.Setenv("CODEX_THREAD_ID", "")
+			_, _, err = old.Run(guarded...)
+			require.ErrorContains(t, err, "0.162.0")
+			require.Empty(t, old.Requests("POST", tc.path))
+			d := newBoundFakeDaemon(t)
+			issue := fakeIssue("abc4", "work")
+			d.Respond("GET "+meta, fakeShow(issue))
+			respondMetadataPatch(d, issue.Issue)
+			respondComment(t, d, commentPath, "")
+			d.Respond("POST "+closePath, fakeClosed(t))
+			d.Output(tc.args...)
+			d.Output(guarded...)
+			requests := d.Requests("POST", tc.path)
+			require.Len(t, requests, 2)
+			require.Empty(t, requests[0].Header.Get(api.ClaimSessionHeader))
+			require.NotContains(t, string(requests[0].Body), "require_claim")
+			require.Equal(t, digest, requests[1].Header.Get(api.ClaimSessionHeader))
+			require.Contains(t, string(requests[1].Body), `"require_claim":true`)
+			require.NotContains(t, string(requests[1].Body), id)
+			if tc.path == closePath {
+				noop := newBoundFakeDaemon(t)
+				noop.Respond("POST "+closePath, fakeRepeatClosed(t))
+				_, _, err = noop.Run("close", "abc4", "--done", "-m", closeMessage, "--mine", "--docbank", "note")
+				require.ErrorContains(t, err, "--mine")
+				require.Empty(t, noop.Requests("POST", closePath))
+				_, _, err = noop.Run(append(guarded, "--comment", "note")...)
+				require.ErrorContains(t, err, "comment")
+				require.Empty(t, noop.Requests("POST", fakeIssuePath("abc4", "/comments")))
+
+				replay := newBoundFakeDaemon(t)
+				receipt := fakeRepeatClosed(t)
+				receipt.Body.Reused = true
+				replay.Respond("POST "+closePath, receipt)
+				path := fakeIssuePath(receipt.Body.Issue.UID, "/comments")
+				respondComment(t, replay, path, closePath)
+				replay.Output(append(guarded, "--comment", "note", "--idempotency-key", "retry-1")...)
+				require.Equal(t, []string{"note"}, commentBodies(t, replay, path))
+			}
+		})
+	}
+}

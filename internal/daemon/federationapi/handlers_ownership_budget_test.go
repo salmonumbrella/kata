@@ -1728,6 +1728,12 @@ func TestClaim_RelayReleaseAfterReassign(t *testing.T) {
 			}
 			code, raw := post(map[string]any{"actor": origin.Account, "ttl_seconds": 3600})
 			require.Equal(t, 200, code, string(raw))
+			code, raw = post(map[string]any{"actor": origin.Account, "check": true})
+			require.Equal(t, 200, code, string(raw))
+			var check api.ClaimResponseBody
+			require.NoError(t, json.Unmarshal(raw, &check))
+			require.Empty(t, check.Issue.Title)
+			require.Empty(t, check.Issue.Body)
 			local, err := origin.Store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
 			require.NoError(t, err)
 			_, _, _, err = origin.Store.UpdateOwner(ctx, local.ID, new("carol"), origin.Account)

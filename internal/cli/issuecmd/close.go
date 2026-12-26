@@ -170,6 +170,10 @@ The close message has a minimum length that depends on the reason:
 					Message: fmt.Sprintf("flag conflict: duplicate evidence item %s (provided more than once via canonical and/or sugar)", dup)}
 			}
 
+			session, err := writeSession(cmd)
+			if err != nil {
+				return err
+			}
 			parsed, err = prepareCloseAttachments(cmd, args[0], reason, message, parsed, sugarDocbank, dryRun)
 			if err != nil {
 				return err
@@ -197,9 +201,10 @@ The close message has a minimum length that depends on the reason:
 				}
 				headers["If-Match"] = etag
 			}
-			return runActionWithHeaders(cmd, args[0], "close", extra, headers)
+			return runActionWithHeaders(cmd, args[0], "close", extra, headers, session)
 		},
 	}
+	addMineFlag(cmd)
 	cmd.Flags().StringVar(&reason, "reason", "",
 		"one of: done, wontfix, duplicate, superseded, audit-no-change")
 	cmd.Flags().StringVarP(&message, "message", "m", "",
@@ -319,11 +324,11 @@ func evidenceValueError(format string, args ...any) *cli.Error {
 // the daemon action endpoint. If --comment was passed on the command, the
 // comment is appended in a separate POST after the action succeeds.
 func runAction(cmd *cobra.Command, raw, action string, extra map[string]any) error {
-	return runActionWithHeaders(cmd, raw, action, extra, nil)
+	return runActionWithHeaders(cmd, raw, action, extra, nil, nil)
 }
 
 func runActionWithHeaders(
-	cmd *cobra.Command, raw, action string, extra map[string]any, headers map[string]string,
+	cmd *cobra.Command, raw, action string, extra map[string]any, headers map[string]string, session *string,
 ) error {
 	comment, handle, err := cli.PrepareFollowupComment(cmd)
 	if err != nil {
@@ -339,7 +344,7 @@ func runActionWithHeaders(
 	if action == "close" && len(headers) > 0 {
 		body["retry_protocol"] = api.CloseRetryProtocol
 	}
-	client, err := cli.HTTPClientFor(ctx, baseURL)
+	client, err := writeClient(ctx, baseURL, session)
 	if err != nil {
 		return err
 	}
@@ -378,7 +383,10 @@ func runActionWithHeaders(
 		}
 		options := &generated.CloseIssueRequestOptions{
 			PathParams: &generated.CloseIssuePath{ProjectID: pid, Ref: issue.RefForAPI}, Body: &payload,
-			Header: &generated.CloseIssueHeaders{},
+			Header: &generated.CloseIssueHeaders{XKataClaimSession: session},
+		}
+		if session != nil {
+			payload.RequireClaim = new(true)
 		}
 		if value, ok := headers["Idempotency-Key"]; ok {
 			options.Header.IdempotencyKey = &value
@@ -397,6 +405,11 @@ func runActionWithHeaders(
 			return err
 		}
 		bs = response.Body
+		result := response.JSON200
+		saved := result != nil && (result.Changed || result.Reused != nil && *result.Reused)
+		if session != nil && comment != "" && extra["dry_run"] != true && !saved {
+			return cli.ExternalCLIValidation("this command did not close the issue; the comment was not added")
+		}
 		if body := response.JSON200; body != nil {
 			parent = body.ParentReady
 			if body.Successor != nil {
@@ -406,7 +419,7 @@ func runActionWithHeaders(
 			}
 			// A repeat close succeeds but saves nothing. A replayed receipt saved
 			// the first time, and a dry run never saves.
-			if !body.Changed && (body.Reused == nil || !*body.Reused) && extra["dry_run"] != true {
+			if !saved && extra["dry_run"] != true {
 				message, _ := extra["message"].(string)
 				evidence, _ := extra["evidence"].([]api.Evidence)
 				hint, err := alreadyClosedHint(cmd, raw, message, len(evidence) > 0)
@@ -416,7 +429,7 @@ func runActionWithHeaders(
 				hints = append(hints, hint)
 			}
 		}
-		if result := response.JSON200; result != nil && result.Changed {
+		if result != nil && result.Changed {
 			closed := result.Issue
 			if closed.RecurrenceID != nil && closed.ClosedReason != nil && *closed.ClosedReason != "done" {
 				// Best effort: a token that may not list recurrences still closes the issue.

@@ -40,8 +40,9 @@ func prepareCloseAttachments(cmd *cobra.Command, raw, reason, message string, ev
 		}
 		return evidence, cli.RequireDaemonAPIVersion(ctx, hc, base, cli.APIVersionFileEvidence, "close verification")
 	}
-	if len(files) > 0 && (reason != "done" || dry || cmd.Flags().Changed("if-match") || cmd.Flags().Changed("idempotency-key")) {
-		return nil, cli.ExternalCLIValidation("--docbank requires done and cannot combine with --dry-run, --if-match or --idempotency-key; link first, then close with attachment:<full-id>")
+	mine, _ := cmd.Flags().GetBool("mine")
+	if len(files) > 0 && (mine || reason != "done" || dry || cmd.Flags().Changed("if-match") || cmd.Flags().Changed("idempotency-key")) {
+		return nil, cli.ExternalCLIValidation("--docbank requires done and cannot combine with --mine, --dry-run, --if-match or --idempotency-key; link first, then close with attachment:<full-id>")
 	}
 	inputs := make([]generated.LinkAttachmentBody, len(files))
 	reuseExisting := true

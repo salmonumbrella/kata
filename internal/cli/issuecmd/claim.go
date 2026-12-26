@@ -2,10 +2,12 @@ package issuecmd
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -94,6 +96,29 @@ func claimSession(required bool) (*string, error) {
 		return nil, cli.ExternalCLIValidation("--mine could not identify your agent session; set KATA_TRANSCRIPT_AGENT and KATA_TRANSCRIPT_SESSION_ID to the values you claimed with")
 	}
 	return session, nil
+}
+
+func addMineFlag(cmd *cobra.Command) {
+	cmd.Flags().Bool("mine", false, "require this session to hold a live timed claim on the issue")
+}
+
+func writeSession(cmd *cobra.Command) (*string, error) {
+	mine, _ := cmd.Flags().GetBool("mine")
+	if !mine {
+		return nil, nil
+	}
+	return claimSession(true)
+}
+
+func writeClient(ctx context.Context, baseURL string, session *string) (*http.Client, error) {
+	if session == nil {
+		return cli.HTTPClientFor(ctx, baseURL)
+	}
+	client, err := cli.HTTPClientWithTimeout(ctx, baseURL, cli.EnvHTTPTimeout(claimHTTPTimeout))
+	if err != nil {
+		return nil, err
+	}
+	return client, cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionClaimCheck, "--mine on writes")
 }
 
 func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {

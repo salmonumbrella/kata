@@ -93,6 +93,9 @@ func (d *Store) patchIssueMetadataTx(ctx context.Context, tx *sql.Tx, in db.Patc
 	if err != nil {
 		return out, err
 	}
+	if err := db.CheckHeldClaim(ctx, tx, current, in.Claim); err != nil {
+		return out, err
+	}
 	in.Patch, err = db.ResolveMetadataPatch(ctx, tx, current, in.Patch)
 	if err != nil {
 		return out, err

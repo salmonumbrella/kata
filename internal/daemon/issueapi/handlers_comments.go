@@ -88,6 +88,10 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 				return nil, err
 			}
 		}
+		claim, err := requireHeldClaim(ctx, cfg, issue, actor, in.Session, in.Body.RequireClaim)
+		if err != nil {
+			return nil, err
+		}
 		replyUID := ""
 		if (in.Body.ReplyTo == "") != (in.Body.Kind == "") || (in.Body.Kind != "" && !commentref.ValidKind(in.Body.Kind)) {
 			return nil, api.NewError(400, "validation", "reply_to and a valid kind must be supplied together", "", nil)
@@ -112,6 +116,7 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 		var committedEvents []db.Event
 		ctx = db.WithCommentMetadataHook(ctx, commentNotificationHook(), &committedEvents)
 		c, evt, err := cfg.DB.CreateComment(ctx, db.CreateCommentParams{
+			Claim:      claim,
 			IssueID:    issue.ID,
 			Author:     actor,
 			Teammate:   handle,
@@ -125,6 +130,9 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			cfg.Publish().Event(event.ProjectID, event)
 		}
 		if err != nil {
+			if errors.Is(err, db.ErrClaimNotHeld) {
+				return nil, claimNotHeldError()
+			}
 			if duplicate, ok := errors.AsType[*db.DuplicateCommentReplyError](err); ok {
 				data := map[string]any{}
 				const duplicateMessage = "a reply of this kind already exists for this author and teammate"

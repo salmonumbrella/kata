@@ -1466,15 +1466,50 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 		_, _, _, err := store.UpdateOwnerGuarded(ctx, db.UpdateOwnerParams{IssueID: issue.ID, Actor: actor, ExpectedSession: session})
 		return err
 	}
+	finding, _, err := store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Author: "tester", Body: "finding"})
+	require.NoError(t, err)
+	progress := func(session string, want error) {
+		t.Helper()
+		before, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		claim := db.HeldClaim{Session: session, Owner: "bot"}
+		_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
+			IssueID: issue.ID, Actor: "bot", Claim: claim, IfMatchRev: &before.Revision,
+			Patch: map[string]jsontext.Value{"checklist": jsontext.Value(`[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"verify","done":true}]`)},
+		})
+		require.ErrorIs(t, err, want)
+		_, _, err = store.CreateComment(ctx, db.CreateCommentParams{
+			IssueID: issue.ID, Author: "bot", Body: "verified", ReplyToUID: finding.UID, ReplyKind: "confirm", Claim: claim,
+		})
+		require.ErrorIs(t, err, want)
+		_, _, changed, err := store.CloseIssueGuarded(ctx, db.CloseIssueParams{
+			IssueID: issue.ID, Actor: "bot", Reason: "done", Claim: claim,
+		})
+		require.ErrorIs(t, err, want)
+		after, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		comments, err := store.CommentsByIssue(ctx, issue.ID)
+		require.NoError(t, err)
+		if want != nil {
+			require.Equal(t, before, after)
+			require.Len(t, comments, 1)
+		} else {
+			require.True(t, changed)
+			require.Contains(t, string(after.Metadata), "verify")
+			require.Len(t, comments, 2)
+		}
+	}
 	p := db.ClaimOwnerParams{IssueID: issue.ID, Actor: "bot", Session: a, TTL: time.Minute, Now: time.Now().Add(-time.Hour)}
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
 	require.Empty(t, list(a))
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	progress(a, db.ErrClaimNotHeld)
 	p.Now, p.Session, p.TTL = time.Now(), b, time.Hour
 	taken, err := store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
 	require.Equal(t, b, taken.Session)
+	progress(a, db.ErrClaimNotHeld)
 
 	// A's older assignment arrives after B's with the same expiry.
 	origin, err := uid.New()
@@ -1559,6 +1594,11 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
 	require.Empty(t, list(a))
+	progress(a, db.ErrClaimNotHeld)
+	p.Session = b
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	progress(b, nil)
 	return nil
 }
 

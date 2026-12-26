@@ -1416,6 +1416,9 @@ func (d *Store) createComment(ctx context.Context, p db.CreateCommentParams) (db
 		return db.Comment{}, db.Event{}, err
 	}
 
+	if err := db.CheckHeldClaim(ctx, tx, issue, p.Claim); err != nil {
+		return db.Comment{}, db.Event{}, err
+	}
 	commentUID, err := katauid.New()
 	if err != nil {
 		return db.Comment{}, db.Event{}, fmt.Errorf("generate comment uid: %w", err)
@@ -1802,6 +1805,9 @@ func (d *Store) closeIssueGuarded(
 			return db.Issue{}, nil, false, err
 		}
 		return issue, nil, false, nil
+	}
+	if err := db.CheckHeldClaim(ctx, tx, issue, p.Claim); err != nil {
+		return db.Issue{}, nil, false, err
 	}
 	if p.DisallowRecurrenceEffects && p.Reason == "done" && issue.RecurrenceID != nil && issue.OccurrenceKey != nil {
 		return db.Issue{}, nil, false, db.ErrRecurrenceEffectsForbidden
@@ -2348,7 +2354,7 @@ func (d *Store) updateOwner(ctx context.Context, p db.UpdateOwnerParams) (db.Iss
 	if p.IfMatchRev != nil && *p.IfMatchRev != issue.Revision {
 		return db.Issue{}, nil, false, &db.RevisionConflictError{CurrentRevision: issue.Revision}
 	}
-	if err := db.CheckRelease(ctx, tx, issue, p); err != nil {
+	if err := db.CheckHeldClaim(ctx, tx, issue, db.HeldClaim{Session: p.ExpectedSession, Owner: p.Actor}); err != nil {
 		return issue, nil, false, err
 	}
 	if p.ExpectedOwner != nil && !ownerEqual(issue.Owner, p.ExpectedOwner) {

@@ -1044,16 +1044,18 @@ type EditIssueResponse struct {
 
 // CommentRequest is POST /api/v1/projects/{id}/issues/{ref}/comments.
 type CommentRequest struct {
+	Session string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectTarget
 	Ref            string `path:"ref" required:"true"`
 	IdempotencyKey string `header:"Idempotency-Key"`
 	Body           struct {
-		Teammate *string `json:"teammate,omitempty"`
-		Actor    string  `json:"actor,omitempty"`
-		Body     string  `json:"body" required:"true"`
-		ReplyTo  string  `json:"reply_to,omitempty"`
-		Kind     string  `json:"kind,omitempty" enum:"reply,confirm,refute,supersede" doc:"reply is a general response; confirm asserts verification or reproduction"`
-		Force    bool    `json:"force,omitempty"`
+		RequireClaim bool    `json:"require_claim,omitempty,omitzero"`
+		Teammate     *string `json:"teammate,omitempty"`
+		Actor        string  `json:"actor,omitempty"`
+		Body         string  `json:"body" required:"true"`
+		ReplyTo      string  `json:"reply_to,omitempty"`
+		Kind         string  `json:"kind,omitempty" enum:"reply,confirm,refute,supersede" doc:"reply is a general response; confirm asserts verification or reproduction"`
+		Force        bool    `json:"force,omitempty"`
 	}
 }
 
@@ -1095,6 +1097,7 @@ type ActionRequest struct {
 // CloseActionRequest adds retry and optimistic-concurrency headers to the
 // shared issue action body.
 type CloseActionRequest struct {
+	Session        string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	Surface        string `header:"X-Kata-Surface" doc:"Client interface for action telemetry (web, tui, or cli); other values are ignored."`
 	ProjectID      int64  `path:"project_id" required:"true"`
 	Ref            string `path:"ref" required:"true"`
@@ -1107,6 +1110,7 @@ type CloseActionRequest struct {
 // protocol marker and optional session provenance. Older daemons reject unknown
 // fields before they can ignore retry headers or provenance and mutate an issue.
 type CloseActionRequestBody struct {
+	RequireClaim bool `json:"require_claim,omitempty,omitzero"`
 	ActionRequestBody
 	RetryProtocol       string                 `json:"retry_protocol,omitempty" enum:"close-v1,"`
 	Transcript          *transcript.Transcript `json:"transcript,omitempty"`
@@ -1375,6 +1379,7 @@ type ClaimRequest struct {
 
 // ClaimRequestBody contains the issue-assignment claim options.
 type ClaimRequestBody struct {
+	Check      bool   `json:"check,omitempty,omitzero"`
 	Release    bool   `json:"release,omitempty,omitzero"`
 	Actor      string `json:"actor,omitempty"`
 	Force      bool   `json:"force,omitempty,omitzero"`
@@ -1924,13 +1929,15 @@ type GetIssueMetadataResponse struct {
 // If-Match is optional: absent means an unconditional last-write-wins patch;
 // present it must be the current `"rev-N"` ETag (412 on mismatch).
 type PatchIssueMetadataRequest struct {
+	Session   string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectID int64  `path:"project_id" required:"true"`
 	Ref       string `path:"ref" required:"true"`
 	IfMatch   string `header:"If-Match"`
 	Body      struct {
-		Actor string              `json:"actor,omitempty"`
-		Patch JSONRawMap          `json:"patch"`
-		Guard *MetadataPatchGuard `json:"guard,omitempty"`
+		RequireClaim bool                `json:"require_claim,omitempty,omitzero"`
+		Actor        string              `json:"actor,omitempty"`
+		Patch        JSONRawMap          `json:"patch"`
+		Guard        *MetadataPatchGuard `json:"guard,omitempty"`
 	}
 }
 

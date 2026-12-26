@@ -192,22 +192,40 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 				"force and if_unowned are mutually exclusive", "choose one claim mode", nil)
 		}
 		in.Session = strings.ToLower(in.Session)
+		if in.Body.Check && (in.Body.Release || in.Session == "" || in.Body.TTLSeconds != nil || in.Body.Force || in.Body.IfUnowned) {
+			return nil, api.NewError(400, "validation", "check needs the X-Kata-Claim-Session header and cannot be combined with release, ttl_seconds, force or if_unowned", "", nil)
+		}
 		if in.Body.Release && (in.Session == "" || in.Body.TTLSeconds != nil || in.Body.Force || in.Body.IfUnowned) {
 			return nil, api.NewError(400, "validation", "release needs the X-Kata-Claim-Session header and cannot be combined with ttl_seconds, force or if_unowned", "", nil)
 		}
-		if principal.Enrollment && in.Body.TTLSeconds == nil && !in.Body.Release {
+		if principal.Enrollment && in.Body.TTLSeconds == nil && !in.Body.Release && !in.Body.Check {
 			return nil, api.NewError(400, "validation",
 				"federation claim credentials require ttl_seconds",
 				"pass ttl_seconds to bound the assignment; enrollment claims cannot be permanent", nil)
 		}
-		if in.Body.TTLSeconds != nil || in.Body.Release {
+		if in.Body.TTLSeconds != nil || in.Body.Release || in.Body.Check {
 			forwarded, handled, forwardErr := forwardTimedAssignmentClaim(ctx, cfg, in, issue, actor, principal)
 			if handled {
+				if in.Body.Check && forwardErr != nil {
+					return nil, claimCheckError(forwardErr)
+				}
 				return forwarded, forwardErr
 			}
 		}
 		if err := claimapi.RequireFederatedIssueClaimForPrincipal(ctx, cfg, issue.ProjectID, issue, principal.ClaimPrincipal); err != nil {
 			return nil, err
+		}
+
+		if in.Body.Check {
+			current, err := readHeldClaim(ctx, cfg.DB, issue, db.HeldClaim{Owner: strings.TrimSpace(actor), Session: in.Session})
+			if err != nil {
+				return nil, err
+			}
+			out := &api.ClaimResponse{Body: api.ClaimResponseBody{Issue: current, SessionBound: true, Events: claimapi.NonNilEvents(nil)}}
+			if principal.Enrollment {
+				shapeEnrollmentClaimResponse(&out.Body)
+			}
+			return out, nil
 		}
 
 		handoffActor, err := claimHandoffActor(ctx, cfg, issue.ProjectID)
@@ -530,7 +548,7 @@ func forwardTimedAssignmentClaim(
 		return nil, false, nil
 	}
 	// The hub may not have seen a permanent reassignment on this spoke yet.
-	if in.Body.Release && issue.Owner != nil && issue.AssignmentExpiresOn == nil {
+	if (in.Body.Release || in.Body.Check) && issue.Owner != nil && issue.AssignmentExpiresOn == nil {
 		return nil, true, claimNotHeldError()
 	}
 
@@ -682,6 +700,17 @@ func forwardTimedAssignmentClaim(
 			return nil, true, claimTimeoutError(ctx, cfg, "hub_claim", projectName, hubHost, startedAt, budget, sent, err)
 		}
 		return nil, true, assignmentClaimForwardError(err)
+	}
+	if body.Check {
+		// A check has no assignment events to apply. Never refresh the
+		// local copy from a read-only answer.
+		if forwarded.Issue.UID != issue.UID || !forwarded.SessionBound {
+			return nil, true, claimNotHeldError()
+		}
+		if principal.Enrollment {
+			shapeEnrollmentClaimResponse(&forwarded)
+		}
+		return &api.ClaimResponse{Body: forwarded}, true, nil
 	}
 	if forwarded.Issue.ProjectUID != "" && forwarded.Issue.ProjectUID != binding.HubProjectUID {
 		moveDetail := fmt.Sprintf("waiting on hub %s to sync moved destination project for %s", hubHost, projectName)
@@ -943,6 +972,9 @@ func assignmentClaimForwardError(err error) error {
 		if json.Unmarshal([]byte(statusErr.Body), &envelope) == nil && envelope.Error.Code != "" {
 			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "release: unexpected property") {
 				envelope.Error.Hint = "upgrade the hub to use unassign --mine"
+			}
+			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "check: unexpected property") {
+				envelope.Error.Hint = "upgrade the hub to use --mine on writes"
 			}
 			return api.NewError(statusErr.StatusCode, envelope.Error.Code, envelope.Error.Message,
 				envelope.Error.Hint, map[string]any(envelope.Error.Data))

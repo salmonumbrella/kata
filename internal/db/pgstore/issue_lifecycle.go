@@ -122,7 +122,7 @@ func (s *Store) UnassignOwner(ctx context.Context, issueID int64, actor string, 
 // expected-owner guards.
 func (s *Store) UpdateOwnerGuarded(ctx context.Context, p db.UpdateOwnerParams) (db.Issue, *db.Event, bool, error) {
 	return s.updateIssueAttribute(ctx, p.IssueID, p.Actor, p.IfMatchRev, func(tx *sql.Tx, current db.Issue, updatedAt string) (string, any, string, string, bool, error) {
-		if err := db.CheckRelease(ctx, tx, current, p); err != nil {
+		if err := db.CheckHeldClaim(ctx, tx, current, db.HeldClaim{Session: p.ExpectedSession, Owner: p.Actor}); err != nil {
 			return "", nil, "", "", false, err
 		}
 		if p.ExpectedOwner != nil && !equalStringPointers(current.Owner, p.ExpectedOwner) {
@@ -429,6 +429,9 @@ func (s *Store) closeIssueWithEvents(
 		if current.Status == "closed" {
 			issue = current
 			return nil
+		}
+		if err := db.CheckHeldClaim(ctx, tx, current, p.Claim); err != nil {
+			return err
 		}
 		if p.DisallowRecurrenceEffects && p.Reason == "done" && current.RecurrenceID != nil && current.OccurrenceKey != nil {
 			return db.ErrRecurrenceEffectsForbidden

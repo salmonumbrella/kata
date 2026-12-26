@@ -80,6 +80,7 @@ See kata meta --help for the keys agents use.`,
 			return runMetaPatchGuarded(cmd, args[0], args[1], value, ifMatch, "set", guard)
 		},
 	}
+	addMineFlag(cmd)
 	cmd.Flags().BoolVar(&jsonValue, "json-value", false, "treat value and --if-value as raw JSON")
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
 	cmd.Flags().StringVar(&ifValue, "if-value", "", "apply only when the key has this value")
@@ -261,11 +262,15 @@ func runMetaPatchGuarded(
 	if strings.TrimSpace(key) == "" {
 		return &cli.Error{Message: "metadata key must not be empty", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
 	}
+	session, err := writeSession(cmd)
+	if err != nil {
+		return err
+	}
 	ctx, baseURL, pid, ref, err := cli.ResolveIssueRefForWrite(cmd, rawRef, false)
 	if err != nil {
 		return err
 	}
-	client, err := cli.HTTPClientFor(ctx, baseURL)
+	client, err := writeClient(ctx, baseURL, session)
 	if err != nil {
 		return err
 	}
@@ -291,7 +296,7 @@ func runMetaPatchGuarded(
 			return err
 		}
 	}
-	bs, err := sendMetaPatch(ctx, client, baseURL, options)
+	bs, err := sendMetaPatch(ctx, client, baseURL, session, options)
 	if err != nil {
 		var apiErr *cli.Error
 		if errors.As(err, &apiErr) && apiErr.Code == "invalid_metadata_value" && metadata.IssueRegistry[key].Type == metadata.TypeBool && value.Kind() == '"' {
@@ -302,7 +307,14 @@ func runMetaPatchGuarded(
 	return printMetaPatch(cmd, bs, verb, key, ref.ProjectName)
 }
 
-func sendMetaPatch(ctx context.Context, client *http.Client, baseURL string, options *generated.PatchIssueMetadataRequestOptions) ([]byte, error) {
+func sendMetaPatch(ctx context.Context, client *http.Client, baseURL string, session *string, options *generated.PatchIssueMetadataRequestOptions) ([]byte, error) {
+	if session != nil {
+		if options.Header == nil {
+			options.Header = &generated.PatchIssueMetadataHeaders{}
+		}
+		options.Header.XKataClaimSession = session
+		options.Body.RequireClaim = new(true)
+	}
 	actor, _ := cli.ResolveActor(ctx, cli.Flags.As, nil)
 	options.Body.Actor = &actor
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)
