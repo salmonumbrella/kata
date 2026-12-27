@@ -351,18 +351,25 @@ Reopened issues omit both.
 
 Two agent sessions can write as the same actor, such as `bot`. To stop one from
 changing work the other has taken over, bind a timed claim to a session, then
-pass `mine: true` on later writes:
+pass `mine: true` on later writes.
+
+Claim the issue with `kata_claim`:
 
 ```json
 {"ref": "abc4", "if_unowned": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
+```
+
+Repeat that call without `if_unowned` to renew before expiry. Then tick a step
+with `kata_checklist`:
+
+```json
 {"ref": "abc4", "action": "done", "item_id": "<item-id>", "mine": true, "transcript": {"agent": "worker", "session_id": "run-17"}}
 ```
 
-The first call is `kata_claim`; repeat it without `if_unowned` to renew before
-expiry. The second is `kata_checklist`; `kata_close` and `kata_unassign` take the
-same `mine` and `transcript`. With `mine`, all three change nothing unless your
-actor and session hold an unexpired timed claim. Without it, they don't check the
-session. `kata_unassign` rejects `mine` together with `expected_owner`.
+`kata_close` and `kata_unassign` take the same `mine` and `transcript`. With
+`mine`, all three change nothing unless your actor and session hold an unexpired
+timed claim. Without it, they don't check the session. `kata_unassign` rejects
+`mine` together with `expected_owner`.
 
 - **Check the claim.** Continue only if your call named a session and returned
   `session_bound: true`. That field describes the claim, not the caller: a call
@@ -376,9 +383,18 @@ session. `kata_unassign` rejects `mine` together with `expected_owner`.
 
 Session-bound claims and `kata_unassign` with `mine` need API `0.160.0` on the
 daemon and, for a spoke, its hub and any relay; `kata_checklist` and `kata_close`
-with `mine` need `0.162.0`. With an older one, claims return
-`session_bound: false` and `mine` calls fail without writing. The CLI reference
-covers [takeovers and federated spokes](cli.md#claims-and-sessions).
+with `mine` need `0.162.0`. If any of them is too old, `mine` calls fail without
+writing. Before `0.160.0`, a timed claim that names a session returns
+`session_bound: false`. On any version, `true` from a renewal that names no
+session can describe another session's claim. The CLI reference covers
+[takeovers and federated spokes](cli.md#claims-and-sessions).
+
+MCP claims and `mine` calls, including releases, use the default `5s` request
+timeout, not the CLI's `15s`. If a spoke's hub is slow, set `KATA_HTTP_TIMEOUT=16s` in the
+environment of `kata mcp serve`, or of the daemon for its mounted `/mcp`, and
+restart it. The variable also affects
+[other requests and federation sync](configuration.md#environment-variables);
+below `16s`, a spoke's daemon stops holding polls at its hub.
 
 ### Name the session
 
