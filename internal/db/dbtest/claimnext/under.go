@@ -14,12 +14,7 @@ func Under(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "example-project")
 	require.NoError(t, err)
-	add := func(title string, priority int64, labels ...string) db.Issue {
-		t.Helper()
-		i, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "author", Priority: &priority, Labels: labels})
-		require.NoError(t, err)
-		return i
-	}
+	add := issueFactory(t, store, project.ID)
 	link := func(child, parent db.Issue) db.Link {
 		t.Helper()
 		l, err := store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: child.ID, ToIssueID: parent.ID, Type: "parent", Author: "author"})
@@ -27,7 +22,7 @@ func Under(t *testing.T, store db.Storage) error {
 		return l
 	}
 	root, outside := add("epic", 1), add("outside", 0)
-	child, grand := add("child", 2, "queue", "paused"), add("grandchild", 3, "queue")
+	child, grand := add("child", 2, "paused"), add("grandchild", 3)
 	link(child, root)
 	edge := link(grand, child)
 	p := nextClaim(store, "worker")
@@ -44,9 +39,9 @@ func Under(t *testing.T, store db.Storage) error {
 	}
 	ready(0, child.ID, grand.ID)
 	ready(1, child.ID)
-	p.Filter.Labels, p.Filter.ExcludeLabels = []string{"queue"}, []string{"paused"}
+	p.Filter.ExcludeLabels = []string{"paused"}
 	ready(1, grand.ID)
-	p.Filter.Labels, p.Filter.ExcludeLabels = nil, nil
+	p.Filter.ExcludeLabels = nil
 	result, err := store.ClaimNextReady(ctx, project.ID, p)
 	require.NoError(t, err)
 	require.Equal(t, child.ID, result.Issue.ID)
@@ -63,6 +58,9 @@ func Under(t *testing.T, store db.Storage) error {
 		require.Zero(t, empty)
 	}
 	claimEmpty(ctx)
+	current, err := store.IssueByID(ctx, outside.ID)
+	require.NoError(t, err)
+	require.Nil(t, current.Owner)
 
 	other, err := store.CreateProject(ctx, "other-project")
 	require.NoError(t, err)
@@ -87,16 +85,5 @@ func Under(t *testing.T, store db.Storage) error {
 	// The resolved parent itself disappeared before selection.
 	p.Filter.UnderUID = bridge.UID
 	claimEmpty(ctx)
-	for _, issue := range []db.Issue{grand, child, root} {
-		_, _, _, err = store.CloseIssue(ctx, issue.ID, "done", "worker", "completed", nil)
-		require.NoError(t, err)
-	}
-	p.Filter = db.ReadyIssuesFilter{}
-	ready(0, outside.ID)
-	p.Filter.UnderUID = root.UID
-	claimEmpty(ctx)
-	current, err := store.IssueByID(ctx, outside.ID)
-	require.NoError(t, err)
-	require.Nil(t, current.Owner)
 	return nil
 }

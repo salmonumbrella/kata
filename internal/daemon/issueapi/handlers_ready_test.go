@@ -249,14 +249,3 @@ func TestReadyUnder(t *testing.T) {
 	require.NoError(t, err)
 	check(path+archived.UID, 404, "project_not_found")
 }
-
-func TestReadyUnderScoped(t *testing.T) {
-	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"), testenv.WithRequireTokenIdentity())
-	project, err := env.DB.CreateProject(t.Context(), "example-project")
-	require.NoError(t, err)
-	root := daemontest.MakeIssue(t, env, project.ID, "visible")
-	hidden := daemontest.MakeIssue(t, env, project.ID, "outside")
-	daemontest.NewScopedTokens(t, env, project, root)
-	resp, raw := daemontest.EnvDoRaw(t, env, "GET", daemontest.ProjectPath(project.ID)+"/ready?under="+hidden.UID, nil, map[string]string{"Authorization": "Bearer worker-token"})
-	daemontest.AssertAPIError(t, resp.StatusCode, raw, 404, "issue_not_found")
-}

@@ -157,7 +157,7 @@ func TestReadyUnder(t *testing.T) {
 
 	for _, args := range [][]string{{"ready"}, {"next"}, {"next", "--claim", "--ttl", "1h"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			for _, ref := range []string{" ", "123"} {
+			for _, ref := range []string{"", "123"} {
 				_, _, err := clitest.NewFakeDaemon(t).Run(append(args, "--under", ref)...)
 				require.Contains(t, clitest.RequireCLIError(t, err, cli.ExitValidation).Message, "--under")
 			}

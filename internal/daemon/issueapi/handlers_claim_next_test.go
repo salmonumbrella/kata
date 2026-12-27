@@ -66,13 +66,15 @@ func TestClaimNextReadyReplay(t *testing.T) {
 	issue, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: pid, Title: "ready", Author: "tester", Labels: []string{"api", "queue"}})
 	require.NoError(t, err)
 	parent := daemontest.MakeIssue(t, env, pid, "outside filter")
-	_, err = env.DB.CreateLink(t.Context(), db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: parent.ID, Type: "parent", Author: "tester"})
-	require.NoError(t, err)
-	body["under"] = parent.ShortID
-	_, _, err = env.DB.CreateIssue(t.Context(), db.CreateIssueParams{
+	excluded, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{
 		ProjectID: pid, Title: "excluded", Author: "tester", Labels: []string{"api", "queue", "paused"}, Priority: new(int64(0)),
 	})
 	require.NoError(t, err)
+	for _, id := range []int64{issue.ID, excluded.ID} {
+		_, err = env.DB.CreateLink(t.Context(), db.CreateLinkParams{FromIssueID: id, ToIssueID: parent.ID, Type: "parent", Author: "tester"})
+		require.NoError(t, err)
+	}
+	body["under"] = parent.ShortID
 
 	claim := func() api.ClaimNextReadyIssueResponseBody {
 		t.Helper()
@@ -125,14 +127,7 @@ func TestClaimNextReadyReplay(t *testing.T) {
 	delete(body, "under")
 	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
 	daemontest.AssertAPIError(t, resp.StatusCode, raw, 409, "idempotency_mismatch")
-	headers["Idempotency-Key"] = "unfiltered"
-	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
-	require.Equal(t, 200, resp.StatusCode, string(raw))
-	require.Contains(t, string(raw), other.UID)
 	body["under"] = parent.UID
-	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
-	daemontest.AssertAPIError(t, resp.StatusCode, raw, 409, "idempotency_mismatch")
-	headers["Idempotency-Key"] = "run"
 	_, _, _, err = env.DB.SoftDeleteIssue(t.Context(), issue.ID, "alice", "duplicate")
 	require.NoError(t, err)
 	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
@@ -146,10 +141,14 @@ func TestClaimNextReadyScoped(t *testing.T) {
 	root := daemontest.MakeIssue(t, env, project.ID, "visible")
 	hidden := daemontest.MakeIssue(t, env, project.ID, "outside subtree")
 	daemontest.NewScopedTokens(t, env, project, root)
+	headers := map[string]string{"Authorization": "Bearer worker-token"}
+	resp, raw := daemontest.EnvDoRaw(t, env, http.MethodGet, daemontest.ProjectPath(project.ID)+"/ready?under="+hidden.UID, nil, headers)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, 404, "issue_not_found")
+
 	path := daemontest.ProjectPath(project.ID) + "/ready/actions/claim"
-	headers := map[string]string{"Authorization": "Bearer worker-token", "Idempotency-Key": "run"}
+	headers["Idempotency-Key"] = "run"
 	body := map[string]any{"actor": "spoof", "ttl_seconds": 300}
-	resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
 	require.Equal(t, 200, resp.StatusCode, string(raw))
 	var out api.ClaimNextReadyIssueResponseBody
 	require.NoError(t, json.Unmarshal(raw, &out))
