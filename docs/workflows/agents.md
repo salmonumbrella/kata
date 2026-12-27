@@ -1121,6 +1121,11 @@ kata checklist done abc4 <item-id> --mine --agent
 kata claim abc4 --ttl 2h --agent    # renew well before the claim expires
 ```
 
+The first `claim` should print `Session-Bound: true`. If it prints `false`,
+[set your own session ID](../reference/configuration.md#sessions-on-timed-claims)
+on every `claim` and `--mine` command, then run `kata claim abc4 --ttl 2h`
+without `--if-unowned` to bind the claim.
+
 With `--mine`, Kata makes the change only while your session holds the claim. If
 your session restarts with the same ID while the claim is live, find the issue
 and its remaining steps:
@@ -1155,10 +1160,10 @@ below, including `list --mine`, and reuses the ID after a restart.
     kata checklist add d4ex "Test bad rows" --agent
     ```
 
-    Set `--owner` to the name the delegate runs as. On a push-enabled spoke, claim
-    `abc4` first, then use the `timed_claim_actor` from `kata status abc4 --agent`
-    instead. Without an owner, another session's `next --claim` can take the child
-    first.
+    Set `--owner` to the name the delegate runs as. On a push-enabled spoke, use
+    the `timed_claim_actor` from `kata status abc4 --agent` instead. If the field is
+    missing, try again after a minute rather than guess the name. Without an owner,
+    another session's `next --claim` can take the child first.
 
 2. The delegate claims that ref before it starts:
 
@@ -1167,8 +1172,10 @@ below, including `list --mine`, and reuses the ID after a restart.
     kata show d4ex --agent
     ```
 
-    Leave out `--if-unowned`, which fails because the child already has an owner.
-    Don't use `next --claim`, which skips this child and may claim other work.
+    If `claim` prints `Session-Bound: false`, fix the ID (letters, digits, `.`, `_`
+    and `-`, starting with a letter or digit) and claim again. Leave out
+    `--if-unowned`, which fails because the child already has an owner. Don't use
+    `next --claim`, which skips this child and may claim other work.
 
 3. The delegate ticks each finished step, renews early, and closes the child when
    the work is verified:
