@@ -2243,8 +2243,8 @@ type Runner struct {
 	// provider-managed spoke credential with 401 or 403, so ended requests can
 	// be confirmed and replaced automatically.
 	OnProviderRefused func(projectName string, requestID uuid.UUID)
-	// OnArtifactsChanged wakes local search after durable artifact changes,
-	// even if a subsequent acknowledgement failed.
+	// OnArtifactsChanged wakes local search after current artifacts arrive or a
+	// relay reset replaces issues, even if a later acknowledgement fails.
 	OnArtifactsChanged func()
 	OnPulledEvents     func(projectID int64, events []db.Event)
 	// OnPulledEventsFrom takes precedence over OnPulledEvents and receives the

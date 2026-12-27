@@ -154,6 +154,16 @@ func TestEmbeddingArtifactOnlyArrivalWakesWorker(t *testing.T) {
 					require.EqualValues(t, 1, wakes.Load(), "quiet sync or replay must not wake search")
 					require.Zero(t, calls.Load(), "retries retain exact bytes without generation")
 				}
+				if direction == "pull" {
+					stale, err := embedding.NewArtifact(identity, embedding.EmbedText("Earlier title", issue.Body), [][]float32{{1, 0}, {0, 1}})
+					require.NoError(t, err)
+					_, err = origin.Store.(db.EmbeddingArtifactStorage).RetainEmbeddingArtifact(ctx, stale)
+					require.NoError(t, err)
+					require.NoError(t, runner.RunOnce(ctx))
+					_, err = receiver.Store.(db.EmbeddingArtifactStorage).StoredEmbeddingArtifact(ctx, project.UID, stale.Digest)
+					require.NoError(t, err)
+					require.EqualValues(t, 1, wakes.Load(), "stale input cannot change search results")
+				}
 				hits, err := ix.Query(db.WithAuthorizedProjects(ctx, []string{project.UID}), client.Generation().Fingerprint(), kitvec.Vector{0, 1}, 1)
 				require.NoError(t, err)
 				require.Len(t, hits, 1)

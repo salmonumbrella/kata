@@ -113,6 +113,13 @@ func TestEmbeddingCredentialReloadRetriesRejectedBacklog(t *testing.T) {
 	require.Equal(t, int64(1), state.ReconcilerHealth().Backlog)
 	require.Equal(t, int32(1), calls.Load())
 
+	state.EmbeddingWake()
+	select {
+	case <-cycles:
+		t.Fatal("artifact arrival bypassed provider rejection backoff")
+	case <-time.After(100 * time.Millisecond):
+	}
+
 	body := fmt.Sprintf("[search.embeddings]\nbase_url=%q\nmodel=\"m\"\ndims=2\napi_key=\"reloaded-key\"\n", srv.URL)
 	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(body), 0600))
 	require.NoError(t, reloadEmbeddingCredentials(t.Context(), ec, filepath.Join(home, "kata.db"), client, state.retryNow))

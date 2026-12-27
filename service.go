@@ -699,7 +699,7 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 	}
 	if reconciler != nil {
 		serverConfig.ReconcilerHealth = reconciler.Health
-		serverConfig.EmbeddingWake = reconciler.RetryNow
+		serverConfig.EmbeddingWake = reconciler.Wake
 	}
 	mcpEventsService := newMCPEventsService(ctx, cfg.MCPEvents, serverConfig, broadcaster, deps.mcpEventsWebhook, logger)
 	serverConfig.MCPEvents = mcpEventsService
@@ -1062,34 +1062,15 @@ func (s *Service) runWorkers(ctx context.Context, selection workerSelection) err
 		s.mu.Unlock()
 	}()
 	forwardFederationWakes := httpd.SubscribeFederationWakes(s.broadcaster, s.store, s.federationWake.WakeProject, s.federationWake.WakeAll)
-	federationWakeDone := make(chan struct{})
-	go func() {
-		defer close(federationWakeDone)
-		forwardFederationWakes(runCtx)
-	}()
-	embeddingSub := s.broadcaster.Subscribe(httpd.SubFilter{})
-	embeddingWakeDone := make(chan struct{})
-	go func() {
-		defer close(embeddingWakeDone)
-		for {
-			select {
-			case <-runCtx.Done():
-				return
-			case msg, ok := <-embeddingSub.Ch:
-				if !ok {
-					return
-				}
-				if msg.Kind == httpd.StreamKindEvent && s.embeddingReconciler != nil {
-					s.embeddingReconciler.Wake()
-				}
-			}
-		}
-	}()
+	var forwarders sync.WaitGroup
+	forwarders.Go(func() { forwardFederationWakes(runCtx) })
+	if s.embeddingReconciler != nil {
+		forwardEmbeddingWakes := httpd.SubscribeEmbeddingWakes(s.broadcaster, s.embeddingReconciler.Wake)
+		forwarders.Go(func() { forwardEmbeddingWakes(runCtx) })
+	}
 	defer func() {
 		cancel()
-		<-federationWakeDone
-		<-embeddingWakeDone
-		embeddingSub.Unsub()
+		forwarders.Wait()
 	}()
 
 	var workers []namedWorker

@@ -106,7 +106,7 @@ func (d *Store) retainEmbeddingArtifactTx(ctx context.Context, tx *sql.Tx, artif
 				return db.ErrRemoteEventConflict
 			}
 			if expiry.Valid && contentExists {
-				changed = true
+				changed = input != ""
 				if _, err := tx.ExecContext(ctx, `UPDATE federation_embedding_artifacts SET staging_expires_at=NULL WHERE project_uid=? AND digest=?`, artifact.ProjectUID, artifact.Digest); err != nil {
 					return err
 				}
@@ -140,7 +140,7 @@ func (d *Store) retainEmbeddingArtifactTx(ctx context.Context, tx *sql.Tx, artif
 			return err
 		}
 		durable = contentExists
-		changed = durable
+		changed = input != ""
 		if durable {
 			if err := pruneSupersededArtifactsTx(ctx, tx, artifact, input); err != nil {
 				return err

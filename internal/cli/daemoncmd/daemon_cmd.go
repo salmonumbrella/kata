@@ -2115,7 +2115,10 @@ func runDaemonProcess(
 		FederationWake:            federationWake,
 		FederationWakeProject:     federationWakes.WakeProject,
 		FederationSyncOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
-			return federation.SyncFederationOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
+			err := federation.SyncFederationOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
+			// An on-demand sync can commit artifacts before a later error.
+			embeddingWake()
+			return err
 		},
 		FederationPullOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
 			return federation.SyncFederationPullOnlyOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
@@ -2664,42 +2667,14 @@ func startEmbeddingReconciler(
 			daemonLog.Printf("reconciler: %v", err)
 		}
 	})
-	startEmbeddingNudge(ctx, workers, bcast, reconciler)
+	forward := httpd.SubscribeEmbeddingWakes(bcast, reconciler.Wake)
+	workers.Go(func() { forward(ctx) })
 	reconciler.Wake() // initial backfill sweep
 	state.VectorIndex = idx
 	state.ReconcilerHealth = reconciler.Health
 	state.EmbeddingWake = reconciler.Wake
 	state.retryNow = reconciler.RetryNow
 	return state, nil
-}
-
-// startEmbeddingNudge subscribes to the broadcaster and wakes the reconciler on
-// every committed event so new/edited issues are embedded promptly. The
-// goroutine exits when ctx is cancelled or the subscription channel closes, and
-// always releases the subscription via Unsub.
-func startEmbeddingNudge(
-	ctx context.Context,
-	workers *DaemonWorkerGroup,
-	bcast *httpd.EventBroadcaster,
-	r *search.Reconciler,
-) {
-	sub := bcast.Subscribe(httpd.SubFilter{})
-	workers.Go(func() {
-		defer sub.Unsub()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case msg, ok := <-sub.Ch:
-				if !ok {
-					return
-				}
-				if msg.Kind == "event" {
-					r.Wake()
-				}
-			}
-		}
-	})
 }
 
 func federationRunnerInterval() time.Duration {
