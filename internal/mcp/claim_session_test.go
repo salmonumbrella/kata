@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/transcript"
 )
@@ -125,6 +126,7 @@ func TestClaimSessionGuards(t *testing.T) {
 		{"unknown version", "kata_unassign", "unknown", "0.160.0", map[string]any{"mine": true, "transcript": pair}},
 		{"old close", "kata_close", "0.161.0", "0.162.0", guardedClose("abc1", &pair)},
 		{"old checklist", "kata_checklist", "0.161.0", "0.162.0", map[string]any{"mine": true, "transcript": pair, "action": "add", "text": "Read report"}},
+		{"supported close", "kata_close", "0.162.0", "", guardedClose("abc1", &pair)},
 		{"supported release", "kata_unassign", "0.160.0", "", map[string]any{"mine": true, "transcript": pair}},
 		{"legacy claim", "kata_claim", "0.159.0", "", map[string]any{"ttl_seconds": 3600, "transcript": pair}},
 	} {
@@ -141,12 +143,15 @@ func TestClaimSessionGuards(t *testing.T) {
 					writes.Add(1)
 					raw, err := httputil.DumpRequest(r, true)
 					assert.NoError(t, err)
+					assert.Empty(t, r.Header.Get(transcript.Header))
 					assert.NotContains(t, string(raw), pair.SessionID)
 					assert.Equal(t, (transcript.Transcript{Agent: pair.Agent, SessionID: pair.SessionID}).ClaimKey(), r.Header.Get("X-Kata-Claim-Session"))
 				}
 				_, _ = w.Write(daemonResponse(r))
 			})
-			session := connectTestServerWithClient(t, client)
+			opts := defaultCatalogOptions(client)
+			opts.TranscriptConfig.Mode = config.CloseTranscriptOn
+			session := connectTestServerWithOptions(t, opts)
 			tc.args["ref"] = "abc1"
 			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
 			require.NoError(t, err)

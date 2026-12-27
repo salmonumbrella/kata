@@ -338,9 +338,9 @@ type TranscriptInput struct {
 	SessionID string `json:"session_id"`
 }
 
-func (in TranscriptOverrideInput) transcriptOverride() *transcript.Transcript {
+func (in TranscriptOverrideInput) sessionRef(fallback *transcript.Transcript) *transcript.Transcript {
 	if in.Transcript == nil {
-		return nil
+		return fallback
 	}
 	return &transcript.Transcript{Agent: in.Transcript.Agent, SessionID: in.Transcript.SessionID}
 }
@@ -375,14 +375,13 @@ func addContributionTool[In contributionInput, Out any](
 			var zero Out
 			return nil, zero, err
 		}
-		// Claim identity is sent only as a digest, never as event provenance.
 		switch input := any(in).(type) {
-		case ClaimInput, UnassignInput, CloseInput:
-		case interface{ transcriptOverride() *transcript.Transcript }:
-			ref := input.transcriptOverride()
-			if ref == nil {
-				ref = handlers.options.TranscriptDefault
-			}
+		case ClaimInput, UnassignInput:
+			// Keep raw transcript headers off claim and release requests.
+		case interface {
+			sessionRef(*transcript.Transcript) *transcript.Transcript
+		}:
+			ref := input.sessionRef(handlers.options.TranscriptDefault)
 			cfg := handlers.options.TranscriptConfig
 			ctx = selection.WithTranscriptPolicy(ctx, func(project string) string { return transcript.Encode(cfg.EventStamp(ref, project)) })
 		}

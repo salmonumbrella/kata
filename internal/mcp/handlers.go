@@ -923,10 +923,7 @@ func (h toolHandlers) comment(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 // A minimum API version requests a checked write. Ordinary claims can
 // still use the actor alone when no session was discovered.
 func (h toolHandlers) claimSession(ctx context.Context, input TranscriptOverrideInput, minimum string) (*string, error) {
-	ref := input.transcriptOverride()
-	if ref == nil {
-		ref = h.options.TranscriptDefault
-	}
+	ref := input.sessionRef(h.options.TranscriptDefault)
 	if ref == nil {
 		if minimum != "" {
 			return nil, errors.New("mine requires a session; pass transcript with agent and session_id")
