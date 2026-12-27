@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-12-26
+last_edited: 2026-12-27
 ---
 
 # Model Context Protocol server
@@ -359,6 +359,9 @@ Claim a free or expired issue with `kata_claim`:
 {"ref": "abc4", "require_session": true, "if_unowned": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
 ```
 
+On some local setups, this also claims a task
+[handed over on its page](../workflows/agents.md#claim-work).
+
 Before expiry, renew with the same session and without `if_unowned`:
 
 ```json
@@ -640,7 +643,7 @@ compares titles only. `lookalike_body` needs daemon API `0.152.0` or newer.
 When a look-alike stops the create, the error names up to five existing issues
 by qualified reference, status, and title, best match first.
 `kata_claim` supports `force`,
-`if_unowned`, [`require_session`](#claims-and-sessions), and an optional `ttl_seconds` from 60 through 86400; a timed
+`if_unowned`, [`require_session`](#claims-and-sessions), and an optional `ttl_seconds` from 60 through 86400. A timed
 claim renews when the same actor repeats it, unless the call names a different
 [session](#claims-and-sessions) from the one holding it. The result includes the
 assignment expiry and previous owner when present. When a timed claim on an open issue expires while `work.attention` is `ok`, Kata sets it to `needs-human` with the message `claim expired without hand-off`. Renew before expiry by calling `kata_claim` again with `ttl_seconds` and the same `transcript`, if you passed one, without `if_unowned`. Keep `require_session` if you claimed with it. A new claim leaves the attention state and message unchanged. `kata_edit` supports field,

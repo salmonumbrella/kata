@@ -1000,7 +1000,7 @@ func oldHubDiagnostic(message, hint string) (string, string) {
 	case strings.HasSuffix(message, "require_session: unexpected property"):
 		upgrade := "upgrade the hub to daemon API " + api.ClaimRequireSessionAPIVersion + " or newer to use require_session"
 		// Client error strings omit the hint, so the message carries it too.
-		return message + "; " + upgrade, upgrade
+		return message + " (" + upgrade + ")", upgrade
 	}
 	return message, hint
 }
