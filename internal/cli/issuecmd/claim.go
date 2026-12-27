@@ -149,18 +149,10 @@ func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) err
 		return err
 	}
 	body.Actor = &actor
-	response, callErr := apiClient.ClaimIssueWithResponse(ctx, &generated.ClaimIssueRequestOptions{
-		PathParams: &generated.ClaimIssuePath{ProjectID: pid, Ref: issue.RefForAPI},
-		Header:     &generated.ClaimIssueHeaders{XKataClaimSession: session},
-		Body:       &body,
-	})
-	if response == nil {
-		return cli.ExternalCLITransportError(response, callErr)
-	}
-	if err := cli.ExternalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+	bs, err := sendClaim(ctx, apiClient, pid, issue.RefForAPI, session, body)
+	if err != nil {
 		return err
 	}
-	bs := response.Body
 	if err := cli.PostFollowupComment(ctx, client, baseURL, pid, issue.RefForAPI, actor, comment, handle); err != nil {
 		return err
 	}
@@ -168,6 +160,21 @@ func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) err
 		return printAssignMutation(cmd, bs, true, issue.ProjectName)
 	}
 	return printClaimMutation(cmd, bs, issue.ProjectName)
+}
+
+func sendClaim(ctx context.Context, apiClient *kataclient.Client, pid int64, ref string, session *string, body generated.ClaimIssueBody) ([]byte, error) {
+	response, callErr := apiClient.ClaimIssueWithResponse(ctx, &generated.ClaimIssueRequestOptions{
+		PathParams: &generated.ClaimIssuePath{ProjectID: pid, Ref: ref},
+		Header:     &generated.ClaimIssueHeaders{XKataClaimSession: session},
+		Body:       &body,
+	})
+	if response == nil {
+		return nil, cli.ExternalCLITransportError(response, callErr)
+	}
+	if err := cli.ExternalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+		return nil, err
+	}
+	return response.Body, nil
 }
 
 // printClaimMutation formats the claim response for the selected output mode.
