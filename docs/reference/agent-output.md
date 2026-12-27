@@ -169,6 +169,20 @@ If the issue still has an owner, a `reopen`, or an edit that changes the owner o
 clears its expiry, prints `Owner:` and `Assignment-Expires-On:`. The second line
 is `never` for a permanent assignment. Removing the owner prints neither line.
 
+[`kata unassign --mine`](cli.md#release-all-your-claims) without a ref prints
+counts, then one row per claim. Rows that weren't released add `code` and
+`message`:
+
+```text
+OK unassign released=1 skipped=1 unconfirmed=1
+- issue=example-project#abc4 result=released
+- issue=example-project#def7 result=skipped code=claim_not_held message="..."
+- issue=example-project#j9k2 result=unconfirmed code=federation_offline message="..."
+```
+
+If any claim wasn't released, an `ERR` line on stderr and a nonzero exit code
+follow, even though stdout starts with `OK`.
+
 Kata emits an `Undo:` line only when the follow-up command is factual and
 mechanically correct. Generic `Next:` guidance is intentionally left out of the
 format.
