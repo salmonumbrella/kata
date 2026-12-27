@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-26
+last_edited: 2026-12-27
 ---
 
 # Agent output format
@@ -307,6 +307,16 @@ checklist has items, both commands also list them in order under `Checklist:`.
 Checklist:
 - id=01ARZ3NDEKTSV4RRFFQ69G5FAV done=false text="Review logs"
 ```
+
+A step with a [claim](cli.md#verify-a-checklist-step) adds `verdict`, `claim`,
+`confirmed_by`, and `refuted_by` after `text`. Both `_by` fields are always
+present: several handles are joined with commas, and none prints `""`:
+
+```text
+- id=01ARZ3NDEKTSV4RRFFQ69G5FAV done=true text="Retry after a lost reply" verdict=confirmed claim=c:7xk2qd confirmed_by=c:m4p9ra refuted_by=""
+```
+
+The raw `key=checklist.claim.<item-id>` row stays under `Metadata:`.
 
 `kata checklist <action> --agent` prints one `OK` line with `ref`, `item_id`,
 `revision`, and `changed`.

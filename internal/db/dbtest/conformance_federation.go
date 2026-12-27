@@ -2254,7 +2254,7 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 
 	// A typed reply is a comment, which needs no lease. The attention slots
 	// it updates in the same transaction are communication too, so the
-	// reply's notification metadata must not count as uncovered work.
+	// reply's notification and claim link must not count as uncovered work.
 	replyUID, err := uid.New()
 	if err != nil {
 		return err
@@ -2262,8 +2262,9 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 	reply := NewRemoteEvent(t, hub, &issueUID, "issue.commented", "sync-agent", spokeUID, 306,
 		jsontext.Value(`{"comment_uid":"`+replyUID+`","author":"sync-agent","body":"answer","reply_to_uid":"`+commentUID+`","reply_kind":"reply","created_at":"2026-05-23T12:06:00.000Z"}`))
 	slot := `{"from":"sync-agent","message":"latest: reply by sync-agent","re":"` + replyUID + `","kind":"reply"}`
+	claim := `{"comment":"` + replyUID + `","text":"Retry"}`
 	replyNotice := NewRemoteEvent(t, hub, &issueUID, "issue.metadata_updated", "sync-agent", spokeUID, 307,
-		jsontext.Value(`{"diff":{"`+notification.MetadataKey("other-worker")+`":{"from":null,"to":`+slot+`}},"revision_new":7,"updated_at":"2026-05-23T12:06:00.000Z"}`))
+		jsontext.Value(`{"diff":{"`+notification.MetadataKey("other-worker")+`":{"from":null,"to":`+slot+`},"checklist.claim.01ARZ3NDEKTSV4RRFFQ69G5FAV":{"from":null,"to":`+claim+`}},"revision_new":7,"updated_at":"2026-05-23T12:06:00.000Z"}`))
 	_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{
 		ProjectID: hub.ID, SpokeInstanceUID: spokeUID, BoundActor: "sync-agent",
 		Events: []db.FederationIngestEvent{{SourceEventID: 17, Event: reply}, {SourceEventID: 18, Event: replyNotice}},
@@ -2275,11 +2276,11 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return fmt.Errorf("read claim violations after reply notification: %w", err)
 	}
-	assert.Equal(t, int64(2), violationCount, "reply notification slots are not leased work")
+	assert.Equal(t, int64(2), violationCount, "reply notifications and checklist links are not leased work")
 
 	// Other metadata in the same diff is still work and still needs the lease.
 	mixed := NewRemoteEvent(t, hub, &issueUID, "issue.metadata_updated", "sync-agent", spokeUID, 308,
-		jsontext.Value(`{"diff":{"`+notification.MetadataKey("third-worker")+`":{"from":null,"to":`+slot+`},"review.state":{"from":null,"to":"ready"}},"revision_new":8,"updated_at":"2026-05-23T12:07:00.000Z"}`))
+		jsontext.Value(`{"diff":{"`+notification.MetadataKey("third-worker")+`":{"from":null,"to":`+slot+`},"checklist.claim.notes":{"from":null,"to":"ready"}},"revision_new":8,"updated_at":"2026-05-23T12:07:00.000Z"}`))
 	_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{
 		ProjectID: hub.ID, SpokeInstanceUID: spokeUID, BoundActor: "sync-agent",
 		Events: []db.FederationIngestEvent{{SourceEventID: 19, Event: mixed}},

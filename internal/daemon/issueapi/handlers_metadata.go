@@ -55,6 +55,15 @@ func getIssueMetadataHandler(cfg httpd.Config) func(context.Context, *api.GetIss
 	}
 }
 
+func rejectChecklistClaims(values map[string]jsontext.Value) error {
+	for key := range values {
+		if _, ok := metadata.ChecklistClaimItemID(key); ok {
+			return api.NewError(400, "invalid_metadata_value", "checklist claim links are maintained by comments", "", nil)
+		}
+	}
+	return nil
+}
+
 func patchIssueMetadataHandler(cfg httpd.Config) func(context.Context, *api.PatchIssueMetadataRequest) (*api.PatchIssueMetadataResponse, error) {
 	return func(ctx context.Context, in *api.PatchIssueMetadataRequest) (*api.PatchIssueMetadataResponse, error) {
 		actor, err := httpd.AttributedActor(ctx, in.Body.Actor)
@@ -70,6 +79,9 @@ func patchIssueMetadataHandler(cfg httpd.Config) func(context.Context, *api.Patc
 			return nil, err
 		}
 		if err := claimapi.RequireFederatedIssueClaim(ctx, cfg, in.ProjectID, iss, actor); err != nil {
+			return nil, err
+		}
+		if err := rejectChecklistClaims(in.Body.Patch); err != nil {
 			return nil, err
 		}
 		guard, err := parseMetadataPatchGuard(in.Body.Patch, in.Body.Guard)

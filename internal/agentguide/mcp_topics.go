@@ -167,6 +167,10 @@ with its current ref; relationship removals otherwise are idempotent.
 ` + call("kata_edit", `{"ref":"spoke-project#abc4","add_related":["spoke-project#d4ex"]}`) +
 			call("kata_comment", `{"ref":"spoke-project#abc4","body":"The retry path preserves the original export identity.","idempotency_key":"export-retry-finding-1"}`) + `
 Use reply_to and kind (reply, confirm, refute, supersede) for threaded responses.
+For a checklist step, set reply_to to checklist:<item-id>. The first reply posts
+the worker's claim. Before that, leave observations in a plain comment.
+To confirm or refute, set reply_to to the c: handle you read in
+verification.checklist[].claim. The checklist form targets the current claim.
 Confirm asserts verification; confirm/refute require at least 40 evidence
 characters. Field/relationship edits and metadata patches are separate calls.
 Use returned web_url values for links rather than constructing URLs.
