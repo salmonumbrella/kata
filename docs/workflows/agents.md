@@ -1115,8 +1115,7 @@ To keep a list of small steps, claim one issue and put the steps in its
 
 ```sh
 kata claim abc4 --if-unowned --ttl 2h --agent
-kata checklist add abc4 "Read the old importer" --mine --agent
-kata checklist add abc4 "Write the new one" --mine --agent
+kata checklist add abc4 "Read the old importer" "Write the new one" --mine --agent
 kata checklist done abc4 <item-id> --mine --agent
 kata claim abc4 --ttl 2h --agent    # renew well before the claim expires
 ```
@@ -1162,8 +1161,7 @@ reuses the ID after a restart.
     ```sh
     kata create "Add importer tests" --parent abc4 --owner bot \
       --idempotency-key importer-tests --agent
-    kata checklist add d4ex "Test empty files" --agent
-    kata checklist add d4ex "Test bad rows" --agent
+    kata checklist add d4ex "Test empty files" "Test bad rows" --agent
     ```
 
     Set `--owner` to the name the delegate runs as. On a push-enabled spoke, use
