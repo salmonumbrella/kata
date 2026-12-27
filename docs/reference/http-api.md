@@ -1081,8 +1081,7 @@ bare short ID. A missing or deleted parent returns `404 issue_not_found`, or
 `404 not_found` under a host access controller. A parent in an archived project
 returns `404 project_not_found`. A parent the caller can't access also returns 404.
 
-An empty `under` counts as no parent filter. Daemons before `0.164.0` ignore
-`under` and can return issues outside the tree, so check the API version first.
+An empty `under` counts as no parent filter.
 
 To fetch the highest-priority due issue, combine `sort=priority` with
 `limit=1`. Parked issues do not count toward the limit. The CLI and MCP `next`
@@ -1095,8 +1094,6 @@ older daemons instead.
 `POST /api/v1/projects/{project_id}/ready/actions/claim` takes `ttl_seconds`
 (60 to 86400), optional `actor`, optional `labels` and `exclude_labels`
 arrays, and an optional [`under`](#ready-issues) parent, which can't be empty.
-Daemons before `0.164.0` reject `under` and claim nothing.
-
 The daemon picks the highest-priority ready issue that has no owner and
 assigns it to the caller in one transaction, so two callers can't take the same
 issue.

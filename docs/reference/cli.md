@@ -2392,8 +2392,8 @@ kata next --claim --under abc4 --ttl 2h
 
 To work through one epic, pass `--under` to `ready`, `next`, or `next --claim`.
 Kata then considers only the issues below that one, at any depth, and never the
-issue itself. The other filters still apply. If nothing below it is ready, the
-command succeeds with an empty result and claims nothing.
+issue itself. If nothing below it is ready, the command succeeds with an empty
+result and claims nothing.
 
 - Closed issues don't hide what's below them, and the parent can be closed too.
   A deleted issue, or one in a project that is archived or that you can't read,
@@ -2405,8 +2405,7 @@ command succeeds with an empty result and claims nothing.
   With `--all`, always use one of these forms.
 
 If the parent doesn't exist, was deleted, or is in an archived project, the
-command fails. `--under` needs daemon API 0.164.0 or newer; with an older
-daemon, the command fails and claims nothing.
+command fails. `--under` needs daemon API 0.164.0 or newer.
 
 ### Claim the next ready issue
 
