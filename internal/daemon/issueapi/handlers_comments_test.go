@@ -781,11 +781,16 @@ func setChecklistStep(t *testing.T, ts *httptest.Server, pid, num int64, text st
 
 func TestChecklistCommentPreservesUnknownClaim(t *testing.T) {
 	const key = "checklist.claim." + stepID
-	for _, tc := range []struct{ name, kind string }{{"legacy", "reply"}, {"future", "supersede"}} {
+	for _, tc := range []struct{ name, kind, value string }{
+		{"legacy", "reply", `"legacy note"`},
+		{"future", "supersede", ""},
+		{"missing text", "reply", `{"comment":"` + stepID + `"}`},
+		{"null text", "reply", `{"comment":"` + stepID + `","text":null}`},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
 			setChecklistStep(t, ts, pid, num, "Retry")
-			value := jsontext.Value(`"legacy note"`)
+			value := jsontext.Value(tc.value)
 			if tc.name == "future" {
 				claim, _, err := h.DB().CreateComment(t.Context(), db.CreateCommentParams{IssueID: num, Author: "worker", Body: "Retry succeeded"})
 				require.NoError(t, err)

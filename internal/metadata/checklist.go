@@ -137,12 +137,18 @@ func ReadChecklist(raw string) ChecklistSnapshot {
 	return s
 }
 
+// storedChecklistClaim tells a missing or null text apart from an empty one.
+type storedChecklistClaim struct {
+	Comment string  `json:"comment"`
+	Text    *string `json:"text"`
+}
+
 func readChecklistClaim(value jsontext.Value) ChecklistClaim {
-	var link ChecklistClaim
-	if json.Unmarshal(value, &link, json.RejectUnknownMembers(true)) != nil || !reULID.MatchString(link.Comment) {
+	var link storedChecklistClaim
+	if json.Unmarshal(value, &link, json.RejectUnknownMembers(true)) != nil || link.Text == nil || !reULID.MatchString(link.Comment) {
 		return ChecklistClaim{}
 	}
-	return link
+	return ChecklistClaim{Comment: link.Comment, Text: *link.Text}
 }
 
 // Lookup returns the one step with this ID, refusing ambiguous IDs.
