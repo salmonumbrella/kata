@@ -1947,13 +1947,14 @@ worker, even under your name.
 - **Add it to a claim you hold:** run the same command from the same session.
   Renewing before the claim expires keeps the reservation, even without the
   flag. After expiry, add `--with-children` again.
-- **End it:** release, reassign, or close the epic, or let the claim expire. A
-  takeover ends it too. Unowned steps become available again unless another
+- **End it:** release or reassign the epic, or let the claim expire. A takeover
+  ends it too. Unowned steps become available again unless another
   reservation covers them. To drop only the option, run
   `kata unassign abc4 --mine`, then claim without it.
 
-`--with-children` needs API `0.165.0` on the daemon and, for a spoke, on its hub
-and any relay. With an older one, the command fails and claims nothing. Spokes can
+Every daemon sharing the database needs API `0.165.0` for `--with-children`.
+For a spoke, its hub and any relay need it too. If the command reaches an older
+daemon, it fails and claims nothing. Spokes can
 [list reserved steps the hub skips](../operations/federation.md#claiming-the-next-issue-from-a-spoke).
 
 ## Issue checklists
