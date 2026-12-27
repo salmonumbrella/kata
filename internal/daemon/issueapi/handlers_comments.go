@@ -474,7 +474,10 @@ func commentIdempotencyFingerprint(issueUID, actor, body, teammate string, links
 func checkCrossIssueSupersede(issue db.Issue, target commentref.Record) error {
 	s := metadata.ReadChecklist(string(issue.Metadata))
 	for id, link := range s.Claims {
-		if _, err := s.Lookup(id); err == nil && link.Comment == target.UID {
+		if link.Comment != target.UID {
+			continue
+		}
+		if _, err := s.Lookup(id); err == nil {
 			return api.NewError(400, "validation", "supersede this checklist claim on "+target.ProjectName+"#"+issue.ShortID, "", nil)
 		}
 	}

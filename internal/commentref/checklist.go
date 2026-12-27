@@ -15,6 +15,9 @@ func ChecklistSelector(input string) (string, bool) {
 // ChecklistVerdicts returns verdicts and their scope records in step order. A copied
 // link cannot confer the verdict of another step or another issue.
 func ChecklistVerdicts(s metadata.ChecklistSnapshot, issueUID string, records []Record, v db.Verification) ([]db.ChecklistVerdict, []Record) {
+	if len(s.Claims) == 0 {
+		return nil, nil
+	}
 	byUID := make(map[string]int)
 	for i, r := range records {
 		if r.IssueUID == issueUID {
