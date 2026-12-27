@@ -236,7 +236,8 @@ func (r *Reconciler) runLeader(ctx context.Context) error {
 			delay := r.cfg.SweepEvery
 			if !r.sweepAt.IsZero() {
 				delay = r.sweepAt.Sub(r.now())
-			} else if h := r.Health(); h.Backlog > 0 && len(h.ProducerErrors) > 0 {
+			}
+			if len(r.Health().ProducerErrors) > 0 {
 				delay = min(delay, 30*time.Second)
 			}
 			timer.Reset(delay)
@@ -321,7 +322,7 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	r.sweepAt = time.Time{}
 
 	// Opt-out needs neither issue admission nor a valid embedding recipe.
-	commentsEnabled := r.idx.CommentEmbeddingsEnabled()
+	commentsEnabled := r.startPass()
 	var commentErr error
 	var commentChanges int
 	if !commentsEnabled {
@@ -448,6 +449,15 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	}
 	r.markSuccess()
 	return nil
+}
+
+// startPass drops earlier passes' producer failures, so status and the retry
+// delay see only this pass's, and reports whether comments are embedded.
+func (r *Reconciler) startPass() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	clear(r.health.ProducerErrors)
+	return r.idx.CommentEmbeddingsEnabled()
 }
 
 func (r *Reconciler) commentProgress(issueBacklog int64) func(int64) {
