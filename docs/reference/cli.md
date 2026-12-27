@@ -1909,6 +1909,10 @@ with an `--idempotency-key`, pass the same `checklist:<item-id>`, even if the
 step has since been renamed or removed. The claim's handle or UID with that key
 returns a conflict. Older daemons reject the `checklist:` selector.
 
+On federated projects, update the hub before its spokes. An older hub can record
+`claim.violated` when a step claim arrives from a spoke while another holder has
+the issue's lease.
+
 ## Issue metadata
 
 ```sh
