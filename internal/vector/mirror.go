@@ -35,11 +35,7 @@ func (ix *Index) RefreshMirror(ctx context.Context, store db.Storage, allowed fu
 			return 0, err
 		}
 		changed := 0
-		for _, key := range page {
-			issue, ok := issues[key.UID]
-			if !ok || issue.ProjectUID != key.ProjectUID {
-				continue
-			}
+		for _, issue := range issues {
 			res, err := ix.db.ExecContext(ctx, `
 			INSERT INTO issue_mirror (issue_uid, project_uid, content, content_revision)
 			VALUES (?, ?, ?, ?)
@@ -47,7 +43,7 @@ func (ix *Index) RefreshMirror(ctx context.Context, store db.Storage, allowed fu
 			  project_uid = excluded.project_uid,
 			  content = excluded.content,
 			  content_revision = excluded.content_revision`,
-				issue.UID, key.ProjectUID, embedding.EmbedText(issue.Title, issue.Body), issue.ContentRevision)
+				issue.UID, issue.ProjectUID, embedding.EmbedText(issue.Title, issue.Body), issue.ContentRevision)
 			if err != nil {
 				return changed, fmt.Errorf("vector: upsert mirror row %s: %w", issue.UID, err)
 			}
@@ -129,12 +125,23 @@ func loadMirrorKeys(ctx context.Context, queryer sqlquery.Queryer, query string)
 }
 
 // Fetch text and its revision together, only for rows admitted by syncMirror.
-func loadMirrorIssues(ctx context.Context, store db.Storage, page []db.IssueContent) (map[string]db.Issue, error) {
+func loadMirrorIssues(ctx context.Context, store db.Storage, page []db.IssueContent) ([]db.Issue, error) {
 	uids := make([]string, len(page))
 	for i, issue := range page {
 		uids[i] = issue.UID
 	}
-	return store.IssuesByUIDs(ctx, uids, db.IncludeDeletedNo)
+	byUID, err := store.IssuesByUIDs(ctx, uids, db.IncludeDeletedNo)
+	if err != nil {
+		return nil, err
+	}
+	// Leave issues that disappeared or moved since admission for the next pass.
+	issues := make([]db.Issue, 0, len(byUID))
+	for _, key := range page {
+		if issue, ok := byUID[key.UID]; ok && issue.ProjectUID == key.ProjectUID {
+			issues = append(issues, issue)
+		}
+	}
+	return issues, nil
 }
 
 func issueMirrorKey(ic db.IssueContent) (int64, string, mirrorKey) {

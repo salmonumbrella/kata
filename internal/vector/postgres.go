@@ -192,11 +192,7 @@ func (p *postgresIndex) refreshMirror(ctx context.Context, store db.Storage, all
 		}
 		defer func() { _ = tx.Rollback() }()
 		changed := 0
-		for _, key := range page {
-			issue, ok := issues[key.UID]
-			if !ok || issue.ProjectUID != key.ProjectUID {
-				continue
-			}
+		for _, issue := range issues {
 			result, err := tx.ExecContext(ctx, `
 			INSERT INTO issue_vector_mirror(issue_uid, project_uid, content, content_revision)
 			VALUES($1, $2, $3, $4)
@@ -204,7 +200,7 @@ func (p *postgresIndex) refreshMirror(ctx context.Context, store db.Storage, all
 			  project_uid = EXCLUDED.project_uid,
 			  content = EXCLUDED.content,
 			  content_revision = EXCLUDED.content_revision`,
-				issue.UID, key.ProjectUID, embedding.EmbedText(issue.Title, issue.Body), issue.ContentRevision)
+				issue.UID, issue.ProjectUID, embedding.EmbedText(issue.Title, issue.Body), issue.ContentRevision)
 			if err != nil {
 				return 0, fmt.Errorf("vector: upsert postgres mirror row %s: %w", issue.UID, err)
 			}

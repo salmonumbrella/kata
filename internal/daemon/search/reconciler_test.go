@@ -1175,6 +1175,19 @@ func TestCommentMirrorFailureStillFillsIssues(t *testing.T) {
 	require.Empty(t, r.Health().LastError)
 }
 
+func TestReconcileOnceIdleWakeReportsCommentFeedFailure(t *testing.T) {
+	ctx := t.Context()
+	store, idx := newReconcilerTestStore(t), daemontest.OpenTestVectorIndex(t)
+	idx.SetCommentEmbeddings(true)
+	r := NewReconciler(store, idx, &fakeEmbedder{model: "test", dims: 2}, ReconcilerConfig{BatchSize: 64})
+	require.NoError(t, r.ReconcileOnce(ctx))
+
+	broken := failingCommentFeed{store, errors.New("comment feed failed")}
+	r.store = broken
+	require.ErrorIs(t, r.ReconcileOnce(ctx), broken.err)
+	require.Contains(t, r.Health().LastError, broken.err.Error())
+}
+
 type countingEmbedder struct {
 	*fakeEmbedder
 	requests int
