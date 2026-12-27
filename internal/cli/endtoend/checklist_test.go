@@ -160,9 +160,9 @@ func TestChecklistBatch(t *testing.T) {
 	a, b, c := patch.ItemIDs[0], patch.ItemIDs[1], patch.ItemIDs[2]
 	before := realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist")
 	_, _, err := realdaemon.RunCLIWithErr(t, env, dir, "checklist", "done", ref, a, checklistItemID)
-	clitest.RequireCLIError(t, err, cli.ExitNotFound)
+	assert.Equal(t, cli.KindNotFound, clitest.RequireCLIError(t, err, cli.ExitNotFound).Kind)
 	_, _, err = realdaemon.RunCLIWithErr(t, env, dir, "checklist", "done", ref, a, c, "--if-match", "1")
-	clitest.RequireCLIError(t, err, cli.ExitConfirm)
+	assert.Equal(t, "revision_conflict", clitest.RequireCLIError(t, err, cli.ExitConfirm).Code)
 	assert.Equal(t, before, realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist"))
 
 	out = realdaemon.RunCLI(t, env, dir, "--agent", "checklist", "done", ref, c, a, "--if-match", "rev-2")
