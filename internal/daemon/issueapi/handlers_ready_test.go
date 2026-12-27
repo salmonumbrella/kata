@@ -221,6 +221,18 @@ func TestReadyUnder(t *testing.T) {
 	pid := daemontest.MakeProject(t, env, "", "example-project")
 	path := daemontest.ProjectPath(pid) + "/ready?under="
 	parent := daemontest.MakeIssue(t, env, pid, "epic")
+	child := daemontest.MakeIssue(t, env, pid, "child")
+	daemontest.PostLink(t, env, pid, child.ID, "parent", parent.ID)
+	daemontest.MakeIssue(t, env, pid, "unrelated")
+	for _, route := range []string{path, "/api/v1/ready?under="} {
+		t.Run(route, func(t *testing.T) {
+			var out readyResp
+			daemontest.EnvGetJSON(t, env, route+parent.UID, &out)
+			require.Len(t, out.Issues, 1)
+			assert.Equal(t, child.ShortID, out.Issues[0].ShortID)
+		})
+	}
+
 	check := func(url string, status int, code string) {
 		t.Helper()
 		resp, raw := daemontest.EnvDoRaw(t, env, "GET", url, nil, nil)

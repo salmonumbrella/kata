@@ -2725,10 +2725,11 @@ doesn't claim from its own copy instead. The issue's owner is the enrollment's
 actor.
 
 With [`--under`](../reference/cli.md#work-below-one-issue), the hub must also run
-API `0.164.0` or newer, and the parent must be in the shared project. The hub
-finds the issues below it from its own links and doesn't follow a link through
-another project. `kata ready` and `kata next` without `--claim` read the spoke's
-copy instead, so they can list issues that `--claim` won't take.
+API `0.164.0` or newer, and the parent must be in the shared project. A parent
+created elsewhere must already have synced to the spoke. The hub finds the
+issues below it from its own links and doesn't follow a link through another
+project. `kata ready` and `kata next` without `--claim` read the spoke's copy
+instead, so they can list issues that `--claim` won't take.
 
 See [Claim from a spoke](../reference/cli.md#claim-from-a-spoke) for errors and
 retries.

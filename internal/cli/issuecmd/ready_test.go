@@ -148,6 +148,13 @@ func TestReadyRejectsConflictingFlags(t *testing.T) {
 }
 
 func TestReadyUnder(t *testing.T) {
+	t.Run("filtered ready --all checks the daemon version once", func(t *testing.T) {
+		d := newFakeDaemon(t)
+		respondReady(d)
+		d.Output("ready", "--all", "--under", "other#abc4", "--label", "bug")
+		d.Request("GET", "/api/v1/health")
+	})
+
 	for _, args := range [][]string{{"ready"}, {"next"}, {"next", "--claim", "--ttl", "1h"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			for _, ref := range []string{" ", "123"} {

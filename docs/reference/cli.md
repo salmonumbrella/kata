@@ -2425,10 +2425,11 @@ synced copy of a hub's project, see
 [Claim from a spoke](#claim-from-a-spoke).
 
 If you don't get a reply, run the command again with the same options and the
-same `--idempotency-key` to get the same issue. Without a key, running it again
-can claim a second issue. If no issue was ready, the key stays unused and you can
-send it again. Purging the issue also removes its key, so the same key can then
-claim another issue.
+same `--idempotency-key` to get the same issue. If the `--under` parent has since
+been deleted, the retry fails but the first claim stands. Without a key, running
+it again can claim a second issue. If no issue was ready, the key stays unused
+and you can send it again. Purging the issue also removes its key, so the same
+key can then claim another issue.
 
 JSON and agent output add three fields:
 

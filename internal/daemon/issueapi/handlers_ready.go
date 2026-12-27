@@ -116,15 +116,13 @@ func resolveUnder(ctx context.Context, store db.Storage, projectID int64, ref st
 	if err != nil {
 		return "", err
 	}
-	ctx, err = httpd.AuthorizeHostProjectScope(ctx, []int64{parent.ProjectID}, nil, false)
-	if err != nil {
-		return "", err
-	}
 	if err := httpd.AuthorizeIssueScopedIssue(ctx, store, parent); err != nil {
 		return "", err
 	}
-	if _, err := httpd.ActiveProjectByID(ctx, store, parent.ProjectID); err != nil {
-		return "", err
+	if parent.ProjectID != projectID {
+		if _, err := httpd.ActiveProjectByID(ctx, store, parent.ProjectID); err != nil {
+			return "", err
+		}
 	}
 	return parent.UID, nil
 }
