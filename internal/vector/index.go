@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS comment_mirror (
   content_revision INTEGER NOT NULL,
   embed_gen        TEXT
 );
+CREATE INDEX IF NOT EXISTS issue_mirror_by_project ON issue_mirror(project_uid, issue_uid, content_revision, embed_gen);
 CREATE INDEX IF NOT EXISTS comment_mirror_by_project ON comment_mirror(project_uid, comment_uid, content_revision);
 INSERT INTO vector_meta (key, value) VALUES ('mirror_schema_version', '`+mirrorSchemaVersion+`')
 ON CONFLICT(key) DO NOTHING;`)

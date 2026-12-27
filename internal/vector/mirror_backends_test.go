@@ -77,8 +77,15 @@ func TestRefreshMirrorMatchesLiveFeedAcrossBackends(t *testing.T) {
 				if len(page) == 0 {
 					break
 				}
+				uids := make([]string, len(page))
+				for i, issue := range page {
+					uids[i] = issue.UID
+				}
+				rows, err := store.IssuesByUIDs(ctx, uids, db.IncludeDeletedNo)
+				require.NoError(t, err)
 				for _, issue := range page {
-					want[issue.UID] = vector.MirrorRowForTest{ProjectUID: issue.ProjectUID, Content: embedding.EmbedText(issue.Title, issue.Body), Revision: issue.ContentRevision}
+					row := rows[issue.UID]
+					want[issue.UID] = vector.MirrorRowForTest{ProjectUID: issue.ProjectUID, Content: embedding.EmbedText(row.Title, row.Body), Revision: issue.ContentRevision}
 					afterID = issue.ID
 				}
 			}

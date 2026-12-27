@@ -378,11 +378,9 @@ type Storage interface {
 	SearchFTSAny(ctx context.Context, p SearchFTSParams) ([]SearchCandidate, error)
 
 	// embeddings (semantic search)
-	// ListIssueContent returns live issues in live projects (soft-deleted
-	// issues are excluded — the feed's content is sent to the embedding
-	// endpoint, and deletion must stop that outbound flow) with id >
-	// afterID, ordered by id ascending, at most limit rows. It feeds the
-	// vector mirror.
+	// ListIssueContent pages live issue identities and revisions in live
+	// projects for the vector mirror. It returns at most limit rows in
+	// ascending order with ID > afterID. Fetch changed text with IssuesByUIDs.
 	ListIssueContent(ctx context.Context, afterID int64, limit int) ([]IssueContent, error)
 	// Only live comments outside spoke projects can reach the provider.
 	// The batch lookup rechecks the same projection at dispatch.

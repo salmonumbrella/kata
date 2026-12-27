@@ -239,12 +239,12 @@ func (s *Store) IssueQualifiersByUIDs(
 	return qualifiers, nil
 }
 
-// ListIssueContent pages live issue text for the vector mirror.
+// ListIssueContent pages live issue revisions for the vector mirror.
 func (s *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) ([]db.IssueContent, error) {
 	if limit <= 0 {
 		limit = 500
 	}
-	rows, err := s.QueryContext(ctx, `SELECT i.id, i.uid, p.uid, i.title, i.body, i.content_revision
+	rows, err := s.QueryContext(ctx, `SELECT i.id, i.uid, p.uid, i.content_revision
   FROM issues i
   JOIN projects p ON p.id = i.project_id
  WHERE i.deleted_at IS NULL
@@ -261,7 +261,7 @@ func (s *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) 
 	for rows.Next() {
 		var issue db.IssueContent
 		if err := rows.Scan(
-			&issue.ID, &issue.UID, &issue.ProjectUID, &issue.Title, &issue.Body, &issue.ContentRevision,
+			&issue.ID, &issue.UID, &issue.ProjectUID, &issue.ContentRevision,
 		); err != nil {
 			return nil, fmt.Errorf("scan issue content: %w", mapSQLError(err, nil))
 		}

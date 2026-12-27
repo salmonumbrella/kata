@@ -30,8 +30,16 @@ func (ix *Index) RefreshMirror(ctx context.Context, store db.Storage, allowed fu
 		return 0, fmt.Errorf("vector: scan mirror keys: %w", err)
 	}
 	changed, stale, err := syncMirror(ctx, store.ListIssueContent, issueMirrorKey, known, allowed, func(page []db.IssueContent) (int, error) {
+		issues, err := loadMirrorIssues(ctx, store, page)
+		if err != nil {
+			return 0, err
+		}
 		changed := 0
-		for _, ic := range page {
+		for _, key := range page {
+			issue, ok := issues[key.UID]
+			if !ok {
+				continue
+			}
 			res, err := ix.db.ExecContext(ctx, `
 			INSERT INTO issue_mirror (issue_uid, project_uid, content, content_revision)
 			VALUES (?, ?, ?, ?)
@@ -39,9 +47,9 @@ func (ix *Index) RefreshMirror(ctx context.Context, store db.Storage, allowed fu
 			  project_uid = excluded.project_uid,
 			  content = excluded.content,
 			  content_revision = excluded.content_revision`,
-				ic.UID, ic.ProjectUID, embedding.EmbedText(ic.Title, ic.Body), ic.ContentRevision)
+				issue.UID, key.ProjectUID, embedding.EmbedText(issue.Title, issue.Body), issue.ContentRevision)
 			if err != nil {
-				return changed, fmt.Errorf("vector: upsert mirror row %s: %w", ic.UID, err)
+				return changed, fmt.Errorf("vector: upsert mirror row %s: %w", issue.UID, err)
 			}
 			if n, err := res.RowsAffected(); err == nil {
 				changed += int(n)
@@ -118,6 +126,15 @@ func loadMirrorKeys(ctx context.Context, queryer sqlquery.Queryer, query string)
 		return nil, fmt.Errorf("iterate mirror keys: %w", err)
 	}
 	return known, nil
+}
+
+// Fetch text and its revision together, only for rows admitted by syncMirror.
+func loadMirrorIssues(ctx context.Context, store db.Storage, page []db.IssueContent) (map[string]db.Issue, error) {
+	uids := make([]string, len(page))
+	for i, issue := range page {
+		uids[i] = issue.UID
+	}
+	return store.IssuesByUIDs(ctx, uids, db.IncludeDeletedNo)
 }
 
 func issueMirrorKey(ic db.IssueContent) (int64, string, mirrorKey) {

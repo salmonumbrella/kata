@@ -206,13 +206,14 @@ to a tunnel must not force a full re-embed.
 
 ### Reconciler
 
-One goroutine, started only when embeddings are configured. Each cycle does
-two things: refresh the sidecar mirror from the canonical store (upsert rows
-whose `content_revision` or `project_uid` differs from the mirror's; remove
-rows, and their vectors in every generation, for issues that left the
-feed because they were purged or their project was deleted), then run kit's
-`Fill` for the
-desired generation, which embeds
+When embeddings are configured, one goroutine refreshes the sidecar mirror.
+It compares issue revisions and project IDs before reading titles and bodies
+for new, edited or moved issues with `IssuesByUIDs`. It removes issues that leave the feed and
+their vectors in every generation.
+
+Once the index has caught up, a wake that finds no changes in either mirror
+stops there. These wakes keep the next full sweep on schedule. A full pass
+runs kit's `Fill` for the desired generation, which embeds
 any mirror row that generation doesn't yet cover. There is no separate
 durable queue: the mirror's `content_revision` column plus kit's own
 per-generation coverage bookkeeping is the queue.

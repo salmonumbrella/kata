@@ -22,9 +22,9 @@ func BenchmarkRefreshMirrorPrune(b *testing.B) {
 	ctx := b.Context()
 	dir := b.TempDir()
 
-	issues := make([]db.IssueContent, total)
+	issues := make([]db.Issue, total)
 	for i := range issues {
-		issues[i] = db.IssueContent{
+		issues[i] = db.Issue{
 			ID: int64(i + 1), UID: fmt.Sprintf("%026d", i), ProjectUID: "p1",
 			Title: fmt.Sprintf("issue %d", i), Body: strings.Repeat("lorem ipsum dolor ", 40+i%160), ContentRevision: 1,
 		}

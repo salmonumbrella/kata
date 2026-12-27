@@ -50,13 +50,14 @@ type ReconcilerConfig struct {
 // live issue content, fills the desired embedding generation via kit, and
 // cuts over to it once fully populated.
 type Reconciler struct {
-	store db.Storage
-	idx   *vector.Index
-	emb   embedder
-	cfg   ReconcilerConfig
-	wake  chan struct{}
-	retry chan struct{}
-	now   func() time.Time
+	store   db.Storage
+	idx     *vector.Index
+	emb     embedder
+	cfg     ReconcilerConfig
+	wake    chan struct{}
+	retry   chan struct{}
+	now     func() time.Time
+	sweepAt time.Time // Next full pass after catching up, owned by the reconciler loop.
 
 	mu       sync.Mutex
 	health   httpd.ReconcilerHealth
@@ -233,7 +234,11 @@ func (r *Reconciler) runLeader(ctx context.Context) error {
 		if err == nil {
 			rejected = false
 			backoff = r.cfg.MinBackoff
-			timer.Reset(r.cfg.SweepEvery)
+			delay := r.cfg.SweepEvery
+			if !r.sweepAt.IsZero() {
+				delay = r.sweepAt.Sub(r.now())
+			}
+			timer.Reset(delay)
 		} else {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -310,13 +315,19 @@ func requestRejected(apiErr *embedclient.APIError) bool {
 // documents are filled; documents withheld by shared-project policy do not
 // keep the old recipe active.
 func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
+	// A failed pass may already have updated the mirror. Its retry must fill.
+	sweepAt := r.sweepAt
+	r.sweepAt = time.Time{}
+
 	// Opt-out needs neither issue admission nor a valid embedding recipe.
 	commentsEnabled := r.idx.CommentEmbeddingsEnabled()
 	var commentErr error
+	var commentChanges int
 	if !commentsEnabled {
-		_, commentErr = r.idx.RefreshCommentMirror(ctx, r.store, nil)
+		commentChanges, commentErr = r.idx.RefreshCommentMirror(ctx, r.store, nil)
 	}
-	if _, err := r.idx.RefreshMirror(ctx, r.store, r.cfg.EmbeddingProjectAllowed); err != nil {
+	issueChanges, err := r.idx.RefreshMirror(ctx, r.store, r.cfg.EmbeddingProjectAllowed)
+	if err != nil {
 		r.markError(err)
 		return err
 	}
@@ -339,12 +350,17 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 			return r.projectGenerationAllowed(ctx, projectUID, *portableRecipe, false)
 		}
 	}
-	var pendingComments int64
 	if commentsEnabled {
-		_, commentErr = r.idx.RefreshCommentMirror(ctx, r.store, commentAllowed)
-		if commentErr == nil {
-			pendingComments, commentErr = r.idx.CommentBacklog(ctx, key)
-		}
+		commentChanges, commentErr = r.idx.RefreshCommentMirror(ctx, r.store, commentAllowed)
+	}
+	if commentErr == nil && issueChanges == 0 && commentChanges == 0 && r.now().Before(sweepAt) {
+		r.sweepAt = sweepAt
+		r.markSuccess()
+		return nil
+	}
+	var pendingComments int64
+	if commentsEnabled && commentErr == nil {
+		pendingComments, commentErr = r.idx.CommentBacklog(ctx, key)
 	}
 	if err := r.idx.EnsureBuilding(ctx, key, gen); err != nil {
 		r.markError(err)
@@ -425,6 +441,9 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	if commentErr != nil {
 		r.markError(commentErr)
 		return commentErr
+	}
+	if r.Health().Backlog == 0 {
+		r.sweepAt = r.now().Add(r.cfg.SweepEvery)
 	}
 	r.markSuccess()
 	return nil
