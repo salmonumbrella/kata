@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -71,14 +72,6 @@ func TestEmbeddingCredentialStartupAndReload(t *testing.T) {
 
 func TestEmbeddingCredentialReloadRetriesRejectedBacklog(t *testing.T) {
 	home := clitest.SetupKataEnv(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	store := realdaemon.OpenKataTestDB(t, filepath.Join(home, "kata.db"))
-	defer func() { require.NoError(t, store.Close()) }()
-	proj, err := store.CreateProject(ctx, "spoke-project")
-	require.NoError(t, err)
-	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: proj.ID, Title: "pending", Author: "agent"})
-	require.NoError(t, err)
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -89,7 +82,23 @@ func TestEmbeddingCredentialReloadRetriesRejectedBacklog(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"embedding":[1,0]}]}`))
 	}))
 	defer srv.Close()
-	ec := config.EmbeddingsConfig{BaseURL: srv.URL, Model: "m", Dims: 2, APIKey: "rejected-key"}
+	// An idle connection's reader would keep synctest.Wait from returning.
+	srv.Config.SetKeepAlivesEnabled(false)
+	synctest.Test(t, func(t *testing.T) {
+		testRejectedBacklogReload(t, home, srv.URL, &calls)
+	})
+}
+
+func testRejectedBacklogReload(t *testing.T, home, providerURL string, calls *atomic.Int32) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store := realdaemon.OpenKataTestDB(t, filepath.Join(home, "kata.db"))
+	defer func() { require.NoError(t, store.Close()) }()
+	proj, err := store.CreateProject(ctx, "spoke-project")
+	require.NoError(t, err)
+	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: proj.ID, Title: "pending", Author: "agent"})
+	require.NoError(t, err)
+	ec := config.EmbeddingsConfig{BaseURL: providerURL, Model: "m", Dims: 2, APIKey: "rejected-key"}
 	client, _, err := PreflightEmbeddingStartup(ec, filepath.Join(home, "kata.db"))
 	require.NoError(t, err)
 	workers := NewDaemonWorkerGroup()
@@ -114,13 +123,14 @@ func TestEmbeddingCredentialReloadRetriesRejectedBacklog(t *testing.T) {
 	require.Equal(t, int32(1), calls.Load())
 
 	state.EmbeddingWake()
+	synctest.Wait()
 	select {
 	case <-cycles:
 		t.Fatal("artifact arrival bypassed provider rejection backoff")
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 
-	body := fmt.Sprintf("[search.embeddings]\nbase_url=%q\nmodel=\"m\"\ndims=2\napi_key=\"reloaded-key\"\n", srv.URL)
+	body := fmt.Sprintf("[search.embeddings]\nbase_url=%q\nmodel=\"m\"\ndims=2\napi_key=\"reloaded-key\"\n", providerURL)
 	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(body), 0600))
 	require.NoError(t, reloadEmbeddingCredentials(t.Context(), ec, filepath.Join(home, "kata.db"), client, state.retryNow))
 	select {
