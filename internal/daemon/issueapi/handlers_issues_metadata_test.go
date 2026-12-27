@@ -28,8 +28,10 @@ func TestCreateIssue_AcceptsMetadata(t *testing.T) {
 		"actor": "tester",
 		"title": "with metadata",
 		"metadata": map[string]jsontext.Value{
-			"work.branch":  jsontext.Value(`"feature/x"`),
-			"scheduled_on": jsontext.Value(`"2026-01-02"`),
+			"checklist.claim.notes":                      jsontext.Value(`"draft"`),
+			"checklist.claim." + strings.ToLower(stepID): jsontext.Value(`"lower"`),
+			"work.branch":                                jsontext.Value(`"feature/x"`),
+			"scheduled_on":                               jsontext.Value(`"2026-01-02"`),
 		},
 	}, &out)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -38,6 +40,8 @@ func TestCreateIssue_AcceptsMetadata(t *testing.T) {
 	require.NoError(t, err)
 	var m map[string]jsontext.Value
 	require.NoError(t, json.Unmarshal([]byte(got.Metadata), &m))
+	assert.JSONEq(t, `"draft"`, string(m["checklist.claim.notes"]))
+	assert.JSONEq(t, `"lower"`, string(m["checklist.claim."+strings.ToLower(stepID)]))
 	assert.JSONEq(t, `"feature/x"`, string(m["work.branch"]))
 	assert.JSONEq(t, `"2026-01-02"`, string(m["scheduled_on"]))
 }

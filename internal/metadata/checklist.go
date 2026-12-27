@@ -98,6 +98,15 @@ func checklistIndex(items []ChecklistItem, id string) (int, error) {
 // ChecklistClaimPrefix reserves per-item links maintained by comment writes.
 const ChecklistClaimPrefix = "checklist.claim."
 
+// ChecklistClaimItemID returns the item ID for a server-maintained claim key.
+func ChecklistClaimItemID(key string) (string, bool) {
+	id, ok := strings.CutPrefix(key, ChecklistClaimPrefix)
+	if !ok || !reULID.MatchString(id) {
+		return "", false
+	}
+	return id, true
+}
+
 // ChecklistClaim binds a comment UID to the wording it addressed.
 type ChecklistClaim struct {
 	Comment string `json:"comment"`
@@ -114,15 +123,15 @@ type ChecklistSnapshot struct {
 func ReadChecklist(raw string) ChecklistSnapshot {
 	var values map[string]jsontext.Value
 	var s ChecklistSnapshot
-	if !strings.Contains(raw, "checklist") || json.Unmarshal([]byte(raw), &values) != nil {
+	if json.Unmarshal([]byte(raw), &values) != nil {
 		return s
 	}
 	s.Items, _ = ParseChecklist(values["checklist"])
 	s.Claims = make(map[string]ChecklistClaim)
 	for key, value := range values {
-		id, ok := strings.CutPrefix(key, ChecklistClaimPrefix)
+		id, ok := ChecklistClaimItemID(key)
 		var link ChecklistClaim
-		if ok && reULID.MatchString(id) && json.Unmarshal(value, &link) == nil && reULID.MatchString(link.Comment) {
+		if ok && json.Unmarshal(value, &link) == nil && reULID.MatchString(link.Comment) {
 			s.Claims[id] = link
 		}
 	}

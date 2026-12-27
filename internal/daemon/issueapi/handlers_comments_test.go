@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -752,6 +753,9 @@ func TestChecklistCommentGuards(t *testing.T) {
 	resp, body = daemontest.PostJSON(t, ts, daemontest.IssueURLRef(pid, other, "comments"), request)
 	require.Equal(t, 404, resp.StatusCode, string(body))
 	post("metadata", map[string]any{"patch": map[string]any{"checklist.claim." + stepID: map[string]string{"comment": stepID, "text": "Retry"}}}, 400)
+	post("metadata", map[string]any{"patch": map[string]string{
+		"checklist.claim.notes": "draft", "checklist.claim." + strings.ToLower(stepID): "lower",
+	}}, 200)
 	for _, kind := range []string{"confirm", "refute", "supersede"} {
 		request["kind"] = kind
 		post("comments", request, 409)
@@ -871,11 +875,13 @@ func TestChecklistCommentSupersede(t *testing.T) {
 				setChecklistStep(t, ts, pid, num, "Retry twice")
 			}
 			if state != "replacement" {
-				resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, other.Issue.ID, "comments"), map[string]string{
-					"actor": "peer", "body": "Replaced", "reply_to": ref + ":" + suffix, "kind": "supersede",
-				})
-				daemontest.AssertAPIError(t, resp.StatusCode, bs, 400, "validation")
-				assert.Contains(t, string(bs), "c:"+suffix+" is the claim for a checklist step on kata#"+ref+"; supersede it there with: kata comment kata#"+ref+" --supersede c:"+suffix)
+				for _, target := range []string{ref + ":" + suffix, claim.UID} {
+					resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, other.Issue.ID, "comments"), map[string]string{
+						"actor": "peer", "body": "Replaced", "reply_to": target, "kind": "supersede",
+					})
+					got := daemontest.AssertAPIError(t, resp.StatusCode, bs, 400, "validation")
+					assert.Equal(t, "supersede this checklist claim on kata#"+ref, got.Error.Message)
+				}
 				comments, err := h.DB().CommentsByIssue(t.Context(), other.Issue.ID)
 				require.NoError(t, err)
 				assert.Empty(t, comments)

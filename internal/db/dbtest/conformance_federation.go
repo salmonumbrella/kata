@@ -2280,7 +2280,7 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 
 	// Other metadata in the same diff is still work and still needs the lease.
 	mixed := NewRemoteEvent(t, hub, &issueUID, "issue.metadata_updated", "sync-agent", spokeUID, 308,
-		jsontext.Value(`{"diff":{"`+notification.MetadataKey("third-worker")+`":{"from":null,"to":`+slot+`},"review.state":{"from":null,"to":"ready"}},"revision_new":8,"updated_at":"2026-05-23T12:07:00.000Z"}`))
+		jsontext.Value(`{"diff":{"`+notification.MetadataKey("third-worker")+`":{"from":null,"to":`+slot+`},"checklist.claim.notes":{"from":null,"to":"ready"}},"revision_new":8,"updated_at":"2026-05-23T12:07:00.000Z"}`))
 	_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{
 		ProjectID: hub.ID, SpokeInstanceUID: spokeUID, BoundActor: "sync-agent",
 		Events: []db.FederationIngestEvent{{SourceEventID: 19, Event: mixed}},

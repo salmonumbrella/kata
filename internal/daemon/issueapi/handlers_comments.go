@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -127,7 +126,7 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			if kind == "supersede" {
 				if targetIssue.ID == issue.ID {
 					hook = checklistTarget{}.hook
-				} else if err := checkCrossIssueSupersede(targetIssue, target, in.Body.ReplyTo); err != nil {
+				} else if err := checkCrossIssueSupersede(targetIssue, target); err != nil {
 					return nil, err
 				}
 			}
@@ -472,7 +471,7 @@ func commentIdempotencyFingerprint(issueUID, actor, body, teammate string, links
 	return hex.EncodeToString(sum[:])
 }
 
-func checkCrossIssueSupersede(issue db.Issue, target commentref.Record, input string) error {
+func checkCrossIssueSupersede(issue db.Issue, target commentref.Record) error {
 	s := metadata.ReadChecklist(string(issue.Metadata))
 	for id, link := range s.Claims {
 		if link.Comment != target.UID {
@@ -482,10 +481,7 @@ func checkCrossIssueSupersede(issue db.Issue, target commentref.Record, input st
 			continue
 		}
 		ref := target.ProjectName + "#" + issue.ShortID
-		handle := "c:" + strings.ToLower(input[strings.LastIndexByte(input, ':')+1:])
-		return api.NewError(400, "validation", fmt.Sprintf(
-			"%s is the claim for a checklist step on %s; supersede it there with: kata comment %s --supersede %s",
-			handle, ref, ref, handle), "", nil)
+		return api.NewError(400, "validation", "supersede this checklist claim on "+ref, "", nil)
 	}
 	return nil
 }

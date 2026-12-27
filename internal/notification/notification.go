@@ -256,7 +256,10 @@ func AttentionOnlyDiff(payload jsontext.Value) bool {
 		return false
 	}
 	for key := range decoded.Diff {
-		if !strings.HasPrefix(key, KeyPrefix) && !strings.HasPrefix(key, metadata.ChecklistClaimPrefix) {
+		if strings.HasPrefix(key, KeyPrefix) {
+			continue
+		}
+		if _, ok := metadata.ChecklistClaimItemID(key); !ok {
 			return false
 		}
 	}

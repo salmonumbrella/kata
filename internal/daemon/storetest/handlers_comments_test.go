@@ -101,26 +101,27 @@ func TestChecklistCommentRechecksStepInTransaction(t *testing.T) {
 			require.Equal(t, 200, status, string(body))
 		}
 		request := map[string]string{"actor": "member", "body": "Result", "reply_to": "checklist:" + id, "kind": "reply"}
-		for _, competing := range []bool{false, true} {
+		race := func(before func(), code string, wantComments int) {
+			t.Helper()
 			set("Retry")
-			wrapped := projectAccessBeforeComment{Storage: store, before: func() {
-				if !competing {
-					set("Renamed")
-					return
-				}
-				status, _, body := f.Request(t, http.MethodPost, path+"comments", "member", request, nil)
-				require.Equal(t, 200, status, string(body))
-			}}
+			wrapped := projectAccessBeforeComment{Storage: store, before: before}
 			racing := projectAccessFixtureWithStorage(t, f, wrapped)
 			status, _, body := racing.Request(t, http.MethodPost, path+"comments", "member", request, nil)
-			daemontest.AssertAPIError(t, status, body, 409, "metadata_guard_failed")
+			daemontest.AssertAPIError(t, status, body, 409, code)
 			comments, err := store.CommentsByIssue(t.Context(), f.Visible.ID)
 			require.NoError(t, err)
-			if competing {
-				assert.Len(t, comments, 1)
-			} else {
-				assert.Empty(t, comments)
-			}
+			assert.Len(t, comments, wantComments)
 		}
+		race(func() { set("Renamed") }, "metadata_guard_failed", 0)
+		race(func() {
+			_, _, _, err := store.CloseIssue(t.Context(), f.Visible.ID, "done", "member", "Closed issue", nil)
+			require.NoError(t, err)
+		}, "issue_closed", 0)
+		_, _, _, err := store.ReopenIssue(t.Context(), f.Visible.ID, "member")
+		require.NoError(t, err)
+		race(func() {
+			status, _, body := f.Request(t, http.MethodPost, path+"comments", "member", request, nil)
+			require.Equal(t, 200, status, string(body))
+		}, "metadata_guard_failed", 1)
 	})
 }

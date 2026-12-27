@@ -57,7 +57,7 @@ func getIssueMetadataHandler(cfg httpd.Config) func(context.Context, *api.GetIss
 
 func rejectChecklistClaims(values map[string]jsontext.Value) error {
 	for key := range values {
-		if strings.HasPrefix(key, metadata.ChecklistClaimPrefix) {
+		if _, ok := metadata.ChecklistClaimItemID(key); ok {
 			return api.NewError(400, "invalid_metadata_value", "checklist claim links are maintained by comments", "", nil)
 		}
 	}

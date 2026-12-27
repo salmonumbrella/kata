@@ -190,3 +190,29 @@ func TestChecklistClaimVerdict(t *testing.T) {
 	run("comment", ref, "--supersede", "checklist:"+id, "-m", "Corrected result")
 	assert.Contains(t, run("show", ref), " needs an independent check")
 }
+
+func TestChecklistRemovedClaimOutput(t *testing.T) {
+	env, dir, _, ref := realdaemon.SetupWorkspaceWithIssue(t, "Retry")
+	run := func(args ...string) string { return realdaemon.RunCLI(t, env, dir, args...) }
+	const other = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	raw := fmt.Sprintf(`[{"id":%q,"text":"Retry","done":true},{"id":%q,"text":"Review","done":false}]`, checklistItemID, other)
+	run("meta", "set", ref, "checklist", raw, "--json-value")
+	run("comment", ref, "--reply", "checklist:"+checklistItemID, "-m", "Retry succeeded")
+	run("meta", "set", ref, "checklist.claim.notes", "keep")
+	const key = "checklist.claim." + checklistItemID
+	for _, id := range []string{checklistItemID, other} {
+		run("checklist", "remove", ref, id)
+		for _, cmd := range []string{"show", "brief"} {
+			human := run(cmd, ref)
+			assert.NotContains(t, human, key)
+			assert.Contains(t, human, `checklist.claim.notes = "keep"`)
+			assert.Contains(t, run("--agent", cmd, ref), "- key="+key)
+			if id == other {
+				assert.Contains(t, human, "checklist = []")
+			}
+		}
+		var shown api.ShowIssueResponseBody
+		require.NoError(t, json.Unmarshal([]byte(run("--json", "show", ref)), &shown))
+		assert.Contains(t, shown.Issue.Metadata, key)
+	}
+}

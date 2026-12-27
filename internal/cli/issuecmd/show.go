@@ -504,10 +504,14 @@ func printShowHuman(
 			}
 		}
 	}
-	md := b.Issue.Metadata
+	md := maps.Clone(b.Issue.Metadata)
+	for key := range md {
+		if _, ok := metadata.ChecklistClaimItemID(key); ok {
+			delete(md, key)
+		}
+	}
 	items := showChecklist(md)
 	if len(items) > 0 {
-		md = maps.Clone(md)
 		delete(md, "checklist")
 		// The IDs below feed guarded edits, so print the revision to pass to --if-match.
 		if _, err := fmt.Fprintf(out, "\n--- checklist ---\nrevision: rev-%d\n", b.Issue.Revision); err != nil {
@@ -522,7 +526,6 @@ func printShowHuman(
 				return err
 			}
 			if row := checklistVerdict(b.Verification, item.ID); row != nil {
-				delete(md, metadata.ChecklistClaimPrefix+item.ID)
 				if _, err := fmt.Fprintln(out, "    "+textsafe.Line(checklistVerdictLine(*row))); err != nil {
 					return err
 				}
