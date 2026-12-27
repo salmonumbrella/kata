@@ -149,3 +149,14 @@ func readIssueScopeIDs(ctx context.Context, query exportQueryer, scope *db.APITo
 	}
 	return ids, nil
 }
+
+func appendUnderPostgres(ctx context.Context, query *strings.Builder, args *[]any, uid string) {
+	if uid == "" {
+		return
+	}
+	// Recheck the root in the selection snapshot, including when claiming.
+	root := numberedArg(args)(uid)
+	visible := "i.deleted_at IS NULL AND p.deleted_at IS NULL AND " + authorizedProjectPredicate(ctx, "p.uid", args)
+	seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = " + root + " AND " + visible
+	query.WriteString(" AND i.uid <> " + root + " AND i.id IN (" + descendantsCTE(seed, visible) + " SELECT id FROM descendants)")
+}

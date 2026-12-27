@@ -961,6 +961,9 @@ func assignmentClaimForwardError(err error) error {
 	if statusErr, ok := errors.AsType[*claimapi.ClaimHubStatusError](err); ok {
 		var envelope api.ErrorEnvelope
 		if json.Unmarshal([]byte(statusErr.Body), &envelope) == nil && envelope.Error.Code != "" {
+			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "under: unexpected property") {
+				envelope.Error.Hint = "upgrade the hub to use next --claim --under"
+			}
 			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "release: unexpected property") {
 				envelope.Error.Hint = "upgrade the hub to use unassign --mine"
 			}

@@ -17,6 +17,7 @@ func NewReadyCmd() *cobra.Command {
 		all      bool
 		unowned  bool
 		owner    string
+		under    string
 		labels   []string
 		noLabels []string
 	)
@@ -41,7 +42,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 				}
 			}
 			options := readyOptions{
-				Limit: limit, All: all, Unowned: unowned, Owner: owner,
+				Limit: limit, All: all, Unowned: unowned, Owner: owner, Under: under,
 				Labels: labels, NoLabels: noLabels, PriorityFirst: sort == "priority",
 			}
 			result, err := options.fetch(cmd)
@@ -163,6 +164,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 	cmd.Flags().StringVar(&sort, "sort", "", "order by priority (default: most recently updated)")
 	cmd.Flags().BoolVar(&all, "all", false, "list ready issues across all non-archived projects")
 	cmd.Flags().BoolVar(&unowned, "unowned", false, "only issues with no owner")
+	cmd.Flags().StringVar(&under, "under", "", readyUnderHelp)
 	cmd.Flags().StringVar(&owner, "owner", "", "only issues owned by this actor")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")

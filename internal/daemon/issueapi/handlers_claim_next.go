@@ -49,12 +49,16 @@ func claimNextReadyIssueHandler(cfg httpd.Config) func(context.Context, *api.Cla
 		if slices.ContainsFunc(slices.Concat(in.Body.Labels, in.Body.ExcludeLabels), func(label string) bool { return !db.ValidLabel(label) }) {
 			return nil, api.NewError(400, "validation", db.InvalidLabelMessage, "", nil)
 		}
+		under, err := resolveUnder(ctx, cfg.DB, in.ProjectID, string(in.Body.Under))
+		if err != nil {
+			return nil, err
+		}
 		labels := slices.Compact(slices.Sorted(slices.Values(in.Body.Labels)))
 		excluded := slices.Compact(slices.Sorted(slices.Values(in.Body.ExcludeLabels)))
 		params := db.ClaimNextReadyParams{
 			Actor: actor, Session: strings.ToLower(in.Session), Principal: principal.ClaimPrincipal,
 			TTL: time.Duration(in.Body.TTLSeconds) * time.Second,
-			Filter: db.ReadyIssuesFilter{Labels: labels, ExcludeLabels: excluded,
+			Filter: db.ReadyIssuesFilter{UnderUID: under, Labels: labels, ExcludeLabels: excluded,
 				DefaultTimezone: cfg.EffectiveTimezone(), IssueScope: httpd.IssueScopeFromContext(ctx)},
 		}
 		var spoke string
@@ -66,7 +70,7 @@ func claimNextReadyIssueHandler(cfg httpd.Config) func(context.Context, *api.Cla
 			if principal.Enrollment || params.Filter.IssueScope != nil {
 				return nil, nextUnsupported()
 			}
-			return forwardNextClaim(ctx, cfg, project, in)
+			return forwardNextClaim(ctx, cfg, project, in, under)
 		}
 		if err != nil {
 			return nil, err
@@ -166,8 +170,8 @@ func claimNextFingerprint(projectUID, spoke string, p db.ClaimNextReadyParams) (
 		ProjectUID, Actor, Holder string
 		TTLSeconds                int64
 		Labels, ExcludeLabels     []string
-		Spoke                     string `json:",omitzero"`
-	}{projectUID, p.Actor, p.Principal.Holder, int64(p.TTL / time.Second), p.Filter.Labels, p.Filter.ExcludeLabels, spoke})
+		Spoke, Under              string `json:",omitzero"`
+	}{projectUID, p.Actor, p.Principal.Holder, int64(p.TTL / time.Second), p.Filter.Labels, p.Filter.ExcludeLabels, spoke, p.Filter.UnderUID})
 	if err != nil {
 		return "", err
 	}

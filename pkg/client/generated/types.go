@@ -758,6 +758,9 @@ type ClaimNextReadyIssueRequestBody struct {
 	ExcludeLabels []string `json:"exclude_labels,omitempty"`
 	Labels        []string `json:"labels,omitempty"`
 	TTLSeconds    int64    `json:"ttl_seconds" validate:"gte=60,lte=86400"`
+
+	// Under Only descendants of this issue, excluding the issue itself.
+	Under *string `json:"under,omitempty" validate:"omitempty,min=1"`
 }
 
 func (c ClaimNextReadyIssueRequestBody) Validate() error {

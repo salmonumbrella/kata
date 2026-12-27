@@ -257,6 +257,20 @@ func readUIGraphIssues(
 	return issues, nil
 }
 
+// descendantsCTE includes the seed and stops at each hidden branch.
+func descendantsCTE(seed, predicate string) string {
+	// Keep descendants first so SQLite seeks parent links by to_issue_id.
+	return `WITH RECURSIVE descendants(id) AS (
+		` + seed + `
+		UNION
+		SELECT i.id FROM descendants d
+		CROSS JOIN links l ON l.to_issue_id = d.id AND l.type = 'parent'
+		CROSS JOIN issues i ON i.id = l.from_issue_id
+		CROSS JOIN projects p ON p.id = i.project_id
+		WHERE ` + predicate + `
+	) `
+}
+
 // readUIDescendants walks parent links down from the collection issues through
 // readable issues only, so an unreadable issue also hides its subtree.
 func readUIDescendants(
@@ -281,15 +295,7 @@ func readUIDescendants(
 	}
 	args = append(args, string(seed))
 	// #nosec G202 -- predicate holds fixed SQL fragments and placeholders; all values stay bound.
-	statement := `WITH RECURSIVE descendants(id) AS (
-		SELECT value FROM json_each(?)
-		UNION
-		SELECT i.id FROM descendants d
-		JOIN links l ON l.to_issue_id = d.id AND l.type = 'parent'
-		JOIN issues i ON i.id = l.from_issue_id
-		JOIN projects p ON p.id = i.project_id
-		WHERE ` + predicate + `
-	) ` + scheduledIssueSelect + ` WHERE i.id IN (SELECT id FROM descendants)
+	statement := descendantsCTE(`SELECT value FROM json_each(?)`, predicate) + scheduledIssueSelect + ` WHERE i.id IN (SELECT id FROM descendants)
 		AND i.id NOT IN (SELECT value FROM json_each(?)) ORDER BY i.uid`
 	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {

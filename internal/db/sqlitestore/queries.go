@@ -2650,6 +2650,7 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, filter.IssueScope)
+	appendUnderSQLite(ctx, &q, &args, filter.UnderUID)
 
 	// Apply owner filters
 	if filter.Unowned {
@@ -2752,6 +2753,7 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, filter.IssueScope)
+	appendUnderSQLite(ctx, &q, &args, filter.UnderUID)
 
 	// Apply owner filters (same semantics as ReadyIssues)
 	if filter.Unowned {

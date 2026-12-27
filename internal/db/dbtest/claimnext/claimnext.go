@@ -129,6 +129,21 @@ func Concurrent(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func issueFactory(t *testing.T, store db.Storage, projectID int64, defaultLabels ...string) func(string, int64, ...string) db.Issue {
+	t.Helper()
+	return func(title string, priority int64, labels ...string) db.Issue {
+		t.Helper()
+		if labels == nil {
+			labels = defaultLabels
+		}
+		issue, _, err := store.CreateIssue(t.Context(), db.CreateIssueParams{
+			ProjectID: projectID, Title: title, Author: "author", Priority: &priority, Labels: labels,
+		})
+		require.NoError(t, err)
+		return issue
+	}
+}
+
 // Selection checks filters, blockers, owners, and issue scope.
 func Selection(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
@@ -136,15 +151,7 @@ func Selection(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	p := nextClaim(store, "worker")
 	p.Filter = db.ReadyIssuesFilter{Labels: []string{"queue", "urgent"}, ExcludeLabels: []string{"paused"}}
-	add := func(title string, priority int64, labels ...string) db.Issue {
-		t.Helper()
-		if labels == nil {
-			labels = []string{"queue", "urgent"}
-		}
-		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "author", Priority: &priority, Labels: labels})
-		require.NoError(t, err)
-		return issue
-	}
+	add := issueFactory(t, store, project.ID, "queue", "urgent")
 	first, second := add("first", 1), add("second", 3)
 	blocked := add("blocked", 0)
 	_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: first.ID, ToIssueID: blocked.ID, Type: "blocks", Author: "author"})
