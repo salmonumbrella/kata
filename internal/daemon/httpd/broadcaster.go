@@ -153,7 +153,7 @@ func (b *EventBroadcaster) Subscribe(filter SubFilter) Subscription {
 	}
 }
 
-// SubscribeEmbeddingWakes wakes search for local and pulled events.
+// SubscribeEmbeddingWakes wakes search for local and pulled events and stream resets.
 func SubscribeEmbeddingWakes(b *EventBroadcaster, wake func()) func(context.Context) {
 	return b.subscribeEventWakes(func(StreamMsg) { wake() }, wake)
 }
@@ -174,7 +174,7 @@ func (b *EventBroadcaster) subscribeEventWakes(onEvent func(StreamMsg), catchUp 
 					// Subscribe before catching up so writes during recovery are covered.
 					sub = b.Subscribe(SubFilter{})
 					catchUp()
-				} else if msg.Kind == StreamKindEvent {
+				} else {
 					onEvent(msg)
 				}
 			}
