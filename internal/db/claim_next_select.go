@@ -17,6 +17,7 @@ func SelectReady[P any](ctx context.Context, p ClaimNextReadyParams, hub bool,
 ) (ClaimResult, error) {
 	p.Now = ClaimNow(p.Now)
 	filter := p.Filter
+	filter.ClaimSession = p.Session
 	filter.At, filter.PriorityFirst, filter.Unowned = p.Now, true, true
 	for seen, limit := 0, 1; ; seen, limit = limit, limit*2 {
 		if err := ctx.Err(); err != nil {
@@ -69,7 +70,7 @@ func ReadNextClaim(ctx context.Context, tx *sql.Tx, row *sql.Row, lookup func(st
 	}
 	result.Issue = issue
 	if err == nil {
-		result.Session, err = ReadClaimSession(ctx, tx, issue)
+		result.Session, _, err = ReadClaimSession(ctx, tx, issue)
 	}
 	return result, err
 }

@@ -41,10 +41,10 @@ SELECT printf('%026d', n), CASE WHEN n <= 100 THEN ? ELSE ? END, printf('%06d', 
 					continue
 				}
 				t.Run(tc.name, func(t *testing.T) {
-					query, args := buildReadyIssuesQuery(ctx, project.ID, tc.filter, time.Now())
+					query, args := buildReadyIssuesQuery(ctx, project.ID, tc.filter, time.Now(), db.Reservations{})
 					index := "idx_issues_project_ready_priority"
 					if scope == "global" {
-						query, args = buildReadyIssuesGlobalQuery(ctx, tc.filter, time.Now())
+						query, args = buildReadyIssuesGlobalQuery(ctx, tc.filter, time.Now(), db.Reservations{})
 						index = "idx_issues_ready_priority"
 						if !tc.filter.PriorityFirst {
 							index = "idx_issues_ready_updated"

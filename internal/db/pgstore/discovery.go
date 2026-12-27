@@ -13,7 +13,7 @@ import (
 
 const readyPriorityOrderBy = ` ORDER BY COALESCE(i.priority, 5), i.updated_at DESC, i.id DESC`
 
-func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {
+func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.ReadyIssuesFilter, at time.Time, reservations db.Reservations) (string, []any) {
 	args := []any{projectID}
 	var query strings.Builder
 	query.WriteString(scheduledIssueSelect + `
@@ -39,7 +39,7 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 	appendAllowedIssueIDsPostgresBuilder(&query, &args, filter.AllowedIssueIDs)
 	query.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
-	appendUnderPostgres(ctx, &query, &args, filter.UnderUID)
+	appendUnderPostgres(ctx, &query, &args, filter.UnderUID, reservations)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)
@@ -83,7 +83,11 @@ func readyIssues(ctx context.Context, q exportQueryer, projectID int64, limit in
 	if at.IsZero() {
 		at = time.Now()
 	}
-	query, args := buildReadyIssuesQuery(ctx, projectID, filter, at)
+	reservations, err := db.ReadReservations(ctx, q, filter, formatStoredTime(at))
+	if err != nil {
+		return nil, err
+	}
+	query, args := buildReadyIssuesQuery(ctx, projectID, filter, at, reservations)
 	return readReadyBatches(ctx, q, query, args, limit, func(rows *sql.Rows) (*db.Issue, error) {
 		issue, recurrenceTimezone, err := scanScheduledIssue(ctx, rows)
 		if err != nil {
@@ -106,7 +110,7 @@ func readyIssues(ctx context.Context, q exportQueryer, projectID int64, limit in
 	})
 }
 
-func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {
+func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilter, at time.Time, reservations db.Reservations) (string, []any) {
 	args := []any{}
 	var query strings.Builder
 	query.WriteString(`SELECT ` + issueColumns + `, p.name, schedule_recurrence.timezone
@@ -135,7 +139,7 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 	appendAllowedIssueIDsPostgresBuilder(&query, &args, filter.AllowedIssueIDs)
 	query.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
-	appendUnderPostgres(ctx, &query, &args, filter.UnderUID)
+	appendUnderPostgres(ctx, &query, &args, filter.UnderUID, reservations)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)
@@ -168,7 +172,11 @@ func (s *Store) ReadyIssuesGlobal(ctx context.Context, limit int, filter db.Read
 	if at.IsZero() {
 		at = time.Now()
 	}
-	query, args := buildReadyIssuesGlobalQuery(ctx, filter, at)
+	reservations, err := db.ReadReservations(ctx, s, filter, formatStoredTime(at))
+	if err != nil {
+		return nil, err
+	}
+	query, args := buildReadyIssuesGlobalQuery(ctx, filter, at, reservations)
 	return readReadyBatches(ctx, s, query, args, limit, func(rows *sql.Rows) (*db.ReadyGlobalIssue, error) {
 		var issue db.Issue
 		var assignmentExpiresOn, closedAt, deletedAt storedNullTime

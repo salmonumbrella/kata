@@ -126,7 +126,11 @@ func validateFederationPlanningZones(eventType, eventUID string, payloadJSON jso
 func validateFederationEntries(eventType, eventUID string, payloadJSON jsontext.Value) error {
 	switch eventType {
 	case "issue.assigned", "issue.assignment_renewed", "issue.snapshot", "issue.restated":
-		if raw, present := PayloadMap(payloadJSON)["claim_session"]; present {
+		payload := PayloadMap(payloadJSON)
+		if raw, present := payload["claim_with_children"]; present && raw.Kind() != 't' && raw.Kind() != 'f' {
+			return fmt.Errorf("%w: event %s %s claim_with_children must be a boolean", ErrFederationIngestValidation, eventUID, eventType)
+		}
+		if raw, present := payload["claim_session"]; present {
 			session, ok := StringValue(raw)
 			if !ok || !ValidReplayContentHash(session) {
 				return fmt.Errorf("%w: event %s %s claim_session must be 64 lowercase hex digits", ErrFederationIngestValidation, eventUID, eventType)

@@ -1381,12 +1381,13 @@ type ClaimRequest struct {
 
 // ClaimRequestBody contains the issue-assignment claim options.
 type ClaimRequestBody struct {
-	Check      bool   `json:"check,omitempty,omitzero"`
-	Release    bool   `json:"release,omitempty,omitzero"`
-	Actor      string `json:"actor,omitempty"`
-	Force      bool   `json:"force,omitempty,omitzero"`
-	IfUnowned  bool   `json:"if_unowned,omitempty,omitzero"`
-	TTLSeconds *int64 `json:"ttl_seconds,omitempty" minimum:"60" maximum:"86400"`
+	WithChildren bool   `json:"with_children,omitempty,omitzero"`
+	Check        bool   `json:"check,omitempty,omitzero"`
+	Release      bool   `json:"release,omitempty,omitzero"`
+	Actor        string `json:"actor,omitempty"`
+	Force        bool   `json:"force,omitempty,omitzero"`
+	IfUnowned    bool   `json:"if_unowned,omitempty,omitzero"`
+	TTLSeconds   *int64 `json:"ttl_seconds,omitempty" minimum:"60" maximum:"86400"`
 }
 
 // ClaimResponse is the response for POST /api/v1/projects/{id}/issues/{ref}/actions/claim.
@@ -1465,6 +1466,7 @@ func (ClaimNextReadyIssueResponseBody) TransformSchema(registry huma.Registry, s
 
 // ReadyRequest is GET /api/v1/projects/{id}/ready.
 type ReadyRequest struct {
+	Session       string   `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	ProjectID     int64    `path:"project_id" required:"true"`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
@@ -1487,6 +1489,7 @@ type ReadyResponse struct {
 // ReadyGlobalRequest is GET /api/v1/ready (no project_id; spans every
 // non-archived project).
 type ReadyGlobalRequest struct {
+	Session       string   `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
 	Limit         int      `query:"limit,omitempty"`

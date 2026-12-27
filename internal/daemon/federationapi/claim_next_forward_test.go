@@ -293,3 +293,34 @@ func TestClaimNextReadyFederationFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestClaimNextReadyWithChildren(t *testing.T) {
+	target, _, project, parent := directNextClaim(t, "")
+	ctx := t.Context()
+	local, err := target.DB.IssueByUID(ctx, parent.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	child, _, err := target.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Author: "tester", Title: "child", Links: []db.InitialLink{{Type: "parent", ToNumber: local.ID}}})
+	require.NoError(t, err)
+	a := map[string]string{api.ClaimSessionHeader: strings.Repeat("a", 64)}
+	b := map[string]string{api.ClaimSessionHeader: strings.Repeat("b", 64)}
+	path := daemontest.IssuePathRef(project.ID, parent.ShortID, "actions/claim")
+	ready := daemontest.ProjectPath(project.ID) + "/ready"
+	resp, raw := daemontest.EnvDoRaw(t, target, "POST", path, map[string]any{"actor": "tester", "ttl_seconds": 300, "with_children": true}, a)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	check := func(headers map[string]string, want bool) {
+		t.Helper()
+		resp, raw := daemontest.EnvDoRaw(t, target, "GET", ready+"?unowned=true", nil, headers)
+		require.Equal(t, 200, resp.StatusCode, string(raw))
+		require.Equal(t, want, strings.Contains(string(raw), child.UID))
+	}
+	check(a, true)
+	check(b, false)
+	resp, raw = daemontest.EnvDoRaw(t, target, "POST", ready+"/actions/claim", map[string]any{"actor": "tester", "ttl_seconds": 300}, b)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	var out api.ClaimNextReadyIssueResponseBody
+	require.NoError(t, json.Unmarshal(raw, &out))
+	require.Nil(t, out.Issue)
+	resp, raw = daemontest.EnvDoRaw(t, target, "POST", path, map[string]any{"actor": "tester", "release": true}, a)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	check(b, true)
+}

@@ -329,6 +329,21 @@ type PatchProjectMetadataHeaders struct {
 	IfMatch *string `json:"If-Match,omitempty"`
 }
 
+type ReadyIssuesHeaders struct {
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+}
+
+func (r ReadyIssuesHeaders) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(r.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type ClaimNextReadyIssueHeaders struct {
 	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
 	Authorization     *string `json:"Authorization,omitempty"`
@@ -365,6 +380,21 @@ func (d DeleteRecurrenceHeaders) Validate() error {
 
 type PatchRecurrenceHeaders struct {
 	IfMatch *string `json:"If-Match,omitempty"`
+}
+
+type ReadyIssuesGlobalHeaders struct {
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+}
+
+func (r ReadyIssuesGlobalHeaders) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(r.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type ReadUIReferencesHeaders struct {
