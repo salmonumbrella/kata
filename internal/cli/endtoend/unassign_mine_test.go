@@ -8,10 +8,7 @@ import (
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/cli/clitest"
 	"go.kenn.io/kata/internal/cli/realdaemon"
-	"go.kenn.io/kata/internal/config"
-	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
-	"go.kenn.io/kata/internal/federation"
 	"go.kenn.io/kata/internal/testenv"
 )
 
@@ -27,7 +24,7 @@ func TestUnassignMineProject(t *testing.T) {
 			hubDir, pid := realdaemon.InitLocalBoundWorkspace(t, hub, "sample")
 			env, dir := hub, hubDir
 			if mode == "spoke" {
-				env, dir = releaseSpoke(t, hub, pid)
+				env, dir, _, _ = claimSpoke(t, hub, pid, hub.URL, "bot")
 			}
 			run := func(session string, args ...string) string {
 				t.Helper()
@@ -81,37 +78,4 @@ func TestUnassignMineProject(t *testing.T) {
 			}
 		})
 	}
-}
-
-func releaseSpoke(t *testing.T, hub *testenv.Env, pid int64) (*testenv.Env, string) {
-	t.Helper()
-	hubProject, err := hub.DB.ProjectByID(t.Context(), pid)
-	require.NoError(t, err)
-	_, err = hub.DB.EnableProjectFederation(t.Context(), pid, "bot")
-	require.NoError(t, err)
-	spoke := testenv.New(t, func(cfg *httpd.Config) {
-		cfg.FederationPushPending = federation.DirectSpokePushPending(cfg.DB, cfg.Publish().Events)
-	})
-	project, err := spoke.DB.CreateProjectWithUID(t.Context(), "spoke-project", hubProject.UID)
-	require.NoError(t, err)
-	dir := t.TempDir()
-	require.NoError(t, config.WriteProjectConfig(dir, project.Name))
-	_, err = spoke.DB.AttachAlias(t.Context(), project.ID, "local://"+dir, "local")
-	require.NoError(t, err)
-	_, err = spoke.DB.UpsertFederationBinding(t.Context(), db.FederationBinding{
-		ProjectID: project.ID, Role: db.FederationRoleSpoke, HubURL: hub.URL,
-		HubProjectID: hubProject.ID, HubProjectUID: hubProject.UID,
-		ReplayHorizonEventID: 1, Actor: "bot", Enabled: true, PushEnabled: true,
-	})
-	require.NoError(t, err)
-	enrollment, err := hub.DB.CreateFederationEnrollment(t.Context(), db.CreateFederationEnrollmentParams{
-		SpokeInstanceUID: spoke.DB.InstanceUID(), ProjectID: &hubProject.ID, Capabilities: "claim,push", Actor: "bot",
-	})
-	require.NoError(t, err)
-	cred := config.FederationCredential{
-		HubURL: hub.URL, HubProjectID: hubProject.ID, Token: enrollment.Token, Capabilities: "claim,push",
-	}
-	require.NoError(t, config.WriteFederationCredential(project.UID, cred))
-
-	return spoke, dir
 }

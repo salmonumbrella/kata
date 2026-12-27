@@ -49,7 +49,7 @@ func releaseMine(cmd *cobra.Command) error {
 	response, callErr := apiClient.ListIssuesWithResponse(ctx, &generated.ListIssuesRequestOptions{
 		Header:     &generated.ListIssuesHeaders{XKataClaimSession: session},
 		PathParams: &generated.ListIssuesPath{ProjectID: pid},
-		Query:      &generated.ListIssuesQuery{Owner: &actor, Status: new(generated.ListIssuesQueryStatus("open")), Compact: new(true)},
+		Query:      &generated.ListIssuesQuery{Owner: &actor, Compact: new(true)},
 	})
 	if response == nil {
 		return cli.ExternalCLITransportError(response, callErr)
@@ -57,7 +57,7 @@ func releaseMine(cmd *cobra.Command) error {
 	if err := cli.ExternalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
 		return err
 	}
-	if response.JSON200 == nil || !response.JSON200.Complete || response.JSON200.Truncated {
+	if response.JSON200 == nil {
 		return fmt.Errorf("could not list all session claims; no claims released")
 	}
 
@@ -93,7 +93,8 @@ func releaseMine(cmd *cobra.Command) error {
 	if failure != nil {
 		return &cli.Error{
 			Kind: failure.Kind, Code: failure.Code, ExitCode: failure.ExitCode,
-			Message: "some releases could not be confirmed; run kata unassign --mine again",
+			Message: "some releases could not be confirmed",
+			Hint:    failure.Hint,
 		}
 	}
 	if counts["skipped"] > 0 {
@@ -110,11 +111,13 @@ func printReleases(cmd *cobra.Command, project string, results []releaseResult, 
 			Results []releaseResult `json:"results"`
 		}{results})
 	case cli.OutputAgent:
-		if err := cli.WriteAgentOKLine(w, "unassign",
-			cli.AgentRowField("released", fmt.Sprint(counts["released"])),
-			cli.AgentRowField("skipped", fmt.Sprint(counts["skipped"])),
-			cli.AgentRowField("unconfirmed", fmt.Sprint(counts["unconfirmed"]))); err != nil {
-			return err
+		if counts["skipped"] == 0 && counts["unconfirmed"] == 0 {
+			if err := cli.WriteAgentOKLine(w, "unassign",
+				cli.AgentRowField("released", fmt.Sprint(counts["released"])),
+				cli.AgentRowField("skipped", fmt.Sprint(counts["skipped"])),
+				cli.AgentRowField("unconfirmed", fmt.Sprint(counts["unconfirmed"]))); err != nil {
+				return err
+			}
 		}
 		for _, r := range results {
 			if err := cli.WriteAgentKVRow(w,

@@ -373,13 +373,13 @@ func TestUnassignMineProject(t *testing.T) {
 		{"json", "--json --quiet", false, false, 0, `{"kata_api_version":1,"results":[{"ref":"example-project#abc4","uid":"` + p.UID + `","result":"released"},{"ref":"example-project#def7","uid":"` + q.UID + `","result":"released"}]}`},
 		{"takeover", "--quiet", false, true, 5, "example-project#def7 skipped: this session no longer holds it\n"},
 		{"continue", "", true, false, 7, "example-project#abc4 unconfirmed: offline\nexample-project#def7 unassigned\n"},
-		{"mixed", "--agent", true, true, 7, "OK unassign released=0 skipped=1 unconfirmed=1\n- issue=example-project#abc4 result=unconfirmed code=federation_offline message=offline\n- issue=example-project#def7 result=skipped code=claim_not_held message=\"this session no longer holds it\"\n"},
+		{"mixed", "--agent", true, true, 7, "- issue=example-project#abc4 result=unconfirmed code=federation_offline message=offline\n- issue=example-project#def7 result=skipped code=claim_not_held message=\"this session no longer holds it\"\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newBoundFakeDaemon(t)
 			respondList(d, completePage, p, q)
 			if tc.offline {
-				d.RespondStatus("POST "+first, 503, fakeErrorHint("federation_offline", "offline", ""))
+				d.RespondStatus("POST "+first, 503, fakeErrorHint("federation_offline", "offline", "Reconnect to the hub."))
 			} else {
 				d.Respond("POST "+first, api.ClaimResponseBody{Issue: p.Issue, Changed: true})
 			}
@@ -392,7 +392,11 @@ func TestUnassignMineProject(t *testing.T) {
 			if tc.exit == 0 {
 				require.NoError(t, err)
 			} else {
-				clitest.RequireCLIError(t, err, tc.exit)
+				problem := clitest.RequireCLIError(t, err, tc.exit)
+				if tc.offline {
+					assert.Equal(t, "Reconnect to the hub.", problem.Hint)
+					assert.Equal(t, "some releases could not be confirmed", problem.Message)
+				}
 			}
 			if tc.name == "json" {
 				require.JSONEq(t, tc.want, out)
@@ -401,7 +405,6 @@ func TestUnassignMineProject(t *testing.T) {
 			}
 			list := d.Request("GET", listPath)
 			require.Equal(t, testClaimSessionDigest, list.Header.Get(api.ClaimSessionHeader))
-			require.Equal(t, "open", list.Query.Get("status"))
 			require.Equal(t, "bot", list.Query.Get("owner"))
 			require.False(t, list.Query.Has("limit"))
 			for _, path := range []string{first, second} {
@@ -454,15 +457,4 @@ func TestUnassignMineProjectPreflight(t *testing.T) {
 	failed.RespondStatus("GET "+listPath, 503, fakeErrorHint("federation_offline", "list failed", ""))
 	_, _, err := failed.Run("unassign", "--mine")
 	require.ErrorContains(t, err, "list failed")
-}
-
-func TestUnassignMineProjectIncompleteList(t *testing.T) {
-	clearTranscriptEnv(t)
-	t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
-	d := newBoundFakeDaemon(t)
-	p := fakeIssue("abc4", "P")
-	respondList(d, api.PageMetadata{Truncated: true}, p)
-	_, _, err := d.Run("unassign", "--mine")
-	require.ErrorContains(t, err, "no claims released")
-	require.Empty(t, d.Requests("POST", fakeIssuePath(p.UID, "/actions/claim")))
 }

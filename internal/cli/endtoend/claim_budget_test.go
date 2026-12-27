@@ -31,8 +31,6 @@ func TestClaim_StalledHubClaimReturnsPendingAndRetryRecovers(t *testing.T) {
 	hub := testenv.New(t)
 	hubProject, err := hub.DB.CreateProject(t.Context(), "hub-project")
 	require.NoError(t, err)
-	_, err = hub.DB.EnableProjectFederation(t.Context(), hubProject.ID, "tester")
-	require.NoError(t, err)
 
 	target, err := url.Parse(hub.URL)
 	require.NoError(t, err)
@@ -63,32 +61,9 @@ func TestClaim_StalledHubClaimReturnsPendingAndRetryRecovers(t *testing.T) {
 	}))
 	t.Cleanup(front.Close)
 
-	spoke := testenv.New(t, func(cfg *httpd.Config) {
-		cfg.FederationPushPending = federation.DirectSpokePushPending(cfg.DB, cfg.Publish().Events)
-	})
-	project, err := spoke.DB.CreateProjectWithUID(t.Context(), "spoke-project", hubProject.UID)
-	require.NoError(t, err)
-	dir := t.TempDir()
-	require.NoError(t, config.WriteProjectConfig(dir, project.Name))
-	_, err = spoke.DB.AttachAlias(t.Context(), project.ID, "local://"+dir, "local")
-	require.NoError(t, err)
-	binding, err := spoke.DB.UpsertFederationBinding(t.Context(), db.FederationBinding{
-		ProjectID: project.ID, Role: db.FederationRoleSpoke, HubURL: front.URL,
-		HubProjectID: hubProject.ID, HubProjectUID: hubProject.UID,
-		ReplayHorizonEventID: 1, Actor: "tester", Enabled: true, PushEnabled: true,
-	})
-	require.NoError(t, err)
-	enrollment, err := hub.DB.CreateFederationEnrollment(t.Context(), db.CreateFederationEnrollmentParams{
-		SpokeInstanceUID: spoke.DB.InstanceUID(), ProjectID: &hubProject.ID, Capabilities: "claim,push", Actor: "tester",
-	})
-	require.NoError(t, err)
-	cred := config.FederationCredential{
-		HubURL: front.URL, HubProjectID: hubProject.ID, Token: enrollment.Token, Capabilities: "claim,push",
-	}
-	require.NoError(t, config.WriteFederationCredential(project.UID, cred))
-
+	spoke, dir, binding, cred := claimSpoke(t, hub, hubProject.ID, front.URL, "tester")
 	issue, _, err := spoke.DB.CreateIssue(t.Context(), db.CreateIssueParams{
-		ProjectID: project.ID, Title: "Pending claim CLI issue", Author: "tester",
+		ProjectID: binding.ProjectID, Title: "Pending claim CLI issue", Author: "tester",
 	})
 	require.NoError(t, err)
 	require.NoError(t, federation.DirectSpokePushPending(spoke.DB, nil)(t.Context(), binding, cred))
@@ -118,4 +93,37 @@ func TestClaim_StalledHubClaimReturnsPendingAndRetryRecovers(t *testing.T) {
 	require.NotNil(t, decoded.Issue.Owner)
 	assert.Equal(t, "tester", *decoded.Issue.Owner)
 	require.NotNil(t, decoded.Issue.AssignmentExpiresOn)
+}
+
+func claimSpoke(t *testing.T, hub *testenv.Env, pid int64, hubURL, actor string) (*testenv.Env, string, db.FederationBinding, config.FederationCredential) {
+	t.Helper()
+	hubProject, err := hub.DB.ProjectByID(t.Context(), pid)
+	require.NoError(t, err)
+	_, err = hub.DB.EnableProjectFederation(t.Context(), pid, actor)
+	require.NoError(t, err)
+	spoke := testenv.New(t, func(cfg *httpd.Config) {
+		cfg.FederationPushPending = federation.DirectSpokePushPending(cfg.DB, cfg.Publish().Events)
+	})
+	project, err := spoke.DB.CreateProjectWithUID(t.Context(), "spoke-project", hubProject.UID)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, config.WriteProjectConfig(dir, project.Name))
+	_, err = spoke.DB.AttachAlias(t.Context(), project.ID, "local://"+dir, "local")
+	require.NoError(t, err)
+	binding, err := spoke.DB.UpsertFederationBinding(t.Context(), db.FederationBinding{
+		ProjectID: project.ID, Role: db.FederationRoleSpoke, HubURL: hubURL,
+		HubProjectID: hubProject.ID, HubProjectUID: hubProject.UID,
+		ReplayHorizonEventID: 1, Actor: actor, Enabled: true, PushEnabled: true,
+	})
+	require.NoError(t, err)
+	enrollment, err := hub.DB.CreateFederationEnrollment(t.Context(), db.CreateFederationEnrollmentParams{
+		SpokeInstanceUID: spoke.DB.InstanceUID(), ProjectID: &hubProject.ID, Capabilities: "claim,push", Actor: actor,
+	})
+	require.NoError(t, err)
+	cred := config.FederationCredential{
+		HubURL: hubURL, HubProjectID: hubProject.ID, Token: enrollment.Token, Capabilities: "claim,push",
+	}
+	require.NoError(t, config.WriteFederationCredential(project.UID, cred))
+
+	return spoke, dir, binding, cred
 }

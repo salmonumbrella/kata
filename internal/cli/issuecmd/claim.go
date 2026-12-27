@@ -35,7 +35,7 @@ Refuses when another actor owns it unless --force. Also refuses when another
 agent session holds a timed claim under any name, unless --force and --ttl.
 --ttl releases the claim after 1m-24h. Renew it before it expires by claiming
 again with --ttl, without --if-unowned.
-kata assign sets a different owner. kata unassign --mine releases this
+kata assign sets a different owner. kata unassign <ref> --mine releases this
 session's timed claim; kata unassign --expect-owner releases by name.`,
 		Example: `  kata claim abc4 --if-unowned --ttl 2h --agent  # take unowned work
   kata claim abc4 --ttl 2h --agent  # renew before expiry`,
