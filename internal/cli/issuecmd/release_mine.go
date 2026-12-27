@@ -20,7 +20,7 @@ type releaseResult struct {
 }
 
 func releaseMine(cmd *cobra.Command) error {
-	session, err := claimSession(true)
+	session, err := writeSession(cmd)
 	if err != nil {
 		return err
 	}
