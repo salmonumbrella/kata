@@ -577,7 +577,7 @@ func checklistVerdict(v *db.Verification, id string) *db.ChecklistVerdict {
 func checklistVerdictLine(row db.ChecklistVerdict) string {
 	switch row.State {
 	case "changed":
-		return "changed: step reworded since " + row.Claim + ", needs a new claim"
+		return "changed: " + row.Claim + " covers earlier wording, step needs a new claim"
 	case "confirmed":
 		return "confirmed: " + row.Claim + " by " + strings.Join(row.Confirmations, ", ")
 	case "disputed":

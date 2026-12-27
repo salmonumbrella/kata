@@ -168,7 +168,7 @@ func TestChecklistClaimVerdict(t *testing.T) {
 	}
 	assert.JSONEq(t, raw, run("meta", "get", ref, "checklist"))
 	run("checklist", "rename", ref, id, "Recheck")
-	assert.Contains(t, run("show", ref), "    changed: step reworded since "+row.Claim+", needs a new claim")
+	assert.Contains(t, run("show", ref), "    changed: "+row.Claim+" covers earlier wording, step needs a new claim")
 	run("checklist", "rename", ref, id, "Retry")
 	run("comment", ref, "--refute", "checklist:"+id, "--teammate", "critic", "-m", "I saw two comments after retrying the original request.")
 	assert.Contains(t, run("show", ref), "    disputed: "+row.Claim+" refuted by c:")

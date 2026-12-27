@@ -1891,6 +1891,9 @@ claim, so before there is one, leave an observation as a plain comment.
 To replace a claim, run `--supersede` on its own issue with
 `checklist:<item-id>` or the claim's `c:` handle. The new comment becomes the
 claim and needs fresh evidence: earlier confirmations do not carry over.
+After a step is reworded, superseding the old claim by its `c:` handle only
+corrects the result for the earlier wording, so report on the revised step with
+`--reply checklist:<item-id>`.
 
 `kata show` and `kata brief` print the verdict under each claimed step:
 
@@ -1904,7 +1907,7 @@ claim and needs fresh evidence: earlier confirmations do not carry over.
 | `unconfirmed` | The claim needs an independent check. |
 | `confirmed` | Another author or teammate confirmed the claim, and no refutation is open. |
 | `disputed` | A refutation is open. |
-| `changed` | The step was reworded after the claim. Post a new claim with `--reply checklist:<item-id>`. |
+| `changed` | The claim covers earlier wording of the step. Post a new claim with `--reply checklist:<item-id>`. |
 
 The verdict never changes the tick. Restoring the step's exact wording restores
 its verdict unless the claim was replaced or superseded in the meantime. If the
