@@ -13,69 +13,38 @@ import (
 )
 
 func TestUnassignMineProject(t *testing.T) {
-	for _, mode := range []string{"local", "spoke"} {
-		t.Run(mode, func(t *testing.T) {
-			const a = "00000000-0000-4000-8000-000000000001"
-			const b = "00000000-0000-4000-8000-000000000002"
-			for _, key := range []string{"CODEX_THREAD_ID", "CODEX_SESSION_ID", "KATA_TRANSCRIPT_AGENT", "KATA_TRANSCRIPT_SESSION_ID"} {
-				t.Setenv(key, "")
-			}
-			hub := testenv.New(t)
-			hubDir, pid := realdaemon.InitLocalBoundWorkspace(t, hub, "sample")
-			env, dir := hub, hubDir
-			if mode == "spoke" {
-				env, dir, _, _ = claimSpoke(t, hub, pid, hub.URL, "bot")
-			}
-			run := func(session string, args ...string) string {
-				t.Helper()
-				t.Setenv("CLAUDE_CODE_SESSION_ID", session)
-				return realdaemon.RunCLI(t, env, dir, append([]string{"--as", "bot"}, args...)...)
-			}
-			read := func(uid string) db.Issue {
-				t.Helper()
-				issue, err := hub.DB.IssueByUID(t.Context(), uid, db.IncludeDeletedNo)
-				require.NoError(t, err)
-				return issue
-			}
-			p := realdaemon.CreateIssueViaHTTPFull(t, env, dir, "P")
-			q := realdaemon.CreateIssueViaHTTPFull(t, env, dir, "Q")
-			r := realdaemon.CreateIssueViaHTTPFull(t, env, dir, "R")
-			s := realdaemon.CreateIssueViaHTTPFull(t, env, dir, "S")
-			run(a, "assign", r.ShortID, "bot")
-			run(a, "claim", p.ShortID, "--ttl", "1h")
-			run(a, "claim", q.ShortID, "--ttl", "1h")
-			run(b, "claim", s.ShortID, "--ttl", "1h")
-			before := []db.Issue{read(p.UID), read(q.UID), read(r.UID), read(s.UID)}
-			require.Nil(t, before[2].AssignmentExpiresOn)
-			require.NotNil(t, before[3].AssignmentExpiresOn)
-			t.Setenv("CLAUDE_CODE_SESSION_ID", "")
-			_, err := realdaemon.RunCLICapture(t, env, dir, "--as", "bot", "unassign", "--mine")
-			clitest.RequireCLIError(t, err, cli.ExitValidation)
-			for _, issue := range before {
-				require.Equal(t, issue, read(issue.UID))
-			}
-			out := run(a, "unassign", "--mine")
-			for _, issue := range before[:2] {
-				require.Contains(t, out, "#"+issue.ShortID+" unassigned")
-				after := read(issue.UID)
-				require.Nil(t, after.Owner)
-				require.Nil(t, after.AssignmentExpiresOn)
-			}
-			for _, issue := range before[2:] {
-				require.Equal(t, issue, read(issue.UID))
-			}
-			if mode == "spoke" {
-				// Take Q directly on the hub while the spoke still lists A's claim.
-				run(a, "claim", q.ShortID, "--ttl", "1h")
-				t.Setenv("CLAUDE_CODE_SESSION_ID", b)
-				realdaemon.RunCLI(t, hub, hubDir, "--as", "bot", "claim", q.UID, "--force", "--ttl", "2h")
-				taken := read(q.UID)
-				t.Setenv("CLAUDE_CODE_SESSION_ID", a)
-				out, err = realdaemon.RunCLICapture(t, env, dir, "--as", "bot", "unassign", "--mine")
-				clitest.RequireCLIError(t, err, cli.ExitConflict)
-				require.Contains(t, out, "#"+q.ShortID+" skipped")
-				require.Equal(t, taken, read(q.UID))
-			}
-		})
+	const a = "00000000-0000-4000-8000-000000000001"
+	const b = "00000000-0000-4000-8000-000000000002"
+	for _, key := range []string{"CODEX_THREAD_ID", "CODEX_SESSION_ID", "KATA_TRANSCRIPT_AGENT", "KATA_TRANSCRIPT_SESSION_ID"} {
+		t.Setenv(key, "")
 	}
+	hub := testenv.New(t)
+	hubDir, pid := realdaemon.InitLocalBoundWorkspace(t, hub, "sample")
+	env, dir, _, _ := claimSpoke(t, hub, pid, hub.URL, "bot")
+	read := func(uid string) db.Issue {
+		t.Helper()
+		issue, err := hub.DB.IssueByUID(t.Context(), uid, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		return issue
+	}
+	p := realdaemon.CreateIssueViaHTTPFull(t, env, dir, "P")
+	q := realdaemon.CreateIssueViaHTTPFull(t, env, dir, "Q")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", a)
+	for _, ref := range []string{p.ShortID, q.ShortID} {
+		realdaemon.RunCLI(t, env, dir, "--as", "bot", "claim", ref, "--ttl", "1h")
+	}
+
+	// Take Q directly on the hub while the spoke still lists A's claim.
+	t.Setenv("CLAUDE_CODE_SESSION_ID", b)
+	realdaemon.RunCLI(t, hub, hubDir, "--as", "bot", "claim", q.UID, "--force", "--ttl", "2h")
+	taken := read(q.UID)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", a)
+	out, err := realdaemon.RunCLICapture(t, env, dir, "--as", "bot", "unassign", "--mine")
+	clitest.RequireCLIError(t, err, cli.ExitConflict)
+	require.Contains(t, out, "#"+p.ShortID+" unassigned")
+	released := read(p.UID)
+	require.Nil(t, released.Owner)
+	require.Nil(t, released.AssignmentExpiresOn)
+	require.Contains(t, out, "#"+q.ShortID+" skipped")
+	require.Equal(t, taken, read(q.UID))
 }

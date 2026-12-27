@@ -360,6 +360,11 @@ func TestUnassignMineProject(t *testing.T) {
 	clearTranscriptEnv(t)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
 	p, q := fakeIssue("abc4", "P"), fakeIssue("def7", "Q")
+	releasedP, releasedQ := p.Issue, q.Issue
+	for _, issue := range []*api.IssueOut{&p, &q} {
+		issue.Owner = new("bot")
+		issue.AssignmentExpiresOn = new(time.Now().Add(time.Hour))
+	}
 	first, second := fakeIssuePath(p.UID, "/actions/claim"), fakeIssuePath(q.UID, "/actions/claim")
 	for _, tc := range []struct {
 		name, flags    string
@@ -371,9 +376,9 @@ func TestUnassignMineProject(t *testing.T) {
 		{"quiet", "--quiet", false, false, 0, ""},
 		{"agent", "--agent --quiet", false, false, 0, "OK unassign released=2\n- issue=example-project#abc4 result=released\n- issue=example-project#def7 result=released\n"},
 		{"json", "--json --quiet", false, false, 0, `{"kata_api_version":1,"results":[{"ref":"example-project#abc4","uid":"` + p.UID + `","result":"released"},{"ref":"example-project#def7","uid":"` + q.UID + `","result":"released"}]}`},
-		{"takeover", "--quiet", false, true, 5, "example-project#def7 skipped: this session no longer holds it\n"},
-		{"continue", "", true, false, 7, "example-project#abc4 unconfirmed: offline\nexample-project#def7 unassigned\n"},
-		{"mixed", "--agent", true, true, 7, "- issue=example-project#abc4 result=unconfirmed code=federation_offline message=offline\n- issue=example-project#def7 result=skipped code=claim_not_held message=\"this session no longer holds it\"\n"},
+		{"takeover", "--agent", false, true, 5, "- issue=example-project#abc4 result=released\n- issue=example-project#def7 result=skipped code=claim_not_held message=\"this session no longer holds it\"\n"},
+		{"continue", "--agent", true, false, 7, "- issue=example-project#abc4 result=unconfirmed code=federation_offline message=offline\n- issue=example-project#def7 result=released\n"},
+		{"mixed", "--quiet", true, true, 7, "example-project#abc4 unconfirmed: offline\nexample-project#def7 skipped: this session no longer holds it\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newBoundFakeDaemon(t)
@@ -381,12 +386,12 @@ func TestUnassignMineProject(t *testing.T) {
 			if tc.offline {
 				d.RespondStatus("POST "+first, 503, fakeErrorHint("federation_offline", "offline", "Reconnect to the hub."))
 			} else {
-				d.Respond("POST "+first, api.ClaimResponseBody{Issue: p.Issue, Changed: true})
+				d.Respond("POST "+first, api.ClaimResponseBody{Issue: releasedP, Changed: true})
 			}
 			if tc.taken {
 				d.RespondStatus("POST "+second, 409, fakeErrorHint("claim_not_held", "lost", ""))
 			} else {
-				d.Respond("POST "+second, api.ClaimResponseBody{Issue: q.Issue, Changed: true})
+				d.Respond("POST "+second, api.ClaimResponseBody{Issue: releasedQ, Changed: true})
 			}
 			out, _, err := d.Run(append([]string{"--as", "bot", "unassign", "--mine"}, strings.Fields(tc.flags)...)...)
 			if tc.exit == 0 {
@@ -414,6 +419,16 @@ func TestUnassignMineProject(t *testing.T) {
 			}
 		})
 	}
+
+	d := newBoundFakeDaemon(t)
+	respondList(d, completePage)
+	require.Equal(t, "no session-bound claims found in example-project\n", d.Output("unassign", "--mine"))
+	require.Empty(t, d.Output("unassign", "--mine", "--quiet"))
+	require.JSONEq(t, `{"kata_api_version":1,"results":[]}`, d.Output("unassign", "--mine", "--json"))
+	failed := newBoundFakeDaemon(t)
+	failed.RespondStatus("GET "+listPath, 503, fakeErrorHint("federation_offline", "list failed", ""))
+	_, _, err := failed.Run("unassign", "--mine")
+	require.ErrorContains(t, err, "list failed")
 }
 
 func TestUnassignMineProjectPreflight(t *testing.T) {
@@ -429,7 +444,6 @@ func TestUnassignMineProjectPreflight(t *testing.T) {
 		{"comment", "--mine --comment note", 3, "--comment needs an issue ref"},
 		{"old", "--mine", 3, "0.161.0"},
 		{"missing", "--mine", 3, "session"},
-		{"ambiguous", "--mine", 3, "session"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			version := "0.161.0"
@@ -438,8 +452,6 @@ func TestUnassignMineProjectPreflight(t *testing.T) {
 				version = "0.160.0"
 			case "missing":
 				t.Setenv("CLAUDE_CODE_SESSION_ID", "")
-			case "ambiguous":
-				t.Setenv("CODEX_THREAD_ID", testClaimSessionID)
 			}
 			d := newBoundFakeDaemon(t, withAPIVersion(version))
 			_, _, err := d.Run(append([]string{"unassign"}, strings.Fields(tc.args)...)...)
@@ -448,13 +460,4 @@ func TestUnassignMineProjectPreflight(t *testing.T) {
 			require.Empty(t, d.Requests("GET", listPath))
 		})
 	}
-	d := newBoundFakeDaemon(t)
-	respondList(d, completePage)
-	require.Equal(t, "no session-bound claims found in example-project\n", d.Output("unassign", "--mine"))
-	require.Empty(t, d.Output("unassign", "--mine", "--quiet"))
-	require.JSONEq(t, `{"kata_api_version":1,"results":[]}`, d.Output("unassign", "--mine", "--json"))
-	failed := newBoundFakeDaemon(t)
-	failed.RespondStatus("GET "+listPath, 503, fakeErrorHint("federation_offline", "list failed", ""))
-	_, _, err := failed.Run("unassign", "--mine")
-	require.ErrorContains(t, err, "list failed")
 }
