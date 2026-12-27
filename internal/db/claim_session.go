@@ -77,7 +77,7 @@ func ReadClaimSession(ctx context.Context, q sqlquery.Queryer, issue Issue) (str
 // any owner name, only a timed takeover can replace another session's claim.
 func SessionForClaim(ctx context.Context, tx *sql.Tx, issue Issue, p ClaimOwnerParams) (string, error) {
 	if p.RequireSession {
-		if p.Session == "" || p.Actor == "" || p.Force || p.TTL < time.Minute || p.TTL > 24*time.Hour {
+		if p.Session == "" || p.Actor == "" || p.Force || p.TTL <= 0 {
 			return "", ErrClaimNotHeld
 		}
 		if !p.IfUnowned {

@@ -2426,7 +2426,7 @@ func ownerEqual(a, b *string) bool {
 // ownerHandedOffTx reports whether p.HandoffActor handed the issue to someone
 // else, going by the newest event that wrote the issue's owner.
 func ownerHandedOffTx(ctx context.Context, tx *sql.Tx, issue db.Issue, p db.ClaimOwnerParams) (bool, error) {
-	if p.RequireSession || issue.Owner == nil || p.HandoffActor == "" {
+	if issue.Owner == nil || p.HandoffActor == "" {
 		return false, nil
 	}
 	var eventType, actor, assignedOwner string

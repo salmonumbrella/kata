@@ -1617,8 +1617,6 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
 	require.Empty(t, list(a))
 	refuse(strict, db.ErrClaimNotHeld)
-	strict.IfUnowned, strict.HandoffActor = true, "tester"
-	refuse(strict, db.ErrAlreadyAssigned)
 	p.Session = b
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)

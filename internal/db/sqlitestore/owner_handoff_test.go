@@ -1,7 +1,9 @@
 package sqlitestore_test
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -69,5 +71,29 @@ func TestClaimOwner_HandedOffOwner(t *testing.T) {
 		if assert.NoError(t, err, tc.name) {
 			assert.True(t, claim.Changed, tc.name)
 		}
+	}
+}
+
+func TestClaimOwner_StrictHandoff(t *testing.T) {
+	t.Parallel()
+	d, ctx, project := setupTestProject(t)
+	for _, ttl := range []time.Duration{time.Hour, 30 * time.Second} {
+		t.Run(ttl.String(), func(t *testing.T) {
+			issue, _ := createTesterIssue(ctx, t, d, project.ID, "handoff")
+			_, _, _, err := d.UpdateOwner(ctx, issue.ID, new("worker"), "page")
+			require.NoError(t, err)
+			p := db.ClaimOwnerParams{
+				IssueID: issue.ID, Actor: "bot", HandoffActor: "page",
+				RequireSession: true, Session: strings.Repeat("a", 64), TTL: ttl,
+			}
+			_, err = d.ClaimOwner(ctx, p)
+			require.ErrorIs(t, err, db.ErrClaimNotHeld)
+			p.IfUnowned = true
+			claim, err := d.ClaimOwner(ctx, p)
+			require.NoError(t, err)
+			require.Equal(t, p.Session, claim.Session)
+			require.Equal(t, &p.Actor, claim.Issue.Owner)
+			require.NotNil(t, claim.Issue.AssignmentExpiresOn)
+		})
 	}
 }

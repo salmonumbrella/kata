@@ -958,11 +958,11 @@ func (h toolHandlers) claim(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 		}
 		minimum = api.ClaimRequireSessionAPIVersion
 	}
-	session, err := h.claimSession(ctx, input.TranscriptOverrideInput, minimum, "require_session")
+	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
 	if err != nil {
 		return nil, ClaimOutput{}, err
 	}
-	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
+	session, err := h.claimSession(ctx, input.TranscriptOverrideInput, minimum, "require_session")
 	if err != nil {
 		return nil, ClaimOutput{}, err
 	}
