@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"go.kenn.io/kata/internal/mcp"
+	mcpserver "go.kenn.io/kata/internal/mcp"
 	kataclient "go.kenn.io/kata/pkg/client"
 )
 

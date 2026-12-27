@@ -7,7 +7,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/stretchr/testify/require"
 
-	"go.kenn.io/kata/internal/mcp"
+	mcpserver "go.kenn.io/kata/internal/mcp"
 )
 
 // MCP tool outputSchema must describe an object, including pointer responses.
