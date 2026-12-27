@@ -25,7 +25,7 @@ var relaySyncTurnBatches = 8
 var relaySyncBatchLimit = federationPollLimit
 
 // relaySyncTurn tracks pending work and search inputs changed by artifact
-// arrivals or issues replaced by a relay reset.
+// arrivals or issues replaced by a reset.
 type relaySyncTurn struct{ remaining, artifactsChanged bool }
 
 // spent records one processed nonempty batch and reports whether the loop's
