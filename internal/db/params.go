@@ -286,6 +286,7 @@ type EditIssueParams struct {
 // ClaimOwnerParams describes one atomic ownership claim. TTL zero preserves
 // the existing permanent-claim behavior. Now zero uses the store clock.
 type ClaimOwnerParams struct {
+	RequireSession                         bool
 	Session                                string
 	IdempotencyKey, IdempotencyFingerprint string
 	IssueID                                int64

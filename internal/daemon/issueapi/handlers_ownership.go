@@ -187,6 +187,9 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if err := httpd.ValidateActor(actor); err != nil {
 			return nil, err
 		}
+		if in.Body.RequireSession && (in.Session == "" || in.Body.TTLSeconds == nil || in.Body.Check || in.Body.Release || in.Body.Force) {
+			return nil, api.NewError(400, "validation", "require_session needs the X-Kata-Claim-Session header and ttl_seconds, and cannot be combined with check, release or force", "", nil)
+		}
 		if in.Body.Force && in.Body.IfUnowned {
 			return nil, api.NewError(400, "validation",
 				"force and if_unowned are mutually exclusive", "choose one claim mode", nil)
@@ -264,7 +267,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 				return err
 			}
 			result, err = cfg.DB.ClaimOwner(ctx, db.ClaimOwnerParams{
-				Session: in.Session,
+				Session: in.Session, RequireSession: in.Body.RequireSession,
 				IssueID: issue.ID, Actor: actor, Force: in.Body.Force, IfUnowned: in.Body.IfUnowned,
 				TTL: ttl, Now: time.Now().UTC(), HandoffActor: handoffActor,
 			})
@@ -280,7 +283,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 				}
 				return nil, api.NewError(409, "already_claimed", fmt.Sprintf("issue is already assigned to another session of %s until %s", *result.CurrentOwner, expiry.UTC().Format(time.RFC3339Nano)), hint, map[string]any{"current_owner": *result.CurrentOwner, "assignment_expires_on": expiry})
 			}
-			if trackAttempt && ownsTimedClaim {
+			if trackAttempt && ownsTimedClaim && (!in.Body.RequireSession || result.Session == in.Session) {
 				if committedEvents, matched := cfg.ForwardedClaims.MatchCommitted(
 					attemptKey, attemptID, principal.HolderInstanceUID,
 					*expiry, time.Now().UTC(),
@@ -545,7 +548,7 @@ func forwardTimedAssignmentClaim(
 		return nil, false, nil
 	}
 	// The hub may not have seen a permanent reassignment on this spoke yet.
-	if (in.Body.Release || in.Body.Check) && issue.Owner != nil && issue.AssignmentExpiresOn == nil {
+	if (in.Body.Release || in.Body.Check || in.Body.RequireSession) && issue.Owner != nil && issue.AssignmentExpiresOn == nil {
 		return nil, true, claimNotHeldError()
 	}
 

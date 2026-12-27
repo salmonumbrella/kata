@@ -1379,12 +1379,13 @@ type ClaimRequest struct {
 
 // ClaimRequestBody contains the issue-assignment claim options.
 type ClaimRequestBody struct {
-	Check      bool   `json:"check,omitempty,omitzero"`
-	Release    bool   `json:"release,omitempty,omitzero"`
-	Actor      string `json:"actor,omitempty"`
-	Force      bool   `json:"force,omitempty,omitzero"`
-	IfUnowned  bool   `json:"if_unowned,omitempty,omitzero"`
-	TTLSeconds *int64 `json:"ttl_seconds,omitempty" minimum:"60" maximum:"86400"`
+	RequireSession bool   `json:"require_session,omitempty,omitzero"`
+	Check          bool   `json:"check,omitempty,omitzero"`
+	Release        bool   `json:"release,omitempty,omitzero"`
+	Actor          string `json:"actor,omitempty"`
+	Force          bool   `json:"force,omitempty,omitzero"`
+	IfUnowned      bool   `json:"if_unowned,omitempty,omitzero"`
+	TTLSeconds     *int64 `json:"ttl_seconds,omitempty" minimum:"60" maximum:"86400"`
 }
 
 // ClaimResponse is the response for POST /api/v1/projects/{id}/issues/{ref}/actions/claim.

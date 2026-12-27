@@ -146,7 +146,7 @@ func (h toolHandlers) unassign(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 		return nil, MutationOutput{}, err
 	}
 	if input.Mine {
-		session, err := h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimReleaseAPIVersion)
+		session, err := h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimReleaseAPIVersion, "mine")
 		if err != nil {
 			return nil, MutationOutput{}, err
 		}

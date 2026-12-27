@@ -78,7 +78,7 @@ func (h toolHandlers) checklist(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	}
 	var session *string
 	if input.Mine {
-		session, err = h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimCheckAPIVersion)
+		session, err = h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimCheckAPIVersion, "mine")
 		if err != nil {
 			return nil, ChecklistOutput{}, err
 		}
