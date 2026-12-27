@@ -245,7 +245,8 @@ of the agent name and session ID, never the ID or a transcript link.
 Claude Code subagents inherit their lead's ID, so Kata treats them all as one
 session. Codex subagents carry two different IDs, so Kata can't identify theirs.
 To let a subagent hold its own claims, give it its own ID each time it runs
-`claim`, `next --claim`, or a command with `--mine`:
+`claim`, `next --claim`, `ready` or `next` with `--unowned`, or a command with
+`--mine`:
 
 ```sh
 KATA_TRANSCRIPT_AGENT=worker KATA_TRANSCRIPT_SESSION_ID=run-17-worker-2 \

@@ -80,7 +80,7 @@ For what to work on next, use kata ready or kata next instead.`,
 			var session *string
 			if mine {
 				var err error
-				session, err = claimSession(true)
+				session, err = claimSession("--mine")
 				if err != nil {
 					return err
 				}

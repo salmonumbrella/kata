@@ -310,7 +310,7 @@ func federationIssuesForSnapshot(ctx context.Context, tx *sql.Tx, projectID int6
 }
 
 func federationIssueSnapshotPayload(ctx context.Context, tx *sql.Tx, issue db.Issue) (string, error) {
-	session, err := db.ReadClaimSession(ctx, tx, issue)
+	session, reserve, err := db.ReadClaimSession(ctx, tx, issue)
 	if err != nil {
 		return "", err
 	}
@@ -336,7 +336,7 @@ func federationIssueSnapshotPayload(ctx context.Context, tx *sql.Tx, issue db.Is
 	}
 	payload, err := json.Marshal(db.IssueDocumentPayload{
 		UID: issue.UID, ShortID: issue.ShortID, Title: issue.Title, Body: issue.Body,
-		Author: issue.Author, Owner: issue.Owner, ClaimSession: session,
+		Author: issue.Author, Owner: issue.Owner, ClaimWithChildren: reserve, ClaimSession: session,
 		AssignmentExpiresOn: optionalStoredTime(issue.AssignmentExpiresOn), Priority: issue.Priority, Status: issue.Status,
 		ClosedReason: issue.ClosedReason, ClosedAt: optionalStoredTime(issue.ClosedAt),
 		DeletedAt: optionalStoredTime(issue.DeletedAt), Metadata: jsontext.Value(issue.Metadata),

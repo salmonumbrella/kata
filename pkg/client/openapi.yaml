@@ -683,6 +683,8 @@ components:
           maximum: 86400
           minimum: 60
           type: integer
+        with_children:
+          type: boolean
       type: object
     ClaimResponseBody:
       properties:
@@ -10124,7 +10126,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.164.0
+  version: 0.165.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:
@@ -16546,6 +16548,11 @@ paths:
     get:
       operationId: readyIssues
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - description: Only descendants of this issue, excluding the issue itself.
           explode: false
           in: query
@@ -16984,6 +16991,11 @@ paths:
     get:
       operationId: readyIssuesGlobal
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - description: Only descendants of this issue, excluding the issue itself.
           explode: false
           in: query

@@ -192,6 +192,9 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 				"force and if_unowned are mutually exclusive", "choose one claim mode", nil)
 		}
 		in.Session = strings.ToLower(in.Session)
+		if in.Body.WithChildren && (in.Session == "" || in.Body.TTLSeconds == nil) {
+			return nil, api.NewError(400, "validation", "with_children requires ttl_seconds and the X-Kata-Claim-Session header", "", nil)
+		}
 		if in.Body.Check && (in.Body.Release || in.Session == "" || in.Body.TTLSeconds != nil || in.Body.Force || in.Body.IfUnowned) {
 			return nil, api.NewError(400, "validation", "check needs the X-Kata-Claim-Session header and cannot be combined with release, ttl_seconds, force or if_unowned", "", nil)
 		}
@@ -264,7 +267,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 				return err
 			}
 			result, err = cfg.DB.ClaimOwner(ctx, db.ClaimOwnerParams{
-				Session: in.Session,
+				Session: in.Session, WithChildren: in.Body.WithChildren,
 				IssueID: issue.ID, Actor: actor, Force: in.Body.Force, IfUnowned: in.Body.IfUnowned,
 				TTL: ttl, Now: time.Now().UTC(), HandoffActor: handoffActor,
 			})
@@ -643,6 +646,7 @@ func forwardTimedAssignmentClaim(
 	body := in.Body
 	body.Actor = actor
 	attemptKey := httpd.ClaimAttemptKey{
+		WithChildren:      body.WithChildren,
 		Session:           in.Session,
 		IssueUID:          issue.UID,
 		Actor:             actor,
@@ -961,6 +965,9 @@ func assignmentClaimForwardError(err error) error {
 	if statusErr, ok := errors.AsType[*claimapi.ClaimHubStatusError](err); ok {
 		var envelope api.ErrorEnvelope
 		if json.Unmarshal([]byte(statusErr.Body), &envelope) == nil && envelope.Error.Code != "" {
+			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "with_children: unexpected property") {
+				envelope.Error.Hint = "upgrade the hub to use claim --with-children"
+			}
 			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "under: unexpected property") {
 				envelope.Error.Hint = "upgrade the hub to use next --claim --under"
 			}

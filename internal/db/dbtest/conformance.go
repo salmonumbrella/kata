@@ -519,6 +519,7 @@ var storageScenarios = []Scenario{
 	{name: "claim next ready concurrent", methods: []string{"ClaimNextReady"}, run: claimnext.Concurrent},
 	{name: "claim next ready selection", methods: []string{"ClaimNextReady"}, run: claimnext.Selection},
 	{name: "claim next ready under", methods: []string{"ClaimNextReady", "ReadyIssues", "ReadyIssuesGlobal"}, run: claimnext.Under},
+	{name: "claim next ready with children", methods: []string{"ClaimNextReady", "ReadyIssues", "ReadyIssuesGlobal"}, run: claimnext.WithChildren},
 	{name: "claim next ready leases", methods: []string{"ClaimNextReady", "AcquireClaim"}, run: claimnext.Leases},
 	{
 		name:    "concurrent owner claim",

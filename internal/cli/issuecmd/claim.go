@@ -21,7 +21,7 @@ import (
 
 // NewClaimCmd builds the `kata claim` command.
 func NewClaimCmd() *cobra.Command {
-	var force, ifUnowned bool
+	var force, ifUnowned, withChildren bool
 	var ttl time.Duration
 	cmd := &cobra.Command{
 		Use:   "claim <issue-ref>",
@@ -45,9 +45,17 @@ session's timed claim; kata unassign --expect-owner releases by name.`,
 			if err != nil {
 				return err
 			}
-			return runClaim(cmd, args[0], generated.ClaimIssueBody{Force: &force, IfUnowned: &ifUnowned, TTLSeconds: ttlSeconds})
+			body := generated.ClaimIssueBody{Force: &force, IfUnowned: &ifUnowned, TTLSeconds: ttlSeconds}
+			if withChildren {
+				if ttlSeconds == nil {
+					return cli.ExternalCLIValidation("--with-children requires --ttl")
+				}
+				body.WithChildren = &withChildren
+			}
+			return runClaim(cmd, args[0], body)
 		},
 	}
+	cmd.Flags().BoolVar(&withChildren, "with-children", false, "reserve unowned descendants for this session during --ttl")
 	cmd.Flags().BoolVar(&force, "force", false, "force claim even if already owned by another actor")
 	cmd.Flags().BoolVar(&ifUnowned, "if-unowned", false, "claim only if the issue has no owner")
 	cmd.Flags().Var(claimTTLFlag{cli.DurationFlag{D: &ttl}}, "ttl", "expire the assignment after a duration from 1m through 24h")
@@ -87,13 +95,13 @@ func assignmentTTLSeconds(cmd *cobra.Command, ttl time.Duration) (*int64, error)
 // second of headroom, which leaves the forward about 14 s.
 const claimHTTPTimeout = 15 * time.Second
 
-func claimSession(required bool) (*string, error) {
+func claimSession(required string) (*string, error) {
 	session, err := config.ClaimSession()
-	if required && err != nil {
+	if required != "" && err != nil {
 		return nil, cli.ExternalCLIValidation(err.Error())
 	}
-	if required && session == nil {
-		return nil, cli.ExternalCLIValidation("--mine could not identify your agent session; set KATA_TRANSCRIPT_AGENT and KATA_TRANSCRIPT_SESSION_ID to the values you claimed with")
+	if required != "" && session == nil {
+		return nil, cli.ExternalCLIValidation(required + " could not identify your agent session; set KATA_TRANSCRIPT_AGENT and KATA_TRANSCRIPT_SESSION_ID")
 	}
 	return session, nil
 }
@@ -107,7 +115,7 @@ func writeSession(cmd *cobra.Command) (*string, error) {
 	if !mine {
 		return nil, nil
 	}
-	return claimSession(true)
+	return claimSession("--mine")
 }
 
 func writeClient(ctx context.Context, baseURL string, session *string) (*http.Client, error) {
@@ -127,7 +135,13 @@ func claimClient(ctx context.Context, baseURL string, checkVersion bool, version
 
 func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {
 	release := body.Release != nil && *body.Release
-	session, err := claimSession(release)
+	var flag, version, feature string
+	if release {
+		flag, version, feature = "--mine", cli.APIVersionClaimRelease, "unassign --mine"
+	} else if body.WithChildren != nil && *body.WithChildren {
+		flag, version, feature = "--with-children", cli.APIVersionClaimWithChildren, "claim --with-children"
+	}
+	session, err := claimSession(flag)
 	if err != nil {
 		return err
 	}
@@ -140,7 +154,7 @@ func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) err
 		return err
 	}
 	actor, _ := cli.ResolveActor(ctx, cli.Flags.As, nil)
-	client, err := claimClient(ctx, baseURL, release, cli.APIVersionClaimRelease, "unassign --mine")
+	client, err := claimClient(ctx, baseURL, flag != "", version, feature)
 	if err != nil {
 		return err
 	}

@@ -255,7 +255,7 @@ func (s *Store) claimOwnerTx(
 	current db.Issue, project db.Project,
 ) (db.ClaimResult, error) {
 	p.Actor = strings.TrimSpace(p.Actor)
-	session, sessionErr := db.SessionForClaim(ctx, tx, current, p)
+	session, reserve, sessionErr := db.SessionForClaim(ctx, tx, current, p)
 	if sessionErr != nil {
 		return db.ClaimResult{Issue: current, CurrentOwner: current.Owner, Session: session}, sessionErr
 	}
@@ -331,6 +331,9 @@ func (s *Store) claimOwnerTx(
 		}
 		if session != "" {
 			payload["claim_session"] = session
+			if reserve || p.WithChildren {
+				payload["claim_with_children"] = true
+			}
 		}
 		payload["assignment_expires_on"] = formatStoredTime(*newExpiry)
 	}

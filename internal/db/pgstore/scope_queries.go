@@ -150,13 +150,24 @@ func readIssueScopeIDs(ctx context.Context, query exportQueryer, scope *db.APITo
 	return ids, nil
 }
 
-func appendUnderPostgres(ctx context.Context, query *strings.Builder, args *[]any, uid string) {
+func appendUnderPostgres(ctx context.Context, query *strings.Builder, args *[]any, uid string, r db.Reservations) {
+	// Reservations cross project boundaries even when the caller can only see the step.
+	const live = "i.deleted_at IS NULL AND p.deleted_at IS NULL"
+	if len(r.Others) > 0 {
+		roots := numberedArg(args)(r.Others)
+		seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = ANY(" + roots + "::text[]) AND " + live
+		step := live
+		if len(r.Mine) > 0 {
+			step += " AND i.uid <> ALL(" + numberedArg(args)(r.Mine) + "::text[])"
+		}
+		query.WriteString(" AND i.id NOT IN (" + descendantsCTE(seed, step) + " SELECT id FROM descendants)")
+	}
 	if uid == "" {
 		return
 	}
 	// Recheck the root in the selection snapshot, including when claiming.
 	root := numberedArg(args)(uid)
-	visible := "i.deleted_at IS NULL AND p.deleted_at IS NULL AND " + authorizedProjectPredicate(ctx, "p.uid", args)
+	visible := live + " AND " + authorizedProjectPredicate(ctx, "p.uid", args)
 	seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = " + root + " AND " + visible
 	query.WriteString(" AND i.uid <> " + root + " AND i.id IN (" + descendantsCTE(seed, visible) + " SELECT id FROM descendants)")
 }

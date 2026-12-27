@@ -8370,6 +8370,7 @@ func (o *GetProjectNotificationActorRequestOptions) GetHeader() (map[string]stri
 type ReadyIssuesRequestOptions struct {
 	PathParams *ReadyIssuesPath
 	Query      *ReadyIssuesQuery
+	Header     *ReadyIssuesHeaders
 }
 
 // Validate validates all the fields in the options.
@@ -8389,6 +8390,14 @@ func (o *ReadyIssuesRequestOptions) Validate() error {
 		if v, ok := any(o.Query).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("Query", err)
+			}
+		}
+	}
+
+	if o.Header != nil {
+		if v, ok := any(o.Header).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Header", err)
 			}
 		}
 	}
@@ -8416,7 +8425,7 @@ func (o *ReadyIssuesRequestOptions) GetBody() any {
 
 // GetHeader returns the headers as a map.
 func (o *ReadyIssuesRequestOptions) GetHeader() (map[string]string, error) {
-	return nil, nil
+	return runtime.AsMap[string](o.Header)
 }
 
 // ClaimNextReadyIssueRequestOptions is the options needed to make a request to ClaimNextReadyIssue.
@@ -8863,7 +8872,8 @@ func (o *SearchIssuesRequestOptions) GetHeader() (map[string]string, error) {
 
 // ReadyIssuesGlobalRequestOptions is the options needed to make a request to ReadyIssuesGlobal.
 type ReadyIssuesGlobalRequestOptions struct {
-	Query *ReadyIssuesGlobalQuery
+	Query  *ReadyIssuesGlobalQuery
+	Header *ReadyIssuesGlobalHeaders
 }
 
 // Validate validates all the fields in the options.
@@ -8875,6 +8885,14 @@ func (o *ReadyIssuesGlobalRequestOptions) Validate() error {
 		if v, ok := any(o.Query).(runtime.Validator); ok {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append("Query", err)
+			}
+		}
+	}
+
+	if o.Header != nil {
+		if v, ok := any(o.Header).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append("Header", err)
 			}
 		}
 	}
@@ -8902,7 +8920,7 @@ func (o *ReadyIssuesGlobalRequestOptions) GetBody() any {
 
 // GetHeader returns the headers as a map.
 func (o *ReadyIssuesGlobalRequestOptions) GetHeader() (map[string]string, error) {
-	return nil, nil
+	return runtime.AsMap[string](o.Header)
 }
 
 // CreateTeamRequestOptions is the options needed to make a request to CreateTeam.

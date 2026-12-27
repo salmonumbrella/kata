@@ -355,3 +355,31 @@ func TestClaimSessionWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestClaimWithChildren(t *testing.T) {
+	clearTranscriptEnv(t)
+	clitest.SetupKataEnv(t)
+	d := newBoundFakeDaemon(t)
+	_, _, err := d.Run("claim", "abc4", "--with-children")
+	require.ErrorContains(t, err, "--ttl")
+	args := []string{"claim", "abc4", "--with-children", "--ttl", "1h"}
+	_, _, err = d.Run(args...)
+	require.ErrorContains(t, err, "KATA_TRANSCRIPT_SESSION_ID")
+	require.Empty(t, d.Requests("POST", claimPath))
+	t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
+	old := newBoundFakeDaemon(t, withAPIVersion("0.164.0"))
+	_, _, err = old.Run(args...)
+	require.ErrorContains(t, err, "0.165.0")
+	require.Empty(t, old.Requests("POST", claimPath))
+	d.Respond("POST "+claimPath, api.ClaimResponse{Body: api.ClaimResponseBody{Issue: fakeIssue("abc4", "work").Issue, Changed: true}})
+	d.Output(args...)
+	req := d.Request("POST", claimPath)
+	require.Contains(t, string(req.Body), `"with_children":true`)
+	require.Equal(t, testClaimSessionDigest, req.Header.Get(api.ClaimSessionHeader))
+	respondReady(d, nextFixture)
+	d.Output("ready", "--unowned")
+	d.Output("next", "--all", "--unowned")
+	for _, path := range []string{"/api/v1/projects/7/ready", "/api/v1/ready"} {
+		require.Equal(t, testClaimSessionDigest, d.Request("GET", path).Header.Get(api.ClaimSessionHeader))
+	}
+}
