@@ -287,6 +287,7 @@ type EditIssueParams struct {
 // the existing permanent-claim behavior. Now zero uses the store clock.
 type ClaimOwnerParams struct {
 	WithChildren                           bool
+	RequireSession                         bool
 	Session                                string
 	IdempotencyKey, IdempotencyFingerprint string
 	IssueID                                int64

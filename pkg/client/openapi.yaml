@@ -701,6 +701,8 @@ components:
           type: boolean
         release:
           type: boolean
+        require_session:
+          type: boolean
         ttl_seconds:
           format: int64
           maximum: 86400

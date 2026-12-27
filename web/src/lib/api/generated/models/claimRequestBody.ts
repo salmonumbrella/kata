@@ -8,6 +8,7 @@ export interface ClaimRequestBody {
   force?: boolean
   if_unowned?: boolean
   release?: boolean
+  require_session?: boolean
   /**
    * @minimum 60
    * @maximum 86400

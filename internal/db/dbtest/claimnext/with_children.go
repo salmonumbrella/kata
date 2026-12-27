@@ -69,6 +69,17 @@ func WithChildren(t *testing.T, store db.Storage) error {
 	require.Zero(t, result)
 
 	take(add("outside", 4))
+	// A strict renewal must preserve the original reservation, even when
+	// the caller omits WithChildren. Another session cannot renew it.
+	renew := db.ClaimOwnerParams{IssueID: root.ID, Actor: p.Actor, Session: b, TTL: time.Hour, Now: p.Now, RequireSession: true}
+	_, err = store.ClaimOwner(ctx, renew)
+	require.ErrorIs(t, err, db.ErrClaimNotHeld)
+	renew.Session = a
+	_, err = store.ClaimOwner(ctx, renew)
+	require.NoError(t, err)
+	ready(b)
+	ready(a, c.ID, g.ID, later.ID)
+
 	claim(root, a, false, false)
 	ready(b)
 	claim(root, "", false, false)

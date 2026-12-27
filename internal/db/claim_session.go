@@ -77,6 +77,23 @@ func ReadClaimSession(ctx context.Context, q sqlquery.Queryer, issue Issue) (str
 // SessionForClaim returns the session of the claimant's own live claim. Under
 // any owner name, only a timed takeover can replace another session's claim.
 func SessionForClaim(ctx context.Context, tx *sql.Tx, issue Issue, p ClaimOwnerParams) (string, bool, error) {
+	if p.RequireSession {
+		if p.Session == "" || p.Actor == "" || p.Force || p.TTL <= 0 {
+			return "", false, ErrClaimNotHeld
+		}
+		if !p.IfUnowned {
+			// The stores expire claims at p.Now. Recheck the clock after
+			// reading the session and its reservation under the write lock.
+			if issue.AssignmentExpiresOn == nil || !issue.AssignmentExpiresOn.After(p.Now) {
+				return "", false, ErrClaimNotHeld
+			}
+			reserve, err := heldClaimReservation(ctx, tx, issue, HeldClaim{Owner: p.Actor, Session: p.Session})
+			if err != nil {
+				return "", false, err
+			}
+			return p.Session, reserve, nil
+		}
+	}
 	if issue.Owner == nil || issue.AssignmentExpiresOn == nil || !issue.AssignmentExpiresOn.After(p.Now) {
 		return "", false, nil
 	}
@@ -98,18 +115,24 @@ func CheckHeldClaim(ctx context.Context, tx *sql.Tx, issue Issue, p HeldClaim) e
 	if p.Session == "" {
 		return nil
 	}
+	_, err := heldClaimReservation(ctx, tx, issue, p)
+	return err
+}
+
+// heldClaimReservation verifies a session and reports whether its live claim reserves descendants.
+func heldClaimReservation(ctx context.Context, tx *sql.Tx, issue Issue, p HeldClaim) (bool, error) {
 	if issue.Owner == nil || (p.Owner != "" && *issue.Owner != p.Owner) || issue.AssignmentExpiresOn == nil {
-		return ErrClaimNotHeld
+		return false, ErrClaimNotHeld
 	}
-	session, _, err := ReadClaimSession(ctx, tx, issue)
+	session, reserve, err := ReadClaimSession(ctx, tx, issue)
 	if err != nil {
-		return err
+		return false, err
 	}
 	now := ClaimNow(time.Time{})
 	if session != p.Session || !issue.AssignmentExpiresOn.After(now) || (p.HubExpiresOn != nil && !p.HubExpiresOn.After(now)) {
-		return ErrClaimNotHeld
+		return false, ErrClaimNotHeld
 	}
-	return nil
+	return reserve, nil
 }
 
 // Reservations groups live epic UIDs by whether the caller holds the claim.

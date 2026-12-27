@@ -601,7 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
-| `0.160.0` | [Timed claims](#claim-sessions) accept `X-Kata-Claim-Session`, `release`, `check` and `with_children`, and report `session_bound`. Comments, closes and metadata writes accept `require_claim`. [Project issue lists](#listing-issues) and [ready lists](#ready-issues) accept the session header. Ready lists and next-issue claims accept `under` to limit work to one parent's descendants. |
+| `0.160.0` | [Timed claims](#claim-sessions) accept `X-Kata-Claim-Session`, `require_session`, `release`, `check` and `with_children`, and report `session_bound`. Comments, closes and metadata writes accept `require_claim`. [Project issue lists](#listing-issues) and [ready lists](#ready-issues) accept the session header. Ready lists and next-issue claims accept `under` to limit work to one parent's descendants. |
 | `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
 | `0.158.0` | Close audit rows include recorded transcripts and accept `issue` and `session` filters. |
 | `0.157.0` | Claim the next ready issue in one request. See [Claim the next ready issue](#claim-the-next-ready-issue). Federation status can also report `history_starts_at`, when a direct spoke's copy of the project's history starts. |
@@ -1201,6 +1201,16 @@ hexadecimal digits on either claim request. The CLI sends the SHA-256 of the age
 name, a NUL byte, and the session ID. The claim event stores it as `claim_session`.
 The rules are in [Claims and sessions](cli.md#claims-and-sessions). The header
 also filters [issue lists](#listing-issues).
+
+To refuse any claim that wouldn't belong to the session, send
+`"require_session": true` to the issue's `actions/claim` route with the header and
+`ttl_seconds`, and without `force`, `check`, or `release`. Add
+`"if_unowned": true` to acquire a free or expired issue. On some local setups,
+this also acquires a task [handed over on its page](../workflows/agents.md#claim-work).
+Only an acquisition returns `409 already_claimed`, when the issue is occupied.
+Omit `if_unowned` to renew an unexpired claim the actor and session hold. If they don't hold one, the
+daemon returns `409 claim_not_held`. Daemons and hubs before `0.160.0` reject the
+field before assigning the issue. Don't retry without it.
 
 To release a claim, send `"release": true` to the issue's `actions/claim` route
 with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this

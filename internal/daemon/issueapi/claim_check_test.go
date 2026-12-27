@@ -74,3 +74,35 @@ func TestClaimCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestClaimRequireSession(t *testing.T) {
+	env := testenv.New(t)
+	pid := daemontest.MakeProject(t, env, "github.com/test/a", "a")
+	issue := daemontest.MakeIssue(t, env, pid, "work")
+	session := strings.Repeat("a", 64)
+	body := map[string]any{"actor": "bot", "require_session": true}
+	post := func(key string, want int) string {
+		t.Helper()
+		headers := map[string]string{api.ClaimSessionHeader: key, api.ClaimAttemptHeader: "attempt-one"}
+		resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.IssuePathRef(pid, issue.ShortID, "actions/claim"), body, headers)
+		require.Equal(t, want, resp.StatusCode, string(raw))
+		return string(raw)
+	}
+	post(session, 400)
+	body["ttl_seconds"] = 3600
+	post("", 400)
+	for _, flag := range []string{"force", "check", "release"} {
+		body[flag] = true
+		post(session, 400)
+		delete(body, flag)
+	}
+	require.Contains(t, post(session, 409), "claim_not_held")
+	body["if_unowned"] = true
+	delete(body, "require_session")
+	post("", 200)
+	require.Contains(t, post("", 200), `"changed":false`)
+	body["require_session"] = true
+	require.Contains(t, post(session, 409), "already_claimed")
+	delete(body, "if_unowned")
+	require.Contains(t, post(session, 409), "claim_not_held")
+}

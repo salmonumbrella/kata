@@ -355,14 +355,28 @@ Two agent sessions can write as the same actor, such as `bot`. To stop one from
 changing work the other has taken over, bind a timed claim to a session, then
 pass `mine: true` on later writes.
 
-Claim the issue with `kata_claim`:
+Claim a free or expired issue with `kata_claim`:
 
 ```json
-{"ref": "abc4", "if_unowned": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
+{"ref": "abc4", "require_session": true, "if_unowned": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
 ```
 
-Repeat that call without `if_unowned` to renew before expiry. Then tick a step
-with `kata_checklist`:
+On some local setups, this also claims a task
+[handed over on its page](../workflows/agents.md#claim-work).
+
+Before expiry, renew with the same session and without `if_unowned`:
+
+```json
+{"ref": "abc4", "require_session": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
+```
+
+With `require_session`, this renews only an unexpired claim your actor and
+session hold. It never takes a free issue or a claim made without a session.
+Over stdio and HTTP, the field needs a [session](#name-the-session) and
+`ttl_seconds`, and can't be combined with `force`. Send it only if the
+`kata_claim` schema lists it.
+
+Tick a step with `kata_checklist`:
 
 ```json
 {"ref": "abc4", "action": "done", "item_id": "<item-id>", "mine": true, "transcript": {"agent": "worker", "session_id": "run-17"}}
@@ -373,20 +387,22 @@ with `kata_checklist`:
 timed claim. Without it, they don't check the session. `kata_unassign` rejects
 `mine` together with `expected_owner`.
 
-- **Check the claim.** Continue only if your call used your session and returned
+- **Check an ordinary claim.** Without `require_session`, claims work as before.
+  Continue only if your call used your session and returned
   `session_bound: true`. That field describes the claim, not the caller: a call
   without a session can renew another session's claim under the same actor and
   still return `true`. `false` means the claim
   works by name only and may be one another session made.
-- **Stop on a refusal.** Don't retry with `force` or without `mine`. `kata_status`
-  shows the owner and expiry but not the session, so it can't tell you whether a
-  claim under your actor is yours. After a lost reply to `kata_close` or
+- **Stop on a refusal.** Don't retry with `force`, or without `require_session` or
+  `mine` if you used them. `kata_status` shows the owner and expiry but not the
+  session, so it can't tell you whether a claim under your actor is yours. After a lost reply to `kata_close` or
   `kata_unassign`, a refusal can mean the first attempt worked.
 
-Session-bound claims and `mine` on `kata_unassign`, `kata_checklist` and
-`kata_close` need API `0.160.0` on the daemon and, for a spoke, its hub and
-any relay. If any of them is too old, `mine` calls fail without writing.
-Before `0.160.0`, a timed claim that names a session returns
+Session-bound claims, `require_session` and `mine` on `kata_unassign`,
+`kata_checklist` and `kata_close` need API `0.160.0` on the daemon and, for
+a spoke, its hub and any relay. If any of them is too old, `mine` calls fail
+without writing and `require_session` calls fail before assigning the issue.
+Before `0.160.0`, an ordinary timed claim that names a session returns
 `session_bound: false`. The CLI reference covers
 [takeovers and federated spokes](cli.md#claims-and-sessions).
 
@@ -629,10 +645,10 @@ compares titles only. `lookalike_body` needs daemon API `0.152.0` or newer.
 When a look-alike stops the create, the error names up to five existing issues
 by qualified reference, status, and title, best match first.
 `kata_claim` supports `force`,
-`if_unowned`, and an optional `ttl_seconds` from 60 through 86400; a timed
+`if_unowned`, [`require_session`](#claims-and-sessions), and an optional `ttl_seconds` from 60 through 86400. A timed
 claim renews when the same actor repeats it, unless the call names a different
 [session](#claims-and-sessions) from the one holding it. The result includes the
-assignment expiry and previous owner when present. When a timed claim on an open issue expires while `work.attention` is `ok`, Kata sets it to `needs-human` with the message `claim expired without hand-off`. Renew before expiry by calling `kata_claim` again with `ttl_seconds` and the same `transcript`, if you passed one, without `if_unowned`. A new claim leaves the attention state and message unchanged. `kata_edit` supports field,
+assignment expiry and previous owner when present. When a timed claim on an open issue expires while `work.attention` is `ok`, Kata sets it to `needs-human` with the message `claim expired without hand-off`. Renew before expiry by calling `kata_claim` again with `ttl_seconds` and the same `transcript`, if you passed one, without `if_unowned`. Keep `require_session` if you claimed with it. A new claim leaves the attention state and message unchanged. `kata_edit` supports field,
 owner, priority, relationship, scheduling, and generic metadata changes. Keep
 issue-field or relationship changes separate from metadata changes in distinct
 `kata_edit` calls so one failed request cannot leave a partial edit.

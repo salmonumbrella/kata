@@ -32,7 +32,24 @@ func TestClaimSessionGuards(t *testing.T) {
 		defaultSession            *transcript.Transcript
 		wantKey                   string
 		bound                     bool
+		health                    int32
 	}{
+		{name: "strict missing session", tool: "kata_claim", want: "require_session requires a session",
+			args: map[string]any{"require_session": true, "ttl_seconds": 3600}},
+		{name: "strict permanent", tool: "kata_claim", want: "require_session requires ttl_seconds",
+			args: map[string]any{"require_session": true, "transcript": pair}},
+		{name: "strict force", tool: "kata_claim", want: "require_session and force",
+			args: map[string]any{"require_session": true, "transcript": pair, "ttl_seconds": 3600, "force": true}},
+		{name: "strict short", tool: "kata_claim", want: "minimum",
+			args: map[string]any{"require_session": true, "transcript": pair, "ttl_seconds": 59}},
+		{name: "strict old", tool: "kata_claim", version: "0.159.0", want: "require_session requires daemon API 0.160.0", health: 1,
+			args: map[string]any{"require_session": true, "transcript": pair, "ttl_seconds": 3600, "if_unowned": true}},
+		{name: "strict unknown", tool: "kata_claim", want: "0.160.0", health: 1,
+			args: map[string]any{"require_session": true, "transcript": pair, "ttl_seconds": 3600}},
+		{name: "strict acquire", tool: "kata_claim", version: "0.160.0", health: 1, defaultSession: fallback, wantKey: explicit.ClaimKey(), bound: true,
+			args: map[string]any{"require_session": true, "transcript": pair, "ttl_seconds": 3600, "if_unowned": true}},
+		{name: "strict renew", tool: "kata_claim", version: "0.160.0", health: 1, defaultSession: fallback, wantKey: fallback.ClaimKey(), bound: true,
+			args: map[string]any{"require_session": true, "ttl_seconds": 3600}},
 		{name: "no session", tool: "kata_unassign", version: "0.160.0", want: "session", args: map[string]any{"mine": true}},
 		{name: "invalid override", tool: "kata_claim", version: "0.160.0", want: "session_id", defaultSession: fallback,
 			args: map[string]any{"transcript": TranscriptInput{Agent: "worker", SessionID: "bad id"}}},
@@ -81,6 +98,9 @@ func TestClaimSessionGuards(t *testing.T) {
 					case "kata_unassign":
 						assert.Equal(t, true, body["release"])
 					case "kata_claim":
+						assert.Equal(t, tc.args["require_session"], body["require_session"])
+						assert.Equal(t, tc.args["if_unowned"], body["if_unowned"])
+						assert.EqualValues(t, tc.args["ttl_seconds"], body["ttl_seconds"])
 						if tc.args["force"] == true {
 							assert.Equal(t, true, body["force"])
 						}
@@ -102,6 +122,9 @@ func TestClaimSessionGuards(t *testing.T) {
 			tc.args["ref"] = "abc1"
 			result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
 			require.NoError(t, err)
+			if tc.tool == "kata_claim" {
+				require.Equal(t, tc.health, health.Load())
+			}
 			if tc.want != "" {
 				require.Zero(t, writes.Load())
 				require.True(t, result.IsError)
@@ -111,7 +134,6 @@ func TestClaimSessionGuards(t *testing.T) {
 			require.False(t, result.IsError, "%s", mustJSON(t, result.Content))
 			require.Equal(t, int32(1), writes.Load())
 			if tc.tool == "kata_claim" {
-				require.Zero(t, health.Load())
 				require.Equal(t, tc.bound, result.StructuredContent.(map[string]any)["session_bound"])
 			} else {
 				require.Equal(t, int32(1), health.Load())
