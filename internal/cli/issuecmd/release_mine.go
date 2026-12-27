@@ -66,7 +66,7 @@ func releaseMine(cmd *cobra.Command) error {
 	results := make([]releaseResult, 0, len(response.JSON200.Issues))
 	body := generated.ClaimIssueBody{Actor: &actor, Release: new(true)}
 	var failure *cli.Error
-	counts := make(map[string]int)
+	skipped := false
 	for _, issue := range response.JSON200.Issues {
 		row := releaseResult{Ref: issue.QualifiedID, UID: issue.UID, Result: "released"}
 		if _, err := sendClaim(ctx, apiClient, pid, issue.UID, session, body); err != nil {
@@ -74,20 +74,17 @@ func releaseMine(cmd *cobra.Command) error {
 			row.Code = problem.Code
 			if row.Code == "claim_not_held" {
 				row.Result, row.Message = "skipped", "this session no longer holds it"
+				skipped = true
 			} else {
 				row.Result, row.Message = "unconfirmed", problem.Message
-				if row.Code == "" {
-					row.Code = string(problem.Kind)
-				}
 				if failure == nil {
 					failure = problem
 				}
 			}
 		}
-		counts[row.Result]++
 		results = append(results, row)
 	}
-	if err := printReleases(cmd, project, results, counts); err != nil {
+	if err := printReleases(cmd, project, results, failure == nil && !skipped); err != nil {
 		return err
 	}
 	if failure != nil {
@@ -97,13 +94,13 @@ func releaseMine(cmd *cobra.Command) error {
 			Hint:    failure.Hint,
 		}
 	}
-	if counts["skipped"] > 0 {
+	if skipped {
 		return &cli.Error{Kind: cli.KindConflict, ExitCode: cli.ExitConflict, Message: "some claims are no longer held by this session"}
 	}
 	return nil
 }
 
-func printReleases(cmd *cobra.Command, project string, results []releaseResult, counts map[string]int) error {
+func printReleases(cmd *cobra.Command, project string, results []releaseResult, ok bool) error {
 	w := cmd.OutOrStdout()
 	switch cli.CurrentOutputMode() {
 	case cli.OutputJSON:
@@ -111,11 +108,8 @@ func printReleases(cmd *cobra.Command, project string, results []releaseResult, 
 			Results []releaseResult `json:"results"`
 		}{results})
 	case cli.OutputAgent:
-		if counts["skipped"] == 0 && counts["unconfirmed"] == 0 {
-			if err := cli.WriteAgentOKLine(w, "unassign",
-				cli.AgentRowField("released", fmt.Sprint(counts["released"])),
-				cli.AgentRowField("skipped", fmt.Sprint(counts["skipped"])),
-				cli.AgentRowField("unconfirmed", fmt.Sprint(counts["unconfirmed"]))); err != nil {
+		if ok {
+			if err := cli.WriteAgentOKLine(w, "unassign", cli.AgentRowField("released", fmt.Sprint(len(results)))); err != nil {
 				return err
 			}
 		}
@@ -129,7 +123,7 @@ func printReleases(cmd *cobra.Command, project string, results []releaseResult, 
 		return nil
 	}
 	if len(results) == 0 && !cli.Flags.Quiet {
-		_, err := fmt.Fprintf(w, "no live timed claims held by this session in %s\n", project)
+		_, err := fmt.Fprintf(w, "no session-bound claims found in %s\n", project)
 		return err
 	}
 	for _, r := range results {

@@ -369,7 +369,7 @@ func TestUnassignMineProject(t *testing.T) {
 	}{
 		{"human", "", false, false, 0, "example-project#abc4 unassigned\nexample-project#def7 unassigned\n"},
 		{"quiet", "--quiet", false, false, 0, ""},
-		{"agent", "--agent --quiet", false, false, 0, "OK unassign released=2 skipped=0 unconfirmed=0\n- issue=example-project#abc4 result=released\n- issue=example-project#def7 result=released\n"},
+		{"agent", "--agent --quiet", false, false, 0, "OK unassign released=2\n- issue=example-project#abc4 result=released\n- issue=example-project#def7 result=released\n"},
 		{"json", "--json --quiet", false, false, 0, `{"kata_api_version":1,"results":[{"ref":"example-project#abc4","uid":"` + p.UID + `","result":"released"},{"ref":"example-project#def7","uid":"` + q.UID + `","result":"released"}]}`},
 		{"takeover", "--quiet", false, true, 5, "example-project#def7 skipped: this session no longer holds it\n"},
 		{"continue", "", true, false, 7, "example-project#abc4 unconfirmed: offline\nexample-project#def7 unassigned\n"},
@@ -450,7 +450,7 @@ func TestUnassignMineProjectPreflight(t *testing.T) {
 	}
 	d := newBoundFakeDaemon(t)
 	respondList(d, completePage)
-	require.Equal(t, "no live timed claims held by this session in example-project\n", d.Output("unassign", "--mine"))
+	require.Equal(t, "no session-bound claims found in example-project\n", d.Output("unassign", "--mine"))
 	require.Empty(t, d.Output("unassign", "--mine", "--quiet"))
 	require.JSONEq(t, `{"kata_api_version":1,"results":[]}`, d.Output("unassign", "--mine", "--json"))
 	failed := newBoundFakeDaemon(t)

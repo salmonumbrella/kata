@@ -172,11 +172,8 @@ is `never` for a permanent assignment. Removing the owner prints neither line.
 
 [`kata unassign --mine`](cli.md#release-all-your-claims) without a ref prints
 one row per claim. If all releases succeed, the rows follow an `OK` line
-such as `OK unassign released=2 skipped=0 unconfirmed=0`.
-
-If any release is skipped or unconfirmed, Kata omits the `OK` line, writes
-`ERR` to stderr, and exits nonzero. The affected rows include `code` and
-`message`. For example, stdout might look like this.
+such as `OK unassign released=2`. Skipped and unconfirmed rows include `message`,
+and `code` when the error has one. For example, stdout might look like this.
 
 ```text
 - issue=example-project#abc4 result=released

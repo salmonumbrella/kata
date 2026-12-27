@@ -1939,10 +1939,6 @@ One failure doesn't stop the rest. The first `unconfirmed` error sets the exit
 code, even if other claims were skipped. If you hold no claims, the command
 succeeds. `--comment` needs a ref.
 
-On a spoke, the command starts from the same copy as `list --mine`, so it can miss
-a claim the spoke hasn't pulled yet. If a reply was lost, running it again can
-report `skipped` for a claim the first run released.
-
 ## Issue checklists
 
 Use a checklist for small steps inside one issue. Create a child issue when a
