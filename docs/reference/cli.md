@@ -1871,13 +1871,19 @@ other.
 
 ### Verify a checklist step
 
-The worker posts the result against the step's item ID. Another agent checks it
-with the same ID:
+The worker posts the result against the step's item ID. Another agent reads the
+claim, then confirms or refutes it by the `c:` handle shown in `kata show` or
+`kata brief`:
 
 ```sh
 kata comment <ref> --reply checklist:<item-id> --body TEXT
-kata comment <ref> --confirm checklist:<item-id> --body TEXT
+kata comment <ref> --confirm c:7xk2qd --body TEXT
 ```
+
+`--confirm` and `--refute` also accept `checklist:<item-id>`, which targets
+whichever claim is current when the command runs. If the claim you read has been
+replaced, your evidence attaches to the new one. The `c:` handle always targets
+the claim you checked.
 
 The first `--reply` posts a root comment as the step's claim. Later replies
 answer that claim. `--confirm`, `--refute`, and `--supersede` need a current

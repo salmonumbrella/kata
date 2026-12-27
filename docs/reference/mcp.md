@@ -922,9 +922,12 @@ earlier revision. On `revision_conflict`, review the latest issue before
 retrying.
 
 To post a step's result, call `kata_comment` with `reply_to` set to
-`checklist:<item-id>` and `kind` set to `reply`. Another agent checks it with
-the same `reply_to` and `kind` set to `confirm` or `refute`. `kata_show` and
-`kata_brief` return each claimed step's verdict in `verification.checklist`.
+`checklist:<item-id>` and `kind` set to `reply`. `kata_show` and `kata_brief`
+return each claimed step's verdict in `verification.checklist`. To check a
+claim, set `reply_to` to the `c:` handle you read in
+`verification.checklist[].claim` and `kind` to `confirm` or `refute`. With
+`checklist:<item-id>`, the check goes to whichever claim is current when the
+call runs.
 See [Verify a checklist step](cli.md#verify-a-checklist-step) for the rules and
 verdicts.
 

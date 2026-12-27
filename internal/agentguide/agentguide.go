@@ -229,7 +229,8 @@ const fragSearchCreateUpdate = `3. Search before creating:
    kata checklist done abc4 <item-id>
 
    Post a step's result with kata comment --reply checklist:<item-id>.
-   Another agent checks it with --confirm or --refute and the same ID.
+   To check it, pass the claim's c: handle from kata show to --confirm or
+   --refute. checklist:<item-id> targets whichever claim is current.
    Before there is a claim, leave observations in a plain comment.
 
    Answer a specific comment with a typed reply, using the handle shown
