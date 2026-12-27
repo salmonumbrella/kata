@@ -1135,7 +1135,12 @@ kata list --mine --agent
 kata show abc4 --agent
 ```
 
-To give the issue back early, run `kata unassign abc4 --mine --agent`.
+To give the issue back early, run `kata unassign abc4 --mine --agent`. To give back
+everything your session claimed in this project, preview the full list with
+`kata list --mine --limit 0`, then run
+[`kata unassign --mine --agent`](../reference/cli.md#release-all-your-claims).
+Never run it automatically on exit. A delegate that shares its lead's session
+could release the lead's claims too.
 
 See [Claims and sessions](../reference/cli.md#claims-and-sessions) for how Kata
 tells sessions apart, which commands accept `--mine`, and the exceptions on a

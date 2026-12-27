@@ -46,9 +46,10 @@ structure:
   report to stdout, and if the selected daemon is not ready, it also writes an
   `ERR status` line to stderr and exits nonzero. Check its exit code rather
   than its first token to tell whether the daemon is ready.
-- `kata docbank attachments add` and `kata federation rebind --all` are also
-  exceptions. If any item fails, they still write the per-item rows to stdout,
-  but with no `OK` line. The `ERR` line goes to stderr with a nonzero exit code.
+- `kata docbank attachments add`, `kata federation rebind --all`, and
+  `kata unassign --mine` without a ref are also exceptions. If any item fails,
+  they still write the per-item rows to stdout without an `OK` line. They write
+  `ERR` to stderr and exit nonzero.
 - The second token names the command or record kind, such as `create`,
   `comment`, `list`, `show`, or `event`. You see the literal `kata` only on a
   top-level parse error before a subcommand runs.
@@ -168,6 +169,17 @@ Assignment-Expires-On: never
 If the issue still has an owner, a `reopen`, or an edit that changes the owner or
 clears its expiry, prints `Owner:` and `Assignment-Expires-On:`. The second line
 is `never` for a permanent assignment. Removing the owner prints neither line.
+
+[`kata unassign --mine`](cli.md#release-all-your-claims) without a ref prints
+one row per claim. If all releases succeed, the rows follow an `OK` line
+such as `OK unassign released=2`. Skipped and unconfirmed rows include `message`,
+and `code` when the error has one. For example, stdout might look like this.
+
+```text
+- issue=example-project#abc4 result=released
+- issue=example-project#def7 result=skipped code=claim_not_held message="..."
+- issue=example-project#j9k2 result=unconfirmed code=federation_offline message="..."
+```
 
 Kata emits an `Undo:` line only when the follow-up command is factual and
 mechanically correct. Generic `Next:` guidance is intentionally left out of the
