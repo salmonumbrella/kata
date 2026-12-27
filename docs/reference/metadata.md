@@ -73,7 +73,7 @@ values of the wrong shape. Everything else is stored verbatim.
 | `deadline_on` | Issue | Date, local date-time, or UTC timestamp |
 | `someday` | Issue | Boolean |
 | `checklist` | Issue | Array of steps with a ULID `id`, string `text`, and boolean `done`. Edit individual steps with [`kata checklist`](cli.md#issue-checklists) or [`kata_checklist`](mcp.md#issue-checklists). |
-| `checklist.claim.<item-id>` | Issue | Object with the claim's `comment` UID and the step's `text`. Kata writes it when you [post a claim](cli.md#verify-a-checklist-step) and refuses it in issue creation and metadata edits. Only a 26-character uppercase item ID makes the key reserved. You can still write other keys such as `checklist.claim.notes`. |
+| `checklist.claim.<item-id>` | Issue | Object with the claim's `comment` UID and the step's `text`. Kata writes it when you [post a claim](cli.md#verify-a-checklist-step) and refuses it in issue creation, metadata edits, and metadata you supply when creating or editing a recurrence template. If an older template contains one, new issues omit it, and you must remove it before resubmitting that metadata. Only a 26-character uppercase item ID makes the key reserved. You can still write other keys such as `checklist.claim.notes`. |
 | `timezone` | Issue | IANA timezone name |
 | `notify_on_unblock` | Issue | Boolean |
 | `work.attention` | Issue | `ok`, `needs-human`, or `stuck` |
