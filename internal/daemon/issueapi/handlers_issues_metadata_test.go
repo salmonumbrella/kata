@@ -310,3 +310,13 @@ func TestListIssues_MetaEmptyKeyRejected(t *testing.T) {
 	resp, bs := daemontest.EnvGetRaw(t, env, daemontest.ProjectPath(projectID)+"/issues?meta==value")
 	daemontest.AssertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
 }
+
+func TestCreateIssue_RejectsChecklistClaim(t *testing.T) {
+	env := testenv.New(t)
+	pid := daemontest.MakeProject(t, env, "github.com/test/a", "a")
+	resp, bs := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.IssuesURL(pid), map[string]any{
+		"actor": "tester", "title": "Forged claim",
+		"metadata": map[string]any{"checklist.claim." + stepID: map[string]string{"comment": stepID, "text": "Retry"}},
+	}, nil)
+	daemontest.AssertAPIError(t, resp.StatusCode, bs, 400, "invalid_metadata_value")
+}

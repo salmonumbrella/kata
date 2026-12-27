@@ -37,6 +37,7 @@ func TestChecklistVerdicts(t *testing.T) {
 		{"superseded", "", []Record{claim, replacement}},
 		{"hidden", "", []Record{check}},
 		{"changed", "changed", []Record{claim, check}},
+		{"changed superseded", "changed", []Record{claim, replacement}},
 		{"duplicate", "", []Record{claim, check}},
 		{"copied", "", []Record{claim, check}},
 		{"other issue", "", []Record{claim, check}},
@@ -54,7 +55,7 @@ func TestChecklistVerdicts(t *testing.T) {
 				s.Claims[other] = link
 			case "other issue":
 				issue = "other"
-			case "changed":
+			case "changed", "changed superseded":
 				*item.Text = "Different"
 			}
 			rows, claims := ChecklistVerdicts(s, issue, tc.records, Evaluate(tc.records, issue))

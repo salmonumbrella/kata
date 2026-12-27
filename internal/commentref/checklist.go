@@ -28,20 +28,22 @@ func ChecklistVerdicts(s metadata.ChecklistSnapshot, issueUID string, records []
 	for _, link := range s.Claims {
 		counts[link.Comment]++
 	}
+	itemCounts := make(map[string]int)
+	for _, item := range s.Items {
+		itemCounts[item.ID]++
+	}
 	var result []db.ChecklistVerdict
 	var claims []Record
 	for _, item := range s.Items {
 		link := s.Claims[item.ID]
 		index, visible := byUID[link.Comment]
-		if !visible || counts[link.Comment] != 1 {
+		if !visible || counts[link.Comment] != 1 || itemCounts[item.ID] != 1 {
 			continue
 		}
 		handle := verdictHandle(records[index], issueUID)
 		claim := v.Claims[handle]
-		if !claim.Eligible {
-			continue
-		}
-		if _, err := s.Lookup(item.ID); err != nil {
+		// A stale imported link can still explain a rename, never a current verdict.
+		if !claim.Eligible && link.Text == *item.Text {
 			continue
 		}
 		row := db.ChecklistVerdict{

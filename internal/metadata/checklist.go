@@ -25,10 +25,20 @@ func NewChecklistEdit(action, id, text string) (ChecklistEdit, error) {
 	if (action == "add" || action == "rename") && text == "" {
 		return ChecklistEdit{}, errors.New("checklist text must not be blank")
 	}
-	if action != "add" && !reULID.MatchString(id) {
-		return ChecklistEdit{}, errors.New("expected a 26-character checklist item ID in uppercase Crockford base32")
+	if action != "add" {
+		if err := ValidateChecklistItemID(id); err != nil {
+			return ChecklistEdit{}, err
+		}
 	}
 	return ChecklistEdit{action, id, text}, nil
+}
+
+// ValidateChecklistItemID checks the ID syntax shared by edits and comment selectors.
+func ValidateChecklistItemID(id string) error {
+	if !reULID.MatchString(id) {
+		return errors.New("expected a 26-character checklist item ID in uppercase Crockford base32")
+	}
+	return nil
 }
 
 // Apply returns the replacement array and the affected item ID.

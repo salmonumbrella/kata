@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -97,7 +98,7 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 		hook := commentNotificationHook()
 		fingerprintTarget := in.Body.ReplyTo
 		if id, ok := commentref.ChecklistSelector(in.Body.ReplyTo); ok {
-			step, err := resolveChecklistTarget(ctx, cfg.DB, issue, id, "")
+			step, err := resolveChecklistTarget(ctx, cfg.DB, issue, id)
 			if err != nil {
 				return nil, err
 			}
@@ -123,13 +124,11 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			}
 			replyUID = target.UID
 			fingerprintTarget = replyUID
-			if kind == "supersede" && target.IssueID == issue.ID {
-				step, err := resolveChecklistTarget(ctx, cfg.DB, issue, "", replyUID)
-				if err != nil {
+			if kind == "supersede" {
+				if targetIssue.ID == issue.ID {
+					hook = checklistTarget{}.hook
+				} else if err := checkCrossIssueSupersede(targetIssue, target, in.Body.ReplyTo); err != nil {
 					return nil, err
-				}
-				if step.id != "" {
-					hook = step.hook
 				}
 			}
 		}
@@ -473,21 +472,39 @@ func commentIdempotencyFingerprint(issueUID, actor, body, teammate string, links
 	return hex.EncodeToString(sum[:])
 }
 
-// Resolve either a step selector or a same-issue supersede by comment UID.
-func resolveChecklistTarget(ctx context.Context, store db.Storage, issue db.Issue, id, supersededUID string) (checklistTarget, error) {
+func checkCrossIssueSupersede(issue db.Issue, target commentref.Record, input string) error {
 	s := metadata.ReadChecklist(string(issue.Metadata))
-	var target checklistTarget
-	if supersededUID == "" {
-		item, err := s.Lookup(id)
-		if errors.Is(err, metadata.ErrChecklistItemNotFound) {
-			return target, api.NewError(404, "checklist_item_not_found", err.Error(), "", nil)
+	for id, link := range s.Claims {
+		if link.Comment != target.UID {
+			continue
 		}
-		if err != nil {
-			return target, api.NewError(409, "ambiguous_checklist_item", err.Error(), "", nil)
+		if _, err := s.Lookup(id); err != nil {
+			continue
 		}
-		target = checklistTarget{id: id, text: *item.Text, link: s.Claims[id]}
+		ref := target.ProjectName + "#" + issue.ShortID
+		handle := "c:" + strings.ToLower(input[strings.LastIndexByte(input, ':')+1:])
+		return api.NewError(400, "validation", fmt.Sprintf(
+			"%s is the claim for a checklist step on %s; supersede it there with: kata comment %s --supersede %s",
+			handle, ref, ref, handle), "", nil)
 	}
-	if len(s.Claims) == 0 || (id != "" && target.link.Comment == "") {
+	return nil
+}
+
+func resolveChecklistTarget(ctx context.Context, store db.Storage, issue db.Issue, id string) (checklistTarget, error) {
+	var target checklistTarget
+	if err := metadata.ValidateChecklistItemID(id); err != nil {
+		return target, api.NewError(400, "validation", err.Error(), "", nil)
+	}
+	s := metadata.ReadChecklist(string(issue.Metadata))
+	item, err := s.Lookup(id)
+	if errors.Is(err, metadata.ErrChecklistItemNotFound) {
+		return target, api.NewError(404, "checklist_item_not_found", err.Error(), "", nil)
+	}
+	if err != nil {
+		return target, api.NewError(409, "ambiguous_checklist_item", err.Error(), "", nil)
+	}
+	target = checklistTarget{id: id, text: *item.Text, link: s.Claims[id]}
+	if target.link.Comment == "" {
 		return target, nil
 	}
 	records, err := httpd.ReadCommentRecords(ctx, store, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID, VerdictClosure: true})
@@ -496,9 +513,9 @@ func resolveChecklistTarget(ctx context.Context, store db.Storage, issue db.Issu
 	}
 	rows, _ := commentref.ChecklistVerdicts(s, issue.UID, records, commentref.Evaluate(records, issue.UID))
 	for _, row := range rows {
-		link := s.Claims[row.ItemID]
-		if row.State != "changed" && (row.ItemID == id || link.Comment == supersededUID) {
-			return checklistTarget{id: row.ItemID, text: link.Text, uid: link.Comment, link: link}, nil
+		if row.ItemID == id && row.State != "changed" {
+			target.uid = target.link.Comment
+			break
 		}
 	}
 	return target, nil

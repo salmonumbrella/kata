@@ -210,23 +210,44 @@ type checklistTarget struct {
 	link          metadata.ChecklistClaim
 }
 
+// A handle supersede has no selector to recheck. Both forms move only links
+// still pointing to the target under the lock, preserving the original wording.
 func (target checklistTarget) hook(ctx context.Context, tx *sql.Tx, issue db.Issue, reply db.Comment) ([]db.CommentMetadataUpdate, error) {
 	current := metadata.ReadChecklist(string(issue.Metadata))
-	item, err := current.Lookup(target.id)
-	key := metadata.ChecklistClaimPrefix + target.id
-	if err != nil || *item.Text != target.text || current.Claims[target.id] != target.link {
-		return nil, &db.MetadataGuardConflictError{Key: key}
-	}
-	if issue.Status == "closed" {
-		return nil, db.ErrCommentReplyClosed
+	if target.id != "" {
+		item, err := current.Lookup(target.id)
+		if err != nil || *item.Text != target.text || current.Claims[target.id] != target.link {
+			return nil, &db.MetadataGuardConflictError{Key: metadata.ChecklistClaimPrefix + target.id}
+		}
+		if issue.Status == "closed" {
+			return nil, db.ErrCommentReplyClosed
+		}
 	}
 	updates, err := commentNotificationHook()(ctx, tx, issue, reply)
-	if err != nil || (reply.ReplyToUID != "" && reply.ReplyKind != "supersede") {
-		return updates, err
-	}
-	value, err := json.Marshal(metadata.ChecklistClaim{Comment: reply.UID, Text: target.text})
 	if err != nil {
 		return nil, err
 	}
-	return append(updates, db.CommentMetadataUpdate{IssueID: issue.ID, Patch: map[string]jsontext.Value{key: value}}), nil
+	if reply.ReplyToUID == "" {
+		return appendChecklistClaim(updates, issue.ID, target.id, reply.UID, target.text)
+	}
+	if reply.ReplyKind == "supersede" {
+		for id, link := range current.Claims {
+			if link.Comment == reply.ReplyToUID {
+				updates, err = appendChecklistClaim(updates, issue.ID, id, reply.UID, link.Text)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return updates, nil
+}
+
+func appendChecklistClaim(updates []db.CommentMetadataUpdate, issueID int64, id, uid, text string) ([]db.CommentMetadataUpdate, error) {
+	value, err := json.Marshal(metadata.ChecklistClaim{Comment: uid, Text: text})
+	if err != nil {
+		return nil, err
+	}
+	key := metadata.ChecklistClaimPrefix + id
+	return append(updates, db.CommentMetadataUpdate{IssueID: issueID, Patch: map[string]jsontext.Value{key: value}}), nil
 }
