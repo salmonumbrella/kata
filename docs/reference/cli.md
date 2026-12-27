@@ -1859,8 +1859,9 @@ expires, `kata claim` depends on who runs it:
 | Another session, under any name | Refused with `already_claimed`, even with `--force` alone. `--force --ttl` takes the claim over. |
 | No known session | Only names are compared. Under the same name, `--ttl` renews the claim for its original session. |
 
-A timed claim made without a session, or with the MCP tool `kata_claim`, works by
-name until a session renews it. Output says whether a claim is session-bound.
+A timed claim made without a session works by name until a session renews it.
+Output says whether a claim is session-bound. The MCP tool `kata_claim` follows
+the same rules; see [how MCP calls name a session](mcp.md#claims-and-sessions).
 
 To change an issue only if you still hold it, add `--mine` to `kata unassign`,
 `comment`, `close`, `meta set`, `meta unset`, or any `kata checklist` edit.

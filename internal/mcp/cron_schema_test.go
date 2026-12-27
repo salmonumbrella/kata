@@ -1,4 +1,4 @@
-package mcpserver
+package mcpserver_test
 
 import (
 	"encoding/json"
@@ -6,12 +6,14 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/stretchr/testify/require"
+
+	mcpserver "go.kenn.io/kata/internal/mcp"
 )
 
 // MCP tool outputSchema must describe an object, including pointer responses.
 func TestCronOutputSchemasAreObjects(t *testing.T) {
-	session := connectRawTestServerWithOptions(t, Options{
-		Client: inertTestClient(t), ProjectID: 42, ProjectName: "spoke-project",
+	session := mcpserver.ConnectRawTestServerWithOptions(t, mcpserver.Options{
+		Client: mcpserver.InertTestClient(t), ProjectID: 42, ProjectName: "spoke-project",
 		Actor: "example-agent", Version: "test", StartupSections: []string{"cron"},
 	})
 	result, err := session.ListTools(t.Context(), nil)
@@ -29,8 +31,8 @@ func TestCronOutputSchemasAreObjects(t *testing.T) {
 }
 
 func TestCronJobInputsScalarOutputSchema(t *testing.T) {
-	session := connectRawTestServerWithOptions(t, Options{
-		Client: inertTestClient(t), ProjectID: 42, ProjectName: "spoke-project",
+	session := mcpserver.ConnectRawTestServerWithOptions(t, mcpserver.Options{
+		Client: mcpserver.InertTestClient(t), ProjectID: 42, ProjectName: "spoke-project",
 		Actor: "example-agent", Version: "test", StartupSections: []string{"cron"},
 	})
 	listed, err := session.ListTools(t.Context(), nil)
@@ -59,8 +61,8 @@ func TestCronJobInputsScalarOutputSchema(t *testing.T) {
 // optional delivery projection on job objects, while mutation responses omit
 // it because mutation routes never populate delivery.
 func TestCronJobOutputSchemasExposeDelivery(t *testing.T) {
-	session := connectRawTestServerWithOptions(t, Options{
-		Client: inertTestClient(t), ProjectID: 42, ProjectName: "spoke-project",
+	session := mcpserver.ConnectRawTestServerWithOptions(t, mcpserver.Options{
+		Client: mcpserver.InertTestClient(t), ProjectID: 42, ProjectName: "spoke-project",
 		Actor: "example-agent", Version: "test", StartupSections: []string{"cron"},
 	})
 	result, err := session.ListTools(t.Context(), nil)
