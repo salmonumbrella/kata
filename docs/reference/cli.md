@@ -1934,7 +1934,7 @@ kata checklist rename <ref> <item-id> <text>
 kata checklist remove <ref> <item-id>
 ```
 
-`add`, `done`, and `undone` accept several items and save them in one revision.
+`add`, `done`, and `undone` accept several items and save them as one change.
 If any text is blank or any ID is invalid or unknown, nothing changes. Quote
 each text that contains spaces; otherwise `add` makes every word its own step.
 

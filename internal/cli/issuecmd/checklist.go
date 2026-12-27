@@ -65,6 +65,9 @@ func newChecklistAction(use, short string) *cobra.Command {
 			}
 			edit, err := metadata.NewChecklistEdit(cmd.Name(), id, text)
 			if err != nil {
+				if len(values) > 1 {
+					err = fmt.Errorf("item %d: %w", i+1, err)
+				}
 				return cli.RefError(err)
 			}
 			edits[i] = edit
@@ -94,12 +97,16 @@ func runChecklist(cmd *cobra.Command, rawRef string, edits []metadata.ChecklistE
 	if err := checkIssueIfMatch(ifMatch, issue.Revision); err != nil {
 		return err
 	}
-	value, ids, err := metadata.ApplyChecklistEdits(issue.Metadata["checklist"], edits)
-	if errors.Is(err, metadata.ErrChecklistItemNotFound) {
-		return &cli.Error{Message: err.Error(), Kind: cli.KindNotFound, ExitCode: cli.ExitNotFound, Cause: err}
-	}
-	if err != nil {
-		return cli.RefError(err)
+	value := issue.Metadata["checklist"]
+	ids := make([]string, len(edits))
+	for i, edit := range edits {
+		value, ids[i], err = edit.Apply(value)
+		if errors.Is(err, metadata.ErrChecklistItemNotFound) {
+			return &cli.Error{Message: err.Error(), Kind: cli.KindNotFound, ExitCode: cli.ExitNotFound, Cause: err}
+		}
+		if err != nil {
+			return cli.RefError(err)
+		}
 	}
 	opts := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{"checklist": value}, recurrenceclient.ETag(issue.Revision))
 	body, err := sendMetaPatch(ctx, client, baseURL, session, opts)
@@ -132,13 +139,13 @@ func printChecklist(cmd *cobra.Command, body []byte, project string, ids []strin
 		return err
 	}
 	if cli.CurrentOutputMode() == cli.OutputAgent {
-		key := "item_id"
+		items := cli.AgentRowField("item_id", ids[0])
 		if len(ids) > 1 {
-			key = "item_ids"
+			items = cli.AgentRowListField("item_ids", ids)
 		}
 		return cli.WriteAgentOKLine(cmd.OutOrStdout(), "checklist "+cmd.Name(),
 			cli.AgentRowField("ref", display),
-			cli.AgentRowField(key, strings.Join(ids, ",")),
+			items,
 			cli.AgentRowField("revision", rev),
 			cli.AgentRowField("changed", strconv.FormatBool(changed)),
 		)
