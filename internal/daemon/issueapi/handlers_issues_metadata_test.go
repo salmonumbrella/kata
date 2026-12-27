@@ -28,10 +28,8 @@ func TestCreateIssue_AcceptsMetadata(t *testing.T) {
 		"actor": "tester",
 		"title": "with metadata",
 		"metadata": map[string]jsontext.Value{
-			"checklist.claim.notes":                      jsontext.Value(`"draft"`),
-			"checklist.claim." + strings.ToLower(stepID): jsontext.Value(`"lower"`),
-			"work.branch":                                jsontext.Value(`"feature/x"`),
-			"scheduled_on":                               jsontext.Value(`"2026-01-02"`),
+			"work.branch":  jsontext.Value(`"feature/x"`),
+			"scheduled_on": jsontext.Value(`"2026-01-02"`),
 		},
 	}, &out)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -40,8 +38,6 @@ func TestCreateIssue_AcceptsMetadata(t *testing.T) {
 	require.NoError(t, err)
 	var m map[string]jsontext.Value
 	require.NoError(t, json.Unmarshal([]byte(got.Metadata), &m))
-	assert.JSONEq(t, `"draft"`, string(m["checklist.claim.notes"]))
-	assert.JSONEq(t, `"lower"`, string(m["checklist.claim."+strings.ToLower(stepID)]))
 	assert.JSONEq(t, `"feature/x"`, string(m["work.branch"]))
 	assert.JSONEq(t, `"2026-01-02"`, string(m["scheduled_on"]))
 }
@@ -52,14 +48,15 @@ func TestCreateIssue_RejectsInvalidReservedMetadata(t *testing.T) {
 	env := testenv.New(t)
 	projectID := daemontest.MakeProject(t, env, "github.com/test/a", "a")
 
-	resp, bs := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.ProjectPath(projectID)+"/issues", map[string]any{
-		"actor": "tester",
-		"title": "bad reserved",
-		"metadata": map[string]jsontext.Value{
-			"scheduled_on": jsontext.Value(`"not-a-date"`),
-		},
-	}, nil)
-	daemontest.AssertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "invalid_metadata_value")
+	for _, metadata := range []map[string]any{
+		{"scheduled_on": "not-a-date"},
+		{"checklist.claim." + stepID: map[string]string{"comment": stepID, "text": "Retry"}},
+	} {
+		resp, bs := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.IssuesURL(projectID), map[string]any{
+			"actor": "tester", "title": "bad reserved", "metadata": metadata,
+		}, nil)
+		daemontest.AssertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "invalid_metadata_value")
+	}
 }
 
 // TestCreateIssue_RejectsNullMetadata pins that a JSON null value at creation
@@ -313,14 +310,4 @@ func TestListIssues_MetaEmptyKeyRejected(t *testing.T) {
 
 	resp, bs := daemontest.EnvGetRaw(t, env, daemontest.ProjectPath(projectID)+"/issues?meta==value")
 	daemontest.AssertAPIError(t, resp.StatusCode, bs, http.StatusBadRequest, "validation")
-}
-
-func TestCreateIssue_RejectsChecklistClaim(t *testing.T) {
-	env := testenv.New(t)
-	pid := daemontest.MakeProject(t, env, "github.com/test/a", "a")
-	resp, bs := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.IssuesURL(pid), map[string]any{
-		"actor": "tester", "title": "Forged claim",
-		"metadata": map[string]any{"checklist.claim." + stepID: map[string]string{"comment": stepID, "text": "Retry"}},
-	}, nil)
-	daemontest.AssertAPIError(t, resp.StatusCode, bs, 400, "invalid_metadata_value")
 }

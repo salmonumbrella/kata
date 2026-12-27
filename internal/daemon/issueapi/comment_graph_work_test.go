@@ -97,10 +97,11 @@ func TestCommentReferenceWritesReadOnlyMatchingIdentity(t *testing.T) {
 	counted := &commentGraphWorkStore{Storage: store}
 	mux := http.NewServeMux()
 	registerCommentsHandlers(humago.New(mux, huma.DefaultConfig("test", "1")), httpd.Config{DB: counted, StartedAt: time.Now()})
+	commentsPath := fmt.Sprintf("/api/v1/projects/%d/issues/%s/comments", project.ID, issue.ShortID)
 	for _, method := range []string{http.MethodPost, http.MethodPatch} {
 		t.Run(method, func(t *testing.T) {
 			counted.graphs = nil
-			path := fmt.Sprintf("/api/v1/projects/%d/issues/%s/comments", project.ID, issue.ShortID)
+			path := commentsPath
 			body := map[string]any{"actor": "finder", "body": "Updated finding"}
 			handle := "c:" + strings.ToLower(target.UID[20:])
 			if method == http.MethodPost {
@@ -124,6 +125,40 @@ func TestCommentReferenceWritesReadOnlyMatchingIdentity(t *testing.T) {
 			require.Empty(t, counted.graphs[0].CommentUIDsByProject)
 		})
 	}
+	t.Run("selector", func(t *testing.T) {
+		claim, _, err := store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Retry succeeded"})
+		require.NoError(t, err)
+		const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+		_, err = store.PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "worker", Patch: map[string]jsontext.Value{
+			"checklist":             jsontext.Value(`[{"id":"` + id + `","text":"Retry","done":false}]`),
+			"checklist.claim." + id: jsontext.Value(`{"comment":"` + claim.UID + `","text":"Retry"}`),
+		}})
+		require.NoError(t, err)
+		post := func(status int) {
+			t.Helper()
+			counted.graphs = nil
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, commentsPath, strings.NewReader(`{"actor":"reviewer","body":"I checked all samples against the calibration report.","reply_to":"checklist:`+id+`","kind":"confirm"}`))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			mux.ServeHTTP(response, request)
+			require.Equal(t, status, response.Code, response.Body.String())
+			if status == http.StatusOK {
+				require.Contains(t, response.Body.String(), claim.UID)
+			}
+			require.NotEmpty(t, counted.graphs)
+			for _, graph := range counted.graphs {
+				for _, row := range graph.Comments {
+					c := row.Comment
+					assert.True(t, c.UID == claim.UID || (c.ReplyToUID == claim.UID && c.ReplyKind == "supersede"), "unrelated comment %s", c.UID)
+					assert.Empty(t, c.Body, "selector resolution needs no bodies")
+				}
+			}
+		}
+		post(http.StatusOK)
+		_, _, err = store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Correction", ReplyToUID: claim.UID, ReplyKind: "supersede"})
+		require.NoError(t, err)
+		post(http.StatusConflict)
+	})
 }
 
 func TestImportedCommentReferenceCase(t *testing.T) {
@@ -183,51 +218,4 @@ func TestImportedCommentReferenceCase(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestChecklistSelectorReadsOnlyClaimIdentity(t *testing.T) {
-	store, err := sqlitestore.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	project, err := store.CreateProject(t.Context(), "example-project")
-	require.NoError(t, err)
-	issue := testfix.CreateIssue(t, store, project.ID, "Retry", nil)
-	claim, _, err := store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Retry succeeded"})
-	require.NoError(t, err)
-	_, _, err = store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: issue.ID, Author: "peer", Body: "Unrelated"})
-	require.NoError(t, err)
-	const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-	_, err = store.PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "worker", Patch: map[string]jsontext.Value{
-		"checklist":             jsontext.Value(`[{"id":"` + id + `","text":"Retry","done":false}]`),
-		"checklist.claim." + id: jsontext.Value(`{"comment":"` + claim.UID + `","text":"Retry"}`),
-	}})
-	require.NoError(t, err)
-	counted := &commentGraphWorkStore{Storage: store}
-	mux := http.NewServeMux()
-	registerCommentsHandlers(humago.New(mux, huma.DefaultConfig("test", "1")), httpd.Config{DB: counted, StartedAt: time.Now()})
-	path := fmt.Sprintf("/api/v1/projects/%d/issues/%s/comments", project.ID, issue.ShortID)
-	post := func(status int) {
-		t.Helper()
-		counted.graphs = nil
-		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(`{"actor":"reviewer","body":"I checked all samples against the calibration report.","reply_to":"checklist:`+id+`","kind":"confirm"}`))
-		request.Header.Set("Content-Type", "application/json")
-		response := httptest.NewRecorder()
-		mux.ServeHTTP(response, request)
-		require.Equal(t, status, response.Code, response.Body.String())
-		if status == http.StatusOK {
-			require.Contains(t, response.Body.String(), claim.UID)
-		}
-		require.NotEmpty(t, counted.graphs)
-		for _, graph := range counted.graphs {
-			for _, row := range graph.Comments {
-				c := row.Comment
-				assert.True(t, c.UID == claim.UID || (c.ReplyToUID == claim.UID && c.ReplyKind == "supersede"), "unrelated comment %s", c.UID)
-				assert.Empty(t, c.Body, "selector resolution needs no bodies")
-			}
-		}
-	}
-	post(http.StatusOK)
-	_, _, err = store.CreateComment(t.Context(), db.CreateCommentParams{IssueID: issue.ID, Author: "worker", Body: "Correction", ReplyToUID: claim.UID, ReplyKind: "supersede"})
-	require.NoError(t, err)
-	post(http.StatusConflict)
 }

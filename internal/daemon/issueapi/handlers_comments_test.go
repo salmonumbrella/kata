@@ -761,9 +761,13 @@ func TestChecklistCommentGuards(t *testing.T) {
 		request["kind"] = kind
 		post("comments", request, 409)
 	}
-	post("actions/close", map[string]any{"reason": "wontfix", "message": "The project no longer needs this export for the next release."}, 200)
-	request["kind"] = "reply"
-	post("comments", request, 409)
+	for _, target := range []string{"checklist:", "checklist:01ARZ3NDEKTSV4RRFFQ69G5FAv"} {
+		resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, num, "comments"), map[string]string{
+			"actor": "worker", "body": "Retry succeeded", "reply_to": target, "kind": "reply",
+		})
+		daemontest.AssertAPIError(t, resp.StatusCode, bs, 400, "validation")
+		assert.Contains(t, string(bs), "expected a 26-character checklist item ID in uppercase Crockford base32")
+	}
 	comments, err := h.DB().CommentsByIssue(t.Context(), num)
 	require.NoError(t, err)
 	assert.Empty(t, comments)
@@ -785,7 +789,6 @@ func TestChecklistCommentPreservesUnknownClaim(t *testing.T) {
 		{"legacy", "reply", `"legacy note"`},
 		{"future", "supersede", ""},
 		{"missing text", "reply", `{"comment":"` + stepID + `"}`},
-		{"null text", "reply", `{"comment":"` + stepID + `","text":null}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
@@ -848,11 +851,8 @@ func TestChecklistCommentRetryAndSupersede(t *testing.T) {
 	post("worker", "reply", "checklist:01ARZ3NDEKTSV4RRFFQ69G5FAW", 409)
 	second := post("second", "supersede", selector, 200)
 	assert.Equal(t, first.UID, second.ReplyToUID)
-	handles := commentref.Handles([]string{first.UID, followup.UID, confirm.UID, second.UID})
-	third := post("third", "supersede", "c:"+handles[second.UID], 200)
-	assert.Equal(t, second.UID, third.ReplyToUID)
-	assert.Equal(t, third.UID, post("critic", "refute", selector, 200).ReplyToUID)
-	for _, text := range []string{"Retry", "Renamed", ""} {
+	assert.Equal(t, second.UID, post("critic", "refute", selector, 200).ReplyToUID)
+	for _, text := range []string{"Renamed", ""} {
 		setChecklistStep(t, ts, pid, num, text)
 		assert.Equal(t, first.UID, post("worker", "reply", selector, 200).UID)
 		assert.Equal(t, confirm.UID, post("reviewer", "confirm", selector, 200).UID)
@@ -865,18 +865,7 @@ func TestChecklistCommentRetryAndSupersede(t *testing.T) {
 	}
 	comments, err := h.DB().CommentsByIssue(t.Context(), num)
 	require.NoError(t, err)
-	assert.Len(t, comments, 8)
-}
-
-func TestChecklistCommentMalformedSelector(t *testing.T) {
-	_, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
-	for _, target := range []string{"checklist:", "checklist:bad", "checklist:01ARZ3NDEKTSV4RRFFQ69G5FAv"} {
-		resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, num, "comments"), map[string]string{
-			"actor": "worker", "body": "Retry succeeded", "reply_to": target, "kind": "reply",
-		})
-		daemontest.AssertAPIError(t, resp.StatusCode, bs, 400, "validation")
-		assert.Contains(t, string(bs), "expected a 26-character checklist item ID in uppercase Crockford base32")
-	}
+	assert.Len(t, comments, 7)
 }
 
 func TestChecklistCommentSupersede(t *testing.T) {

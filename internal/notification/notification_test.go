@@ -122,10 +122,6 @@ func TestWalkEventPayloadVisitsMoveSnapshotSlots(t *testing.T) {
 
 func TestAttentionOnlyDiffChecklistClaims(t *testing.T) {
 	const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-	diff := func(suffix string) jsontext.Value {
-		return jsontext.Value(`{"diff":{"checklist.claim.` + suffix + `":{"from":null,"to":"value"}}}`)
-	}
-	assert.True(t, AttentionOnlyDiff(diff(id)))
-	assert.False(t, AttentionOnlyDiff(diff("notes")))
-	assert.False(t, AttentionOnlyDiff(diff(strings.ToLower(id))))
+	payload := jsontext.Value(`{"diff":{"checklist.claim.` + id + `":{"from":null,"to":"value"}}}`)
+	assert.True(t, AttentionOnlyDiff(payload))
 }

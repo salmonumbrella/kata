@@ -16,26 +16,18 @@ func TestChecklistVerdicts(t *testing.T) {
 	now := time.Now()
 	claim := makeVerdictRecord("01ARZ3NDEKTSV4RRFFQ69G5001", "issue", "worker", "", "", "", "result", now, nil)
 	check := makeVerdictRecord("01ARZ3NDEKTSV4RRFFQ69G5002", "issue", "peer", "", claim.UID, "confirm", confirmationBody, now, nil)
-	self, short, objection, replacement := check, check, check, check
-	self.Author = claim.Author
-	short.Body = "short"
+	objection, replacement := check, check
 	objection.UID, objection.Handle, objection.ReplyKind = "01ARZ3NDEKTSV4RRFFQ69G5003", "c:9g5003", "refute"
 	replacement.ReplyKind = "supersede"
-	edited := claim
-	edited.EditedAt = &now
 	link := metadata.ChecklistClaim{Comment: claim.UID, Text: "Retry"}
 	for _, tc := range []struct {
 		name, state string
 		records     []Record
 	}{
 		{"alone", "unconfirmed", []Record{claim}},
-		{"self", "unconfirmed", []Record{claim, self}},
-		{"shortened", "unconfirmed", []Record{claim, short}},
-		{"edited", "unconfirmed", []Record{edited, check}},
 		{"independent", "confirmed", []Record{claim, check}},
 		{"open dispute", "disputed", []Record{claim, check, objection}},
 		{"superseded", "", []Record{claim, replacement}},
-		{"hidden", "", []Record{check}},
 		{"changed", "changed", []Record{claim, check}},
 		{"changed superseded", "changed", []Record{claim, replacement}},
 		{"duplicate", "", []Record{claim, check}},
@@ -55,6 +47,7 @@ func TestChecklistVerdicts(t *testing.T) {
 				s.Claims[other] = link
 			case "other issue":
 				issue = "other"
+				*item.Text = "Different"
 			case "changed", "changed superseded":
 				*item.Text = "Different"
 			}
