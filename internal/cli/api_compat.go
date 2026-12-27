@@ -16,9 +16,9 @@ import (
 
 // The first daemon API version with each feature that a command needs.
 const (
-	APIVersionClaimRelease              = "0.160.0"
+	APIVersionClaimRelease              = api.ClaimReleaseAPIVersion
 	APIVersionListMine                  = "0.161.0"
-	APIVersionClaimCheck                = "0.162.0"
+	APIVersionClaimCheck                = api.ClaimCheckAPIVersion
 	APIVersionEventTypeFilter           = "0.154.0"
 	APIVersionCronValidate              = api.CronValidateAPIVersion
 	APIVersionCronDelivery              = "0.119.0"

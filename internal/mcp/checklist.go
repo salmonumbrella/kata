@@ -8,6 +8,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/metadata/metadataclient"
 	"go.kenn.io/kata/internal/teammate/selection"
@@ -77,7 +78,7 @@ func (h toolHandlers) checklist(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	}
 	var session *string
 	if input.Mine {
-		session, err = h.claimSession(ctx, input.TranscriptOverrideInput, claimCheckAPI)
+		session, err = h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimCheckAPIVersion)
 		if err != nil {
 			return nil, ChecklistOutput{}, err
 		}

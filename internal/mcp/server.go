@@ -327,9 +327,9 @@ func registerIssueLifecycleTools(server *sdkmcp.Server, handlers toolHandlers) {
 	addTool(server, "kata.wait", "Wait for issues", "Wait up to 300 seconds for status, delegated work.attention, or an exact recipient's notification change after the first poll. until modes also finish on closure; requests are never consumed. Use any to match one issue; status waits collect a snapshot or return at the deadline.", read, handlers.wait)
 }
 
-// TranscriptOverrideInput supplies optional per-call session provenance.
+// TranscriptOverrideInput optionally names the agent session for one call.
 type TranscriptOverrideInput struct {
-	Transcript *TranscriptInput `json:"transcript,omitempty" jsonschema:"Optional agent session provenance"`
+	Transcript *TranscriptInput `json:"transcript,omitempty" jsonschema:"Agent session for this call; defaults to the server's session, if any"`
 }
 
 // TranscriptInput names an agent session.

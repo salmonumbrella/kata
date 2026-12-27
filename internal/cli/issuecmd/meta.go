@@ -285,7 +285,7 @@ func runMetaPatchGuarded(
 			return err
 		}
 	}
-	options := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{key: value}, etag)
+	options := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{key: value}, etag, session)
 
 	if guard != nil {
 		encoded, err := json.Marshal(guard)
@@ -297,7 +297,7 @@ func runMetaPatchGuarded(
 			return err
 		}
 	}
-	bs, err := sendMetaPatch(ctx, client, baseURL, session, options)
+	bs, err := sendMetaPatch(ctx, client, baseURL, options)
 	if err != nil {
 		var apiErr *cli.Error
 		if errors.As(err, &apiErr) && apiErr.Code == "invalid_metadata_value" && metadata.IssueRegistry[key].Type == metadata.TypeBool && value.Kind() == '"' {
@@ -308,14 +308,7 @@ func runMetaPatchGuarded(
 	return printMetaPatch(cmd, bs, verb, key, ref.ProjectName)
 }
 
-func sendMetaPatch(ctx context.Context, client *http.Client, baseURL string, session *string, options *generated.PatchIssueMetadataRequestOptions) ([]byte, error) {
-	if session != nil {
-		if options.Header == nil {
-			options.Header = &generated.PatchIssueMetadataHeaders{}
-		}
-		options.Header.XKataClaimSession = session
-		options.Body.RequireClaim = new(true)
-	}
+func sendMetaPatch(ctx context.Context, client *http.Client, baseURL string, options *generated.PatchIssueMetadataRequestOptions) ([]byte, error) {
 	actor, _ := cli.ResolveActor(ctx, cli.Flags.As, nil)
 	options.Body.Actor = &actor
 	apiClient, err := kataclient.NewWithHTTPClient(baseURL, client)

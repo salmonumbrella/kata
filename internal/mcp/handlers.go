@@ -920,8 +920,6 @@ func (h toolHandlers) comment(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 	}, nil
 }
 
-const claimCheckAPI = "0.162.0"
-
 // A minimum API version requests a checked write. Ordinary claims can
 // still use the actor alone when no session was discovered.
 func (h toolHandlers) claimSession(ctx context.Context, input TranscriptOverrideInput, minimum string) (*string, error) {
@@ -1073,15 +1071,8 @@ func (h toolHandlers) patchMetadata(ctx context.Context, project ProjectIdentity
 		}
 		etag = recurrenceclient.ETag(*revision)
 	}
-	opts := metadataclient.PatchOptions(project.ID, ref, patch, etag)
+	opts := metadataclient.PatchOptions(project.ID, ref, patch, etag, session)
 	opts.Body.Actor = &h.options.Actor
-	if session != nil {
-		if opts.Header == nil {
-			opts.Header = &generated.PatchIssueMetadataHeaders{}
-		}
-		opts.Header.XKataClaimSession = session
-		opts.Body.RequireClaim = new(true)
-	}
 	response, err := h.options.Client.PatchIssueMetadata(ctx, opts)
 	if err != nil {
 		return nil, MutationOutput{}, err
@@ -1111,7 +1102,7 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 	}
 	headers := &generated.CloseIssueHeaders{}
 	if input.Mine {
-		headers.XKataClaimSession, err = h.claimSession(ctx, input.TranscriptOverrideInput, claimCheckAPI)
+		headers.XKataClaimSession, err = h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimCheckAPIVersion)
 		if err != nil {
 			return nil, MutationOutput{}, err
 		}

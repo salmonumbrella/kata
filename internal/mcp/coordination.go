@@ -9,6 +9,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/notification"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
@@ -145,7 +146,7 @@ func (h toolHandlers) unassign(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 		return nil, MutationOutput{}, err
 	}
 	if input.Mine {
-		session, err := h.claimSession(ctx, input.TranscriptOverrideInput, "0.160.0")
+		session, err := h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimReleaseAPIVersion)
 		if err != nil {
 			return nil, MutationOutput{}, err
 		}

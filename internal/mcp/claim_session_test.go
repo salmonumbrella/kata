@@ -5,6 +5,7 @@ import (
 	"net/http/httputil"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -60,6 +61,43 @@ func TestClaimSessionHandoff(t *testing.T) {
 		require.NotContains(t, event.Payload, a.SessionID)
 		require.NotContains(t, event.Payload, b.SessionID)
 	}
+}
+
+func TestClaimSessionAcrossFreshClients(t *testing.T) {
+	f := newCronFixture(t)
+	connect := func() *sdkmcp.ClientSession {
+		return connectTestServerWithOptions(t, Options{
+			Client: f.client, ProjectID: f.project.ID, ProjectName: f.project.Name,
+			Actor: "worker", Version: "test",
+		})
+	}
+	created := callAdministrationTool(t, connect(), "kata_create", map[string]any{"title": "Review report", "idempotency_key": "fresh"})
+	ref := created["issue"].(map[string]any)["ref"].(string)
+	a := TranscriptInput{Agent: "worker", SessionID: "first-run"}
+	b := TranscriptInput{Agent: "worker", SessionID: "second-run"}
+	claim := map[string]any{"ref": ref, "ttl_seconds": 3600, "transcript": a}
+	callAdministrationTool(t, connect(), "kata_claim", claim)
+	renewed := callAdministrationTool(t, connect(), "kata_claim", map[string]any{"ref": ref, "ttl_seconds": 7200})
+	require.Equal(t, true, renewed["changed"])
+	require.Equal(t, true, renewed["session_bound"])
+	release := map[string]any{"ref": ref, "mine": true}
+	callToolError(t, connect(), "kata_unassign", release)
+	release["transcript"] = b
+	callToolError(t, connect(), "kata_unassign", release)
+	release["transcript"] = a
+	callAdministrationTool(t, connect(), "kata_unassign", release)
+
+	callAdministrationTool(t, connect(), "kata_claim", claim)
+	events, err := f.store.ExpireAssignments(t.Context(), db.ExpireAssignmentsParams{
+		ProjectID: f.project.ID, Now: time.Now().Add(2 * time.Hour),
+	})
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	claim["transcript"] = b
+	callAdministrationTool(t, connect(), "kata_claim", claim)
+	callToolError(t, connect(), "kata_unassign", release)
+	release["transcript"] = b
+	callAdministrationTool(t, connect(), "kata_unassign", release)
 }
 
 func TestClaimSessionDefault(t *testing.T) {
