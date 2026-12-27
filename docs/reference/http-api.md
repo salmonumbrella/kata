@@ -1189,10 +1189,11 @@ also filters [issue lists](#listing-issues).
 
 To refuse any claim that wouldn't belong to the session, send
 `"require_session": true` to the issue's `actions/claim` route with the header and
-`ttl_seconds`, and without `force`, `check`, or `release`. Add `if_unowned` to take
-a free or expired issue. A live claim returns `409 already_claimed`. Omit
-`if_unowned` to renew an unexpired claim the actor and session hold. If they don't
-hold one, the daemon returns `409 claim_not_held`. Daemons and hubs before `0.163.0` reject the
+`ttl_seconds`, and without `force`, `check`, or `release`. Add
+`"if_unowned": true` to acquire a free or expired issue. Only an acquisition
+returns `409 already_claimed`, when the issue is occupied. Omit `if_unowned` to
+renew an unexpired claim the actor and session hold. If they don't hold one, the
+daemon returns `409 claim_not_held`. Daemons and hubs before `0.163.0` reject the
 field before assigning the issue. Don't retry without it.
 
 To release a claim, send `"release": true` to the issue's `actions/claim` route

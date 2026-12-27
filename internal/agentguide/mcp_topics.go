@@ -183,7 +183,8 @@ with your session ID in its environment, such as CLAUDE_CODE_SESSION_ID.
 Subagents sharing a server pass their own.
 
 ` + MCPClaimRules + `ttl_seconds is 60 to 86400. Keep require_session and the same session when
-renewing. It then renews only a claim you still hold. It needs daemon API
+renewing. The same session and actor must still hold the live claim. Renewing a
+claim made by actor name alone is refused. require_session needs daemon API
 0.163.0, and older daemons and hubs refuse before assigning. If the kata_claim
 schema lacks it, stop if you need session protection. Ordinary claims omit it and
 may return session_bound false, which means they work by actor name only.
