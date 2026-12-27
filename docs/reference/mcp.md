@@ -297,8 +297,8 @@ but record no teammate: a renewal has no history event, and reconciled changes
 belong to the external provider.
 
 `kata_edit`, `kata_move`, `kata_set_label`, `kata_set_metadata`,
-`kata_set_deadline`, `kata_set_schedule`, `kata_delete`, `kata_reopen`,
-`kata_restore`, and `kata_notify` accept an optional `transcript: {agent, session_id}` that
+`kata_set_deadline`, `kata_set_schedule`, `kata_checklist`, `kata_delete`,
+`kata_reopen`, `kata_restore`, and `kata_notify` accept an optional `transcript: {agent, session_id}` that
 records the calling session on the events they write, under the
 [close transcript settings](configuration.md#sessions-on-other-issue-events).
 Over HTTP, only a per-call value records a session. Over stdio, if the call omits
@@ -371,7 +371,7 @@ with `kata_checklist`:
 timed claim. Without it, they don't check the session. `kata_unassign` rejects
 `mine` together with `expected_owner`.
 
-- **Check the claim.** Continue only if your call named a session and returned
+- **Check the claim.** Continue only if your call used your session and returned
   `session_bound: true`. That field describes the claim, not the caller: a call
   without a session can renew another session's claim under the same actor and
   still return `true`. `false` means the claim
@@ -398,11 +398,16 @@ below `16s`, a spoke's daemon stops holding polls at its hub.
 
 ### Name the session
 
-Over HTTP, pass the same `transcript` on every call, with a `session_id` no other
-agent uses. Over stdio, it defaults to the session `kata mcp serve` found in its
-environment at startup, even with transcript recording off; subagents sharing that
-server must each pass their own. Claims store only a hash of it, and `kata_close`
-doesn't record it.
+Over HTTP, pass the same `transcript` on every call, replacing `run-17` with a
+`session_id` no other agent uses. Over stdio, omit it to use the session
+`kata mcp serve` found in its environment at startup, even with transcript
+recording off. If it found none, or you are a subagent sharing the server, pass
+your own.
+
+Claims store only a hash of the session, and `kata_close` doesn't record it. But
+with [recording on](configuration.md#sessions-on-other-issue-events),
+`kata_checklist` stores the session ID, plus a link if `agentsview_url` is set, on
+its `issue.metadata_updated` event, with or without `mine`.
 
 After `/clear` in Claude Code, a running stdio server keeps the old session ID.
 Restarting it or passing the new one doesn't move the claim: wait for expiry, or
@@ -624,8 +629,9 @@ When a look-alike stops the create, the error names up to five existing issues
 by qualified reference, status, and title, best match first.
 `kata_claim` supports `force`,
 `if_unowned`, and an optional `ttl_seconds` from 60 through 86400; a timed
-claim renews when the same actor repeats it, and the result includes the
-assignment expiry and previous owner when present. When a timed claim on an open issue expires while `work.attention` is `ok`, Kata sets it to `needs-human` with the message `claim expired without hand-off`. Renew before expiry by calling `kata_claim` again with `ttl_seconds`, without `if_unowned`. A new claim leaves the attention state and message unchanged. `kata_edit` supports field,
+claim renews when the same actor repeats it, unless the call names a different
+[session](#claims-and-sessions) from the one holding it. The result includes the
+assignment expiry and previous owner when present. When a timed claim on an open issue expires while `work.attention` is `ok`, Kata sets it to `needs-human` with the message `claim expired without hand-off`. Renew before expiry by calling `kata_claim` again with `ttl_seconds` and the same `transcript`, if you passed one, without `if_unowned`. A new claim leaves the attention state and message unchanged. `kata_edit` supports field,
 owner, priority, relationship, scheduling, and generic metadata changes. Keep
 issue-field or relationship changes separate from metadata changes in distinct
 `kata_edit` calls so one failed request cannot leave a partial edit.

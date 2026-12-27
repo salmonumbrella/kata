@@ -177,18 +177,19 @@ Inspect an issue before claiming. ` + MCPBriefRule + `If needed, load kata_load_
 next/ready/show/brief and kata_load_issue_mutation for claim.
 ` + call("kata_next", `{"project":"spoke-project","unowned":true}`) +
 			call("kata_claim", `{"ref":"spoke-project#abc4","if_unowned":true,"ttl_seconds":7200,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
-Over HTTP, pass transcript on every call: a session_id no other agent uses, kept
-the same for all your calls. Over stdio it defaults to the server's own session;
-subagents sharing a server pass their own.
+Replace example-agent and run-17 with your agent and a session_id no other agent
+uses, the same on every call. Over stdio, omit transcript if the server started
+with your session ID in its environment, such as CLAUDE_CODE_SESSION_ID.
+Subagents sharing a server pass their own.
 
-` + MCPClaimRules + `ttl_seconds is 60 to 86400. Continue only if you named a session and the result
-has session_bound true. False means the claim works by actor name only; if you
-need session protection, stop.
+` + MCPClaimRules + `ttl_seconds is 60 to 86400. Continue only if the call used your session
+and the result has session_bound true. False means the claim works by actor name
+only; if you need session protection, stop.
 
-Release with mine and the same transcript. If kata_unassign is absent, load
-kata_load_coordination and refresh.
+Release with mine and the same transcript, if you pass one. If kata_unassign is
+absent, load kata_load_coordination and refresh.
 ` + call("kata_unassign", `{"ref":"spoke-project#abc4","mine":true,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
-Pass both to kata_checklist and kata_close too. If a claim or mine call is
+Do the same for kata_checklist and kata_close. If a claim or mine call is
 refused, stop: another session may hold the issue. Don't force, drop mine or
 switch to expected_owner, which checks only the actor name.
 
