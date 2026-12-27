@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-12-24
+last_edited: 2026-12-26
 ---
 
 # Model Context Protocol server
@@ -346,6 +346,73 @@ single-project lexical pagination described in
 unavailable successor is omitted. Bound and allowlisted servers also omit a
 successor outside their active startup project scope, using its current project.
 Reopened issues omit both.
+
+## Claims and sessions
+
+Two agent sessions can write as the same actor, such as `bot`. To stop one from
+changing work the other has taken over, bind a timed claim to a session and pass
+`mine: true` on later writes. For example, a client whose session is `run-17`
+calls these tools in order:
+
+1. `kata_claim` takes the issue for an hour. Continue only if the result says
+   `session_bound: true`.
+
+    ```json
+    {"ref": "abc4", "if_unowned": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
+    ```
+
+2. `kata_checklist` ticks a step.
+
+    ```json
+    {"ref": "abc4", "action": "done", "item_id": "<item-id>", "mine": true, "transcript": {"agent": "worker", "session_id": "run-17"}}
+    ```
+
+3. `kata_claim` renews the claim before it expires. Repeat step 1 without
+   `if_unowned`.
+4. `kata_close` finishes the work, or `kata_unassign` gives it back. Pass `mine`
+   and `transcript` as in step 2.
+
+With `mine: true`, `kata_checklist`, `kata_close`, and `kata_unassign` change
+nothing unless your actor and session hold an unexpired timed claim on the issue.
+They also fail if the call has no session. On `kata_unassign`, you can't combine
+`mine` with `expected_owner`. Without `mine`, these tools don't check the session.
+
+If a claim or a `mine` call is refused, stop and check `kata_status`. Don't retry
+with `force` or without `mine`. After a lost reply to `kata_close` or
+`kata_unassign`, a refusal can mean the first attempt worked.
+[Claims and sessions](cli.md#claims-and-sessions) in the CLI reference covers
+takeovers and the exceptions on a federated spoke.
+
+### Name the session
+
+- **Over HTTP,** pass `transcript` on every call. The server has no session of
+  its own.
+- **Over stdio,** a call without `transcript` uses the session that
+  `kata mcp serve` read from its environment at startup, even when transcript
+  recording is off. Subagents that share the server must each pass their own
+  `transcript`.
+
+Claims store only a hash of the agent name and session ID. On `kata_close`,
+`transcript` identifies the claim and isn't recorded on the close.
+
+After `/clear` in Claude Code, a running stdio server keeps the old session ID
+while the CLI uses the new one, so the CLI can't renew a claim made through MCP.
+Restarting the server or passing the new `transcript` doesn't move the claim.
+Wait for it to expire, or take it over with `force` and `ttl_seconds`
+(`kata claim <ref> --force --ttl <duration>` in the CLI).
+
+### Daemon versions
+
+The daemon, and for a spoke its hub and any relay, must support sessions:
+
+| Call | API needed | With an older one |
+| --- | --- | --- |
+| `kata_claim` bound to a session | `0.160.0` | Works by name and returns `session_bound: false` |
+| `kata_unassign` with `mine` | `0.160.0` | Fails and changes nothing |
+| `kata_checklist` or `kata_close` with `mine` | `0.162.0` | Fails and changes nothing |
+
+A claim that returns `session_bound: false` may have renewed another session's
+claim under the same name, so don't treat it as your own.
 
 ## Exhaustive issue discovery
 
