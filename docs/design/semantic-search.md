@@ -208,14 +208,18 @@ to a tunnel must not force a full re-embed.
 
 When embeddings are configured, one goroutine refreshes the sidecar mirror.
 It compares issue revisions and project IDs before reading titles and bodies
-for new, edited or moved issues with `IssuesByUIDs`. It removes issues that leave the feed and
-their vectors in every generation.
+for new, edited or moved issues with `IssuesByUIDs`. It removes issues that
+leave the feed and their vectors in every generation. It also refreshes a
+separate comment mirror, which holds comment bodies when `comments = true` and
+is otherwise empty.
 
-Once the index has caught up, a wake that finds no changes in either mirror
-stops there. These wakes keep the next full sweep on schedule. A full pass
-runs kit's `Fill` for the desired generation, which embeds
-any mirror row that generation doesn't yet cover. There is no separate
-durable queue: the mirror's `content_revision` column plus kit's own
+Once the index is complete, a wake that finds no changes in either mirror
+stops there. These wakes keep the next full sweep on schedule. The first pass
+after startup or a failed pass is always full. Pending work, such as a document
+held up because a shared project's hub can't be reached, keeps every pass full
+until it clears. A full pass runs kit's `Fill` for the desired generation, which
+embeds any mirror row that generation doesn't yet cover. There is no
+separate durable queue: the mirror's `content_revision` column plus kit's own
 per-generation coverage bookkeeping is the queue.
 
 A mirror row needs (re-)embedding under the active-or-building generation
