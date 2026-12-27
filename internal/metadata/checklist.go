@@ -84,3 +84,46 @@ func checklistIndex(items []ChecklistItem, id string) (int, error) {
 	}
 	return index, nil
 }
+
+// ChecklistClaimPrefix reserves per-item links maintained by comment writes.
+const ChecklistClaimPrefix = "checklist.claim."
+
+// ChecklistClaim binds a comment UID to the wording it addressed.
+type ChecklistClaim struct {
+	Comment string `json:"comment"`
+	Text    string `json:"text"`
+}
+
+// ChecklistSnapshot holds the steps and their links at one issue revision.
+type ChecklistSnapshot struct {
+	Items  []ChecklistItem
+	Claims map[string]ChecklistClaim
+}
+
+// ReadChecklist ignores malformed links and leaves malformed checklists unannotated.
+func ReadChecklist(raw string) ChecklistSnapshot {
+	var values map[string]jsontext.Value
+	var s ChecklistSnapshot
+	if !strings.Contains(raw, "checklist") || json.Unmarshal([]byte(raw), &values) != nil {
+		return s
+	}
+	s.Items, _ = ParseChecklist(values["checklist"])
+	s.Claims = make(map[string]ChecklistClaim)
+	for key, value := range values {
+		id, ok := strings.CutPrefix(key, ChecklistClaimPrefix)
+		var link ChecklistClaim
+		if ok && reULID.MatchString(id) && json.Unmarshal(value, &link) == nil && reULID.MatchString(link.Comment) {
+			s.Claims[id] = link
+		}
+	}
+	return s
+}
+
+// Lookup returns the one step with this ID, refusing ambiguous IDs.
+func (s ChecklistSnapshot) Lookup(id string) (ChecklistItem, error) {
+	i, err := checklistIndex(s.Items, id)
+	if err != nil {
+		return ChecklistItem{}, err
+	}
+	return s.Items[i], nil
+}

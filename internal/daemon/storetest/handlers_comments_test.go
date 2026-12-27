@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -82,6 +83,44 @@ func TestCommentMutationResponsesRespectNativeProjectPermissions(t *testing.T) {
 					})
 				}
 			})
+		}
+	})
+}
+
+func TestChecklistCommentRechecksStepInTransaction(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+		f := daemontest.NewProjectAccessFixture(t, store)
+		path := fmt.Sprintf("/api/v1/projects/%d/issues/%s/", f.Public.ID, f.Visible.ShortID)
+		set := func(text string) {
+			t.Helper()
+			item := map[string]any{"id": id, "text": text, "done": false}
+			status, _, body := f.Request(t, http.MethodPost, path+"metadata", "member", map[string]any{
+				"actor": "member", "patch": map[string]any{"checklist": []any{item}},
+			}, nil)
+			require.Equal(t, 200, status, string(body))
+		}
+		request := map[string]string{"actor": "member", "body": "Result", "reply_to": "checklist:" + id, "kind": "reply"}
+		for _, competing := range []bool{false, true} {
+			set("Retry")
+			wrapped := projectAccessBeforeComment{Storage: store, before: func() {
+				if !competing {
+					set("Renamed")
+					return
+				}
+				status, _, body := f.Request(t, http.MethodPost, path+"comments", "member", request, nil)
+				require.Equal(t, 200, status, string(body))
+			}}
+			racing := projectAccessFixtureWithStorage(t, f, wrapped)
+			status, _, body := racing.Request(t, http.MethodPost, path+"comments", "member", request, nil)
+			daemontest.AssertAPIError(t, status, body, 409, "metadata_guard_failed")
+			comments, err := store.CommentsByIssue(t.Context(), f.Visible.ID)
+			require.NoError(t, err)
+			if competing {
+				assert.Len(t, comments, 1)
+			} else {
+				assert.Empty(t, comments)
+			}
 		}
 	})
 }

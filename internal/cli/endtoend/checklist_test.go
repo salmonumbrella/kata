@@ -14,9 +14,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/cli/clitest"
 	"go.kenn.io/kata/internal/cli/realdaemon"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/metadata/metadataclient"
 	"go.kenn.io/kata/internal/uid"
 )
@@ -138,4 +140,53 @@ func TestChecklistKeepsSiblingsAndExtraFields(t *testing.T) {
 	realdaemon.RunCLI(t, env, dir, "checklist", "undone", ref, second)
 	want := `[{"id":"` + first + `","text":"First","done":true,"extra":{"n":9007199254740993}},{"id":"` + second + `","text":"Second","done":false}]`
 	assert.Equal(t, want, strings.TrimSpace(realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist")))
+}
+
+func TestChecklistClaimVerdict(t *testing.T) {
+	env, dir, _, ref := realdaemon.SetupWorkspaceWithIssue(t, "Retry")
+	run := func(args ...string) string { return realdaemon.RunCLI(t, env, dir, args...) }
+	const id = checklistItemID
+	const other = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	raw := fmt.Sprintf(`[{"id":%q,"text":"Retry","done":true},{"id":%q,"text":"Retry","done":false}]`, id, other)
+	run("meta", "set", ref, "checklist", raw, "--json-value")
+	run("comment", ref, "--reply", "checklist:"+id, "--teammate", "worker", "-m", "Retrying the CLI request after a lost reply creates one comment.")
+	run("comment", ref, "--confirm", "checklist:"+id, "--teammate", "reviewer", "-m", "Dropped the first response and retried with the same key. Both calls returned the same comment UID.")
+	var shown struct {
+		Comments     []api.CommentOut
+		Verification db.Verification
+	}
+	require.NoError(t, json.Unmarshal([]byte(run("--json", "show", ref)), &shown))
+	require.Len(t, shown.Comments, 2)
+	require.Len(t, shown.Verification.Checklist, 1)
+	row := shown.Verification.Checklist[0]
+	assert.Equal(t, id, row.ItemID)
+	require.Len(t, row.Confirmations, 1)
+	for _, comment := range shown.Comments {
+		if comment.Handle == row.Claim {
+			assert.Empty(t, comment.ReplyToUID)
+			assert.Empty(t, comment.ReplyKind)
+		} else {
+			assert.Equal(t, row.Confirmations[0], comment.Handle)
+			require.NotNil(t, comment.Reply)
+			assert.Equal(t, row.Claim, comment.Reply.Handle)
+		}
+	}
+	line := "[x] " + id + " Retry\n    confirmed: " + row.Claim + " by " + row.Confirmations[0] + "\n[ ] " + other + " Retry"
+	for _, cmd := range []string{"show", "brief"} {
+		human := run(cmd, ref)
+		assert.Contains(t, human, line)
+		assert.NotContains(t, human, "checklist.claim."+id+" =")
+		agent := run("--agent", cmd, ref)
+		assert.Contains(t, agent, "- id="+id+" done=true text=Retry verdict=confirmed claim="+row.Claim+" confirmed_by="+row.Confirmations[0]+" refuted_by=")
+		assert.Contains(t, agent, "- key=checklist.claim."+id)
+	}
+	assert.JSONEq(t, raw, run("meta", "get", ref, "checklist"))
+	run("checklist", "rename", ref, id, "Recheck")
+	assert.Contains(t, run("show", ref), "    changed: step reworded since "+row.Claim+", needs a new claim")
+	run("checklist", "rename", ref, id, "Retry")
+	assert.Contains(t, run("show", ref), line)
+	run("comment", ref, "--refute", "checklist:"+id, "--teammate", "critic", "-m", "I saw two comments after retrying the original request.")
+	assert.Contains(t, run("show", ref), "    disputed: "+row.Claim+" refuted by c:")
+	run("comment", ref, "--supersede", "checklist:"+id, "-m", "Corrected result")
+	assert.Contains(t, run("show", ref), " needs an independent check")
 }

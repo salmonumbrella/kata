@@ -16,6 +16,7 @@ import (
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/daemon/projectapi"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/shortid"
 	"go.kenn.io/kata/internal/teammate"
 	"go.kenn.io/kata/internal/uid"
@@ -92,7 +93,23 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if (in.Body.ReplyTo == "") != (in.Body.Kind == "") || (in.Body.Kind != "" && !commentref.ValidKind(in.Body.Kind)) {
 			return nil, api.NewError(400, "validation", "reply_to and a valid kind must be supplied together", "", nil)
 		}
-		if in.Body.ReplyTo != "" {
+		kind := in.Body.Kind
+		hook := commentNotificationHook()
+		fingerprintTarget := in.Body.ReplyTo
+		if id, ok := commentref.ChecklistSelector(in.Body.ReplyTo); ok {
+			step, err := resolveChecklistTarget(ctx, cfg.DB, issue, id, "")
+			if err != nil {
+				return nil, err
+			}
+			hook = step.hook
+			replyUID = step.uid
+			if replyUID == "" {
+				if kind != "reply" {
+					return nil, api.NewError(409, "checklist_claim_required", "checklist item needs a claim", "post a result with --reply first", nil)
+				}
+				kind = ""
+			}
+		} else if in.Body.ReplyTo != "" {
 			target, err := httpd.ResolveCommentReference(ctx, cfg.DB, issue, in.Body.ReplyTo)
 			if err != nil {
 				return nil, err
@@ -105,18 +122,28 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 				return nil, err
 			}
 			replyUID = target.UID
+			fingerprintTarget = replyUID
+			if kind == "supersede" && target.IssueID == issue.ID {
+				step, err := resolveChecklistTarget(ctx, cfg.DB, issue, "", replyUID)
+				if err != nil {
+					return nil, err
+				}
+				if step.id != "" {
+					hook = step.hook
+				}
+			}
 		}
 		if in.IdempotencyKey != "" {
-			fingerprint = commentIdempotencyFingerprint(issue.UID, actor, in.Body.Body, handle, replyUID, in.Body.Kind)
+			fingerprint = commentIdempotencyFingerprint(issue.UID, actor, in.Body.Body, handle, fingerprintTarget, in.Body.Kind)
 		}
 		var committedEvents []db.Event
-		ctx = db.WithCommentMetadataHook(ctx, commentNotificationHook(), &committedEvents)
+		ctx = db.WithCommentMetadataHook(ctx, hook, &committedEvents)
 		c, evt, err := cfg.DB.CreateComment(ctx, db.CreateCommentParams{
 			IssueID:    issue.ID,
 			Author:     actor,
 			Teammate:   handle,
 			Body:       in.Body.Body,
-			ReplyToUID: replyUID, ReplyKind: in.Body.Kind, ValidateReply: true, Force: in.Body.Force,
+			ReplyToUID: replyUID, ReplyKind: kind, ValidateReply: true, Force: in.Body.Force,
 			IdempotencyKey:         in.IdempotencyKey,
 			IdempotencyFingerprint: fingerprint,
 		})
@@ -125,6 +152,9 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			cfg.Publish().Event(event.ProjectID, event)
 		}
 		if err != nil {
+			if conflict, ok := errors.AsType[*db.MetadataGuardConflictError](err); ok {
+				return nil, api.NewError(409, "metadata_guard_failed", conflict.Error(), "", nil)
+			}
 			if duplicate, ok := errors.AsType[*db.DuplicateCommentReplyError](err); ok {
 				data := map[string]any{}
 				const duplicateMessage = "a reply of this kind already exists for this author and teammate"
@@ -297,7 +327,9 @@ func replayComment(
 	if len(links) > 0 {
 		input := links[0]
 		kind = links[1]
-		if input != "" {
+		if _, ok := commentref.ChecklistSelector(input); ok {
+			replyUID = input
+		} else if input != "" {
 			parsed, parseErr := commentref.Parse(input)
 			same := parseErr == nil && match.Comment.ReplyToUID != ""
 			if same && parsed.UID != "" {
@@ -439,4 +471,35 @@ func commentIdempotencyFingerprint(issueUID, actor, body, teammate string, links
 	}{ReplyTo: replyUID, Kind: kind, IssueUID: issueUID, Actor: actor, Body: body, Teammate: teammate})
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:])
+}
+
+// Resolve either a step selector or a same-issue supersede by comment UID.
+func resolveChecklistTarget(ctx context.Context, store db.Storage, issue db.Issue, id, supersededUID string) (checklistTarget, error) {
+	s := metadata.ReadChecklist(string(issue.Metadata))
+	var target checklistTarget
+	if supersededUID == "" {
+		item, err := s.Lookup(id)
+		if errors.Is(err, metadata.ErrChecklistItemNotFound) {
+			return target, api.NewError(404, "checklist_item_not_found", err.Error(), "", nil)
+		}
+		if err != nil {
+			return target, api.NewError(409, "ambiguous_checklist_item", err.Error(), "", nil)
+		}
+		target = checklistTarget{id: id, text: *item.Text, link: s.Claims[id]}
+	}
+	if len(s.Claims) == 0 || (id != "" && target.link.Comment == "") {
+		return target, nil
+	}
+	records, err := httpd.ReadCommentRecords(ctx, store, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID, VerdictClosure: true})
+	if err != nil {
+		return target, err
+	}
+	rows, _ := commentref.ChecklistVerdicts(s, issue.UID, records, commentref.Evaluate(records, issue.UID))
+	for _, row := range rows {
+		link := s.Claims[row.ItemID]
+		if row.State != "changed" && (row.ItemID == id || link.Comment == supersededUID) {
+			return checklistTarget{id: row.ItemID, text: link.Text, uid: link.Comment, link: link}, nil
+		}
+	}
+	return target, nil
 }

@@ -521,6 +521,12 @@ func printShowHuman(
 			if _, err := fmt.Fprintf(out, "[%s] %s %s\n", mark, item.ID, textsafe.Line(*item.Text)); err != nil {
 				return err
 			}
+			if row := checklistVerdict(b.Verification, item.ID); row != nil {
+				delete(md, metadata.ChecklistClaimPrefix+item.ID)
+				if _, err := fmt.Fprintln(out, "    "+textsafe.Line(checklistVerdictLine(*row))); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if len(md) > 0 {
@@ -552,6 +558,34 @@ func writeRenderedPrefixedLines(w io.Writer, prefix string, lines []string) erro
 		}
 	}
 	return nil
+}
+
+func checklistVerdict(v *db.Verification, id string) *db.ChecklistVerdict {
+	if v != nil {
+		for i := range v.Checklist {
+			if v.Checklist[i].ItemID == id {
+				return &v.Checklist[i]
+			}
+		}
+	}
+	return nil
+}
+
+func checklistVerdictLine(row db.ChecklistVerdict) string {
+	switch row.State {
+	case "changed":
+		return "changed: step reworded since " + row.Claim + ", needs a new claim"
+	case "confirmed":
+		return "confirmed: " + row.Claim + " by " + strings.Join(row.Confirmations, ", ")
+	case "disputed":
+		line := "disputed: " + row.Claim + " refuted by " + strings.Join(row.Refutations, ", ")
+		if len(row.Confirmations) > 0 {
+			line += ", confirmed by " + strings.Join(row.Confirmations, ", ")
+		}
+		return line
+	default:
+		return "unconfirmed: " + row.Claim + " needs an independent check"
+	}
 }
 
 // Malformed checklists stay visible as raw metadata.
@@ -887,11 +921,20 @@ func printShowAgent(out io.Writer, b showResponseForCLI, operation string, view 
 			return err
 		}
 		for _, item := range items {
-			if err := cli.WriteAgentKVRow(w,
+			fields := []cli.AgentField{
 				cli.AgentRowField("id", item.ID),
 				cli.AgentRowField("done", strconv.FormatBool(*item.Done)),
 				cli.AgentRowField("text", *item.Text),
-			); err != nil {
+			}
+			if row := checklistVerdict(b.Verification, item.ID); row != nil {
+				fields = append(fields,
+					cli.AgentRowField("verdict", row.State),
+					cli.AgentRowField("claim", row.Claim),
+					cli.AgentRowField("confirmed_by", strings.Join(row.Confirmations, ",")),
+					cli.AgentRowField("refuted_by", strings.Join(row.Refutations, ",")),
+				)
+			}
+			if err := cli.WriteAgentKVRow(w, fields...); err != nil {
 				return err
 			}
 		}

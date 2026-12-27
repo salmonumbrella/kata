@@ -14,6 +14,7 @@ import (
 
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/notification"
 )
 
@@ -200,4 +201,32 @@ func commentConfirmationUsesParent(in notification.LinkInput) bool {
 	}
 	sender := notification.RecipientOf(in.Sender)
 	return sender == "" || sender != notification.RecipientOf(in.Target)
+}
+
+// A selector is resolved against the authorized graph before CreateComment.
+// Recheck only the wording and link under the issue lock so ticks can race.
+type checklistTarget struct {
+	id, text, uid string
+	link          metadata.ChecklistClaim
+}
+
+func (target checklistTarget) hook(ctx context.Context, tx *sql.Tx, issue db.Issue, reply db.Comment) ([]db.CommentMetadataUpdate, error) {
+	current := metadata.ReadChecklist(string(issue.Metadata))
+	item, err := current.Lookup(target.id)
+	key := metadata.ChecklistClaimPrefix + target.id
+	if err != nil || *item.Text != target.text || current.Claims[target.id] != target.link {
+		return nil, &db.MetadataGuardConflictError{Key: key}
+	}
+	if issue.Status == "closed" {
+		return nil, db.ErrCommentReplyClosed
+	}
+	updates, err := commentNotificationHook()(ctx, tx, issue, reply)
+	if err != nil || (reply.ReplyToUID != "" && reply.ReplyKind != "supersede") {
+		return updates, err
+	}
+	value, err := json.Marshal(metadata.ChecklistClaim{Comment: reply.UID, Text: target.text})
+	if err != nil {
+		return nil, err
+	}
+	return append(updates, db.CommentMetadataUpdate{IssueID: issue.ID, Patch: map[string]jsontext.Value{key: value}}), nil
 }

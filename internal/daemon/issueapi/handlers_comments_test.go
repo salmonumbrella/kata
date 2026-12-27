@@ -728,3 +728,91 @@ func TestCommentEndpoint_IdempotencyReplayRejectsSoftDeletedIssue(t *testing.T) 
 	retry := daemontest.PostWithHeader(t, ts, path, headers, body)
 	daemontest.AssertAPIError(t, retry.Status, retry.Body, http.StatusNotFound, "issue_not_found")
 }
+
+const stepID = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+func TestChecklistCommentGuards(t *testing.T) {
+	h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
+	post := func(suffix string, body map[string]any, status int) {
+		t.Helper()
+		body["actor"] = "worker"
+		resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, num, suffix), body)
+		require.Equal(t, status, resp.StatusCode, string(bs))
+	}
+	item := map[string]any{"id": stepID, "text": "Retry", "done": false}
+	set := func(items ...any) { post("metadata", map[string]any{"patch": map[string]any{"checklist": items}}, 200) }
+	request := map[string]any{"body": "I checked all samples against the calibration report.", "reply_to": "checklist:" + stepID, "kind": "reply"}
+	post("comments", request, 404)
+	set(item, item)
+	post("comments", request, 409)
+	set(item)
+	resp, body := daemontest.PostJSON(t, ts, daemontest.IssuesURL(pid), map[string]string{"title": "Different issue", "actor": "worker"})
+	require.Equal(t, 200, resp.StatusCode, string(body))
+	other := daemontest.IssueShortIDFromCreate(t, body)
+	resp, body = daemontest.PostJSON(t, ts, daemontest.IssueURLRef(pid, other, "comments"), request)
+	require.Equal(t, 404, resp.StatusCode, string(body))
+	post("metadata", map[string]any{"patch": map[string]any{"checklist.claim." + stepID: map[string]string{"comment": stepID, "text": "Retry"}}}, 400)
+	for _, kind := range []string{"confirm", "refute", "supersede"} {
+		request["kind"] = kind
+		post("comments", request, 409)
+	}
+	post("actions/close", map[string]any{"reason": "wontfix", "message": "The project no longer needs this export for the next release."}, 200)
+	request["kind"] = "reply"
+	post("comments", request, 409)
+	comments, err := h.DB().CommentsByIssue(t.Context(), num)
+	require.NoError(t, err)
+	assert.Empty(t, comments)
+}
+
+func TestChecklistCommentRetryAndSupersede(t *testing.T) {
+	h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
+	set := func(text string) {
+		items := []map[string]any{}
+		if text != "" {
+			items = append(items, map[string]any{"id": stepID, "text": text, "done": false})
+		}
+		resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, num, "metadata"), map[string]any{"actor": "worker", "patch": map[string]any{"checklist": items}})
+		require.Equal(t, 200, resp.StatusCode, string(bs))
+	}
+	const selector = "checklist:" + stepID
+	post := func(key, kind, target string, status int) db.Comment {
+		t.Helper()
+		r := daemontest.PostWithHeader(t, ts, daemontest.IssueURL(pid, num, "comments"), map[string]string{"Idempotency-Key": key},
+			map[string]any{"actor": key, "body": "I checked all samples against the calibration report.", "reply_to": target, "kind": kind})
+		require.Equal(t, status, r.Status, string(r.Body))
+		var out struct{ Comment db.Comment }
+		require.NoError(t, json.Unmarshal(r.Body, &out))
+		return out.Comment
+	}
+	set("Retry")
+	first := post("worker", "reply", selector, 200)
+	require.NotEmpty(t, first.UID)
+	assert.Empty(t, first.ReplyKind)
+	assert.Empty(t, first.ReplyToUID)
+	followup := post("followup", "reply", selector, 200)
+	assert.Equal(t, first.UID, followup.ReplyToUID)
+	confirm := post("reviewer", "confirm", selector, 200)
+	assert.Equal(t, first.UID, confirm.ReplyToUID)
+	post("worker", "confirm", selector, 409)
+	post("worker", "reply", "checklist:01ARZ3NDEKTSV4RRFFQ69G5FAW", 409)
+	second := post("second", "supersede", selector, 200)
+	assert.Equal(t, first.UID, second.ReplyToUID)
+	handles := commentref.Handles([]string{first.UID, followup.UID, confirm.UID, second.UID})
+	third := post("third", "supersede", "c:"+handles[second.UID], 200)
+	assert.Equal(t, second.UID, third.ReplyToUID)
+	assert.Equal(t, third.UID, post("critic", "refute", selector, 200).ReplyToUID)
+	for _, text := range []string{"Retry", "Renamed", ""} {
+		set(text)
+		assert.Equal(t, first.UID, post("worker", "reply", selector, 200).UID)
+		assert.Equal(t, confirm.UID, post("reviewer", "confirm", selector, 200).UID)
+		if text == "Renamed" {
+			post("new-reviewer", "confirm", selector, 409)
+			fresh := post("new-worker", "reply", selector, 200)
+			assert.Empty(t, fresh.ReplyToUID)
+			assert.Equal(t, fresh.UID, post("new-reviewer", "confirm", selector, 200).ReplyToUID)
+		}
+	}
+	comments, err := h.DB().CommentsByIssue(t.Context(), num)
+	require.NoError(t, err)
+	assert.Len(t, comments, 8)
+}

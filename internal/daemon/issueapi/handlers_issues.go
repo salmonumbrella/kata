@@ -1286,6 +1286,12 @@ func HydrateShowIssueResponse(ctx context.Context, cfg httpd.Config, issue db.Is
 	}
 	v := commentref.Evaluate(records, issue.UID)
 	v.Required = db.VerificationRequired(issue)
+	steps := metadata.ReadChecklist(string(issue.Metadata))
+	var claims []commentref.Record
+	v.Checklist, claims = commentref.ChecklistVerdicts(steps, issue.UID, records, v)
+	if len(claims) > 0 {
+		httpd.RecordCommentResponseScope(ctx, records, claims)
+	}
 	if issue.Status == "closed" {
 		effective, err := effectiveCloseEventForShow(ctx, cfg.DB, issue)
 		if err != nil {
@@ -1317,7 +1323,7 @@ func HydrateShowIssueResponse(ctx context.Context, cfg httpd.Config, issue db.Is
 		}
 	}
 	httpd.RecordVerificationResponseScope(ctx, records, issue.UID, &v)
-	if v.Activity || v.Required || len(v.Evidence) > 0 {
+	if len(v.Checklist) > 0 || v.Activity || v.Required || len(v.Evidence) > 0 {
 		out.Body.Verification = &v
 	}
 	selected, err := commentref.Select(records, issue.UID, opts)
