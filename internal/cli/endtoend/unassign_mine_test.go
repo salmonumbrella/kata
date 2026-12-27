@@ -40,7 +40,7 @@ func TestUnassignMineProject(t *testing.T) {
 	taken := read(q.UID)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", a)
 	out, err := realdaemon.RunCLICapture(t, env, dir, "--as", "bot", "unassign", "--mine")
-	clitest.RequireCLIError(t, err, cli.ExitConflict)
+	_ = clitest.RequireCLIError(t, err, cli.ExitConflict)
 	require.Contains(t, out, "#"+p.ShortID+" unassigned")
 	released := read(p.UID)
 	require.Nil(t, released.Owner)

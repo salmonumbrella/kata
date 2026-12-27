@@ -456,7 +456,7 @@ func TestUnassignMineProjectPreflight(t *testing.T) {
 			d := newBoundFakeDaemon(t, withAPIVersion(version))
 			_, _, err := d.Run(append([]string{"unassign"}, strings.Fields(tc.args)...)...)
 			require.ErrorContains(t, err, tc.message)
-			clitest.RequireCLIError(t, err, tc.exit)
+			_ = clitest.RequireCLIError(t, err, tc.exit)
 			require.Empty(t, d.Requests("GET", listPath))
 		})
 	}
