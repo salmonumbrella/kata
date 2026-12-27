@@ -1136,7 +1136,8 @@ kata show abc4 --agent
 ```
 
 To give the issue back early, run `kata unassign abc4 --mine --agent`. To give back
-everything your session claimed in this project, check `kata list --mine`, then run
+everything your session claimed in this project, preview the full list with
+`kata list --mine --limit 0`, then run
 [`kata unassign --mine --agent`](../reference/cli.md#release-all-your-claims).
 Never run it automatically on exit. A delegate that shares its lead's name, agent,
 and session ID would release the lead's claims too.
