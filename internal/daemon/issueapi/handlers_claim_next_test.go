@@ -42,7 +42,9 @@ func TestClaimReleaseValidation(t *testing.T) {
 func TestClaimNextReadyValidation(t *testing.T) {
 	env := testenv.New(t)
 	pid := daemontest.MakeProject(t, env, "", "example-project")
+	issue := daemontest.MakeIssue(t, env, pid, "ready")
 	for _, body := range []map[string]any{
+		{"actor": "alice", "ttl_seconds": 300, "under": nil},
 		{"actor": "alice", "ttl_seconds": 300, "under": ""},
 		{"actor": "alice", "ttl_seconds": 300, "labels": []string{"Queue"}},
 		{"actor": "alice", "ttl_seconds": 300, "exclude_labels": []string{" paused"}},
@@ -51,6 +53,9 @@ func TestClaimNextReadyValidation(t *testing.T) {
 		resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.ProjectPath(pid)+"/ready/actions/claim", body, nil)
 		require.Equal(t, 400, resp.StatusCode, string(raw))
 	}
+	stored, err := env.DB.IssueByID(t.Context(), issue.ID)
+	require.NoError(t, err)
+	require.Nil(t, stored.Owner)
 }
 
 func TestClaimNextReadyReplay(t *testing.T) {
