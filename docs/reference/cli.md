@@ -1882,8 +1882,9 @@ kata comment <ref> --confirm checklist:<item-id> --body TEXT
 The first `--reply` posts a root comment as the step's claim. Later replies
 answer that claim. `--confirm`, `--refute`, and `--supersede` need a current
 claim, so before there is one, leave an observation as a plain comment.
-`--supersede` makes the new comment the claim, and it needs its own
-confirmation.
+To replace a claim, run `--supersede` on its own issue with
+`checklist:<item-id>` or the claim's `c:` handle. The new comment becomes the
+claim and needs fresh evidence: earlier confirmations do not carry over.
 
 `kata show` and `kata brief` print the verdict under each claimed step:
 
@@ -1897,10 +1898,11 @@ confirmation.
 | `unconfirmed` | The claim needs an independent check. |
 | `confirmed` | Another author or teammate confirmed the claim, and no refutation is open. |
 | `disputed` | A refutation is open. |
-| `changed` | The step was reworded after the claim. Post a new claim with `--reply`. |
+| `changed` | The step was reworded after the claim. Post a new claim with `--reply checklist:<item-id>`. |
 
 The verdict never changes the tick. Restoring the step's exact wording restores
-its verdict. If the claim is edited after a confirmation, it needs a new one.
+its verdict unless the claim was replaced or superseded in the meantime. If the
+claim is edited after a confirmation, it needs a new one.
 
 Kata refuses a missing or duplicate item ID and saves no comment. When retrying
 with an `--idempotency-key`, pass the same `checklist:<item-id>`, even if the
