@@ -176,11 +176,22 @@ Use returned web_url values for links rather than constructing URLs.
 Inspect an issue before claiming. ` + MCPBriefRule + `If needed, load kata_load_issue_discovery for
 next/ready/show/brief and kata_load_issue_mutation for claim.
 ` + call("kata_next", `{"project":"spoke-project","unowned":true}`) +
-			call("kata_claim", `{"ref":"spoke-project#abc4","if_unowned":true,"ttl_seconds":7200}`) + `
-A current owner conflict is not permission to force takeover. if_unowned is an
-atomic claim guard. ttl_seconds may bound a claim from 60 to 86400 seconds.
-` + MCPClaimRules + `If kata_unassign is absent, load kata_load_coordination and refresh to release only the expected owner.
-` + call("kata_unassign", `{"ref":"spoke-project#abc4","expected_owner":"example-agent"}`) + `
+			call("kata_claim", `{"ref":"spoke-project#abc4","if_unowned":true,"ttl_seconds":7200,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
+Over HTTP, pass transcript on every call: a session_id no other agent uses, kept
+the same for all your calls. Over stdio it defaults to the server's own session;
+subagents sharing a server pass their own.
+
+` + MCPClaimRules + `ttl_seconds is 60 to 86400. Continue only if you named a session and the result
+has session_bound true. False means the claim works by actor name only; if you
+need session protection, stop.
+
+Release with mine and the same transcript. If kata_unassign is absent, load
+kata_load_coordination and refresh.
+` + call("kata_unassign", `{"ref":"spoke-project#abc4","mine":true,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
+Pass both to kata_checklist and kata_close too. If a claim or mine call is
+refused, stop: another session may hold the issue. Don't force, drop mine or
+switch to expected_owner, which checks only the actor name.
+
 Maintain your own work.attention (ok, stuck, needs-human) and work.attention_msg.
 Read sibling work.* without writing it. On closed issues, ignore work.* except
 work.pr_url and work.pr_state (open, merged, closed). Leave any

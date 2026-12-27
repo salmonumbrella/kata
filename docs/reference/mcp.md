@@ -350,69 +350,47 @@ Reopened issues omit both.
 ## Claims and sessions
 
 Two agent sessions can write as the same actor, such as `bot`. To stop one from
-changing work the other has taken over, bind a timed claim to a session and pass
-`mine: true` on later writes. For example, a client whose session is `run-17`
-calls these tools in order:
+changing work the other has taken over, bind a timed claim to a session, then
+pass `mine: true` on later writes:
 
-1. `kata_claim` takes the issue for an hour. Continue only if the result says
-   `session_bound: true`.
+```json
+{"ref": "abc4", "if_unowned": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
+{"ref": "abc4", "action": "done", "item_id": "<item-id>", "mine": true, "transcript": {"agent": "worker", "session_id": "run-17"}}
+```
 
-    ```json
-    {"ref": "abc4", "if_unowned": true, "ttl_seconds": 3600, "transcript": {"agent": "worker", "session_id": "run-17"}}
-    ```
+The first call is `kata_claim`; repeat it without `if_unowned` to renew before
+expiry. The second is `kata_checklist`; `kata_close` and `kata_unassign` take the
+same `mine` and `transcript`. With `mine`, all three change nothing unless your
+actor and session hold an unexpired timed claim. Without it, they don't check the
+session. `kata_unassign` rejects `mine` together with `expected_owner`.
 
-2. `kata_checklist` ticks a step.
+- **Check the claim.** Continue only if your call named a session and returned
+  `session_bound: true`. That field describes the claim, not the caller: a call
+  without a session can renew another session's claim under the same actor and
+  still return `true`. `false` means the claim
+  works by name only and may be one another session made.
+- **Stop on a refusal.** Don't retry with `force` or without `mine`. `kata_status`
+  shows the owner and expiry but not the session, so it can't tell you whether a
+  claim under your actor is yours. After a lost reply to `kata_close` or
+  `kata_unassign`, a refusal can mean the first attempt worked.
 
-    ```json
-    {"ref": "abc4", "action": "done", "item_id": "<item-id>", "mine": true, "transcript": {"agent": "worker", "session_id": "run-17"}}
-    ```
-
-3. `kata_claim` renews the claim before it expires. Repeat step 1 without
-   `if_unowned`.
-4. `kata_close` finishes the work, or `kata_unassign` gives it back. Pass `mine`
-   and `transcript` as in step 2.
-
-With `mine: true`, `kata_checklist`, `kata_close`, and `kata_unassign` change
-nothing unless your actor and session hold an unexpired timed claim on the issue.
-They also fail if the call has no session. On `kata_unassign`, you can't combine
-`mine` with `expected_owner`. Without `mine`, these tools don't check the session.
-
-If a claim or a `mine` call is refused, stop and check `kata_status`. Don't retry
-with `force` or without `mine`. After a lost reply to `kata_close` or
-`kata_unassign`, a refusal can mean the first attempt worked.
-[Claims and sessions](cli.md#claims-and-sessions) in the CLI reference covers
-takeovers and the exceptions on a federated spoke.
+Session-bound claims and `kata_unassign` with `mine` need API `0.160.0` on the
+daemon and, for a spoke, its hub and any relay; `kata_checklist` and `kata_close`
+with `mine` need `0.162.0`. With an older one, claims return
+`session_bound: false` and `mine` calls fail without writing. The CLI reference
+covers [takeovers and federated spokes](cli.md#claims-and-sessions).
 
 ### Name the session
 
-- **Over HTTP,** pass `transcript` on every call. The server has no session of
-  its own.
-- **Over stdio,** a call without `transcript` uses the session that
-  `kata mcp serve` read from its environment at startup, even when transcript
-  recording is off. Subagents that share the server must each pass their own
-  `transcript`.
+Over HTTP, pass the same `transcript` on every call, with a `session_id` no other
+agent uses. Over stdio, it defaults to the session `kata mcp serve` found in its
+environment at startup, even with transcript recording off; subagents sharing that
+server must each pass their own. Claims store only a hash of it, and `kata_close`
+doesn't record it.
 
-Claims store only a hash of the agent name and session ID. On `kata_close`,
-`transcript` identifies the claim and isn't recorded on the close.
-
-After `/clear` in Claude Code, a running stdio server keeps the old session ID
-while the CLI uses the new one, so the CLI can't renew a claim made through MCP.
-Restarting the server or passing the new `transcript` doesn't move the claim.
-Wait for it to expire, or take it over with `force` and `ttl_seconds`
-(`kata claim <ref> --force --ttl <duration>` in the CLI).
-
-### Daemon versions
-
-The daemon, and for a spoke its hub and any relay, must support sessions:
-
-| Call | API needed | With an older one |
-| --- | --- | --- |
-| `kata_claim` bound to a session | `0.160.0` | Works by name and returns `session_bound: false` |
-| `kata_unassign` with `mine` | `0.160.0` | Fails and changes nothing |
-| `kata_checklist` or `kata_close` with `mine` | `0.162.0` | Fails and changes nothing |
-
-A claim that returns `session_bound: false` may have renewed another session's
-claim under the same name, so don't treat it as your own.
+After `/clear` in Claude Code, a running stdio server keeps the old session ID.
+Restarting it or passing the new one doesn't move the claim: wait for expiry, or
+deliberately take it over with `force` and `ttl_seconds`.
 
 ## Exhaustive issue discovery
 
