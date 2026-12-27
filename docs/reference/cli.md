@@ -1926,20 +1926,25 @@ step needs its own owner, claim, or close evidence. Checklist state has no
 effect on closing an issue.
 
 ```sh
-kata checklist add <ref> <text>
+kata checklist add <ref> <text>...
 kata show <ref>
-kata checklist done <ref> <item-id>
-kata checklist undone <ref> <item-id>
+kata checklist done <ref> <item-id>...
+kata checklist undone <ref> <item-id>...
 kata checklist rename <ref> <item-id> <text>
 kata checklist remove <ref> <item-id>
 ```
 
-Each add generates a new 26-character item ID, even when the text matches an
+`add`, `done`, and `undone` accept several items and save them in one revision.
+If any text is blank or any ID is invalid or unknown, nothing changes. Quote
+each text that contains spaces; otherwise `add` makes every word its own step.
+
+Each added step gets a new 26-character item ID, even when the text matches an
 existing item. If you lose the response, check `kata show <ref>` before
 retrying to avoid adding the same step twice.
 
-With `--json`, each action returns `item_id` and the updated
-`issue.metadata.checklist`. `kata show` prints each step with `[ ]` or `[x]`
+With `--json`, each action returns the updated `issue.metadata.checklist` and
+`item_id`. If you pass several items, it returns an `item_ids` array instead, in
+the order you gave them. `kata show` prints each step with `[ ]` or `[x]`
 and its full ID, under the issue revision to pass to `--if-match`. If two items
 share an ID, repair the array with `kata meta set --if-match` before editing
 that ID.

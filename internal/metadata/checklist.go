@@ -42,7 +42,7 @@ func (edit ChecklistEdit) Apply(raw jsontext.Value) (jsontext.Value, string, err
 }
 
 // ApplyChecklistEdits builds one replacement from a single snapshot and
-// returns affected IDs in argument order. A failed edit discards the batch.
+// returns one item ID per edit, in order. If any edit fails, none apply.
 func ApplyChecklistEdits(raw jsontext.Value, edits []ChecklistEdit) (jsontext.Value, []string, error) {
 	items := []ChecklistItem{}
 	var err error
