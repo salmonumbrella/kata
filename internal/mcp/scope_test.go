@@ -1,4 +1,4 @@
-package mcpserver
+package mcpserver_test
 
 import (
 	"net/http"
@@ -7,11 +7,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/kata/internal/mcp"
 	kataclient "go.kenn.io/kata/pkg/client"
 )
 
 func TestScopeIssueTargetRequiresQualificationInMultiProjectMode(t *testing.T) {
-	scope, err := NewAllowlistScope([]ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
+	scope, err := mcpserver.NewAllowlistScope([]mcpserver.ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
 	require.NoError(t, err)
 
 	_, _, err = scope.IssueTarget(t.Context(), nil, "abc4", true)
@@ -19,7 +20,7 @@ func TestScopeIssueTargetRequiresQualificationInMultiProjectMode(t *testing.T) {
 }
 
 func TestScopeIssueTargetRejectsProjectOutsideAllowlist(t *testing.T) {
-	scope, err := NewAllowlistScope([]ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
+	scope, err := mcpserver.NewAllowlistScope([]mcpserver.ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
 	require.NoError(t, err)
 
 	_, _, err = scope.IssueTarget(t.Context(), nil, "hub-project#abc4", true)
@@ -28,7 +29,7 @@ func TestScopeIssueTargetRejectsProjectOutsideAllowlist(t *testing.T) {
 
 func TestAllowlistScopeRetainsAuthorityByUIDAfterRename(t *testing.T) {
 	client := projectCatalogClient(t, `{"projects":[{"id":1,"uid":"01HAAAAAAAAAAAAAAAAAAAAAAA","name":"renamed-project","metadata":{},"revision":2,"created_at":"2026-08-11T00:00:00Z"}]}`)
-	scope, err := NewAllowlistScope([]ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
+	scope, err := mcpserver.NewAllowlistScope([]mcpserver.ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
 	require.NoError(t, err)
 
 	project, err := scope.Project(t.Context(), client, "renamed-project", false)
@@ -42,7 +43,7 @@ func TestResolveBoundScopeRetainsAuthorityByUIDAfterRename(t *testing.T) {
 		{"id":1,"uid":"01HAAAAAAAAAAAAAAAAAAAAAAA","name":"renamed-project","metadata":{},"revision":2,"created_at":"2026-08-11T00:00:00Z"},
 		{"id":2,"uid":"01HBBBBBBBBBBBBBBBBBBBBBBB","name":"spoke-project","metadata":{},"revision":1,"created_at":"2026-08-11T00:00:00Z"}
 	]}`)
-	scope, err := ResolveBoundScope(t.Context(), client, ProjectIdentity{ID: 1, Name: "spoke-project"})
+	scope, err := mcpserver.ResolveBoundScope(t.Context(), client, mcpserver.ProjectIdentity{ID: 1, Name: "spoke-project"})
 	require.NoError(t, err)
 
 	project, err := scope.Project(t.Context(), client, "", false)
@@ -52,7 +53,7 @@ func TestResolveBoundScopeRetainsAuthorityByUIDAfterRename(t *testing.T) {
 }
 
 func TestResolveAllowlistScopeSelection(t *testing.T) {
-	catalog := []ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}}
+	catalog := []mcpserver.ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}}
 	for _, tt := range []struct {
 		name      string
 		names     []string
@@ -65,14 +66,14 @@ func TestResolveAllowlistScopeSelection(t *testing.T) {
 		{name: "no names", wantError: "at least one MCP project is required"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			selected, selectErr := SelectAllowlistScope(catalog, tt.names)
+			selected, selectErr := mcpserver.SelectAllowlistScope(catalog, tt.names)
 			if tt.wantError != "" {
 				require.EqualError(t, selectErr, tt.wantError)
 				require.Nil(t, selected)
 				return
 			}
 			require.NoError(t, selectErr)
-			require.Equal(t, ScopeAllowlist, selected.Mode())
+			require.Equal(t, mcpserver.ScopeAllowlist, selected.Mode())
 			projects, err := selected.Projects(t.Context(), nil, false)
 			require.NoError(t, err)
 			require.Equal(t, catalog, projects)
@@ -83,9 +84,9 @@ func TestResolveAllowlistScopeSelection(t *testing.T) {
 		{"id":1,"uid":"01HAAAAAAAAAAAAAAAAAAAAAAA","name":"spoke-project","metadata":{},"revision":1,"created_at":"2026-08-11T00:00:00Z"},
 		{"id":2,"uid":"01HBBBBBBBBBBBBBBBBBBBBBBB","name":"hub-project","metadata":{},"revision":1,"created_at":"2026-08-11T00:00:00Z"}
 	]}`)
-	resolved, err := ResolveAllowlistScope(t.Context(), client, []string{" spoke-project "})
+	resolved, err := mcpserver.ResolveAllowlistScope(t.Context(), client, []string{" spoke-project "})
 	require.NoError(t, err)
-	require.Equal(t, ScopeAllowlist, resolved.Mode())
+	require.Equal(t, mcpserver.ScopeAllowlist, resolved.Mode())
 	projects, err := resolved.Projects(t.Context(), nil, false)
 	require.NoError(t, err)
 	require.Equal(t, catalog, projects)
@@ -93,7 +94,7 @@ func TestResolveAllowlistScopeSelection(t *testing.T) {
 
 func TestAllowlistScopeServesRemainingProjectsWhenOneIsMissing(t *testing.T) {
 	client := projectCatalogClient(t, `{"projects":[{"id":1,"uid":"01HAAAAAAAAAAAAAAAAAAAAAAA","name":"spoke-project","metadata":{},"revision":1,"created_at":"2026-08-11T00:00:00Z"}]}`)
-	scope, err := NewAllowlistScope([]ProjectIdentity{
+	scope, err := mcpserver.NewAllowlistScope([]mcpserver.ProjectIdentity{
 		{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"},
 		{ID: 2, UID: "01HBBBBBBBBBBBBBBBBBBBBBBB", Name: "hub-project"},
 	})
@@ -112,7 +113,7 @@ func TestAllowlistScopeServesRemainingProjectsWhenOneIsMissing(t *testing.T) {
 
 func TestScopeProjectsFailWhenNoMembersRemain(t *testing.T) {
 	client := projectCatalogClient(t, `{"projects":[]}`)
-	scope, err := NewAllowlistScope([]ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
+	scope, err := mcpserver.NewAllowlistScope([]mcpserver.ProjectIdentity{{ID: 1, UID: "01HAAAAAAAAAAAAAAAAAAAAAAA", Name: "spoke-project"}})
 	require.NoError(t, err)
 
 	_, err = scope.Projects(t.Context(), client, false)
