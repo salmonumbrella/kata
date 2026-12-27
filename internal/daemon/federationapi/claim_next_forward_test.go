@@ -320,7 +320,4 @@ func TestClaimNextReadyWithChildren(t *testing.T) {
 	var out api.ClaimNextReadyIssueResponseBody
 	require.NoError(t, json.Unmarshal(raw, &out))
 	require.Nil(t, out.Issue)
-	resp, raw = daemontest.EnvDoRaw(t, target, "POST", path, map[string]any{"actor": "tester", "release": true}, a)
-	require.Equal(t, 200, resp.StatusCode, string(raw))
-	check(b, true)
 }

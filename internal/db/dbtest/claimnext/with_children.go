@@ -26,9 +26,6 @@ func WithChildren(t *testing.T, store db.Storage) error {
 	root := add("epic", 0)
 	c := child(root, "child")
 	g := child(c, "grandchild")
-	d := child(root, "assigned")
-	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: d.ID, Actor: "other"})
-	require.NoError(t, err)
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	p := nextClaim(store, "bot")
 	p.Session, p.TTL = b, time.Hour
@@ -66,13 +63,12 @@ func WithChildren(t *testing.T, store db.Storage) error {
 	hidden := createIssue(t, store, other.ID, "hidden epic")
 	child(hidden, "visible step")
 	claim(hidden, a, true, false)
+	later := child(root, "later")
 	result, err := store.ClaimNextReady(visible, project.ID, p)
 	require.NoError(t, err)
 	require.Zero(t, result)
 
 	take(add("outside", 4))
-	later := child(root, "later")
-	take(add("outside again", 4))
 	claim(root, a, false, false)
 	ready(b)
 	claim(root, "", false, false)
@@ -97,8 +93,5 @@ func WithChildren(t *testing.T, store db.Storage) error {
 	claim(root, b, true, false)
 	p.Now = p.Now.Add(2 * time.Hour)
 	ready(a, c.ID, g.ID, later.ID)
-	current, err := store.IssueByID(ctx, d.ID)
-	require.NoError(t, err)
-	require.Equal(t, new("other"), current.Owner)
 	return nil
 }

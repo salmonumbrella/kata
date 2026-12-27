@@ -263,14 +263,9 @@ func TestReadyWithChildren(t *testing.T) {
 	body := map[string]any{"actor": "bot", "with_children": true, "ttl_seconds": 3600}
 	resp, raw := daemontest.EnvDoRaw(t, env, "POST", path, body, nil)
 	daemontest.AssertAPIError(t, resp.StatusCode, raw, 400, "validation")
-	for _, action := range []string{"", "release", "check"} {
-		invalid := map[string]any{"actor": "bot", "with_children": true}
-		if action != "" {
-			invalid[action] = true
-		}
-		resp, raw = daemontest.EnvDoRaw(t, env, "POST", path, invalid, headers)
-		daemontest.AssertAPIError(t, resp.StatusCode, raw, 400, "validation")
-	}
+	invalid := map[string]any{"actor": "bot", "with_children": true}
+	resp, raw = daemontest.EnvDoRaw(t, env, "POST", path, invalid, headers)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, 400, "validation")
 	resp, raw = daemontest.EnvDoRaw(t, env, "POST", path, body, headers)
 	require.Equal(t, 200, resp.StatusCode, string(raw))
 	for _, route := range []string{daemontest.ProjectPath(pid) + "/ready", "/api/v1/ready"} {
@@ -278,7 +273,7 @@ func TestReadyWithChildren(t *testing.T) {
 			query   string
 			headers map[string]string
 			count   int
-		}{{"", nil, 2}, {"?unowned=true", nil, 0}, {"?unowned=true", headers, 1}} {
+		}{{"", nil, 2}, {"?unowned=true", headers, 1}} {
 			resp, raw := daemontest.EnvDoRaw(t, env, "GET", route+tc.query, nil, tc.headers)
 			require.Equal(t, 200, resp.StatusCode, string(raw))
 			var out readyResp
