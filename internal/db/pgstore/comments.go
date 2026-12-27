@@ -49,6 +49,9 @@ func (s *Store) CreateComment(ctx context.Context, params db.CreateCommentParams
 		if err != nil {
 			return err
 		}
+		if err := db.CheckHeldClaim(ctx, tx, issue, params.Claim); err != nil {
+			return err
+		}
 		commentUID, err := katauid.New()
 		if err != nil {
 			return fmt.Errorf("generate comment uid: %w", err)

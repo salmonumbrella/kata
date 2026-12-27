@@ -95,6 +95,7 @@ type CreateIssueParams struct {
 // fields are written to the close event so a caller can recover its original
 // receipt after losing the response.
 type CloseIssueParams struct {
+	Claim                  HeldClaim
 	IssueID                int64
 	ExpectedProjectID      int64
 	Reason                 string
@@ -197,6 +198,7 @@ type ListAllIssuesParams struct {
 
 // CreateCommentParams carries inputs for CreateComment.
 type CreateCommentParams struct {
+	Claim HeldClaim
 	// ValidateReply enables local request validation. Replay/import writes may
 	// retain links whose targets have not arrived yet.
 	ValidateReply          bool
@@ -736,6 +738,7 @@ func IfMatch(rev int64) *int64 { return new(rev) }
 // issue's current revision (last-write-wins, the intended default for
 // convention keys). Non-nil enforces the optimistic-concurrency gate.
 type PatchIssueMetadataIn struct {
+	Claim      HeldClaim
 	IssueID    int64
 	IfMatchRev *int64
 	Actor      string
@@ -1156,4 +1159,12 @@ func CloseActorSubject(subject string) string {
 		return ""
 	}
 	return subject
+}
+
+// HeldClaim requires an unexpired timed assignment when Session is set.
+// A spoke omits the hub-chosen owner and checks both expiries.
+type HeldClaim struct {
+	HubExpiresOn *time.Time
+	Session      string
+	Owner        string
 }

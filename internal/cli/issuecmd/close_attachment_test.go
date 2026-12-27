@@ -103,11 +103,16 @@ func TestShowNamesARemovedAttachment(t *testing.T) {
 // A linked file stays on the issue, so every local check must come first. The
 // daemon fails the test on any request, even a project lookup.
 func TestCloseDocbankPreflight(t *testing.T) {
+	clearTranscriptEnv(t)
+	clitest.SetupKataEnv(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
+
 	const combine = "--docbank requires done and cannot combine"
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
+		{[]string{"--done", "--mine"}, combine},
 		{[]string{"--done", "--dry"}, combine},
 		{[]string{"--done", "--dry-run"}, combine},
 		{[]string{"--done", "--if-match", "1"}, combine},

@@ -186,10 +186,23 @@ func (c ClaimIssueHeaders) Validate() error {
 }
 
 type CloseIssueHeaders struct {
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+
 	// XKataSurface Client interface for action telemetry (web, tui, or cli); other values are ignored.
 	XKataSurface   *string `json:"X-Kata-Surface,omitempty"`
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 	IfMatch        *string `json:"If-Match,omitempty"`
+}
+
+func (c CloseIssueHeaders) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(c.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type DeleteIssueHeaders struct {
@@ -217,12 +230,25 @@ type UnassignIssueHeaders struct {
 }
 
 type CreateCommentHeaders struct {
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+
 	// XKataProjectAlias Workspace alias identity; requires a name: selector
 	XKataProjectAlias *string `json:"X-Kata-Project-Alias,omitempty"`
 
 	// XKataProjectAliasKind Workspace alias kind; required with X-Kata-Project-Alias
 	XKataProjectAliasKind *string `json:"X-Kata-Project-Alias-Kind,omitempty"`
 	IdempotencyKey        *string `json:"Idempotency-Key,omitempty"`
+}
+
+func (c CreateCommentHeaders) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(c.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type UpdateLabelsHeaders struct {
@@ -276,7 +302,19 @@ type DeleteLinkHeaders struct {
 }
 
 type PatchIssueMetadataHeaders struct {
-	IfMatch *string `json:"If-Match,omitempty"`
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+	IfMatch           *string `json:"If-Match,omitempty"`
+}
+
+func (p PatchIssueMetadataHeaders) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(p.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type NotifyIssueHeaders struct {

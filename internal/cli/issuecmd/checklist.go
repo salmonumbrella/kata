@@ -43,6 +43,7 @@ func newChecklistAction(use, short string) *cobra.Command {
 	if cmd.Name() == "rename" {
 		cmd.Args = cobra.ExactArgs(3)
 	}
+	addMineFlag(cmd)
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "also require this issue revision (N or rev-N)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
 		if cmd.Flags().Changed("if-match") && strings.TrimSpace(ifMatch) == "" {
@@ -67,11 +68,15 @@ func newChecklistAction(use, short string) *cobra.Command {
 }
 
 func runChecklist(cmd *cobra.Command, rawRef string, edit metadata.ChecklistEdit, ifMatch string) error {
+	session, err := writeSession(cmd)
+	if err != nil {
+		return err
+	}
 	ctx, baseURL, pid, ref, err := cli.ResolveIssueRefForWrite(cmd, rawRef, false)
 	if err != nil {
 		return err
 	}
-	client, err := cli.HTTPClientFor(ctx, baseURL)
+	client, err := writeClient(ctx, baseURL, session)
 	if err != nil {
 		return err
 	}
@@ -90,7 +95,7 @@ func runChecklist(cmd *cobra.Command, rawRef string, edit metadata.ChecklistEdit
 		return cli.RefError(err)
 	}
 	opts := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{"checklist": value}, recurrenceclient.ETag(issue.Revision))
-	body, err := sendMetaPatch(ctx, client, baseURL, opts)
+	body, err := sendMetaPatch(ctx, client, baseURL, session, opts)
 	if err != nil {
 		return err
 	}

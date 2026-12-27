@@ -601,6 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.162.0` | Comment, close, and issue metadata requests accept `require_claim`, and claim requests accept `check`. See [Claim sessions](#claim-sessions). |
 | `0.161.0` | Project issue lists accept `X-Kata-Claim-Session` to return only the claims a session holds. See [Listing issues](#listing-issues). |
 | `0.160.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
 | `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
@@ -1189,6 +1190,16 @@ To release a claim, send `"release": true` to the issue's `actions/claim` route
 with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this
 session doesn't hold the claim, the daemon returns `409 claim_not_held`. Daemons
 before `0.160.0` ignore the header and reject `release`.
+
+To write only while the session holds the claim, send `"require_claim": true` and
+the header to the issue's `comments`, `metadata`, or `actions/close` route. A
+refusal is also `409 claim_not_held`, including for a close with `dry_run`. If a
+spoke can't reach its hub, it returns `503 federation_offline`. Neither writes
+anything. See the [limits on spokes](cli.md#claims-and-sessions).
+
+To check a claim without changing it, send `"check": true` to `actions/claim`
+under the same rules as `release`, but not with it. Daemons before `0.162.0`
+reject both fields.
 
 ## Resolving projects inside mutations
 

@@ -129,6 +129,10 @@ func registerActionsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, api.NewError(412, "revision_conflict",
 				fmt.Sprintf("issue revision is %d", issue.Revision), "", nil)
 		}
+		claim, err := requireHeldClaim(ctx, cfg, issue, actor, in.Session, in.Body.RequireClaim)
+		if err != nil {
+			return nil, err
+		}
 		// Already-closed short-circuit. CloseIssue itself returns
 		// changed=false for this case; short-circuiting before the
 		// guards (and substance / evidence validation) keeps idempotent
@@ -240,6 +244,7 @@ func registerActionsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			evt = nil
 			events = nil
 			updated, events, changed, err = cfg.DB.CloseIssueGuarded(ctx, db.CloseIssueParams{
+				Claim:   claim,
 				IssueID: issue.ID, ExpectedProjectID: issue.ProjectID,
 				Reason: in.Body.Reason, Actor: actor, ActorSubject: actorSubject,
 				Message: in.Body.Message, Evidence: dbEvidence, IfMatchRev: ifMatchRev,
@@ -286,6 +291,9 @@ func registerActionsHandlers(humaAPI huma.API, cfg httpd.Config) {
 					}
 					return closeIdempotencyResponse(ctx, cfg, match, idempotencyFingerprint)
 				}
+			}
+			if errors.Is(err, db.ErrClaimNotHeld) {
+				return nil, claimNotHeldError()
 			}
 			if errors.Is(err, db.ErrAttachmentEvidence) {
 				return nil, api.NewError(400, "validation", err.Error(), "", nil)

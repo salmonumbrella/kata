@@ -135,15 +135,18 @@ func TestClaimSendsItsOptions(t *testing.T) {
 	}
 }
 
+const (
+	testClaimSessionID     = "00000000-0000-4000-8000-000000000001"
+	testClaimSessionDigest = "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd"
+)
+
 func TestClaimSession(t *testing.T) {
-	const id = "00000000-0000-4000-8000-000000000001"
-	const digest = "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd"
 	for _, tc := range []struct{ name, id, other, override, enabled, explicit, want string }{
-		{"override", id, "", "false", "false", "", digest},
+		{"override", testClaimSessionID, "", "false", "false", "", testClaimSessionDigest},
 		{"missing", "", "", "", "false", "", ""},
-		{"ambiguous", id, id, "", "false", "", ""},
-		{"invalid recording mode", id, "", "", "'maybe'", "", digest},
-		{"invalid recording mode with explicit session", "", "", "", "'maybe'", id, digest},
+		{"ambiguous", testClaimSessionID, testClaimSessionID, "", "false", "", ""},
+		{"invalid recording mode", testClaimSessionID, "", "", "'maybe'", "", testClaimSessionDigest},
+		{"invalid recording mode with explicit session", "", "", "", "'maybe'", testClaimSessionID, testClaimSessionDigest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clearTranscriptEnv(t)
@@ -165,7 +168,7 @@ func TestClaimSession(t *testing.T) {
 			d.Respond("POST "+nextPath, api.ClaimNextReadyIssueResponseBody{Issue: &nextFixture, Held: true, Changed: true})
 			d.Output("next", "--claim", "--ttl", "1h")
 			require.Equal(t, tc.want, d.Request("POST", nextPath).Header.Get("X-Kata-Claim-Session"))
-			require.NotContains(t, string(req.Body), id)
+			require.NotContains(t, string(req.Body), testClaimSessionID)
 			if tc.want == "" {
 				_, _, err := d.Run("unassign", "abc4", "--mine")
 				require.ErrorContains(t, err, "session")
@@ -181,7 +184,7 @@ func TestClaimSession(t *testing.T) {
 			list := d.Request("GET", listPath)
 			require.Equal(t, tc.want, list.Header.Get(api.ClaimSessionHeader))
 			require.Equal(t, "tester", list.Query.Get("owner"))
-			require.NotContains(t, list.Query.Encode(), id)
+			require.NotContains(t, list.Query.Encode(), testClaimSessionID)
 			require.Empty(t, d.Requests("GET", "/api/v1/issues"))
 
 			old := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
@@ -287,4 +290,68 @@ func TestClaimSendsBudgetThatOutlivesHubForward(t *testing.T) {
 	require.NoError(t, err)
 	assert.Greater(t, budget, 12_000)
 	assert.LessOrEqual(t, budget, 15_000)
+}
+
+func TestClaimSessionWrites(t *testing.T) {
+	meta := fakeIssuePath("abc4", "/metadata")
+	for _, tc := range []struct {
+		path string
+		args []string
+	}{
+		{meta, []string{"checklist", "add", "abc4", "step"}},
+		{meta, []string{"meta", "set", "abc4", "checklist", "[]", "--json-value"}},
+		{meta, []string{"meta", "unset", "abc4", "checklist"}},
+		{commentPath, []string{"comment", "abc4", "-m", "finding"}},
+		{closePath, []string{"close", "abc4", "--wontfix", "-m", closeMessage}},
+	} {
+		t.Run(tc.args[0], func(t *testing.T) {
+			clearTranscriptEnv(t)
+			clitest.SetupKataEnv(t)
+			t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", "false")
+			guarded := append(tc.args, "--mine")
+			old := newBoundFakeDaemon(t, withAPIVersion("0.161.0"))
+			_, _, err := old.Run(guarded...)
+			require.ErrorContains(t, err, "session")
+			t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
+			_, _, err = old.Run(guarded...)
+			require.ErrorContains(t, err, "0.162.0")
+			require.Empty(t, old.Requests("POST", tc.path))
+			d := newBoundFakeDaemon(t)
+			issue := fakeIssue("abc4", "work")
+			d.Respond("GET "+meta, fakeShow(issue))
+			respondMetadataPatch(d, issue.Issue)
+			respondComment(t, d, commentPath, "")
+			d.Respond("POST "+closePath, fakeClosed(t))
+			d.Output(tc.args...)
+			d.Output(guarded...)
+			requests := d.Requests("POST", tc.path)
+			require.Len(t, requests, 2)
+			require.Empty(t, requests[0].Header.Get(api.ClaimSessionHeader))
+			require.NotContains(t, string(requests[0].Body), "require_claim")
+			require.Equal(t, testClaimSessionDigest, requests[1].Header.Get(api.ClaimSessionHeader))
+			require.Contains(t, string(requests[1].Body), `"require_claim":true`)
+			require.NotContains(t, string(requests[1].Body), testClaimSessionID)
+			if tc.path == closePath {
+				replay := newBoundFakeDaemon(t)
+				receipt := fakeRepeatClosed(t)
+				receipt.Body.Reused = true
+				replay.Respond("POST "+closePath, receipt)
+				path := fakeIssuePath(receipt.Body.Issue.UID, "/comments")
+				respondComment(t, replay, path, closePath)
+				retry := append(guarded, "--comment", "note", "--idempotency-key", "retry-1")
+				replay.Output(retry...)
+				require.Equal(t, []string{"note"}, commentBodies(t, replay, path))
+
+				// A replay returns the current issue, now reopened.
+				reopened := newBoundFakeDaemon(t)
+				receipt.Body.Issue.Status = "open"
+				receipt.Body.Issue.ClosedReason = nil
+				reopened.Respond("POST "+closePath, receipt)
+				respondComment(t, reopened, path, closePath)
+				_, _, err = reopened.Run(retry...)
+				require.ErrorContains(t, err, "comment was not added")
+				require.Empty(t, reopened.Requests("POST", path))
+			}
+		})
+	}
 }
