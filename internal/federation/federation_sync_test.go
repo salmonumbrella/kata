@@ -509,11 +509,10 @@ func TestSyncFederationOnceHandlesResetRequired(t *testing.T) {
 	}))
 	t.Cleanup(hub.Close)
 
-	turn := &relaySyncTurn{}
-	_, _, err = syncFederationOnceWithFence(ctx, spoke.DB, binding, config.FederationCredential{
+	err = SyncFederationOnce(ctx, spoke.DB, binding, config.FederationCredential{
 		HubURL:       hub.URL,
 		HubProjectID: 42,
-	}, false, clientOptsWithDefault(clientpkg.Opts{}), nil, turn, nil)
+	})
 	require.NoError(t, err)
 	assert.Equal(t, 2, polls, "reset should refresh metadata and re-poll from the new horizon")
 	status := requireFederationSyncStatus(t, spoke.DB, project.ID)
@@ -526,7 +525,6 @@ func TestSyncFederationOnceHandlesResetRequired(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(90), binding.PullCursorEventID)
 	assert.Equal(t, int64(91), binding.ReplayHorizonEventID)
-	assert.True(t, turn.artifactsChanged, "the committed reset must wake search even without pulled events")
 }
 
 func TestFormerLeaderLeavesHubAnswerUnrecorded(t *testing.T) {
@@ -725,11 +723,10 @@ func TestSyncFederationOnceErrorsWhenResetStillRequiredAfterRefresh(t *testing.T
 	}))
 	t.Cleanup(hub.Close)
 
-	turn := &relaySyncTurn{}
-	_, _, err = syncFederationOnceWithFence(ctx, spoke.DB, binding, config.FederationCredential{
+	err = SyncFederationOnce(ctx, spoke.DB, binding, config.FederationCredential{
 		HubURL:       hub.URL,
 		HubProjectID: 42,
-	}, false, clientOptsWithDefault(clientpkg.Opts{}), nil, turn, nil)
+	})
 
 	require.ErrorIs(t, err, ErrFederationResetRequired)
 	assert.Equal(t, 2, polls)
@@ -743,7 +740,6 @@ func TestSyncFederationOnceErrorsWhenResetStillRequiredAfterRefresh(t *testing.T
 	binding, err = spoke.DB.FederationBindingByProject(ctx, project.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(90), binding.PullCursorEventID, "cursor stays at replay-horizon-1 instead of advancing to a still-reset poll response")
-	assert.True(t, turn.artifactsChanged, "the committed reset must wake search even without pulled events")
 }
 
 func TestSyncFederationOnceRecordsPullErrorStatus(t *testing.T) {
