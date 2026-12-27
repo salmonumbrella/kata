@@ -1926,7 +1926,7 @@ func runDaemonProcess(
 			publisher.EventFrom(event.ProjectID, event, fork)
 		}, publisher.Reset, daemonLog,
 	)
-	startFederationRunner(
+	federationRunner := startFederationRunner(
 		ctx, workers, waitableDrainAdmission, store, publisher, daemonLog, federationRetries, federationWakes, notifyProviderRefused, syncOutcome, embeddingWake,
 	)
 	gitHubSyncFetcher := newConfiguredGitHubSyncFetcher(dcfg.GitHubSync)
@@ -2114,12 +2114,7 @@ func runDaemonProcess(
 		MCPEventsDisabledReason:   mcpEventsReason,
 		FederationWake:            federationWake,
 		FederationWakeProject:     federationWakes.WakeProject,
-		FederationSyncOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
-			err := federation.SyncFederationOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
-			// An on-demand sync can commit artifacts before a later error.
-			embeddingWake()
-			return err
-		},
+		FederationSyncOnce:        federationRunner.SyncOnce,
 		FederationPullOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
 			return federation.SyncFederationPullOnlyOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
 		},
@@ -2529,7 +2524,7 @@ func startFederationRunner(
 	onProviderRefused func(string, uuid.UUID),
 	onSpokeResult func(string, int64, error),
 	onArtifactsChanged func(),
-) {
+) *federation.Runner {
 	forwardWakes := httpd.SubscribeFederationWakes(publisher.Broadcaster, store, wake.WakeProject, wake.WakeAll)
 	workers.Go(func() { forwardWakes(ctx) })
 	runner := &federation.Runner{
@@ -2543,10 +2538,8 @@ func startFederationRunner(
 		OnError: func(err error) {
 			daemonLog.Printf("federation: %v", err)
 		},
-		OnSpokeResult: func(projectID int64, err error) { onSpokeResult("federation", projectID, err) },
-		OnPulledEventsFrom: func(projectID int64, events []db.Event, fork activity.Admission) {
-			publisher.EventsFrom(projectID, events, fork)
-		},
+		OnSpokeResult:      func(projectID int64, err error) { onSpokeResult("federation", projectID, err) },
+		OnPulledEventsFrom: publisher.EventsFrom,
 	}
 	workers.Go(func() {
 		if err := runner.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
@@ -2563,6 +2556,7 @@ func startFederationRunner(
 			daemonLog.Printf("claim sweeper: %v", err)
 		}
 	})
+	return runner
 }
 
 // vectorsPathForDSN places the semantic-search sidecar next to the SQLite

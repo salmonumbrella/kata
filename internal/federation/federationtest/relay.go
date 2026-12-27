@@ -249,3 +249,40 @@ func NewRecoveryRoot(t *testing.T, backend string) *RelayMatrixNode {
 	require.NoError(t, root.Store.PinRootAuthority(t.Context(), db.RootKeyPin{ProjectUID: project.UID, AuthorityUID: root.Store.InstanceUID(), KeyID: db.RootPublicKeyID(public), PublicKey: public}))
 	return root
 }
+
+// CheckRelayResetWakes exercises both sync entry points without publishing issue events.
+func CheckRelayResetWakes(t *testing.T, runner *federation.Runner, checkWake func()) {
+	t.Helper()
+	ctx := t.Context()
+	root := NewRecoveryRoot(t, "sqlite")
+	relay := NewRelayMatrixNodeFromStore(t, runner.DB, "relay-member")
+	EnrollRelayMatrixReplica(t, root, relay, "relay-project", true)
+	runner.Credentials = relay.Credentials
+	binding, err := relay.Store.FederationBindingByProject(ctx, relay.Project.ID)
+	require.NoError(t, err)
+	syncOnce := func() error { return runner.SyncOnce(ctx, binding, relay.Credential) }
+	require.NoError(t, syncOnce())
+
+	epoch := binding.RelayConfig.ResetEpoch
+	reset := func() {
+		t.Helper()
+		_, _, err := root.Store.CreateIssue(db.WithRootAttribution(ctx, root.Signer, root.Account), db.CreateIssueParams{
+			ProjectID: root.Project.ID, Title: "Reset issue", Author: root.Account,
+		})
+		require.NoError(t, err)
+		// Without an explicit next epoch the root returns the previous checkpoint.
+		epoch++
+		_, err = root.Store.(db.RelayResetStore).CreateRelayReset(db.WithRelayRequestedEpoch(ctx, epoch), binding.RelayConfig.BindingUID, root.Signer)
+		require.NoError(t, err)
+	}
+	reset()
+	require.NoError(t, runner.RunOnce(ctx))
+	checkWake()
+	reset()
+	require.NoError(t, syncOnce())
+	checkWake()
+
+	require.NoError(t, syncOnce())
+	root.HTTP.Close()
+	require.Error(t, syncOnce())
+}
