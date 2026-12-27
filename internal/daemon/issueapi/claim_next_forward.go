@@ -98,6 +98,9 @@ func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project,
 			Labels: in.Body.Labels, ExcludeLabels: in.Body.ExcludeLabels,
 		},
 	}
+	if in.Body.Under != "" {
+		req.Body.Under = &in.Body.Under
+	}
 	req.Header = &generated.ClaimNextReadyIssueHeaders{}
 	if in.IdempotencyKey != "" {
 		req.Header.IdempotencyKey = &in.IdempotencyKey

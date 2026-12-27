@@ -43,6 +43,7 @@ func TestClaimNextReadyValidation(t *testing.T) {
 	env := testenv.New(t)
 	pid := daemontest.MakeProject(t, env, "", "example-project")
 	for _, body := range []map[string]any{
+		{"actor": "alice", "ttl_seconds": 300, "under": ""},
 		{"actor": "alice", "ttl_seconds": 300, "labels": []string{"Queue"}},
 		{"actor": "alice", "ttl_seconds": 300, "exclude_labels": []string{" paused"}},
 		{"actor": "  ", "ttl_seconds": 300}, {"actor": "alice", "ttl_seconds": 59}, {"actor": "alice", "ttl_seconds": 86401},
@@ -64,7 +65,10 @@ func TestClaimNextReadyReplay(t *testing.T) {
 
 	issue, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: pid, Title: "ready", Author: "tester", Labels: []string{"api", "queue"}})
 	require.NoError(t, err)
-	daemontest.MakeIssue(t, env, pid, "outside filter")
+	parent := daemontest.MakeIssue(t, env, pid, "outside filter")
+	_, err = env.DB.CreateLink(t.Context(), db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: parent.ID, Type: "parent", Author: "tester"})
+	require.NoError(t, err)
+	body["under"] = parent.ShortID
 	_, _, err = env.DB.CreateIssue(t.Context(), db.CreateIssueParams{
 		ProjectID: pid, Title: "excluded", Author: "tester", Labels: []string{"api", "queue", "paused"}, Priority: new(int64(0)),
 	})
@@ -92,6 +96,7 @@ func TestClaimNextReadyReplay(t *testing.T) {
 	require.NotNil(t, first.Issue.AssignmentExpiresOn)
 	body["labels"] = []string{"queue", "api", "api"}
 	body["exclude_labels"] = []string{"later", "paused", "later"}
+	body["under"] = parent.UID
 	retry := claim()
 	require.False(t, retry.Changed)
 	require.Equal(t, first.Issue.AssignmentExpiresOn, retry.Issue.AssignmentExpiresOn)
@@ -110,13 +115,24 @@ func TestClaimNextReadyReplay(t *testing.T) {
 	_, _, _, err = env.DB.UpdateOwner(t.Context(), issue.ID, new("alice"), "alice")
 	require.NoError(t, err)
 	require.True(t, claim().Held)
-	for field, value := range map[string]any{"actor": "bob", "ttl_seconds": 301, "labels": []string{}, "exclude_labels": []string{"paused"}} {
+	for field, value := range map[string]any{"under": other.UID, "actor": "bob", "ttl_seconds": 301, "labels": []string{}, "exclude_labels": []string{"paused"}} {
 		old := body[field]
 		body[field] = value
 		resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
 		daemontest.AssertAPIError(t, resp.StatusCode, raw, 409, "idempotency_mismatch")
 		body[field] = old
 	}
+	delete(body, "under")
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, 409, "idempotency_mismatch")
+	headers["Idempotency-Key"] = "unfiltered"
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), other.UID)
+	body["under"] = parent.UID
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, 409, "idempotency_mismatch")
+	headers["Idempotency-Key"] = "run"
 	_, _, _, err = env.DB.SoftDeleteIssue(t.Context(), issue.ID, "alice", "duplicate")
 	require.NoError(t, err)
 	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPost, path, body, headers)

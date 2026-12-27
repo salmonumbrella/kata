@@ -1424,6 +1424,7 @@ type ClaimNextReadyIssueRequest struct {
 
 // ClaimNextReadyIssueRequestBody filters the unowned queue before selection.
 type ClaimNextReadyIssueRequestBody struct {
+	Under         string   `json:"under,omitempty" minLength:"1" doc:"Only descendants of this issue, excluding the issue itself."`
 	Actor         string   `json:"actor,omitempty"`
 	TTLSeconds    int64    `json:"ttl_seconds" minimum:"60" maximum:"86400"`
 	Labels        []string `json:"labels,omitempty"`
@@ -1451,6 +1452,7 @@ func (ClaimNextReadyIssueResponseBody) TransformSchema(registry huma.Registry, s
 
 // ReadyRequest is GET /api/v1/projects/{id}/ready.
 type ReadyRequest struct {
+	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	ProjectID     int64    `path:"project_id" required:"true"`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
 	Limit         int      `query:"limit,omitempty"`
@@ -1472,6 +1474,7 @@ type ReadyResponse struct {
 // ReadyGlobalRequest is GET /api/v1/ready (no project_id; spans every
 // non-archived project).
 type ReadyGlobalRequest struct {
+	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
 	Limit         int      `query:"limit,omitempty"`
 	Unowned       bool     `query:"unowned,omitempty"`

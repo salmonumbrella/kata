@@ -215,3 +215,36 @@ func TestReadyGlobal_LimitCapsTotalRows(t *testing.T) {
 	out := getReadyGlobal(t, env, "?limit=2")
 	assert.Len(t, out.Issues, 2, "limit caps total rows across projects, not per-project")
 }
+
+func TestReadyUnder(t *testing.T) {
+	env := testenv.New(t)
+	pid := daemontest.MakeProject(t, env, "", "example-project")
+	path := daemontest.ProjectPath(pid) + "/ready?under="
+	parent := daemontest.MakeIssue(t, env, pid, "epic")
+	check := func(url string, status int, code string) {
+		t.Helper()
+		resp, raw := daemontest.EnvDoRaw(t, env, "GET", url, nil, nil)
+		daemontest.AssertAPIError(t, resp.StatusCode, raw, status, code)
+	}
+	check("/api/v1/ready?under="+parent.ShortID, 400, "validation")
+	check(path+"01ARZ3NDEKTSV4RRFFQ69G5FAV", 404, "issue_not_found")
+	_, _, _, err := env.DB.SoftDeleteIssue(t.Context(), parent.ID, "author", "duplicate")
+	require.NoError(t, err)
+	check(path+parent.UID, 404, "issue_not_found")
+	other := daemontest.MakeProject(t, env, "", "other-project")
+	archived := daemontest.MakeIssue(t, env, other, "archived")
+	_, _, err = env.DB.RemoveProject(t.Context(), db.RemoveProjectParams{ProjectID: other, Actor: "tester", Force: true})
+	require.NoError(t, err)
+	check(path+archived.UID, 404, "project_not_found")
+}
+
+func TestReadyUnderScoped(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"), testenv.WithRequireTokenIdentity())
+	project, err := env.DB.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	root := daemontest.MakeIssue(t, env, project.ID, "visible")
+	hidden := daemontest.MakeIssue(t, env, project.ID, "outside")
+	daemontest.NewScopedTokens(t, env, project, root)
+	resp, raw := daemontest.EnvDoRaw(t, env, "GET", daemontest.ProjectPath(project.ID)+"/ready?under="+hidden.UID, nil, map[string]string{"Authorization": "Bearer worker-token"})
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, 404, "issue_not_found")
+}

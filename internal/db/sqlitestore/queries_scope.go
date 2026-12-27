@@ -125,3 +125,16 @@ func readIssueScopeIDs(ctx context.Context, query uiQueryer, scope *db.APITokenS
 	}
 	return ids, nil
 }
+
+func appendUnderSQLite(ctx context.Context, query *strings.Builder, args *[]any, uid string) {
+	if uid == "" {
+		return
+	}
+	// Recheck the root in the selection snapshot, including when claiming.
+	*args = append(*args, uid, uid)
+	visible := func() string {
+		return "i.deleted_at IS NULL AND p.deleted_at IS NULL AND " + authorizedProjectPredicate(ctx, "p.uid", args)
+	}
+	seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = ? AND " + visible()
+	query.WriteString(" AND i.uid <> ? AND i.id IN (" + descendantsCTE(seed, visible()) + " SELECT id FROM descendants)")
+}

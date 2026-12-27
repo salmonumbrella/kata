@@ -19,6 +19,7 @@ const (
 	APIVersionClaimRelease              = "0.160.0"
 	APIVersionListMine                  = "0.161.0"
 	APIVersionClaimCheck                = "0.162.0"
+	APIVersionReadyUnder                = "0.164.0"
 	APIVersionEventTypeFilter           = "0.154.0"
 	APIVersionCronValidate              = api.CronValidateAPIVersion
 	APIVersionCronDelivery              = "0.119.0"

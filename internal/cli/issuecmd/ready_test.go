@@ -102,6 +102,7 @@ func TestReadySendsEveryFilter(t *testing.T) {
 		want url.Values
 	}{
 		{nil, url.Values{}},
+		{[]string{"--under", "other#abc4"}, url.Values{"under": {"other#abc4"}}},
 		{[]string{"--limit", "3", "--unowned"}, url.Values{"limit": {"3"}, "unowned": {"true"}}},
 		{[]string{"--owner", "worker", "--sort", "priority"}, url.Values{"owner": {"worker"}, "sort": {"priority"}}},
 		{[]string{"--label", "alpha", "--label", "beta", "--no-label", "delta", "--no-label", "gamma"}, url.Values{"label": {"alpha", "beta"}, "exclude_label": {"delta", "gamma"}}},
@@ -142,6 +143,22 @@ func TestReadyRejectsConflictingFlags(t *testing.T) {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			_, _, err := clitest.NewFakeDaemon(t).Run(tc.args...)
 			assert.Equal(t, tc.want, clitest.RequireCLIError(t, err, tc.exit).Message)
+		})
+	}
+}
+
+func TestReadyUnder(t *testing.T) {
+	for _, args := range [][]string{{"ready"}, {"next"}, {"next", "--claim", "--ttl", "1h"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			for _, ref := range []string{" ", "123"} {
+				_, _, err := clitest.NewFakeDaemon(t).Run(append(args, "--under", ref)...)
+				require.Contains(t, clitest.RequireCLIError(t, err, cli.ExitValidation).Message, "--under")
+			}
+			d := newBoundFakeDaemon(t, withAPIVersion("0.163.0"))
+			_, _, err := d.Run(append(args, "--under", "abc4")...)
+			require.ErrorContains(t, err, "0.164.0")
+			require.Empty(t, d.Requests("GET", fakeProjectPath+"/ready"))
+			require.Empty(t, d.Requests("POST", fakeProjectPath+"/ready/actions/claim"))
 		})
 	}
 }
