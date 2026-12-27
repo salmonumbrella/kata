@@ -88,7 +88,7 @@ func TestRefreshMirrorMatchesLiveFeedAcrossBackends(t *testing.T) {
 	}
 }
 
-func TestListIssueContentExcludesDirectSpokesAcrossBackends(t *testing.T) {
+func TestListIssueContentRevisionsExcludesDirectSpokesAcrossBackends(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			ctx := t.Context()
@@ -106,7 +106,7 @@ func TestListIssueContentExcludesDirectSpokesAcrossBackends(t *testing.T) {
 			for _, enabled := range []bool{true, false} {
 				_, err = store.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: shared.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: 1, HubProjectUID: shared.UID, Enabled: enabled})
 				require.NoError(t, err)
-				page, err := store.ListIssueContent(ctx, 0, 1)
+				page, err := store.ListIssueContentRevisions(ctx, 0, 1)
 				require.NoError(t, err)
 				require.Len(t, page, 1)
 				require.Equal(t, localIssue.UID, page[0].UID)
@@ -137,7 +137,7 @@ func TestListIssueContentExcludesDirectSpokesAcrossBackends(t *testing.T) {
 			require.NoError(t, store.PinRootAuthority(ctx, db.RootKeyPin{ProjectUID: relay.UID, AuthorityUID: authority, KeyID: db.RootPublicKeyID(public), PublicKey: public}))
 			_, err = store.SetRelayBindingConfig(ctx, relay.ID, db.RelayBindingConfig{ProtocolVersion: db.RelayProtocolVersion, BindingUID: bindingUID, AuthorityUID: authority, UpstreamInstanceUID: authority, HubPath: []string{authority, store.InstanceUID()}, LocalActor: "tester", ResetEpoch: 1})
 			require.NoError(t, err)
-			page, err := store.ListIssueContent(ctx, 0, 10)
+			page, err := store.ListIssueContentRevisions(ctx, 0, 10)
 			require.NoError(t, err)
 			require.Len(t, page, 3)
 			require.Equal(t, []string{localIssue.UID, hubIssue.UID, relayIssue.UID}, []string{page[0].UID, page[1].UID, page[2].UID})

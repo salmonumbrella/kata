@@ -29,7 +29,7 @@ func (ix *Index) RefreshMirror(ctx context.Context, store db.Storage, allowed fu
 	if err != nil {
 		return 0, fmt.Errorf("vector: scan mirror keys: %w", err)
 	}
-	changed, stale, err := syncMirror(ctx, store.ListIssueContent, issueMirrorKey, known, allowed, func(page []db.IssueContent) (int, error) {
+	changed, stale, err := syncMirror(ctx, store.ListIssueContentRevisions, issueMirrorKey, known, allowed, func(page []db.IssueContentRevision) (int, error) {
 		issues, err := loadMirrorIssues(ctx, store, page)
 		if err != nil {
 			return 0, err
@@ -125,7 +125,7 @@ func loadMirrorKeys(ctx context.Context, queryer sqlquery.Queryer, query string)
 }
 
 // Fetch text and its revision together, only for rows admitted by syncMirror.
-func loadMirrorIssues(ctx context.Context, store db.Storage, page []db.IssueContent) ([]db.Issue, error) {
+func loadMirrorIssues(ctx context.Context, store db.Storage, page []db.IssueContentRevision) ([]db.Issue, error) {
 	uids := make([]string, len(page))
 	for i, issue := range page {
 		uids[i] = issue.UID
@@ -144,7 +144,7 @@ func loadMirrorIssues(ctx context.Context, store db.Storage, page []db.IssueCont
 	return issues, nil
 }
 
-func issueMirrorKey(ic db.IssueContent) (int64, string, mirrorKey) {
+func issueMirrorKey(ic db.IssueContentRevision) (int64, string, mirrorKey) {
 	return ic.ID, ic.UID, mirrorKey{revision: ic.ContentRevision, projectUID: ic.ProjectUID}
 }
 

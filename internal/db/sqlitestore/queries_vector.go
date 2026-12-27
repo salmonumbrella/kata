@@ -8,10 +8,10 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
-// ListIssueContent pages live issue revisions for the vector mirror.
+// ListIssueContentRevisions pages live issue revisions for the vector mirror.
 // Excluding soft-deleted issues lets the next refresh drop their text and
 // vectors so they no longer reach the embedding endpoint.
-func (d *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) ([]db.IssueContent, error) {
+func (d *Store) ListIssueContentRevisions(ctx context.Context, afterID int64, limit int) ([]db.IssueContentRevision, error) {
 	if limit <= 0 {
 		limit = 500
 	}
@@ -24,14 +24,14 @@ func (d *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) 
 		ORDER BY i.id ASC
 		LIMIT ?`, afterID, limit)
 	if err != nil {
-		return nil, fmt.Errorf("list issue content: %w", err)
+		return nil, fmt.Errorf("list issue content revisions: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var out []db.IssueContent
+	var out []db.IssueContentRevision
 	for rows.Next() {
-		var ic db.IssueContent
+		var ic db.IssueContentRevision
 		if err := rows.Scan(&ic.ID, &ic.UID, &ic.ProjectUID, &ic.ContentRevision); err != nil {
-			return nil, fmt.Errorf("scan issue content: %w", err)
+			return nil, fmt.Errorf("scan issue content revision: %w", err)
 		}
 		out = append(out, ic)
 	}

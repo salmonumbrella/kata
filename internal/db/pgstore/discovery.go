@@ -239,8 +239,8 @@ func (s *Store) IssueQualifiersByUIDs(
 	return qualifiers, nil
 }
 
-// ListIssueContent pages live issue revisions for the vector mirror.
-func (s *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) ([]db.IssueContent, error) {
+// ListIssueContentRevisions pages live issue revisions for the vector mirror.
+func (s *Store) ListIssueContentRevisions(ctx context.Context, afterID int64, limit int) ([]db.IssueContentRevision, error) {
 	if limit <= 0 {
 		limit = 500
 	}
@@ -254,23 +254,23 @@ func (s *Store) ListIssueContent(ctx context.Context, afterID int64, limit int) 
  ORDER BY i.id ASC
  LIMIT $2`, afterID, limit)
 	if err != nil {
-		return nil, fmt.Errorf("list issue content: %w", mapSQLError(err, nil))
+		return nil, fmt.Errorf("list issue content revisions: %w", mapSQLError(err, nil))
 	}
 	defer func() { _ = rows.Close() }()
-	var content []db.IssueContent
+	var revisions []db.IssueContentRevision
 	for rows.Next() {
-		var issue db.IssueContent
+		var issue db.IssueContentRevision
 		if err := rows.Scan(
 			&issue.ID, &issue.UID, &issue.ProjectUID, &issue.ContentRevision,
 		); err != nil {
-			return nil, fmt.Errorf("scan issue content: %w", mapSQLError(err, nil))
+			return nil, fmt.Errorf("scan issue content revision: %w", mapSQLError(err, nil))
 		}
-		content = append(content, issue)
+		revisions = append(revisions, issue)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate issue content: %w", mapSQLError(err, nil))
+		return nil, fmt.Errorf("iterate issue content revisions: %w", mapSQLError(err, nil))
 	}
-	return content, nil
+	return revisions, nil
 }
 
 // Schedules are evaluated in Go. Grow the SQL prefix when parked rows fill

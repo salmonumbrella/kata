@@ -426,9 +426,9 @@ type ReadyGlobalIssue struct {
 	ProjectName string `json:"project_name"`
 }
 
-// IssueContent is one embeddable issue's revision and identity for the vector
+// IssueContentRevision is one embeddable issue's revision and identity for the vector
 // mirror. ID is the pagination cursor; UID is the mirror/doc key.
-type IssueContent struct {
+type IssueContentRevision struct {
 	ID              int64
 	UID             string
 	ProjectUID      string

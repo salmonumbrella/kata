@@ -466,14 +466,14 @@ func checkMetadataAndAtomicEdit(t *testing.T, store db.Storage) error {
 	title := "atomically edited"
 	owner := "alice"
 	priority := int64(2)
-	contentBefore, err := store.ListIssueContent(ctx, fixture.Project.ID, 100)
+	revisionsBefore, err := store.ListIssueContentRevisions(ctx, fixture.Project.ID, 100)
 	if err != nil {
-		return fmt.Errorf("list issue content before atomic edit: %w", err)
+		return fmt.Errorf("list issue content revisions before atomic edit: %w", err)
 	}
 	var originalContentRevision int64
-	for _, content := range contentBefore {
-		if content.ID == fixture.Issue.ID {
-			originalContentRevision = content.ContentRevision
+	for _, revision := range revisionsBefore {
+		if revision.ID == fixture.Issue.ID {
+			originalContentRevision = revision.ContentRevision
 		}
 	}
 	atomicResult, err := store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{
@@ -487,13 +487,13 @@ func checkMetadataAndAtomicEdit(t *testing.T, store db.Storage) error {
 	assert.Equal(t, title, atomicResult.Issue.Title)
 	assert.Equal(t, &owner, atomicResult.Issue.Owner)
 	assert.Equal(t, &priority, atomicResult.Issue.Priority)
-	contentAfter, err := store.ListIssueContent(ctx, fixture.Project.ID, 100)
+	revisionsAfter, err := store.ListIssueContentRevisions(ctx, fixture.Project.ID, 100)
 	if err != nil {
-		return fmt.Errorf("list issue content after atomic edit: %w", err)
+		return fmt.Errorf("list issue content revisions after atomic edit: %w", err)
 	}
-	for _, content := range contentAfter {
-		if content.ID == fixture.Issue.ID {
-			assert.Equal(t, originalContentRevision+1, content.ContentRevision)
+	for _, revision := range revisionsAfter {
+		if revision.ID == fixture.Issue.ID {
+			assert.Equal(t, originalContentRevision+1, revision.ContentRevision)
 		}
 	}
 	require.Len(t, atomicResult.Events, 3)

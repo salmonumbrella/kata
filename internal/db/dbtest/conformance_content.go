@@ -1603,19 +1603,19 @@ func checkReadyQueuesAndDiscovery(t *testing.T, store db.Storage) error {
 	}
 	assert.Empty(t, emptyQualifiers)
 
-	firstPage, err := store.ListIssueContent(ctx, 0, 2)
+	firstPage, err := store.ListIssueContentRevisions(ctx, 0, 2)
 	if err != nil {
-		return fmt.Errorf("first issue content page: %w", err)
+		return fmt.Errorf("first issue content revision page: %w", err)
 	}
 	require.Len(t, firstPage, 2)
 	assert.Less(t, firstPage[0].ID, firstPage[1].ID)
-	secondPage, err := store.ListIssueContent(ctx, firstPage[1].ID, 100)
+	secondPage, err := store.ListIssueContentRevisions(ctx, firstPage[1].ID, 100)
 	if err != nil {
-		return fmt.Errorf("second issue content page: %w", err)
+		return fmt.Errorf("second issue content revision page: %w", err)
 	}
-	for _, content := range append(firstPage, secondPage...) {
-		assert.NotEqual(t, deleted.ID, content.ID)
-		assert.NotEmpty(t, content.ProjectUID)
+	for _, revision := range append(firstPage, secondPage...) {
+		assert.NotEqual(t, deleted.ID, revision.ID)
+		assert.NotEmpty(t, revision.ProjectUID)
 	}
 	return nil
 }

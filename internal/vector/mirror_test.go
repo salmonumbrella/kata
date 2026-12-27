@@ -21,14 +21,14 @@ type fakeStorage struct {
 	pageErr error
 }
 
-func (f *fakeStorage) ListIssueContent(_ context.Context, afterID int64, limit int) ([]db.IssueContent, error) {
+func (f *fakeStorage) ListIssueContentRevisions(_ context.Context, afterID int64, limit int) ([]db.IssueContentRevision, error) {
 	if afterID > 0 && f.pageErr != nil {
 		return nil, f.pageErr
 	}
-	var out []db.IssueContent
+	var out []db.IssueContentRevision
 	for _, ic := range f.issues {
 		if ic.ID > afterID {
-			out = append(out, db.IssueContent{ID: ic.ID, UID: ic.UID, ProjectUID: ic.ProjectUID, ContentRevision: ic.ContentRevision})
+			out = append(out, db.IssueContentRevision{ID: ic.ID, UID: ic.UID, ProjectUID: ic.ProjectUID, ContentRevision: ic.ContentRevision})
 		}
 		if len(out) == limit {
 			break

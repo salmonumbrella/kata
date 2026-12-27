@@ -181,7 +181,7 @@ func (p *postgresIndex) refreshMirror(ctx context.Context, store db.Storage, all
 	if err != nil {
 		return 0, fmt.Errorf("vector: scan postgres mirror keys: %w", err)
 	}
-	changed, stale, err := syncMirror(ctx, store.ListIssueContent, issueMirrorKey, known, allowed, func(page []db.IssueContent) (int, error) {
+	changed, stale, err := syncMirror(ctx, store.ListIssueContentRevisions, issueMirrorKey, known, allowed, func(page []db.IssueContentRevision) (int, error) {
 		issues, err := loadMirrorIssues(ctx, store, page)
 		if err != nil {
 			return 0, err

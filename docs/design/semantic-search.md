@@ -105,7 +105,7 @@ Components:
 - `internal/vector`: owns the mirror, generation lifecycle, fill, and query
   over a SQLite/sqlite-vec sidecar or canonical PostgreSQL/pgvector tables.
   Both use the `go.kenn.io/kit/vector` fill contract. See "Storage" below.
-  `internal/db` feeds the mirrors through `ListIssueContent` and
+  `internal/db` feeds the mirrors through `ListIssueContentRevisions` and
   `ListCommentContent`. The worker uses `CommentContentByUIDs` to recheck
   comments before encoding. A newly opened index ignores stored comment
   vectors until the host enables them with `SetCommentEmbeddings`.
@@ -250,7 +250,7 @@ comments, links, and metadata all leave `content_revision` unchanged, and
 also moves on non-content mutations (status flips), and its millisecond
 precision can collapse same-instant edits.
 
-Soft-deleted issues are excluded from `ListIssueContent` (the mirror's
+Soft-deleted issues are excluded from `ListIssueContentRevisions` (the mirror's
 feed). This is a privacy contract, not a convenience: mirror content is what
 gets sent to the configured embedding endpoint, and deleting an issue must
 stop that outbound flow; otherwise every initial sidecar build or
