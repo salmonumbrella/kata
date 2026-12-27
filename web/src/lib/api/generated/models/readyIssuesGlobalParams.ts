@@ -5,6 +5,10 @@ import type { ReadyIssuesGlobalSort } from './readyIssuesGlobalSort.ts'
 
 export type ReadyIssuesGlobalParams = {
   /**
+   * Only descendants of this issue, excluding the issue itself.
+   */
+  under?: string
+  /**
    * priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
    */
   sort?: ReadyIssuesGlobalSort

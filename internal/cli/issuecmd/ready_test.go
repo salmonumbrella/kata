@@ -161,9 +161,9 @@ func TestReadyUnder(t *testing.T) {
 				_, _, err := clitest.NewFakeDaemon(t).Run(append(args, "--under", ref)...)
 				require.Contains(t, clitest.RequireCLIError(t, err, cli.ExitValidation).Message, "--under")
 			}
-			d := newBoundFakeDaemon(t, withAPIVersion("0.163.0"))
+			d := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
 			_, _, err := d.Run(append(args, "--under", "abc4")...)
-			require.ErrorContains(t, err, "0.164.0")
+			require.ErrorContains(t, err, "0.160.0")
 			require.Empty(t, d.Requests("GET", fakeProjectPath+"/ready"))
 			require.Empty(t, d.Requests("POST", fakeProjectPath+"/ready/actions/claim"))
 		})

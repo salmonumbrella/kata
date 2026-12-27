@@ -321,9 +321,9 @@ func TestList_Mine(t *testing.T) {
 	clearTranscriptEnv(t)
 	clitest.SetupKataEnv(t)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "00000000-0000-4000-8000-000000000001")
-	old := newBoundFakeDaemon(t, withAPIVersion("0.160.0"))
+	old := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
 	_, _, err := old.Run("list", "--mine")
-	require.ErrorContains(t, err, "0.161.0")
+	require.ErrorContains(t, err, "0.160.0")
 	require.Empty(t, old.Requests("GET", listPath))
 
 	d := newBoundFakeDaemon(t)

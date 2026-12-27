@@ -383,10 +383,10 @@ timed claim. Without it, they don't check the session. `kata_unassign` rejects
   claim under your actor is yours. After a lost reply to `kata_close` or
   `kata_unassign`, a refusal can mean the first attempt worked.
 
-Session-bound claims and `kata_unassign` with `mine` need API `0.160.0` on the
-daemon and, for a spoke, its hub and any relay; `kata_checklist` and `kata_close`
-with `mine` need `0.162.0`. If any of them is too old, `mine` calls fail without
-writing. Before `0.160.0`, a timed claim that names a session returns
+Session-bound claims and `mine` on `kata_unassign`, `kata_checklist` and
+`kata_close` need API `0.160.0` on the daemon and, for a spoke, its hub and
+any relay. If any of them is too old, `mine` calls fail without writing.
+Before `0.160.0`, a timed claim that names a session returns
 `session_bound: false`. The CLI reference covers
 [takeovers and federated spokes](cli.md#claims-and-sessions).
 

@@ -13,4 +13,5 @@ export interface ClaimRequestBody {
    * @maximum 86400
    */
   ttl_seconds?: number
+  with_children?: boolean
 }

@@ -33,24 +33,24 @@ func TestClaimSessionGuards(t *testing.T) {
 		wantKey                   string
 		bound                     bool
 	}{
-		{name: "no session", tool: "kata_unassign", version: "0.162.0", want: "session", args: map[string]any{"mine": true}},
-		{name: "invalid override", tool: "kata_claim", version: "0.162.0", want: "session_id", defaultSession: fallback,
+		{name: "no session", tool: "kata_unassign", version: "0.160.0", want: "session", args: map[string]any{"mine": true}},
+		{name: "invalid override", tool: "kata_claim", version: "0.160.0", want: "session_id", defaultSession: fallback,
 			args: map[string]any{"transcript": TranscriptInput{Agent: "worker", SessionID: "bad id"}}},
-		{name: "owner", tool: "kata_unassign", version: "0.162.0", want: "expected_owner",
+		{name: "owner", tool: "kata_unassign", version: "0.160.0", want: "expected_owner",
 			args: map[string]any{"mine": true, "expected_owner": "worker", "transcript": pair}},
 		{name: "old release", tool: "kata_unassign", version: "0.159.0", want: "0.160.0", args: map[string]any{"mine": true, "transcript": pair}},
-		{name: "old close", tool: "kata_close", version: "0.161.0", want: "0.162.0", args: closeArgs()},
-		{name: "old checklist", tool: "kata_checklist", version: "0.161.0", want: "0.162.0",
+		{name: "old close", tool: "kata_close", version: "0.159.0", want: "0.160.0", args: closeArgs()},
+		{name: "old checklist", tool: "kata_checklist", version: "0.159.0", want: "0.160.0",
 			args: map[string]any{"mine": true, "transcript": pair, "action": "add", "text": "Read report"}},
-		{name: "supported close", tool: "kata_close", version: "0.162.0", wantKey: explicit.ClaimKey(), args: closeArgs()},
+		{name: "supported close", tool: "kata_close", version: "0.160.0", wantKey: explicit.ClaimKey(), args: closeArgs()},
 		{name: "supported release", tool: "kata_unassign", version: "0.160.0", wantKey: explicit.ClaimKey(), args: map[string]any{"mine": true, "transcript": pair}},
-		{name: "supported checklist", tool: "kata_checklist", version: "0.162.0", wantKey: explicit.ClaimKey(), defaultSession: fallback,
+		{name: "supported checklist", tool: "kata_checklist", version: "0.160.0", wantKey: explicit.ClaimKey(), defaultSession: fallback,
 			args: map[string]any{"mine": true, "transcript": pair, "action": "add", "text": "Read report"}},
 		{name: "legacy claim", tool: "kata_claim", version: "0.159.0", defaultSession: fallback, wantKey: explicit.ClaimKey(),
 			args: map[string]any{"ttl_seconds": 3600, "transcript": pair}},
-		{name: "default claim", tool: "kata_claim", version: "0.162.0", defaultSession: fallback, wantKey: fallback.ClaimKey(), bound: true,
+		{name: "default claim", tool: "kata_claim", version: "0.160.0", defaultSession: fallback, wantKey: fallback.ClaimKey(), bound: true,
 			args: map[string]any{"ttl_seconds": 3600, "force": true}},
-		{name: "renew without session", tool: "kata_claim", version: "0.162.0", bound: true, args: map[string]any{"ttl_seconds": 7200}},
+		{name: "renew without session", tool: "kata_claim", version: "0.160.0", bound: true, args: map[string]any{"ttl_seconds": 7200}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var writes, health atomic.Int32

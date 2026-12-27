@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-26
+last_edited: 2026-12-27
 ---
 
 # HTTP API schema
@@ -601,11 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
-| `0.165.0` | Claim requests accept `with_children` to reserve the unowned issues below an epic, and ready lists accept `X-Kata-Claim-Session`. See [Claim sessions](#claim-sessions). |
-| `0.164.0` | Ready lists and next-issue claims accept `under` to consider only the issues below one parent. See [Ready issues](#ready-issues). |
-| `0.162.0` | Comment, close, and issue metadata requests accept `require_claim`, and claim requests accept `check`. See [Claim sessions](#claim-sessions). |
-| `0.161.0` | Project issue lists accept `X-Kata-Claim-Session` to return only the claims a session holds. See [Listing issues](#listing-issues). |
-| `0.160.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
+| `0.160.0` | [Timed claims](#claim-sessions) accept `X-Kata-Claim-Session`, `release`, `check` and `with_children`, and report `session_bound`. Comments, closes and metadata writes accept `require_claim`. [Project issue lists](#listing-issues) and [ready lists](#ready-issues) accept the session header. Ready lists and next-issue claims accept `under` to limit work to one parent's descendants. |
 | `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
 | `0.158.0` | Close audit rows include recorded transcripts and accept `issue` and `session` filters. |
 | `0.157.0` | Claim the next ready issue in one request. See [Claim the next ready issue](#claim-the-next-ready-issue). Federation status can also report `history_starts_at`, when a direct spoke's copy of the project's history starts. |
@@ -1074,7 +1070,7 @@ value returns 400.
 | --- | --- | --- |
 | `GET /api/v1/projects/{project_id}/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
 | `GET /api/v1/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
-| Both routes | `under` | Parent issue ref; requires API `0.164.0`. |
+| Both routes | `under` | Parent issue ref; requires API `0.160.0`. |
 
 `under` returns only the issues [below that parent](cli.md#work-below-one-issue).
 `GET /api/v1/ready` needs `project#short_id` or a full ULID and returns 400 for a
@@ -1218,12 +1214,12 @@ spoke can't reach its hub, it returns `503 federation_offline`. Neither writes
 anything. See the [limits on spokes](cli.md#claims-and-sessions).
 
 To check a claim without changing it, send `"check": true` to `actions/claim`
-under the same rules as `release`, but not with it. Daemons before `0.162.0`
+under the same rules as `release`, but not with it. Daemons before `0.160.0`
 reject both fields.
 
 To [reserve the steps below an epic](cli.md#reserve-an-epic-with-its-children),
 send `"with_children": true` to `actions/claim` with the header and `ttl_seconds`.
-If either is missing, or the daemon, hub, or a relay is older than `0.165.0`, the
+If either is missing, or the daemon, hub, or a relay is older than `0.160.0`, the
 request returns 400 and claims nothing.
 
 ## Resolving projects inside mutations
@@ -1318,7 +1314,7 @@ To list only the [claims a session holds](cli.md#claims-and-sessions), send
 `X-Kata-Claim-Session` to the project route, with the claiming actor as `owner`.
 If your credentials identify an actor, the daemon uses that one instead. It
 returns only open issues, ignoring `status`, and rejects `include_total`. Check
-for API 0.161.0 first: older daemons ignore the header and return everything that
+for API 0.160.0 first: older daemons ignore the header and return everything that
 owner holds.
 
 If you omit `sort` or send an empty value, the project route defaults to

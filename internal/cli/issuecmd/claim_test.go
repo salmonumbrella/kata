@@ -309,12 +309,12 @@ func TestClaimSessionWrites(t *testing.T) {
 			clitest.SetupKataEnv(t)
 			t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", "false")
 			guarded := append(tc.args, "--mine")
-			old := newBoundFakeDaemon(t, withAPIVersion("0.161.0"))
+			old := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
 			_, _, err := old.Run(guarded...)
 			require.ErrorContains(t, err, "session")
 			t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
 			_, _, err = old.Run(guarded...)
-			require.ErrorContains(t, err, "0.162.0")
+			require.ErrorContains(t, err, "0.160.0")
 			require.Empty(t, old.Requests("POST", tc.path))
 			d := newBoundFakeDaemon(t)
 			issue := fakeIssue("abc4", "work")
@@ -367,9 +367,9 @@ func TestClaimWithChildren(t *testing.T) {
 	require.ErrorContains(t, err, "KATA_TRANSCRIPT_SESSION_ID")
 	require.Empty(t, d.Requests("POST", claimPath))
 	t.Setenv("CLAUDE_CODE_SESSION_ID", testClaimSessionID)
-	old := newBoundFakeDaemon(t, withAPIVersion("0.164.0"))
+	old := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
 	_, _, err = old.Run(args...)
-	require.ErrorContains(t, err, "0.165.0")
+	require.ErrorContains(t, err, "0.160.0")
 	require.Empty(t, old.Requests("POST", claimPath))
 	d.Respond("POST "+claimPath, api.ClaimResponse{Body: api.ClaimResponseBody{Issue: fakeIssue("abc4", "work").Issue, Changed: true}})
 	d.Output(args...)
@@ -470,14 +470,14 @@ func TestUnassignMineProjectPreflight(t *testing.T) {
 		{"bare", "", 2, "unassign needs an issue ref, or --mine"},
 		{"owner", "--expect-owner bot", 2, "unassign needs an issue ref"},
 		{"comment", "--mine --comment note", 3, "--comment needs an issue ref"},
-		{"old", "--mine", 3, "0.161.0"},
+		{"old", "--mine", 3, "0.160.0"},
 		{"missing", "--mine", 3, "session"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			version := "0.161.0"
+			version := "0.160.0"
 			switch tc.name {
 			case "old":
-				version = "0.160.0"
+				version = "0.159.0"
 			case "missing":
 				t.Setenv("CLAUDE_CODE_SESSION_ID", "")
 			}

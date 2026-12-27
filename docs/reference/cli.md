@@ -1889,13 +1889,12 @@ You can't combine it with `--all`, `--owner`, `--unowned`, `--status`, or
 `--include-total`. Claims from an earlier session ID aren't listed. Every `--mine`
 command fails if Kata can't identify your session.
 
-Sessions need API `0.160.0` on the daemon and, for a spoke, on its hub and any
-relay. With an older one, claims work by name, `unassign <ref> --mine` fails, and
-`list --mine` leaves those claims out, so `unassign --mine` without a ref doesn't
-release them. `list --mine` and the form without a ref also fail unless the daemon
-you connect to has API `0.161.0`. For comments, closes, metadata, and
-checklists, `--mine` needs `0.162.0` on the daemon, hub, and any relay, and
-otherwise fails without writing.
+Session-bound claims and guarded writes need API `0.160.0` on the daemon
+and, for a spoke, on its hub and any relay. With an older one, claims work by
+name, and `unassign <ref> --mine` and other guarded writes fail without
+writing. With an older daemon, the CLI also refuses `list --mine` and
+project-wide `unassign --mine`. A newer spoke leaves name-only claims out
+of both commands, including claims made through an older hub or relay.
 
 On a push-enabled spoke, `list --mine` matches only your session, because the hub
 chooses the owner name. It reads the spoke's copy, so it works while the hub is
@@ -1975,7 +1974,7 @@ worker, even under your name.
   reservation covers them. To drop only the option, run
   `kata unassign abc4 --mine`, then claim without it.
 
-Every daemon sharing the database needs API `0.165.0` for `--with-children`.
+Every daemon sharing the database needs API `0.160.0` for `--with-children`.
 For a spoke, its hub and any relay need it too. If the command reaches an older
 daemon, it fails and claims nothing. Spokes can
 [list reserved steps the hub skips](../operations/federation.md#claiming-the-next-issue-from-a-spoke).
@@ -2524,7 +2523,7 @@ result and claims nothing.
   With `--all`, always use one of these forms.
 
 If the parent doesn't exist, was deleted, or is in an archived project, the
-command fails. `--under` needs daemon API 0.164.0 or newer.
+command fails. `--under` needs daemon API 0.160.0 or newer.
 
 ### Claim the next ready issue
 
