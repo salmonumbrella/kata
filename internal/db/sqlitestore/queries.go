@@ -2693,7 +2693,16 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 // archived-project exclusion, so an active issue is not stranded behind hidden
 // archived work.
 func (d *Store) ReadyIssues(ctx context.Context, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
-	return readyIssues(ctx, d, projectID, limit, filter)
+	var q readQuerier = d
+	if filter.Unowned {
+		tx, err := d.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = tx
+	}
+	return readyIssues(ctx, q, projectID, limit, filter)
 }
 
 func readyIssues(ctx context.Context, q readQuerier, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
@@ -2799,18 +2808,27 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 // readiness. Ordering and filter semantics match ReadyIssues so behavior is
 // consistent.
 func (d *Store) ReadyIssuesGlobal(ctx context.Context, limit int, filter db.ReadyIssuesFilter) ([]db.ReadyGlobalIssue, error) {
+	var q readQuerier = d
+	if filter.Unowned {
+		tx, err := d.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = tx
+	}
 	// The global row also carries the project name and linked recurrence
 	// timezone, so build this projection from the shared issue columns.
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()
 	}
-	reservations, err := db.ReadReservations(ctx, d, filter, at.UTC().Format(sqliteTimeFormat))
+	reservations, err := db.ReadReservations(ctx, q, filter, at.UTC().Format(sqliteTimeFormat))
 	if err != nil {
 		return nil, err
 	}
 	query, args := buildReadyIssuesGlobalQuery(ctx, filter, at, reservations)
-	rows, err := d.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ready issues global: %w", err)
 	}

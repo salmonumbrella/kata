@@ -2729,8 +2729,10 @@ API `0.164.0` or newer, and the parent must be in the shared project. A parent
 created elsewhere must already have synced to the spoke. The hub finds the
 issues below it from its own links and doesn't follow a link through another
 project. `kata ready` and `kata next` without `--claim` read the spoke's copy
-instead, so they can list issues that `--claim` won't take. Until the spoke pulls,
-that includes [reserved steps](../reference/cli.md#reserve-an-epic-with-its-children).
+instead, so they can list issues that `--claim` won't take. That includes
+[reserved steps](../reference/cli.md#reserve-an-epic-with-its-children) until
+the spoke pulls the reservation, and even after a pull on spokes running an API
+older than `0.165.0`.
 
 See [Claim from a spoke](../reference/cli.md#claim-from-a-spoke) for errors and
 retries.

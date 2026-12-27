@@ -75,7 +75,16 @@ func (s *Store) ReadyIssues(
 	limit int,
 	filter db.ReadyIssuesFilter,
 ) ([]db.Issue, error) {
-	return readyIssues(ctx, s, projectID, limit, filter)
+	var q exportQueryer = s
+	if filter.Unowned {
+		tx, err := s.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = tx
+	}
+	return readyIssues(ctx, q, projectID, limit, filter)
 }
 
 func readyIssues(ctx context.Context, q exportQueryer, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
@@ -168,16 +177,25 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 // along with the project name needed to render a qualified reference. Filter
 // and parked-item semantics match ReadyIssues.
 func (s *Store) ReadyIssuesGlobal(ctx context.Context, limit int, filter db.ReadyIssuesFilter) ([]db.ReadyGlobalIssue, error) {
+	var q exportQueryer = s
+	if filter.Unowned {
+		tx, err := s.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = tx
+	}
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()
 	}
-	reservations, err := db.ReadReservations(ctx, s, filter, formatStoredTime(at))
+	reservations, err := db.ReadReservations(ctx, q, filter, formatStoredTime(at))
 	if err != nil {
 		return nil, err
 	}
 	query, args := buildReadyIssuesGlobalQuery(ctx, filter, at, reservations)
-	return readReadyBatches(ctx, s, query, args, limit, func(rows *sql.Rows) (*db.ReadyGlobalIssue, error) {
+	return readReadyBatches(ctx, q, query, args, limit, func(rows *sql.Rows) (*db.ReadyGlobalIssue, error) {
 		var issue db.Issue
 		var assignmentExpiresOn, closedAt, deletedAt storedNullTime
 		var projectName string

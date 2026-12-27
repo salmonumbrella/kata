@@ -116,13 +116,15 @@ func CheckHeldClaim(ctx context.Context, tx *sql.Tx, issue Issue, p HeldClaim) e
 // Walk from every other holder's epic, stopping at any of the caller's epics.
 type Reservations struct{ Mine, Others []string }
 
-// ReadReservations uses the ready query's clock and, for next --claim, transaction.
+// ReadReservations uses the ready query's clock and transaction.
 func ReadReservations(ctx context.Context, q sqlquery.Queryer, filter ReadyIssuesFilter, at string) (Reservations, error) {
 	var r Reservations
 	if !filter.Unowned {
 		return r, nil
 	}
-	query := sqlquery.Query{SQL: `SELECT uid, assignment_expires_on FROM issues WHERE assignment_expires_on > $1 AND deleted_at IS NULL`, Args: []any{at}}
+	query := sqlquery.Query{SQL: `SELECT uid, assignment_expires_on FROM issues
+ WHERE assignment_expires_on > $1 AND deleted_at IS NULL
+ AND EXISTS (SELECT 1 FROM links l WHERE l.to_issue_id = issues.id AND l.type = 'parent')`, Args: []any{at}}
 	// Close the candidate rows before reading events on the same connection.
 	issues, err := query.All(ctx, q, func(rows *sql.Rows) (Issue, error) {
 		var i Issue

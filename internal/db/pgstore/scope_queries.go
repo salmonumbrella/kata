@@ -151,14 +151,12 @@ func readIssueScopeIDs(ctx context.Context, query exportQueryer, scope *db.APITo
 }
 
 func appendUnderPostgres(ctx context.Context, query *strings.Builder, args *[]any, uid string, r db.Reservations) {
-	if uid == "" && len(r.Others) == 0 {
-		return
-	}
-	visible := "i.deleted_at IS NULL AND p.deleted_at IS NULL AND " + authorizedProjectPredicate(ctx, "p.uid", args)
+	// Reservations cross project boundaries even when the caller can only see the step.
+	const live = "i.deleted_at IS NULL AND p.deleted_at IS NULL"
 	if len(r.Others) > 0 {
 		roots := numberedArg(args)(r.Others)
-		seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = ANY(" + roots + "::text[]) AND " + visible
-		step := visible
+		seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = ANY(" + roots + "::text[]) AND " + live
+		step := live
 		if len(r.Mine) > 0 {
 			step += " AND i.uid <> ALL(" + numberedArg(args)(r.Mine) + "::text[])"
 		}
@@ -167,6 +165,7 @@ func appendUnderPostgres(ctx context.Context, query *strings.Builder, args *[]an
 	if uid == "" {
 		return
 	}
+	visible := live + " AND " + authorizedProjectPredicate(ctx, "p.uid", args)
 	// Recheck the root in the selection snapshot, including when claiming.
 	root := numberedArg(args)(uid)
 	seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = " + root + " AND " + visible

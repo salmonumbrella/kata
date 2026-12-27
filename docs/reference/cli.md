@@ -1929,8 +1929,10 @@ kata claim abc4 --with-children --ttl 2h
 Claiming an epic doesn't stop other workers from picking up its steps. To keep
 the steps for your session, add `--with-children`. Until the claim ends,
 `ready --unowned`, `next --unowned`, and `next --claim` offer the unowned issues
-below the epic only to you. That covers every depth, issues added later, and the
-same links that [`--under`](#work-below-one-issue) follows.
+below the epic only to you, unless a closer reservation applies. This covers
+every depth and issues added later. Unlike [`--under`](#work-below-one-issue),
+the reservation follows parent links even through projects the worker can't
+read. Deleted issues and archived projects still stop it.
 
 The option needs `--ttl` and a [known session](#claims-and-sessions). Any caller
 with another session or none, including one using MCP tools, counts as another
@@ -1943,14 +1945,16 @@ worker, even under your name.
 - **Hand over a branch:** have the other worker claim its top issue with
   `--with-children`. The nearest reservation decides who is offered a step.
 - **Add it to a claim you hold:** run the same command from the same session.
-  Later renewals keep the reservation, even without the flag.
+  Renewing before the claim expires keeps the reservation, even without the
+  flag. After expiry, add `--with-children` again.
 - **End it:** release, reassign, or close the epic, or let the claim expire. A
-  takeover ends it too. Steps nobody took are offered to everyone again. To drop
-  only the option, run `kata unassign abc4 --mine`, then claim without it.
+  takeover ends it too. Unowned steps become available again unless another
+  reservation covers them. To drop only the option, run
+  `kata unassign abc4 --mine`, then claim without it.
 
 `--with-children` needs API `0.165.0` on the daemon and, for a spoke, on its hub
 and any relay. With an older one, the command fails and claims nothing. Spokes can
-[list reserved steps until they pull](../operations/federation.md#claiming-the-next-issue-from-a-spoke).
+[list reserved steps the hub skips](../operations/federation.md#claiming-the-next-issue-from-a-spoke).
 
 ## Issue checklists
 
