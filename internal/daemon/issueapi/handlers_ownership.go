@@ -314,20 +314,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 			if result.CurrentOwner != nil {
 				currentOwner = *result.CurrentOwner
 			}
-			message := fmt.Sprintf("issue is already assigned to %s", currentOwner)
-			details := map[string]any{"current_owner": currentOwner}
-			if expiry != nil {
-				message += " until " + expiry.UTC().Format(time.RFC3339Nano)
-				details["assignment_expires_on"] = expiry
-			}
-			hint := "use --force to reassign"
-			if in.Body.IfUnowned {
-				hint = "choose another issue or check kata status <ref>"
-				if ownsTimedClaim {
-					hint = "choose another issue; if this session made the claim, omit --if-unowned and pass --ttl to renew it"
-				}
-			}
-			return nil, api.NewError(409, "already_claimed", message, hint, details)
+			return nil, claimOccupiedError(currentOwner, expiry, in.Body.IfUnowned, ownsTimedClaim)
 		}
 		if err != nil {
 			releaseClaimLock()
@@ -498,6 +485,33 @@ func claimNotHeldError() *api.APIError {
 	return api.NewError(409, "claim_not_held", "this session does not hold an unexpired timed claim on the issue", "check kata status <ref> for the current owner", nil)
 }
 
+// claimOccupiedError refuses a claim on an issue that is already assigned.
+func claimOccupiedError(owner string, expiry *time.Time, ifUnowned, ownsTimedClaim bool) *api.APIError {
+	message := fmt.Sprintf("issue is already assigned to %s", owner)
+	details := map[string]any{"current_owner": owner}
+	if expiry != nil {
+		message += " until " + expiry.UTC().Format(time.RFC3339Nano)
+		details["assignment_expires_on"] = expiry
+	}
+	hint := "use --force to reassign"
+	if ifUnowned {
+		hint = "choose another issue or check kata status <ref>"
+		if ownsTimedClaim {
+			hint = "choose another issue; if this session made the claim, omit --if-unowned and pass --ttl to renew it"
+		}
+	}
+	return api.NewError(409, "already_claimed", message, hint, details)
+}
+
+// permanentAssignmentError refuses to forward a session claim operation on a
+// permanently assigned issue.
+func permanentAssignmentError(owner string, ifUnowned bool) *api.APIError {
+	if ifUnowned {
+		return claimOccupiedError(owner, nil, true, false)
+	}
+	return claimNotHeldError()
+}
+
 func forwardTimedAssignmentClaim(
 	ctx context.Context,
 	cfg httpd.Config,
@@ -549,7 +563,7 @@ func forwardTimedAssignmentClaim(
 	}
 	// The hub may not have seen a permanent reassignment on this spoke yet.
 	if (in.Body.Release || in.Body.Check || in.Body.RequireSession) && issue.Owner != nil && issue.AssignmentExpiresOn == nil {
-		return nil, true, claimNotHeldError()
+		return nil, true, permanentAssignmentError(*issue.Owner, in.Body.IfUnowned)
 	}
 
 	projectName := claimProjectLabel(claimCtx, cfg.DB, issue.ProjectID)
@@ -964,17 +978,31 @@ func assignmentClaimForwardError(err error) error {
 	if statusErr, ok := errors.AsType[*claimapi.ClaimHubStatusError](err); ok {
 		var envelope api.ErrorEnvelope
 		if json.Unmarshal([]byte(statusErr.Body), &envelope) == nil && envelope.Error.Code != "" {
-			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "release: unexpected property") {
-				envelope.Error.Hint = "upgrade the hub to use unassign --mine"
-			}
-			if statusErr.StatusCode == http.StatusBadRequest && strings.Contains(envelope.Error.Message, "check: unexpected property") {
-				envelope.Error.Hint = "upgrade the hub to use --mine on writes"
+			if statusErr.StatusCode == http.StatusBadRequest {
+				envelope.Error.Message, envelope.Error.Hint = oldHubDiagnostic(envelope.Error.Message, envelope.Error.Hint)
 			}
 			return api.NewError(statusErr.StatusCode, envelope.Error.Code, envelope.Error.Message,
 				envelope.Error.Hint, map[string]any(envelope.Error.Data))
 		}
 	}
 	return claimapi.ClaimForwardError(err)
+}
+
+// oldHubDiagnostic tells the caller to upgrade a hub that rejects a newer claim
+// field.
+func oldHubDiagnostic(message, hint string) (string, string) {
+	switch {
+	case strings.Contains(message, "release: unexpected property"):
+		return message, "upgrade the hub to use unassign --mine"
+	case strings.Contains(message, "check: unexpected property"):
+		return message, "upgrade the hub to use --mine on writes"
+	// A suffix match keeps a relay chain from repeating the upgrade advice.
+	case strings.HasSuffix(message, "require_session: unexpected property"):
+		upgrade := "upgrade the hub to daemon API " + api.ClaimRequireSessionAPIVersion + " or newer to use require_session"
+		// Client error strings omit the hint, so the message carries it too.
+		return message + "; " + upgrade, upgrade
+	}
+	return message, hint
 }
 
 // claimHandoffActor names whose assignments a claim may take over: the task

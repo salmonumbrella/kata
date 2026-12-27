@@ -167,7 +167,11 @@ func TestClaim_RequireSession(t *testing.T) {
 	require.Equal(t, int32(4), calls.Load())
 	_, _, _, err = f.spokeDB.UpdateOwner(ctx, issue.ID, new("other"), "tester")
 	require.NoError(t, err)
-	post(renew, a, 409)
-	post(acquire, a, 409)
+	headers := map[string]string{api.ClaimSessionHeader: a}
+	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, renew, headers)
+	daemontest.AssertAPIError(t, code, raw, 409, "claim_not_held")
+	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, acquire, headers)
+	conflict := daemontest.AssertAPIError(t, code, raw, 409, "already_claimed")
+	require.Equal(t, "other", conflict.Error.Data["current_owner"])
 	require.Equal(t, int32(4), calls.Load())
 }
