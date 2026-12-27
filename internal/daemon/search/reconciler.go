@@ -224,25 +224,23 @@ func (r *Reconciler) runLeader(ctx context.Context) error {
 		case <-timer.C:
 		}
 		attempted, err := r.reconcileAdmitted(ctx)
-		if !attempted {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			timer.Reset(0)
-			continue
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if err == nil {
+		switch {
+		case !attempted:
+			timer.Reset(0)
+		case err == nil:
 			rejected = false
 			backoff = r.cfg.MinBackoff
 			delay := r.cfg.SweepEvery
 			if !r.sweepAt.IsZero() {
 				delay = r.sweepAt.Sub(r.now())
+			} else if h := r.Health(); h.Backlog > 0 && len(h.ProducerErrors) > 0 {
+				delay = min(delay, 30*time.Second)
 			}
 			timer.Reset(delay)
-		} else {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
+		default:
 			if leaseErr := r.idx.ValidateReconcilerLease(ctx); leaseErr != nil {
 				return errors.Join(err, leaseErr)
 			}

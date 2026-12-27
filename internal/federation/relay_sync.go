@@ -24,8 +24,9 @@ var relaySyncTurnBatches = 8
 // relaySyncBatchLimit is the delivery count one event or receipt batch carries.
 var relaySyncBatchLimit = federationPollLimit
 
-// relaySyncTurn records that a budgeted loop stopped with work still pending.
-type relaySyncTurn struct{ remaining bool }
+// relaySyncTurn tracks pending work and search inputs changed by artifact
+// arrivals or issues replaced by a reset.
+type relaySyncTurn struct{ remaining, artifactsChanged bool }
 
 // spent records one processed nonempty batch and reports whether the loop's
 // turn budget is used up. Delivery counts, manifest bytes and vector bytes all
@@ -160,6 +161,7 @@ func syncRelayBinding(ctx context.Context, store db.Storage, binding db.Federati
 		if err := installer.InstallRelayReset(ctx, c.BindingUID, checkpoint.Manifest, checkpoint.Snapshot, checkpoint.Translation); err != nil {
 			return err
 		}
+		turn.artifactsChanged = true
 		current, err := store.FederationBindingByProject(ctx, binding.ProjectID)
 		if err != nil {
 			return err

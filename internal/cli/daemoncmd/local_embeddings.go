@@ -807,6 +807,7 @@ type localEmbeddingsSetup struct {
 
 type daemonSearch struct {
 	httpd.SearchState
+	retryNow func()
 	settings config.EmbeddingsConfig
 }
 

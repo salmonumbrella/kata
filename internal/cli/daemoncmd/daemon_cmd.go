@@ -1851,12 +1851,12 @@ func runDaemonProcess(
 				}
 			})
 		}
-		emb, idx, health, wake, err := startEmbeddingReconciler(ctx, workers, waitableDrainAdmission, ec, client, path, store, broadcaster, daemonLog, publisher)
+		state, err := startEmbeddingReconciler(ctx, workers, waitableDrainAdmission, ec, client, path, store, broadcaster, daemonLog, publisher)
 		if err != nil {
 			return ec, nil, err
 		}
-		current.Store(&daemonSearch{settings: ec, Embedder: emb, VectorIndex: idx, ReconcilerHealth: health, EmbeddingWake: wake, EmbeddingsOff: ec.Off})
-		return ec, emb, nil
+		current.Store(state)
+		return ec, state.Embedder, nil
 	}
 	if _, _, err := startSearch(dcfg.Search.Embeddings, startup.Embedder, startup.VectorsPath); err != nil {
 		if dcfg.Search.Embeddings == startup.SavedEmbedding {
@@ -1899,7 +1899,7 @@ func runDaemonProcess(
 				daemonLog.Printf("AgentsView target or enabled state changed; restart required")
 			}
 			state := current.Load()
-			if err := reloadEmbeddingCredentials(ctx, state.settings, startup.DBPath, state.Embedder, state.EmbeddingWake); err != nil {
+			if err := reloadEmbeddingCredentials(ctx, state.settings, startup.DBPath, state.Embedder, state.retryNow); err != nil {
 				daemonLog.Printf("embedding credential reload failed: %v", err)
 			}
 		})
@@ -2115,7 +2115,10 @@ func runDaemonProcess(
 		FederationWake:            federationWake,
 		FederationWakeProject:     federationWakes.WakeProject,
 		FederationSyncOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
-			return federation.SyncFederationOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
+			err := federation.SyncFederationOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
+			// An on-demand sync can commit artifacts before a later error.
+			embeddingWake()
+			return err
 		},
 		FederationPullOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
 			return federation.SyncFederationPullOnlyOnceWithPulledEvents(ctx, store, binding, credential, client.Opts{}, publisher.Events)
@@ -2525,17 +2528,18 @@ func startFederationRunner(
 	wake *federation.WakeQueue,
 	onProviderRefused func(string, uuid.UUID),
 	onSpokeResult func(string, int64, error),
-	onSyncComplete ...func(),
+	onArtifactsChanged func(),
 ) {
 	forwardWakes := httpd.SubscribeFederationWakes(publisher.Broadcaster, store, wake.WakeProject, wake.WakeAll)
 	workers.Go(func() { forwardWakes(ctx) })
 	runner := &federation.Runner{
-		DB:                store,
-		Interval:          federationRunnerInterval(),
-		Wake:              wake,
-		DrainAdmission:    drainAdmission,
-		Retries:           retries,
-		OnProviderRefused: onProviderRefused,
+		DB:                 store,
+		Interval:           federationRunnerInterval(),
+		Wake:               wake,
+		DrainAdmission:     drainAdmission,
+		Retries:            retries,
+		OnProviderRefused:  onProviderRefused,
+		OnArtifactsChanged: onArtifactsChanged,
 		OnError: func(err error) {
 			daemonLog.Printf("federation: %v", err)
 		},
@@ -2543,9 +2547,6 @@ func startFederationRunner(
 		OnPulledEventsFrom: func(projectID int64, events []db.Event, fork activity.Admission) {
 			publisher.EventsFrom(projectID, events, fork)
 		},
-	}
-	if len(onSyncComplete) > 0 {
-		runner.OnSyncComplete = onSyncComplete[0]
 	}
 	workers.Go(func() {
 		if err := runner.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
@@ -2635,11 +2636,7 @@ func PreflightEmbeddingStartup(
 // startEmbeddingReconciler opens the sidecar vector index for the embedding
 // client validated during startup preflight, starts the reconciler goroutine,
 // subscribes to the broadcaster so new/edited issues are embedded promptly,
-// and triggers an initial backfill sweep. It returns the client, the index, and
-// a health snapshot func to wire into ServerConfig. When embeddings are not
-// configured it returns nils so the daemon behaves exactly as it did before
-// semantic search existed. The caller owns the returned *vector.Index's
-// lifetime and must close it on shutdown.
+// and triggers an initial backfill sweep. The caller closes the vector index on shutdown.
 func startEmbeddingReconciler(
 	ctx context.Context,
 	workers *DaemonWorkerGroup,
@@ -2651,13 +2648,14 @@ func startEmbeddingReconciler(
 	bcast *httpd.EventBroadcaster,
 	daemonLog *log.Logger,
 	publishers ...httpd.EventPublisher,
-) (*embedding.Client, *vector.Index, func() httpd.ReconcilerHealth, func(), error) {
+) (*daemonSearch, error) {
+	state := &daemonSearch{settings: ec, Embedder: embedder, EmbeddingsOff: ec.Off}
 	if embedder == nil {
-		return nil, nil, nil, nil, nil
+		return state, nil
 	}
 	idx, err := openEmbeddingVectorIndex(ctx, store, vectorsPath)
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("embedding index: %w", err)
+		return nil, fmt.Errorf("embedding index: %w", err)
 	}
 	publisher := httpd.NewEventPublisher(bcast, nil)
 	if len(publishers) > 0 {
@@ -2669,38 +2667,14 @@ func startEmbeddingReconciler(
 			daemonLog.Printf("reconciler: %v", err)
 		}
 	})
-	startEmbeddingNudge(ctx, workers, bcast, reconciler)
+	forward := httpd.SubscribeEmbeddingWakes(bcast, reconciler.Wake)
+	workers.Go(func() { forward(ctx) })
 	reconciler.Wake() // initial backfill sweep
-	return embedder, idx, reconciler.Health, reconciler.RetryNow, nil
-}
-
-// startEmbeddingNudge subscribes to the broadcaster and wakes the reconciler on
-// every committed event so new/edited issues are embedded promptly. The
-// goroutine exits when ctx is cancelled or the subscription channel closes, and
-// always releases the subscription via Unsub.
-func startEmbeddingNudge(
-	ctx context.Context,
-	workers *DaemonWorkerGroup,
-	bcast *httpd.EventBroadcaster,
-	r *search.Reconciler,
-) {
-	sub := bcast.Subscribe(httpd.SubFilter{})
-	workers.Go(func() {
-		defer sub.Unsub()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case msg, ok := <-sub.Ch:
-				if !ok {
-					return
-				}
-				if msg.Kind == "event" {
-					r.Wake()
-				}
-			}
-		}
-	})
+	state.VectorIndex = idx
+	state.ReconcilerHealth = reconciler.Health
+	state.EmbeddingWake = reconciler.Wake
+	state.retryNow = reconciler.RetryNow
+	return state, nil
 }
 
 func federationRunnerInterval() time.Duration {

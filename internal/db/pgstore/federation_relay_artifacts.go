@@ -127,14 +127,14 @@ func (d *Store) acceptRelayArtifacts(ctx context.Context, bindingUID string, bat
 				}
 			}
 			err = nil
-			durable := false
+			var durable, changed bool
 			if artifact, ok := payloads[manifest.Digest]; ok {
 				if !reflect.DeepEqual(artifact.Manifest(), manifest) {
 					return db.ErrFederationIngestValidation
 				}
 				ingressCtx := feddb.WithRelayArtifactSourceUID(feddb.WithRelayForwardPath(ctx, append(slices.Clone(envelope.Path), d.instanceUID)), envelope.SourceUID)
 				if !retired {
-					durable, err = d.retainEmbeddingArtifactTx(ingressCtx, tx, artifact, true)
+					durable, changed, err = d.retainEmbeddingArtifactTx(ingressCtx, tx, artifact, true)
 				}
 				if err != nil && !errors.Is(err, db.ErrEmbeddingArtifactMiss) {
 					return err
@@ -151,7 +151,7 @@ func (d *Store) acceptRelayArtifacts(ctx context.Context, bindingUID string, bat
 					// Reuse exact retained bytes under the same live issue/project
 					// fence. Staging becomes durable only after content exists.
 					ingressCtx := feddb.WithRelayArtifactSourceUID(feddb.WithRelayForwardPath(ctx, append(slices.Clone(envelope.Path), d.instanceUID)), envelope.SourceUID)
-					durable, err = d.retainEmbeddingArtifactTx(ingressCtx, tx, artifact, true)
+					durable, changed, err = d.retainEmbeddingArtifactTx(ingressCtx, tx, artifact, true)
 					if err != nil && !errors.Is(err, db.ErrEmbeddingArtifactMiss) {
 						return err
 					}
@@ -159,6 +159,7 @@ func (d *Store) acceptRelayArtifacts(ctx context.Context, bindingUID string, bat
 					return err
 				}
 			}
+			result.ArtifactsChanged = result.ArtifactsChanged || changed
 			settled := accepted == 1 || durable || retired
 			if !settled {
 				// Distinct emitted offers may reuse the same exact artifact.

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/embedding"
+	"go.kenn.io/kata/internal/federation"
 	"go.kenn.io/kata/internal/federation/federationtest"
 )
 
@@ -57,7 +58,10 @@ func TestRelaySignedResetRuntime(t *testing.T) {
 			}
 			_, err = executor.ExecContext(t.Context(), query, project.ID)
 			require.NoError(t, err)
-			federationtest.SyncRelayMatrixNode(t, personal)
+			var wakes int
+			runner := federation.Runner{DB: personal.Store, Credentials: personal.Credentials, OnArtifactsChanged: func() { wakes++ }}
+			require.NoError(t, runner.RunOnce(t.Context()))
+			require.Equal(t, 1, wakes, "installing a reset replaces indexed issues")
 			installed, err := personal.Store.FederationBindingByProject(t.Context(), personal.Project.ID)
 			require.NoError(t, err)
 			require.Equal(t, checkpoint.Translation.Authority.Epoch, installed.RelayConfig.ResetEpoch)

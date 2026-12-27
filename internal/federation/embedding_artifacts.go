@@ -98,6 +98,7 @@ func syncRelayPullArtifacts(ctx context.Context, store db.Storage, binding db.Fe
 		if err != nil {
 			return err
 		}
+		turn.artifactsChanged = turn.artifactsChanged || accepted.ArtifactsChanged
 		if len(accepted.MissingDigests) > 0 {
 			if err := validateFederationRunnerLease(ctx, validateLease); err != nil {
 				return err
@@ -114,6 +115,7 @@ func syncRelayPullArtifacts(ctx context.Context, store db.Storage, binding db.Fe
 			if err != nil {
 				return err
 			}
+			turn.artifactsChanged = turn.artifactsChanged || accepted.ArtifactsChanged
 		}
 		if err := validateFederationRunnerLease(ctx, validateLease); err != nil {
 			return err

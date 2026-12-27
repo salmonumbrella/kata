@@ -30,39 +30,15 @@ func SubscribeFederationWakes(
 	wakeProject func(projectID int64),
 	wakeAll func(),
 ) func(ctx context.Context) {
-	sub := broadcaster.Subscribe(SubFilter{})
-	return func(ctx context.Context) {
-		for {
-			forwardFederationWakes(ctx, sub, store, wakeProject, wakeAll)
-			sub.Unsub()
-			if ctx.Err() != nil {
-				return
-			}
-			sub = broadcaster.Subscribe(SubFilter{})
-			wakeAll()
-		}
-	}
-}
-
-// forwardFederationWakes returns when ctx ends or the subscription closes.
-func forwardFederationWakes(ctx context.Context, sub Subscription, store db.Storage, wakeProject func(int64), wakeAll func()) {
 	localInstanceUID := store.InstanceUID()
-	for {
-		select {
-		case <-ctx.Done():
+	return broadcaster.subscribeEventWakes(func(msg StreamMsg) {
+		if msg.Event == nil || msg.Event.OriginInstanceUID != localInstanceUID {
 			return
-		case msg, ok := <-sub.Ch:
-			if !ok {
-				return
-			}
-			if msg.Kind != StreamKindEvent || msg.Event == nil || msg.Event.OriginInstanceUID != localInstanceUID {
-				continue
-			}
-			if msg.Event.ProjectID == 0 || msg.movedFromProjectUID != "" {
-				wakeAll()
-				continue
-			}
-			wakeProject(msg.Event.ProjectID)
 		}
-	}
+		if msg.Event.ProjectID == 0 || msg.movedFromProjectUID != "" {
+			wakeAll()
+			return
+		}
+		wakeProject(msg.Event.ProjectID)
+	}, wakeAll)
 }

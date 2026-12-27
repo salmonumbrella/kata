@@ -189,7 +189,7 @@ func syncFederationOnceWithPulledEvents(
 	binding = current
 	for {
 		pushThisTurn := allowPush && binding.PushEnabled
-		remaining, _, err := syncFederationOnceWithFence(ctx, store, binding, creds, pushThisTurn, opts, onPulledEvents, nil, credentialStores...)
+		remaining, _, err := syncFederationOnceWithFence(ctx, store, binding, creds, pushThisTurn, opts, onPulledEvents, &relaySyncTurn{}, nil, credentialStores...)
 		if err != nil || !remaining {
 			return err
 		}
@@ -219,6 +219,7 @@ func syncFederationOnceWithFence(
 	pushThisTurn bool,
 	opts clientpkg.Opts,
 	onPulledEvents func(projectID int64, events []db.Event),
+	turn *relaySyncTurn,
 	validateLease func(context.Context) error,
 	credentialStores ...config.FederationCredentialStore,
 ) (bool, bool, error) {
@@ -264,7 +265,6 @@ func syncFederationOnceWithFence(
 		return false, false, recordFederationSyncError(ctx, store, binding.ProjectID, err)
 	}
 	if binding.RelayConfig != nil {
-		turn := &relaySyncTurn{}
 		if err := syncRelayBinding(ctx, store, binding, hubProjectID, client, onPulledEvents, validateLease, turn); err != nil {
 			if leaseErr := validateFederationRunnerLease(ctx, validateLease); leaseErr != nil {
 				return false, false, leaseErr
@@ -278,7 +278,7 @@ func syncFederationOnceWithFence(
 	if len(credentialStores) > 0 && credentialStores[0] != nil {
 		credentials = credentialStores[0]
 	}
-	pushed, err := syncDirectSpoke(ctx, store, binding, pushThisTurn, hubProjectID, client, onPulledEvents, validateLease, credentials, opts)
+	pushed, err := syncDirectSpoke(ctx, store, binding, pushThisTurn, hubProjectID, client, onPulledEvents, validateLease, credentials, opts, turn)
 	return false, pushed, err
 }
 
@@ -833,7 +833,7 @@ func syncDirectSpoke(
 	onPulledEvents func(projectID int64, events []db.Event),
 	validateLease func(context.Context) error,
 	credentials config.FederationCredentialStore,
-	opts clientpkg.Opts,
+	opts clientpkg.Opts, turn *relaySyncTurn,
 ) (pushed bool, err error) {
 	runStartBinding, awaited := binding, false
 	var pushErr error
@@ -851,7 +851,7 @@ func syncDirectSpoke(
 		}
 	}
 	pushed = pushThisTurn && pushErr == nil && !awaited
-	err = pullDirectSpoke(ctx, store, binding, runStartBinding, pushErr, awaited, hubProjectID, client, onPulledEvents, validateLease, opts)
+	err = pullDirectSpoke(ctx, store, binding, runStartBinding, pushErr, awaited, hubProjectID, client, onPulledEvents, validateLease, opts, turn)
 	if pushErr != nil && !errors.Is(err, pushErr) {
 		err = errors.Join(pushErr, err)
 	}
@@ -863,6 +863,21 @@ func isFederationHeldPush(err error) bool {
 		errors.Is(err, ErrFederationPushQuarantined) ||
 		errors.Is(err, errFederationPushAwaitsHubUpgrade) ||
 		errors.Is(err, errFederationPushUnsupportedEventFeatures)
+}
+
+// resetDirectSpoke discards a spoke's replica back to the hub's replay horizon,
+// keeping a writable binding's pending push. A reset replaces issues and
+// publishes no event, so it marks the turn's search inputs changed.
+func resetDirectSpoke(ctx context.Context, store db.Storage, binding db.FederationBinding, horizon, cursor int64, turn *relaySyncTurn) error {
+	var err error
+	if binding.PushEnabled {
+		err = store.ResetFederatedProjectIfNoPendingPush(
+			ctx, binding.ProjectID, horizon, cursor, store.InstanceUID(), binding.PushCursorEventID)
+	} else {
+		err = store.ResetFederatedProject(ctx, binding.ProjectID, horizon, cursor)
+	}
+	turn.artifactsChanged = turn.artifactsChanged || err == nil
+	return err
 }
 
 // pullDirectSpoke pulls one ordinary spoke binding after its push. pushErr is
@@ -878,7 +893,7 @@ func pullDirectSpoke(
 	client *Client,
 	onPulledEvents func(projectID int64, events []db.Event),
 	validateLease func(context.Context) error,
-	opts clientpkg.Opts,
+	opts clientpkg.Opts, turn *relaySyncTurn,
 ) error {
 	// pollReason says why this pass polls the hub instead of leaving the
 	// pull to a held poll.
@@ -969,15 +984,8 @@ func pullDirectSpoke(
 			return err
 		}
 		cursor := max(meta.ReplayHorizonEventID-1, 0)
-		var resetErr error
-		if binding.PushEnabled {
-			resetErr = store.ResetFederatedProjectIfNoPendingPush(
-				ctx, binding.ProjectID, meta.ReplayHorizonEventID, cursor, store.InstanceUID(), binding.PushCursorEventID)
-		} else {
-			resetErr = store.ResetFederatedProject(ctx, binding.ProjectID, meta.ReplayHorizonEventID, cursor)
-		}
-		if resetErr != nil {
-			return recordPullError(resetErr)
+		if err := resetDirectSpoke(ctx, store, binding, meta.ReplayHorizonEventID, cursor, turn); err != nil {
+			return recordPullError(err)
 		}
 		binding.ReplayHorizonEventID = meta.ReplayHorizonEventID
 		binding.PullCursorEventID = cursor
@@ -2243,10 +2251,10 @@ type Runner struct {
 	// provider-managed spoke credential with 401 or 403, so ended requests can
 	// be confirmed and replaced automatically.
 	OnProviderRefused func(projectName string, requestID uuid.UUID)
-	// OnSyncComplete wakes local reconciliation after a sync attempt. A failed
-	// acknowledgement can leave valid artifacts durably committed.
-	OnSyncComplete func()
-	OnPulledEvents func(projectID int64, events []db.Event)
+	// OnArtifactsChanged wakes local search after current artifacts arrive or a
+	// relay reset replaces issues, even if a later acknowledgement fails.
+	OnArtifactsChanged func()
+	OnPulledEvents     func(projectID int64, events []db.Event)
 	// OnPulledEventsFrom takes precedence over OnPulledEvents and receives the
 	// fork source for hook jobs caused by this admitted spoke pass. The source
 	// is nil when the pass has no parent activity lease.
@@ -2882,9 +2890,10 @@ func (r *Runner) runSpoke(
 	opts := r.clientOpts()
 	var errs []error
 	onPulledEvents := r.pulledEventsCallback(drain)
-	remaining, pushed, syncErr := syncFederationOnceWithFence(ctx, r.DB, binding, cred, binding.PushEnabled, opts, onPulledEvents, validateLease, credentialStore)
-	if r.OnSyncComplete != nil {
-		r.OnSyncComplete()
+	turn := &relaySyncTurn{}
+	remaining, pushed, syncErr := syncFederationOnceWithFence(ctx, r.DB, binding, cred, binding.PushEnabled, opts, onPulledEvents, turn, validateLease, credentialStore)
+	if turn.artifactsChanged && r.OnArtifactsChanged != nil {
+		r.OnArtifactsChanged()
 	}
 	retryReason, _, _ := classifySyncRetry(syncErr)
 	if !noAnswer(syncErr) && retryReason != syncRetryUnavailable {
