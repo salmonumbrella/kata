@@ -3,6 +3,8 @@ package api //nolint:revive // package name "api" is fixed by Plan 1 §4 wire-ty
 
 import (
 	"cmp"
+	"encoding/json/v2"
+	"errors"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -1422,8 +1424,20 @@ type ClaimNextReadyIssueRequest struct {
 	Body           ClaimNextReadyIssueRequestBody
 }
 
+// UnderRef scopes a claim to a parent issue. Only omission leaves it unscoped.
+type UnderRef string
+
+// UnmarshalJSON rejects null before it can become the zero value.
+func (r *UnderRef) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("under must be a string, not null")
+	}
+	return json.Unmarshal(data, (*string)(r))
+}
+
 // ClaimNextReadyIssueRequestBody filters the unowned queue before selection.
 type ClaimNextReadyIssueRequestBody struct {
+	Under         UnderRef `json:"under,omitempty" minLength:"1" doc:"Only descendants of this issue, excluding the issue itself."`
 	Actor         string   `json:"actor,omitempty"`
 	TTLSeconds    int64    `json:"ttl_seconds" minimum:"60" maximum:"86400"`
 	Labels        []string `json:"labels,omitempty"`
@@ -1451,6 +1465,7 @@ func (ClaimNextReadyIssueResponseBody) TransformSchema(registry huma.Registry, s
 
 // ReadyRequest is GET /api/v1/projects/{id}/ready.
 type ReadyRequest struct {
+	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	ProjectID     int64    `path:"project_id" required:"true"`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
 	Limit         int      `query:"limit,omitempty"`
@@ -1472,6 +1487,7 @@ type ReadyResponse struct {
 // ReadyGlobalRequest is GET /api/v1/ready (no project_id; spans every
 // non-archived project).
 type ReadyGlobalRequest struct {
+	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
 	Limit         int      `query:"limit,omitempty"`
 	Unowned       bool     `query:"unowned,omitempty"`

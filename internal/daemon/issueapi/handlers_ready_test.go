@@ -215,3 +215,37 @@ func TestReadyGlobal_LimitCapsTotalRows(t *testing.T) {
 	out := getReadyGlobal(t, env, "?limit=2")
 	assert.Len(t, out.Issues, 2, "limit caps total rows across projects, not per-project")
 }
+
+func TestReadyUnder(t *testing.T) {
+	env := testenv.New(t)
+	pid := daemontest.MakeProject(t, env, "", "example-project")
+	path := daemontest.ProjectPath(pid) + "/ready?under="
+	parent := daemontest.MakeIssue(t, env, pid, "epic")
+	child := daemontest.MakeIssue(t, env, pid, "child")
+	daemontest.PostLink(t, env, pid, child.ID, "parent", parent.ID)
+	daemontest.MakeIssue(t, env, pid, "unrelated")
+	for _, route := range []string{path, "/api/v1/ready?under="} {
+		t.Run(route, func(t *testing.T) {
+			var out readyResp
+			daemontest.EnvGetJSON(t, env, route+parent.UID, &out)
+			require.Len(t, out.Issues, 1)
+			assert.Equal(t, child.ShortID, out.Issues[0].ShortID)
+		})
+	}
+
+	check := func(url string, status int, code string) {
+		t.Helper()
+		resp, raw := daemontest.EnvDoRaw(t, env, "GET", url, nil, nil)
+		daemontest.AssertAPIError(t, resp.StatusCode, raw, status, code)
+	}
+	check("/api/v1/ready?under="+parent.ShortID, 400, "validation")
+	check(path+"01ARZ3NDEKTSV4RRFFQ69G5FAV", 404, "issue_not_found")
+	_, _, _, err := env.DB.SoftDeleteIssue(t.Context(), parent.ID, "author", "duplicate")
+	require.NoError(t, err)
+	check(path+parent.UID, 404, "issue_not_found")
+	other := daemontest.MakeProject(t, env, "", "other-project")
+	archived := daemontest.MakeIssue(t, env, other, "archived")
+	_, _, err = env.DB.RemoveProject(t.Context(), db.RemoveProjectParams{ProjectID: other, Actor: "tester", Force: true})
+	require.NoError(t, err)
+	check(path+archived.UID, 404, "project_not_found")
+}

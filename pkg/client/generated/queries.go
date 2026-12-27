@@ -726,6 +726,9 @@ type GetProjectNotificationActorQuery struct {
 }
 
 type ReadyIssuesQuery struct {
+	// Under Only descendants of this issue, excluding the issue itself.
+	Under *string `json:"under,omitempty"`
+
 	// Sort priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
 	Sort         *ReadyIssuesQuerySort `json:"sort,omitempty"`
 	Limit        *int64                `json:"limit,omitempty"`
@@ -812,6 +815,9 @@ func (s SearchIssuesQuery) Validate() error {
 }
 
 type ReadyIssuesGlobalQuery struct {
+	// Under Only descendants of this issue, excluding the issue itself.
+	Under *string `json:"under,omitempty"`
+
 	// Sort priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
 	Sort         *ReadyIssuesGlobalQuerySort `json:"sort,omitempty"`
 	Limit        *int64                      `json:"limit,omitempty"`
