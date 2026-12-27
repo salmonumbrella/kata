@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-24
+last_edited: 2026-12-27
 ---
 
 # HTTP API schema
@@ -601,6 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.160.0` | [Timed claims](#claim-sessions) accept `X-Kata-Claim-Session`, `require_session`, `release`, `check` and `with_children`, and report `session_bound`. Comments, closes and metadata writes accept `require_claim`. [Project issue lists](#listing-issues) and [ready lists](#ready-issues) accept the session header. Ready lists and next-issue claims accept `under` to limit work to one parent's descendants. |
 | `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
 | `0.158.0` | Close audit rows include recorded transcripts and accept `issue` and `session` filters. |
 | `0.157.0` | Claim the next ready issue in one request. See [Claim the next ready issue](#claim-the-next-ready-issue). Federation status can also report `history_starts_at`, when a direct spoke's copy of the project's history starts. |
@@ -1069,26 +1070,42 @@ value returns 400.
 | --- | --- | --- |
 | `GET /api/v1/projects/{project_id}/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
 | `GET /api/v1/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
+| Both routes | `under` | Parent issue ref; requires API `0.160.0`. |
+
+`under` returns only the issues [below that parent](cli.md#work-below-one-issue).
+`GET /api/v1/ready` needs `project#short_id` or a full ULID and returns 400 for a
+bare short ID. A missing or deleted parent returns `404 issue_not_found`, or
+`404 not_found` under a host access controller. A parent in an archived project
+returns `404 project_not_found`. A parent the caller can't access also returns 404.
+
+An empty `under` counts as no parent filter.
+
+With `unowned=true`, both routes leave out [reserved steps](cli.md#reserve-an-epic-with-its-children).
+To include your own session's, send [`X-Kata-Claim-Session`](#claim-sessions).
 
 To fetch the highest-priority due issue, combine `sort=priority` with
 `limit=1`. Parked issues do not count toward the limit. The CLI and MCP `next`
 check the API version first; against older daemons, they fall back to fetching
-the full queue and selecting on the client.
+the full queue and selecting on the client. With `--under`, the CLI refuses
+older daemons instead.
 
 ## Claim the next ready issue
 
 `POST /api/v1/projects/{project_id}/ready/actions/claim` takes `ttl_seconds`
-(60 to 86400), optional `actor`, and optional `labels` and `exclude_labels`
-arrays. The daemon picks the highest-priority ready issue that has no owner and
+(60 to 86400), optional `actor`, optional `labels` and `exclude_labels`
+arrays, and an optional [`under`](#ready-issues) parent, which can't be empty.
+The daemon picks the highest-priority ready issue that has no owner and
 assigns it to the caller in one transaction, so two callers can't take the same
 issue.
 
-The response has three fields:
+The response has four fields:
 
 - `issue` is the claimed issue, or `null` if no issue is ready.
 - `changed` is `true` if this request assigned the issue.
-- `held` is `true` if the issue is open, the caller's actor name owns it, and that
-  ownership hasn't expired. Start work only when it is `true`.
+- `held` is `true` if the issue is open, the caller's actor name owns it, that
+  ownership hasn't expired, and no other session holds the claim. Start work only
+  when it is `true`.
+- `session_bound` is `true` if the claim belongs to a [session](#claim-sessions).
 
 To retry safely, send an `Idempotency-Key` header (up to 256 characters). Within
 a project, repeating a request with the same key returns the same issue, with
@@ -1096,10 +1113,11 @@ its current details. If no issue was ready, the key stays unused and you can sen
 it again. Purging the issue also removes its key, so the same key can then claim
 another issue.
 
-`held` compares actor names, not claims. A retry also reports `true` if the issue
-was released or expired and then claimed again under the same actor name. If
-concurrent runs need to tell their claims apart, use a different actor name for
-each run.
+Once a key has claimed an issue, retries must name the same `under` parent, in
+any ref form. If that parent has since been deleted, a retry returns 404 and the
+first claim stands.
+
+If the request or the claim has no session, `held` compares only actor names.
 
 The daemon returns HTTP 409 if:
 
@@ -1135,7 +1153,8 @@ retries after the spoke leaves its hub.
 `POST /api/v1/projects/{project_id}/issues/{ref}/actions/claim` accepts an
 optional `ttl_seconds` integer from 60 through 86400. If you omit it on an
 unassigned issue, the daemon creates a permanent assignment. When the current
-actor repeats a timed claim, the daemon renews its expiry; repeating a
+actor repeats a timed claim, the daemon renews its expiry unless
+[another session](#claim-sessions) holds it; repeating a
 permanent claim preserves any existing expiry. `if_unowned` refuses every live
 assignment, including one held by the same actor, while `force` can replace
 another actor.
@@ -1173,7 +1192,45 @@ written to the hub, a timeout returns `504 claim_pending` (`sent: true`,
 claims, the spoke correlates ambiguous attempts with `X-Kata-Claim-Attempt` so
 retrying the same claim on that spoke recovers the assignment if the earlier
 attempt committed on the hub while still rejecting claims held by other sessions
-or spokes.
+or spokes. Send the same `X-Kata-Claim-Session` on the retry.
+
+### Claim sessions
+
+To tie a timed claim to one agent session, send `X-Kata-Claim-Session` with 64
+hexadecimal digits on either claim request. The CLI sends the SHA-256 of the agent
+name, a NUL byte, and the session ID. The claim event stores it as `claim_session`.
+The rules are in [Claims and sessions](cli.md#claims-and-sessions). The header
+also filters [issue lists](#listing-issues).
+
+To refuse any claim that wouldn't belong to the session, send
+`"require_session": true` to the issue's `actions/claim` route with the header and
+`ttl_seconds`, and without `force`, `check`, or `release`. Add
+`"if_unowned": true` to acquire a free or expired issue. On some local setups,
+this also acquires a task [handed over on its page](../workflows/agents.md#claim-work).
+Only an acquisition returns `409 already_claimed`, when the issue is occupied.
+Omit `if_unowned` to renew an unexpired claim the actor and session hold. If they don't hold one, the
+daemon returns `409 claim_not_held`. Daemons and hubs before `0.160.0` reject the
+field before assigning the issue. Don't retry without it.
+
+To release a claim, send `"release": true` to the issue's `actions/claim` route
+with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this
+session doesn't hold the claim, the daemon returns `409 claim_not_held`. Daemons
+before `0.160.0` ignore the header and reject `release`.
+
+To write only while the session holds the claim, send `"require_claim": true` and
+the header to the issue's `comments`, `metadata`, or `actions/close` route. A
+refusal is also `409 claim_not_held`, including for a close with `dry_run`. If a
+spoke can't reach its hub, it returns `503 federation_offline`. Neither writes
+anything. See the [limits on spokes](cli.md#claims-and-sessions).
+
+To check a claim without changing it, send `"check": true` to `actions/claim`
+under the same rules as `release`, but not with it. Daemons before `0.160.0`
+reject both fields.
+
+To [reserve the steps below an epic](cli.md#reserve-an-epic-with-its-children),
+send `"with_children": true` to `actions/claim` with the header and `ttl_seconds`.
+If either is missing, or the daemon, hub, or a relay is older than `0.160.0`, the
+request returns 400 and claims nothing.
 
 ## Resolving projects inside mutations
 
@@ -1262,6 +1319,13 @@ repeated positive `project_ids` values to return one filtered page across
 selected projects. The daemon rejects an empty or invalid selection.
 `project_ids` and `project_id` are mutually exclusive, and you must have
 authorization for every selected project.
+
+To list only the [claims a session holds](cli.md#claims-and-sessions), send
+`X-Kata-Claim-Session` to the project route, with the claiming actor as `owner`.
+If your credentials identify an actor, the daemon uses that one instead. It
+returns only open issues, ignoring `status`, and rejects `include_total`. Check
+for API 0.160.0 first: older daemons ignore the header and return everything that
+owner holds.
 
 If you omit `sort` or send an empty value, the project route defaults to
 `updated_at` descending and the global route defaults to `created_at`

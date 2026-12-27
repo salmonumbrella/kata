@@ -167,6 +167,10 @@ with its current ref; relationship removals otherwise are idempotent.
 ` + call("kata_edit", `{"ref":"spoke-project#abc4","add_related":["spoke-project#d4ex"]}`) +
 			call("kata_comment", `{"ref":"spoke-project#abc4","body":"The retry path preserves the original export identity.","idempotency_key":"export-retry-finding-1"}`) + `
 Use reply_to and kind (reply, confirm, refute, supersede) for threaded responses.
+For a checklist step, set reply_to to checklist:<item-id>. The first reply posts
+the worker's claim. Before that, leave observations in a plain comment.
+To confirm or refute, set reply_to to the c: handle you read in
+verification.checklist[].claim. The checklist form targets the current claim.
 Confirm asserts verification; confirm/refute require at least 40 evidence
 characters. Field/relationship edits and metadata patches are separate calls.
 Use returned web_url values for links rather than constructing URLs.
@@ -176,11 +180,26 @@ Use returned web_url values for links rather than constructing URLs.
 Inspect an issue before claiming. ` + MCPBriefRule + `If needed, load kata_load_issue_discovery for
 next/ready/show/brief and kata_load_issue_mutation for claim.
 ` + call("kata_next", `{"project":"spoke-project","unowned":true}`) +
-			call("kata_claim", `{"ref":"spoke-project#abc4","if_unowned":true,"ttl_seconds":7200}`) + `
-A current owner conflict is not permission to force takeover. if_unowned is an
-atomic claim guard. ttl_seconds may bound a claim from 60 to 86400 seconds.
-` + MCPClaimRules + `If kata_unassign is absent, load kata_load_coordination and refresh to release only the expected owner.
-` + call("kata_unassign", `{"ref":"spoke-project#abc4","expected_owner":"example-agent"}`) + `
+			call("kata_claim", `{"ref":"spoke-project#abc4","require_session":true,"if_unowned":true,"ttl_seconds":7200,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
+Replace example-agent and run-17 with your agent and a session_id no other agent
+uses, the same on every call. Over stdio, omit transcript if the server started
+with your session ID in its environment, such as CLAUDE_CODE_SESSION_ID.
+Subagents sharing a server pass their own.
+
+` + MCPClaimRules + `ttl_seconds is 60 to 86400. Keep require_session and the same session when
+renewing. The same session and actor must still hold the live claim. Renewing a
+claim made by actor name alone is refused. require_session needs daemon API
+0.160.0, and older daemons and hubs refuse before assigning. If the kata_claim
+schema lacks it, stop if you need session protection. Ordinary claims omit it and
+may return session_bound false, which means they work by actor name only.
+
+Release with mine and the same transcript, if you pass one. If kata_unassign is
+absent, load kata_load_coordination and refresh.
+` + call("kata_unassign", `{"ref":"spoke-project#abc4","mine":true,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
+Do the same for kata_checklist and kata_close. If a claim or mine call is
+refused, stop: another session may hold the issue. Don't force, drop
+require_session or mine, or switch to expected_owner, which checks only the actor name.
+
 Maintain your own work.attention (ok, stuck, needs-human) and work.attention_msg.
 Read sibling work.* without writing it. On closed issues, ignore work.* except
 work.pr_url and work.pr_state (open, merged, closed). Leave any

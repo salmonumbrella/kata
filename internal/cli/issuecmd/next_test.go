@@ -3,9 +3,9 @@ package issuecmd
 import (
 	"encoding/json/v2"
 	"net/url"
-	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -133,6 +133,7 @@ func TestNextSendsEveryFilter(t *testing.T) {
 		want url.Values
 	}{
 		{nil, url.Values{}},
+		{[]string{"--under", "other#abc4"}, url.Values{"under": {"other#abc4"}}},
 		{[]string{"--unowned"}, url.Values{"unowned": {"true"}}},
 		{[]string{"--owner", "alice"}, url.Values{"owner": {"alice"}}},
 		{[]string{"--label", "bug", "--label", "ui", "--no-label", "parked", "--no-label", "wont"}, url.Values{"label": {"bug", "ui"}, "exclude_label": {"parked", "wont"}}},
@@ -182,25 +183,29 @@ func TestNextClaimOldDaemon(t *testing.T) {
 }
 
 func TestNextClaimResponse(t *testing.T) {
-	t.Setenv("KATA_HTTP_TIMEOUT", "")
-	d := newBoundFakeDaemon(t)
-	const path = "/api/v1/projects/7/ready/actions/claim"
-	d.Respond("POST "+path, api.ClaimNextReadyIssueResponseBody{Issue: &nextFixture, Held: true, Changed: true})
-	require.Equal(t, "bbb2\n", d.Output("next", "--claim", "--ttl", "2h", "--label", " bug", "--quiet", "--agent", "--idempotency-key", "run"))
-	req := d.Request("POST", path)
-	require.Equal(t, "run", req.Header.Get("Idempotency-Key"))
-	budget, err := strconv.Atoi(req.Header.Get(api.RequestTimeoutHeader))
-	require.NoError(t, err)
-	assert.Greater(t, budget, int(cli.DefaultHTTPTimeout.Milliseconds()))
-	assert.LessOrEqual(t, budget, 15_000)
-	var body api.ClaimNextReadyIssueRequestBody
-	req.Decode(t, &body)
-	require.Equal(t, []string{"bug"}, body.Labels)
-	require.Equal(t, int64(7200), body.TTLSeconds)
+	synctest.Test(t, func(t *testing.T) {
+		clitest.SetupKataEnv(t)
+		clearTranscriptEnv(t)
+		t.Setenv("CLAUDE_CODE_SESSION_ID", "00000000-0000-4000-8000-000000000001")
+		t.Setenv("KATA_HTTP_TIMEOUT", "")
+		d := newBoundFakeDaemon(t)
+		const path = "/api/v1/projects/7/ready/actions/claim"
+		d.Respond("POST "+path, api.ClaimNextReadyIssueResponseBody{Issue: &nextFixture, Held: true, Changed: true})
+		require.Equal(t, "bbb2\n", d.Output("next", "--claim", "--ttl", "2h", "--under", "other#abc4", "--label", " bug", "--quiet", "--agent", "--idempotency-key", "run"))
+		req := d.Request("POST", path)
+		require.Equal(t, "run", req.Header.Get("Idempotency-Key"))
+		require.Equal(t, "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd", req.Header.Get("X-Kata-Claim-Session"))
+		require.Equal(t, "15000", req.Header.Get(api.RequestTimeoutHeader))
+		var body api.ClaimNextReadyIssueRequestBody
+		req.Decode(t, &body)
+		require.Equal(t, []string{"bug"}, body.Labels)
+		require.Equal(t, "other#abc4", string(body.Under))
+		require.Equal(t, int64(7200), body.TTLSeconds)
 
-	d = newBoundFakeDaemon(t)
-	d.Respond("POST "+path, api.ClaimNextReadyIssueResponseBody{Issue: &nextFixture})
-	stdout, _, err := d.Run("next", "--claim", "--ttl", "2h", "--idempotency-key", "run", "--agent")
-	require.ErrorContains(t, err, "no longer hold")
-	require.Contains(t, stdout, "changed=false held=false")
+		d = newBoundFakeDaemon(t)
+		d.Respond("POST "+path, api.ClaimNextReadyIssueResponseBody{Issue: &nextFixture})
+		stdout, _, err := d.Run("next", "--claim", "--ttl", "2h", "--idempotency-key", "run", "--agent")
+		require.ErrorContains(t, err, "no longer hold")
+		require.Contains(t, stdout, "changed=false held=false session_bound=false")
+	})
 }

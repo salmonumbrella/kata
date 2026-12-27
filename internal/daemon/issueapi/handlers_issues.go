@@ -60,6 +60,9 @@ const minIssueUIDPrefixLen = 8
 // A JSON null value is rejected (nothing to clear at creation). Errors surface
 // as 400 invalid_metadata_value, matching the patch endpoint.
 func validateCreateMetadata(md map[string]jsontext.Value) error {
+	if err := rejectChecklistClaims(md); err != nil {
+		return err
+	}
 	for key, raw := range md {
 		if err := metadata.ValidateCreateValue(metadata.IssueRegistry, key, raw); err != nil {
 			return api.NewError(400, "invalid_metadata_value",
@@ -396,12 +399,33 @@ func registerIssuesHandlers(humaAPI huma.API, cfg httpd.Config) {
 			Meta:          metaFilters,
 			IssueScope:    httpd.IssueScopeFromContext(ctx),
 		}
-		hash := httpd.ListPageHash(cfg, "project-list", params)
+		session := strings.ToLower(in.Session)
+		if session != "" {
+			if in.IncludeTotal {
+				return nil, api.NewError(400, "validation", api.ClaimSessionHeader+" cannot be combined with include_total", "", nil)
+			}
+			params.Status = "open"
+			params.Owner = strings.TrimSpace(httpd.ActorFor(ctx, in.Owner))
+			if err := httpd.ValidateActor(params.Owner); err != nil {
+				return nil, err
+			}
+			binding, err := cfg.DB.FederationBindingByProject(ctx, in.ProjectID)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return nil, httpd.InternalAPIError(err)
+			}
+			if err == nil && binding.Enabled && binding.Role == db.FederationRoleSpoke && binding.PushEnabled {
+				// The hub assigns the owner, which may be a relay's account.
+				params.Owner = ""
+			}
+		}
+		hash := httpd.ListPageHash(cfg, "project-list"+session, params)
 		params.After, err = pagination.Decode(in.Cursor, hash)
 		if err != nil {
 			return nil, api.NewError(400, "validation", err.Error(), "", nil)
 		}
-		issues, err := cfg.DB.ListIssues(ctx, httpd.ScopedListParams(params))
+		scoped := httpd.ScopedListParams(params)
+		scoped.ClaimSession = session
+		issues, err := cfg.DB.ListIssues(ctx, scoped)
 		if err != nil {
 			return nil, httpd.InternalAPIError(err)
 		}
@@ -1286,6 +1310,12 @@ func HydrateShowIssueResponse(ctx context.Context, cfg httpd.Config, issue db.Is
 	}
 	v := commentref.Evaluate(records, issue.UID)
 	v.Required = db.VerificationRequired(issue)
+	steps := metadata.ReadChecklist(string(issue.Metadata))
+	var claims []commentref.Record
+	v.Checklist, claims = commentref.ChecklistVerdicts(steps, issue.UID, records, v)
+	if len(claims) > 0 {
+		httpd.RecordCommentResponseScope(ctx, records, claims)
+	}
 	if issue.Status == "closed" {
 		effective, err := effectiveCloseEventForShow(ctx, cfg.DB, issue)
 		if err != nil {
@@ -1317,7 +1347,7 @@ func HydrateShowIssueResponse(ctx context.Context, cfg httpd.Config, issue db.Is
 		}
 	}
 	httpd.RecordVerificationResponseScope(ctx, records, issue.UID, &v)
-	if v.Activity || v.Required || len(v.Evidence) > 0 {
+	if len(v.Checklist) > 0 || v.Activity || v.Required || len(v.Evidence) > 0 {
 		out.Body.Verification = &v
 	}
 	selected, err := commentref.Select(records, issue.UID, opts)

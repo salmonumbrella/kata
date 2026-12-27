@@ -523,6 +523,18 @@ func (c CaptureTelemetryEventResponseBody) Validate() error {
 	return errors
 }
 
+type ChecklistVerdict struct {
+	Claim         string   `json:"claim" validate:"required"`
+	Confirmations []string `json:"confirmations" validate:"required"`
+	ItemID        string   `json:"item_id" validate:"required"`
+	Refutations   []string `json:"refutations" validate:"required"`
+	State         string   `json:"state" validate:"required"`
+}
+
+func (c ChecklistVerdict) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
 type ChildCounts struct {
 	Open  int64 `json:"open"`
 	Total int64 `json:"total"`
@@ -758,6 +770,9 @@ type ClaimNextReadyIssueRequestBody struct {
 	ExcludeLabels []string `json:"exclude_labels,omitempty"`
 	Labels        []string `json:"labels,omitempty"`
 	TTLSeconds    int64    `json:"ttl_seconds" validate:"gte=60,lte=86400"`
+
+	// Under Only descendants of this issue, excluding the issue itself.
+	Under *string `json:"under,omitempty" validate:"omitempty,min=1"`
 }
 
 func (c ClaimNextReadyIssueRequestBody) Validate() error {
@@ -767,9 +782,10 @@ func (c ClaimNextReadyIssueRequestBody) Validate() error {
 type ClaimNextReadyIssueResponseBody struct {
 	Changed bool `json:"changed"`
 
-	// Held True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, even if it was released or expired and claimed again under that name. Concurrent runs that need to tell their claims apart should use different actor names. Start work only when it is true. The issue can still be reassigned before the reply arrives.
-	Held  bool      `json:"held"`
-	Issue *IssueOut `json:"issue"`
+	// Held True if, when the daemon answered, the issue was open, the caller's actor name owned it, the ownership had not expired, and no other session held the claim. If the request or the claim has no session, only actor names are compared. Start work only when it is true. The issue can still be reassigned before the reply arrives.
+	Held         bool      `json:"held"`
+	Issue        *IssueOut `json:"issue"`
+	SessionBound bool      `json:"session_bound"`
 }
 
 func (c ClaimNextReadyIssueResponseBody) Validate() error {
@@ -798,10 +814,14 @@ func (c ClaimPrincipalOut) Validate() error {
 }
 
 type ClaimRequestBody struct {
-	Actor      *string `json:"actor,omitempty"`
-	Force      *bool   `json:"force,omitempty"`
-	IfUnowned  *bool   `json:"if_unowned,omitempty"`
-	TTLSeconds *int64  `json:"ttl_seconds,omitempty" validate:"omitempty,gte=60,lte=86400"`
+	Actor          *string `json:"actor,omitempty"`
+	Check          *bool   `json:"check,omitempty"`
+	Force          *bool   `json:"force,omitempty"`
+	IfUnowned      *bool   `json:"if_unowned,omitempty"`
+	Release        *bool   `json:"release,omitempty"`
+	RequireSession *bool   `json:"require_session,omitempty"`
+	TTLSeconds     *int64  `json:"ttl_seconds,omitempty" validate:"omitempty,gte=60,lte=86400"`
+	WithChildren   *bool   `json:"with_children,omitempty"`
 }
 
 func (c ClaimRequestBody) Validate() error {
@@ -815,6 +835,7 @@ type ClaimResponseBody struct {
 	Issue         Issue   `json:"issue"`
 	PreviousOwner *string `json:"previous_owner,omitempty"`
 	ReplayEvents  []Event `json:"replay_events,omitempty"`
+	SessionBound  bool    `json:"session_bound"`
 }
 
 func (c ClaimResponseBody) Validate() error {
@@ -918,6 +939,7 @@ type CloseActionRequestBody struct {
 	Evidence            []Evidence                           `json:"evidence,omitempty"`
 	Message             *string                              `json:"message,omitempty"`
 	Reason              *CloseActionRequestBodyReason        `json:"reason,omitempty"`
+	RequireClaim        *bool                                `json:"require_claim,omitempty"`
 	RetryProtocol       *CloseActionRequestBodyRetryProtocol `json:"retry_protocol,omitempty"`
 	Source              *CloseActionRequestBodySource        `json:"source,omitempty"`
 	Transcript          *Transcript                          `json:"transcript,omitempty"`
@@ -1161,9 +1183,10 @@ type CommentRequestBody struct {
 	Force *bool   `json:"force,omitempty"`
 
 	// Kind reply is a general response; confirm asserts verification or reproduction
-	Kind     *CommentRequestBodyKind `json:"kind,omitempty"`
-	ReplyTo  *string                 `json:"reply_to,omitempty"`
-	Teammate *string                 `json:"teammate,omitempty"`
+	Kind         *CommentRequestBodyKind `json:"kind,omitempty"`
+	ReplyTo      *string                 `json:"reply_to,omitempty"`
+	RequireClaim *bool                   `json:"require_claim,omitempty"`
+	Teammate     *string                 `json:"teammate,omitempty"`
 }
 
 func (c CommentRequestBody) Validate() error {
@@ -6953,9 +6976,10 @@ func (o OpenRefutation) Validate() error {
 }
 
 type PatchIssueMetadataRequestBody struct {
-	Actor *string             `json:"actor,omitempty"`
-	Guard *MetadataPatchGuard `json:"guard,omitempty"`
-	Patch map[string]any      `json:"patch"`
+	Actor        *string             `json:"actor,omitempty"`
+	Guard        *MetadataPatchGuard `json:"guard,omitempty"`
+	Patch        map[string]any      `json:"patch"`
+	RequireClaim *bool               `json:"require_claim,omitempty"`
 }
 
 func (p PatchIssueMetadataRequestBody) Validate() error {
@@ -10882,14 +10906,22 @@ func (v VerdictEvidence) Validate() error {
 }
 
 type Verification struct {
-	Confirmed       []ConfirmedClaim  `json:"confirmed" validate:"required"`
-	Evidence        []VerdictEvidence `json:"evidence,omitempty"`
-	OpenRefutations []OpenRefutation  `json:"open_refutations" validate:"required"`
-	Required        bool              `json:"required"`
+	Checklist       []ChecklistVerdict `json:"checklist,omitempty"`
+	Confirmed       []ConfirmedClaim   `json:"confirmed" validate:"required"`
+	Evidence        []VerdictEvidence  `json:"evidence,omitempty"`
+	OpenRefutations []OpenRefutation   `json:"open_refutations" validate:"required"`
+	Required        bool               `json:"required"`
 }
 
 func (v Verification) Validate() error {
 	var errors runtime.ValidationErrors
+	for i, item := range v.Checklist {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Checklist[%d]", i), err)
+			}
+		}
+	}
 	if err := typesValidator.Var(v.Confirmed, "required"); err != nil {
 		errors = errors.Append("Confirmed", err)
 	}

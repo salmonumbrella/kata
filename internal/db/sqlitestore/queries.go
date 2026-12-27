@@ -1116,6 +1116,9 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 		args = append(args, *p.MaxPriority)
 	}
 	// Apply owner filters
+	if p.ClaimSession != "" {
+		q.WriteString(` AND i.assignment_expires_on IS NOT NULL`)
+	}
 	if p.Unowned {
 		q.WriteString(` AND i.owner IS NULL`)
 	} else if p.Owner != "" {
@@ -1164,16 +1167,10 @@ func buildListIssuesQuery(ctx context.Context, p db.ListIssuesParams, count bool
 		args = append(args, stamp, stamp, stamp, p.After.ID)
 	}
 
-	if p.ShortestBodyFirst {
-		q.WriteString(" ORDER BY length(i.body), i.id")
-	} else if p.OldestFirst {
-		q.WriteString(" ORDER BY " + creationKeySQL("i") + " ASC, i.id ASC")
-	} else if p.CreatedFirst {
-		q.WriteString(" ORDER BY " + creationKeySQL("i") + " DESC, i.id DESC")
-	} else {
-		q.WriteString(` ORDER BY i.updated_at DESC, i.id DESC`)
-	}
-	if p.Limit > 0 {
+	q.WriteString(" ORDER BY " + p.OrderBySQL(func() string {
+		return creationKeySQL("i")
+	}))
+	if p.Limit > 0 && p.ClaimSession == "" {
 		fmt.Fprintf(&q, ` LIMIT %d`, p.Limit)
 	}
 	return q.String(), args
@@ -1195,7 +1192,10 @@ func (d *Store) ListIssues(ctx context.Context, p db.ListIssuesParams) ([]db.Iss
 		}
 		out = append(out, i)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return db.FilterClaimSession(ctx, d, out, p)
 }
 
 // CountIssues counts matching project issues independently of the cursor and limit.
@@ -1416,6 +1416,9 @@ func (d *Store) createComment(ctx context.Context, p db.CreateCommentParams) (db
 		return db.Comment{}, db.Event{}, err
 	}
 
+	if err := db.CheckHeldClaim(ctx, tx, issue, p.Claim); err != nil {
+		return db.Comment{}, db.Event{}, err
+	}
 	commentUID, err := katauid.New()
 	if err != nil {
 		return db.Comment{}, db.Event{}, fmt.Errorf("generate comment uid: %w", err)
@@ -1796,6 +1799,9 @@ func (d *Store) closeIssueGuarded(
 	}
 	if p.IfMatchRev != nil && issue.Revision != *p.IfMatchRev {
 		return db.Issue{}, nil, false, &db.RevisionConflictError{CurrentRevision: issue.Revision}
+	}
+	if err := db.CheckHeldClaim(ctx, tx, issue, p.Claim); err != nil {
+		return db.Issue{}, nil, false, err
 	}
 	if issue.Status == "closed" {
 		if err := tx.Commit(); err != nil {
@@ -2348,6 +2354,9 @@ func (d *Store) updateOwner(ctx context.Context, p db.UpdateOwnerParams) (db.Iss
 	if p.IfMatchRev != nil && *p.IfMatchRev != issue.Revision {
 		return db.Issue{}, nil, false, &db.RevisionConflictError{CurrentRevision: issue.Revision}
 	}
+	if err := db.CheckHeldClaim(ctx, tx, issue, db.HeldClaim{Session: p.ExpectedSession, Owner: p.Actor}); err != nil {
+		return issue, nil, false, err
+	}
 	if p.ExpectedOwner != nil && !ownerEqual(issue.Owner, p.ExpectedOwner) {
 		return issue, nil, false, db.ErrOwnerMismatch
 	}
@@ -2481,6 +2490,10 @@ func (d *Store) claimOwnerTx(
 	issue db.Issue, projectName string,
 ) (db.ClaimResult, error) {
 	p.Actor = strings.TrimSpace(p.Actor)
+	session, reserve, sessionErr := db.SessionForClaim(ctx, tx, issue, p)
+	if sessionErr != nil {
+		return db.ClaimResult{Issue: issue, CurrentOwner: issue.Owner, Session: session}, sessionErr
+	}
 	now := p.Now
 	nowText := now.Format(sqliteTimeFormat)
 	var newExpiry *time.Time
@@ -2547,10 +2560,10 @@ func (d *Store) claimOwnerTx(
 	// A handed-off owner is open to any claimant, so none of the checks against
 	// the current owner apply.
 	if p.IfUnowned && issue.Owner != nil && !handedOff {
-		return db.ClaimResult{Issue: issue, CurrentOwner: issue.Owner}, db.ErrAlreadyAssigned
+		return db.ClaimResult{Issue: issue, Session: session, CurrentOwner: issue.Owner}, db.ErrAlreadyAssigned
 	}
 	if issue.Owner != nil && *issue.Owner == p.Actor && p.TTL == 0 && !handedOff {
-		return db.ClaimResult{Issue: issue}, nil
+		return db.ClaimResult{Issue: issue, Session: session}, nil
 	}
 	if issue.Owner != nil && *issue.Owner != p.Actor && !p.Force && !handedOff {
 		return db.ClaimResult{Issue: issue, CurrentOwner: issue.Owner}, db.ErrAlreadyAssigned
@@ -2563,6 +2576,15 @@ func (d *Store) claimOwnerTx(
 		payload["idempotency_fingerprint"] = p.IdempotencyFingerprint
 	}
 	if newExpiry != nil {
+		if p.Session != "" {
+			session = p.Session
+		}
+		if session != "" {
+			payload["claim_session"] = session
+			if reserve || p.WithChildren {
+				payload["claim_with_children"] = true
+			}
+		}
 		payload["assignment_expires_on"] = newExpiry.UTC().Format(sqliteTimeFormat)
 	}
 	if issue.Owner != nil && *issue.Owner == p.Actor && issue.AssignmentExpiresOn != nil {
@@ -2601,6 +2623,7 @@ func (d *Store) claimOwnerTx(
 	}
 
 	result := db.ClaimResult{
+		Session:       session,
 		Issue:         issue,
 		Events:        events,
 		Changed:       true,
@@ -2612,7 +2635,7 @@ func (d *Store) claimOwnerTx(
 
 const readyPriorityOrderBy = ` ORDER BY COALESCE(i.priority, 5), i.updated_at DESC, i.id DESC`
 
-func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {
+func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.ReadyIssuesFilter, at time.Time, reservations db.Reservations) (string, []any) {
 	args := []any{projectID}
 	var q strings.Builder
 	q.WriteString(scheduledIssueSelect + `
@@ -2630,6 +2653,7 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, filter.IssueScope)
+	appendUnderSQLite(ctx, &q, &args, filter.UnderUID, reservations)
 
 	// Apply owner filters
 	if filter.Unowned {
@@ -2669,7 +2693,16 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 // archived-project exclusion, so an active issue is not stranded behind hidden
 // archived work.
 func (d *Store) ReadyIssues(ctx context.Context, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
-	return readyIssues(ctx, d, projectID, limit, filter)
+	var q readQuerier = d
+	if filter.Unowned {
+		tx, err := d.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = tx
+	}
+	return readyIssues(ctx, q, projectID, limit, filter)
 }
 
 func readyIssues(ctx context.Context, q readQuerier, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
@@ -2677,7 +2710,11 @@ func readyIssues(ctx context.Context, q readQuerier, projectID int64, limit int,
 	if at.IsZero() {
 		at = time.Now()
 	}
-	query, args := buildReadyIssuesQuery(ctx, projectID, filter, at)
+	reservations, err := db.ReadReservations(ctx, q, filter, at.UTC().Format(sqliteTimeFormat))
+	if err != nil {
+		return nil, err
+	}
+	query, args := buildReadyIssuesQuery(ctx, projectID, filter, at, reservations)
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ready issues: %w", err)
@@ -2710,7 +2747,7 @@ func readyIssues(ctx context.Context, q readQuerier, projectID int64, limit int,
 	return out, rows.Err()
 }
 
-func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {
+func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilter, at time.Time, reservations db.Reservations) (string, []any) {
 	args := []any{}
 	var q strings.Builder
 	q.WriteString(`SELECT ` + issueColumns + `, p.name AS project_name, schedule_recurrence.timezone
@@ -2732,6 +2769,7 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopeSQLite(&q, &args, filter.IssueScope)
+	appendUnderSQLite(ctx, &q, &args, filter.UnderUID, reservations)
 
 	// Apply owner filters (same semantics as ReadyIssues)
 	if filter.Unowned {
@@ -2770,14 +2808,27 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 // readiness. Ordering and filter semantics match ReadyIssues so behavior is
 // consistent.
 func (d *Store) ReadyIssuesGlobal(ctx context.Context, limit int, filter db.ReadyIssuesFilter) ([]db.ReadyGlobalIssue, error) {
+	var q readQuerier = d
+	if filter.Unowned {
+		tx, err := d.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		q = tx
+	}
 	// The global row also carries the project name and linked recurrence
 	// timezone, so build this projection from the shared issue columns.
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()
 	}
-	query, args := buildReadyIssuesGlobalQuery(ctx, filter, at)
-	rows, err := d.QueryContext(ctx, query, args...)
+	reservations, err := db.ReadReservations(ctx, q, filter, at.UTC().Format(sqliteTimeFormat))
+	if err != nil {
+		return nil, err
+	}
+	query, args := buildReadyIssuesGlobalQuery(ctx, filter, at, reservations)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ready issues global: %w", err)
 	}

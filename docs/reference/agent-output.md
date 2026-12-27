@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-26
+last_edited: 2026-12-27
 ---
 
 # Agent output format
@@ -46,9 +46,10 @@ structure:
   report to stdout, and if the selected daemon is not ready, it also writes an
   `ERR status` line to stderr and exits nonzero. Check its exit code rather
   than its first token to tell whether the daemon is ready.
-- `kata docbank attachments add` and `kata federation rebind --all` are also
-  exceptions. If any item fails, they still write the per-item rows to stdout,
-  but with no `OK` line. The `ERR` line goes to stderr with a nonzero exit code.
+- `kata docbank attachments add`, `kata federation rebind --all`, and
+  `kata unassign --mine` without a ref are also exceptions. If any item fails,
+  they still write the per-item rows to stdout without an `OK` line. They write
+  `ERR` to stderr and exit nonzero.
 - The second token names the command or record kind, such as `create`,
   `comment`, `list`, `show`, or `event`. You see the literal `kata` only on a
   top-level parse error before a subcommand runs.
@@ -169,6 +170,17 @@ If the issue still has an owner, a `reopen`, or an edit that changes the owner o
 clears its expiry, prints `Owner:` and `Assignment-Expires-On:`. The second line
 is `never` for a permanent assignment. Removing the owner prints neither line.
 
+[`kata unassign --mine`](cli.md#release-all-your-claims) without a ref prints
+one row per claim. If all releases succeed, the rows follow an `OK` line
+such as `OK unassign released=2`. Skipped and unconfirmed rows include `message`,
+and `code` when the error has one. For example, stdout might look like this.
+
+```text
+- issue=example-project#abc4 result=released
+- issue=example-project#def7 result=skipped code=claim_not_held message="..."
+- issue=example-project#j9k2 result=unconfirmed code=federation_offline message="..."
+```
+
 Kata emits an `Undo:` line only when the follow-up command is factual and
 mechanically correct. Generic `Next:` guidance is intentionally left out of the
 format.
@@ -189,6 +201,9 @@ In `kata list` and `kata search`, `blocked=true` marks an open issue with an ope
 blocker. Other rows omit it. In a project synced directly from a hub, semantic and
 hybrid searches also return the hub's own results, which never have the marker.
 There, a missing marker doesn't mean that the issue is ready.
+
+With [`kata list --mine`](cli.md#claims-and-sessions), rows add
+`assignment_expires_on=<UTC time>` after `owner`.
 
 When the daemon returns page metadata, list and search headers include
 `complete=true|false`. A page you can continue adds `next_cursor=...`, and a
@@ -308,8 +323,19 @@ Checklist:
 - id=01ARZ3NDEKTSV4RRFFQ69G5FAV done=false text="Review logs"
 ```
 
+A step with a [claim](cli.md#verify-a-checklist-step) adds `verdict`, `claim`,
+`confirmed_by`, and `refuted_by` after `text`. Both `_by` fields are always
+present: several handles are joined with commas, and none prints `""`:
+
+```text
+- id=01ARZ3NDEKTSV4RRFFQ69G5FAV done=true text="Retry after a lost reply" verdict=confirmed claim=c:7xk2qd confirmed_by=c:m4p9ra refuted_by=""
+```
+
+The raw `key=checklist.claim.<item-id>` row stays under `Metadata:`.
+
 `kata checklist <action> --agent` prints one `OK` line with `ref`, `item_id`,
-`revision`, and `changed`.
+`revision`, and `changed`. With several items, `item_ids` replaces `item_id` and
+lists the IDs in the order given, separated by commas.
 
 #### Teams, project access, bridges and root keys
 

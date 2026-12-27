@@ -221,6 +221,19 @@ func readUIGraphIssues(
 	return issues, nil
 }
 
+// descendantsCTE includes the seed and stops at each hidden branch.
+func descendantsCTE(seed, predicate string) string {
+	return `WITH RECURSIVE descendants(id) AS (
+		` + seed + `
+		UNION
+		SELECT i.id FROM descendants d
+		JOIN links l ON l.to_issue_id = d.id AND l.type = 'parent'
+		JOIN issues i ON i.id = l.from_issue_id
+		JOIN projects p ON p.id = i.project_id
+		WHERE ` + predicate + `
+	) `
+}
+
 // readUIDescendants walks parent links down from the collection issues through
 // readable issues only, so an unreadable issue also hides its subtree.
 func readUIDescendants(
@@ -241,15 +254,7 @@ func readUIDescendants(
 		predicate += " AND " + allow
 	}
 	// #nosec G202 -- predicate holds fixed SQL fragments and placeholders; all values stay bound.
-	statement := `WITH RECURSIVE descendants(id) AS (
-		SELECT unnest($1::bigint[])
-		UNION
-		SELECT i.id FROM descendants d
-		JOIN links l ON l.to_issue_id = d.id AND l.type = 'parent'
-		JOIN issues i ON i.id = l.from_issue_id
-		JOIN projects p ON p.id = i.project_id
-		WHERE ` + predicate + `
-	) ` + scheduledIssueSelect + ` WHERE i.id IN (SELECT id FROM descendants)
+	statement := descendantsCTE(`SELECT unnest($1::bigint[])`, predicate) + scheduledIssueSelect + ` WHERE i.id IN (SELECT id FROM descendants)
 		AND NOT (i.id = ANY($1::bigint[])) ORDER BY i.uid`
 	rows, err := tx.QueryContext(ctx, statement, args...)
 	if err != nil {

@@ -10,5 +10,6 @@ export interface CommentRequestBody {
   /** reply is a general response; confirm asserts verification or reproduction */
   kind?: CommentRequestBodyKind
   reply_to?: string
+  require_claim?: boolean
   teammate?: string
 }

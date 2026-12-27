@@ -2,12 +2,14 @@ package issueapi
 
 import (
 	"context"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/shortid"
 )
 
 func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
@@ -27,7 +29,13 @@ func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if _, err := httpd.ActiveProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
 			return nil, err
 		}
+		under, err := resolveUnder(ctx, cfg.DB, in.ProjectID, in.Under)
+		if err != nil {
+			return nil, err
+		}
 		filter := db.ReadyIssuesFilter{
+			ClaimSession:    strings.ToLower(in.Session),
+			UnderUID:        under,
 			PriorityFirst:   in.Sort == "priority",
 			Unowned:         in.Unowned,
 			Owner:           in.Owner,
@@ -60,7 +68,13 @@ func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, api.NewError(400, "validation",
 				"--unowned and --owner are mutually exclusive", "", nil)
 		}
+		under, err := resolveUnder(ctx, cfg.DB, 0, in.Under)
+		if err != nil {
+			return nil, err
+		}
 		filter := db.ReadyIssuesFilter{
+			ClaimSession:    strings.ToLower(in.Session),
+			UnderUID:        under,
 			PriorityFirst:   in.Sort == "priority",
 			Unowned:         in.Unowned,
 			Owner:           in.Owner,
@@ -90,4 +104,28 @@ func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
 		out.Body.Issues = rows
 		return out, nil
 	})
+}
+
+func resolveUnder(ctx context.Context, store db.Storage, projectID int64, ref string) (string, error) {
+	if ref == "" {
+		return "", nil
+	}
+	if projectID == 0 {
+		if parsed, err := shortid.Parse(ref); err == nil && parsed.Project == "" && parsed.ULID == "" {
+			return "", api.NewError(400, "validation", "when listing across projects, use project#short_id or a UID for the parent", "", nil)
+		}
+	}
+	parent, err := httpd.ResolveLinkTargetRef(ctx, store, projectID, ref, db.IncludeDeletedNo)
+	if err != nil {
+		return "", err
+	}
+	if err := httpd.AuthorizeIssueScopedIssue(ctx, store, parent); err != nil {
+		return "", err
+	}
+	if parent.ProjectID != projectID {
+		if _, err := httpd.ActiveProjectByID(ctx, store, parent.ProjectID); err != nil {
+			return "", err
+		}
+	}
+	return parent.UID, nil
 }

@@ -187,16 +187,29 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if err := httpd.ValidateActor(actor); err != nil {
 			return nil, err
 		}
+		if in.Body.RequireSession && (in.Session == "" || in.Body.TTLSeconds == nil || in.Body.Check || in.Body.Release || in.Body.Force) {
+			return nil, api.NewError(400, "validation", "require_session needs the X-Kata-Claim-Session header and ttl_seconds, and cannot be combined with check, release or force", "", nil)
+		}
 		if in.Body.Force && in.Body.IfUnowned {
 			return nil, api.NewError(400, "validation",
 				"force and if_unowned are mutually exclusive", "choose one claim mode", nil)
 		}
-		if principal.Enrollment && in.Body.TTLSeconds == nil {
+		in.Session = strings.ToLower(in.Session)
+		if in.Body.WithChildren && (in.Session == "" || in.Body.TTLSeconds == nil) {
+			return nil, api.NewError(400, "validation", "with_children requires ttl_seconds and the X-Kata-Claim-Session header", "", nil)
+		}
+		if in.Body.Check && (in.Body.Release || in.Session == "" || in.Body.TTLSeconds != nil || in.Body.Force || in.Body.IfUnowned) {
+			return nil, api.NewError(400, "validation", "check needs the X-Kata-Claim-Session header and cannot be combined with release, ttl_seconds, force or if_unowned", "", nil)
+		}
+		if in.Body.Release && (in.Session == "" || in.Body.TTLSeconds != nil || in.Body.Force || in.Body.IfUnowned) {
+			return nil, api.NewError(400, "validation", "release needs the X-Kata-Claim-Session header and cannot be combined with ttl_seconds, force or if_unowned", "", nil)
+		}
+		if principal.Enrollment && in.Body.TTLSeconds == nil && !in.Body.Release && !in.Body.Check {
 			return nil, api.NewError(400, "validation",
 				"federation claim credentials require ttl_seconds",
 				"pass ttl_seconds to bound the assignment; enrollment claims cannot be permanent", nil)
 		}
-		if in.Body.TTLSeconds != nil {
+		if in.Body.TTLSeconds != nil || in.Body.Release || in.Body.Check {
 			forwarded, handled, forwardErr := forwardTimedAssignmentClaim(ctx, cfg, in, issue, actor, principal)
 			if handled {
 				return forwarded, forwardErr
@@ -204,6 +217,18 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		if err := claimapi.RequireFederatedIssueClaimForPrincipal(ctx, cfg, issue.ProjectID, issue, principal.ClaimPrincipal); err != nil {
 			return nil, err
+		}
+
+		if in.Body.Check {
+			current, err := readHeldClaim(ctx, cfg.DB, issue, db.HeldClaim{Owner: strings.TrimSpace(actor), Session: in.Session})
+			if err != nil {
+				return nil, err
+			}
+			out := &api.ClaimResponse{Body: api.ClaimResponseBody{Issue: current, SessionBound: true, Events: claimapi.NonNilEvents(nil)}}
+			if principal.Enrollment {
+				shapeEnrollmentClaimResponse(&out.Body)
+			}
+			return out, nil
 		}
 
 		handoffActor, err := claimHandoffActor(ctx, cfg, issue.ProjectID)
@@ -237,7 +262,15 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		var result db.ClaimResult
 		err = cfg.DB.RetryTransient(ctx, func() error {
 			var err error
+			if in.Body.Release {
+				result.Issue, result.Event, result.Changed, err = cfg.DB.UpdateOwnerGuarded(ctx, db.UpdateOwnerParams{IssueID: issue.ID, Actor: actor, ExpectedSession: in.Session})
+				if err == nil && result.Event != nil {
+					result.Events = []db.Event{*result.Event}
+				}
+				return err
+			}
 			result, err = cfg.DB.ClaimOwner(ctx, db.ClaimOwnerParams{
+				Session: in.Session, WithChildren: in.Body.WithChildren, RequireSession: in.Body.RequireSession,
 				IssueID: issue.ID, Actor: actor, Force: in.Body.Force, IfUnowned: in.Body.IfUnowned,
 				TTL: ttl, Now: time.Now().UTC(), HandoffActor: handoffActor,
 			})
@@ -246,7 +279,14 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if errors.Is(err, db.ErrAlreadyAssigned) {
 			expiry := result.Issue.AssignmentExpiresOn
 			ownsTimedClaim := expiry != nil && result.CurrentOwner != nil && *result.CurrentOwner == actor
-			if trackAttempt && ownsTimedClaim {
+			if expiry != nil && result.CurrentOwner != nil && result.Session != "" && in.Session != "" && result.Session != in.Session {
+				hint := "choose another issue or wait for the claim to expire"
+				if in.Body.Force {
+					hint = "pass --ttl with --force to take over the claim"
+				}
+				return nil, api.NewError(409, "already_claimed", fmt.Sprintf("issue is already assigned to another session of %s until %s", *result.CurrentOwner, expiry.UTC().Format(time.RFC3339Nano)), hint, map[string]any{"current_owner": *result.CurrentOwner, "assignment_expires_on": expiry})
+			}
+			if trackAttempt && ownsTimedClaim && (!in.Body.RequireSession || result.Session == in.Session) {
 				if committedEvents, matched := cfg.ForwardedClaims.MatchCommitted(
 					attemptKey, attemptID, principal.HolderInstanceUID,
 					*expiry, time.Now().UTC(),
@@ -265,6 +305,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 					out.Body.Event = claimEvent
 					out.Body.Events = claimapi.NonNilEvents(claimEvents)
 					out.Body.Changed = false
+					out.Body.SessionBound = result.Session != ""
 					if principal.Enrollment {
 						shapeEnrollmentClaimResponse(&out.Body)
 					}
@@ -276,23 +317,13 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 			if result.CurrentOwner != nil {
 				currentOwner = *result.CurrentOwner
 			}
-			message := fmt.Sprintf("issue is already assigned to %s", currentOwner)
-			details := map[string]any{"current_owner": currentOwner}
-			if expiry != nil {
-				message += " until " + expiry.UTC().Format(time.RFC3339Nano)
-				details["assignment_expires_on"] = expiry
-			}
-			hint := "use --force to reassign"
-			if in.Body.IfUnowned {
-				hint = "choose another issue or check kata status <ref>"
-				if ownsTimedClaim {
-					hint = "choose another issue; if this session made the claim, omit --if-unowned and pass --ttl to renew it"
-				}
-			}
-			return nil, api.NewError(409, "already_claimed", message, hint, details)
+			return nil, claimOccupiedError(currentOwner, expiry, in.Body.IfUnowned, ownsTimedClaim)
 		}
 		if err != nil {
 			releaseClaimLock()
+			if errors.Is(err, db.ErrClaimNotHeld) {
+				return nil, claimNotHeldError()
+			}
 			return nil, httpd.InternalAPIError(err)
 		}
 
@@ -330,6 +361,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		out.Body.Events = claimapi.NonNilEvents(claimEvents)
 		out.Body.ReplayEvents = replayEvents
 		out.Body.Changed = result.Changed
+		out.Body.SessionBound = result.Session != ""
 		out.Body.PreviousOwner = result.PreviousOwner
 		if principal.Enrollment {
 			shapeEnrollmentClaimResponse(&out.Body)
@@ -452,6 +484,37 @@ func assignmentReplayEvents(
 	return append([]db.Event(nil), events[anchorIndex:finalIndex]...), nil
 }
 
+func claimNotHeldError() *api.APIError {
+	return api.NewError(409, "claim_not_held", "this session does not hold an unexpired timed claim on the issue", "check kata status <ref> for the current owner", nil)
+}
+
+// claimOccupiedError refuses a claim on an issue that is already assigned.
+func claimOccupiedError(owner string, expiry *time.Time, ifUnowned, ownsTimedClaim bool) *api.APIError {
+	message := fmt.Sprintf("issue is already assigned to %s", owner)
+	details := map[string]any{"current_owner": owner}
+	if expiry != nil {
+		message += " until " + expiry.UTC().Format(time.RFC3339Nano)
+		details["assignment_expires_on"] = expiry
+	}
+	hint := "use --force to reassign"
+	if ifUnowned {
+		hint = "choose another issue or check kata status <ref>"
+		if ownsTimedClaim {
+			hint = "choose another issue; if this session made the claim, omit --if-unowned and pass --ttl to renew it"
+		}
+	}
+	return api.NewError(409, "already_claimed", message, hint, details)
+}
+
+// permanentAssignmentError refuses to forward a session claim operation on a
+// permanently assigned issue.
+func permanentAssignmentError(owner string, ifUnowned bool) *api.APIError {
+	if ifUnowned {
+		return claimOccupiedError(owner, nil, true, false)
+	}
+	return claimNotHeldError()
+}
+
 func forwardTimedAssignmentClaim(
 	ctx context.Context,
 	cfg httpd.Config,
@@ -500,6 +563,10 @@ func forwardTimedAssignmentClaim(
 		// ordinary claim gate, which returns the standard federated_read_only
 		// error instead of forwarding a local-only write.
 		return nil, false, nil
+	}
+	// The hub may not have seen a permanent reassignment on this spoke yet.
+	if (in.Body.Release || in.Body.Check || in.Body.RequireSession) && issue.Owner != nil && issue.AssignmentExpiresOn == nil {
+		return nil, true, permanentAssignmentError(*issue.Owner, in.Body.IfUnowned)
 	}
 
 	projectName := claimProjectLabel(claimCtx, cfg.DB, issue.ProjectID)
@@ -566,8 +633,8 @@ func forwardTimedAssignmentClaim(
 				}
 				if routeErr != nil || !claimapi.SameDocbankForwardRoute(current, binding) {
 					return nil, true, api.NewError(http.StatusServiceUnavailable, "federation_offline",
-						fmt.Sprintf("federation route changed for project %s while pushing pending events; claim was not sent", projectName),
-						"retry the claim after federation sync settles",
+						fmt.Sprintf("federation route changed for project %s while pushing pending events; the request was not sent", projectName),
+						"retry after federation sync settles",
 						map[string]any{"leg": "push_pending", "project": projectName, "hub": hubHost, "sent": false})
 				}
 				pending, err := claimapi.PendingPushMayMaterializeIssue(claimCtx, cfg.DB, current, issue.UID)
@@ -585,7 +652,7 @@ func forwardTimedAssignmentClaim(
 						return nil, true, busy
 					}
 					return nil, true, api.NewError(http.StatusServiceUnavailable, "federation_offline",
-						fmt.Sprintf("failed to push pending events for project %s to hub %s; claim was not sent", projectName, hubHost),
+						fmt.Sprintf("failed to push pending events for project %s to hub %s; the request was not sent", projectName, hubHost),
 						"retry once federation sync catches up",
 						map[string]any{"leg": "push_pending", "project": projectName, "hub": hubHost, "sent": false})
 				}
@@ -596,6 +663,8 @@ func forwardTimedAssignmentClaim(
 	body := in.Body
 	body.Actor = actor
 	attemptKey := httpd.ClaimAttemptKey{
+		WithChildren:      body.WithChildren,
+		Session:           in.Session,
 		IssueUID:          issue.UID,
 		Actor:             actor,
 		CallerInstanceUID: principal.HolderInstanceUID,
@@ -630,7 +699,7 @@ func forwardTimedAssignmentClaim(
 
 	claimDetail := fmt.Sprintf("waiting on hub %s to confirm timed claim for project %s", hubHost, projectName)
 	httpd.SetRequestProgress(ctx, "claimIssue", "hub_claim", claimDetail, projectName, hubHost)
-	forwarded, sent, err := sendForwardedClaim(claimCtx, remote, cred.HubProjectID, issue.UID, body, attemptID)
+	forwarded, sent, err := sendForwardedClaim(claimCtx, remote, cred.HubProjectID, issue.UID, body, attemptID, in.Session)
 	if err != nil {
 		now := time.Now().UTC()
 		if managePending && attemptID != "" && sent && claimapi.IsAmbiguousClaimError(err) {
@@ -649,6 +718,11 @@ func forwardTimedAssignmentClaim(
 			return nil, true, claimTimeoutError(ctx, cfg, "hub_claim", projectName, hubHost, startedAt, budget, sent, err)
 		}
 		return nil, true, assignmentClaimForwardError(err)
+	}
+	if body.Check {
+		// A check has no assignment events to apply. Never refresh the
+		// local copy from a read-only answer.
+		return &api.ClaimResponse{Body: forwarded}, true, nil
 	}
 	if forwarded.Issue.ProjectUID != "" && forwarded.Issue.ProjectUID != binding.HubProjectUID {
 		moveDetail := fmt.Sprintf("waiting on hub %s to sync moved destination project for %s", hubHost, projectName)
@@ -696,7 +770,7 @@ func sendForwardedClaim(
 	hubProjectID int64,
 	issueUID string,
 	body api.ClaimRequestBody,
-	attemptID string,
+	attemptID, session string,
 ) (api.ClaimResponseBody, bool, error) {
 	var sent atomic.Bool
 	traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
@@ -709,7 +783,7 @@ func sendForwardedClaim(
 			}
 		},
 	})
-	forwarded, err := remote.ClaimIssue(traceCtx, hubProjectID, issueUID, body, attemptID)
+	forwarded, err := remote.ClaimIssue(traceCtx, hubProjectID, issueUID, body, attemptID, session)
 	return forwarded, sent.Load(), err
 }
 
@@ -752,16 +826,16 @@ func claimTimeoutError(
 	if !sent {
 		switch leg {
 		case "federation_transport":
-			msg = fmt.Sprintf("timed out waiting for federation sync lock on project %s; claim was not sent", projectName)
+			msg = fmt.Sprintf("timed out waiting for federation sync lock on project %s; the request was not sent", projectName)
 			hint = "retry shortly, or raise KATA_HTTP_TIMEOUT"
 		case "hub_client":
-			msg = fmt.Sprintf("timed out preparing hub connection to %s for project %s; claim was not sent", hubHost, projectName)
+			msg = fmt.Sprintf("timed out preparing hub connection to %s for project %s; the request was not sent", hubHost, projectName)
 			hint = "retry shortly, or raise KATA_HTTP_TIMEOUT"
 		case "push_pending":
-			msg = fmt.Sprintf("timed out waiting on hub %s to ingest pending events for project %s; claim was not sent", hubHost, projectName)
+			msg = fmt.Sprintf("timed out waiting on hub %s to ingest pending events for project %s; the request was not sent", hubHost, projectName)
 			hint = "retry once federation sync catches up, or raise KATA_HTTP_TIMEOUT"
 		default:
-			msg = fmt.Sprintf("timed out connecting to hub %s for timed claim on project %s; claim was not sent", hubHost, projectName)
+			msg = fmt.Sprintf("timed out connecting to hub %s for project %s; the request was not sent", hubHost, projectName)
 			hint = "retry shortly, or raise KATA_HTTP_TIMEOUT"
 		}
 		httpd.LogSlowForwardClaim(ctx, cfg, leg, msg, projectName, hubHost, startedAt, budget, false, cause)
@@ -773,13 +847,13 @@ func claimTimeoutError(
 	}
 	switch leg {
 	case "sync_moved_destination":
-		msg = fmt.Sprintf("timed out waiting on hub %s to sync moved destination project for %s; claim result is pending", hubHost, projectName)
+		msg = fmt.Sprintf("timed out waiting on hub %s to sync moved destination project for %s; result is pending", hubHost, projectName)
 	case "apply_local":
-		msg = fmt.Sprintf("timed out applying confirmed hub claim locally for project %s; claim result is pending", projectName)
+		msg = fmt.Sprintf("timed out applying the hub response locally for project %s; result is pending", projectName)
 	default:
-		msg = fmt.Sprintf("timed out waiting on hub %s to confirm timed claim for project %s; claim result is pending", hubHost, projectName)
+		msg = fmt.Sprintf("timed out waiting on hub %s for project %s; result is pending", hubHost, projectName)
 	}
-	hint = "retry the same claim command shortly, or raise KATA_HTTP_TIMEOUT"
+	hint = "retry the same command shortly, or raise KATA_HTTP_TIMEOUT"
 	httpd.LogSlowForwardClaim(ctx, cfg, leg, msg, projectName, hubHost, startedAt, budget, true, cause)
 	data := map[string]any{"leg": leg, "project": projectName, "sent": true, "pending": true}
 	if hubHost != "" {
@@ -908,11 +982,35 @@ func assignmentClaimForwardError(err error) error {
 	if statusErr, ok := errors.AsType[*claimapi.ClaimHubStatusError](err); ok {
 		var envelope api.ErrorEnvelope
 		if json.Unmarshal([]byte(statusErr.Body), &envelope) == nil && envelope.Error.Code != "" {
+			if statusErr.StatusCode == http.StatusBadRequest {
+				envelope.Error.Message, envelope.Error.Hint = oldHubDiagnostic(envelope.Error.Message, envelope.Error.Hint)
+			}
 			return api.NewError(statusErr.StatusCode, envelope.Error.Code, envelope.Error.Message,
 				envelope.Error.Hint, map[string]any(envelope.Error.Data))
 		}
 	}
 	return claimapi.ClaimForwardError(err)
+}
+
+// oldHubDiagnostic tells the caller to upgrade a hub that rejects a newer claim
+// field.
+func oldHubDiagnostic(message, hint string) (string, string) {
+	switch {
+	case strings.Contains(message, "with_children: unexpected property"):
+		return message, "upgrade the hub to use claim --with-children"
+	case strings.Contains(message, "under: unexpected property"):
+		return message, "upgrade the hub to use next --claim --under"
+	case strings.Contains(message, "release: unexpected property"):
+		return message, "upgrade the hub to use unassign --mine"
+	case strings.Contains(message, "check: unexpected property"):
+		return message, "upgrade the hub to use --mine on writes"
+	// A suffix match keeps a relay chain from repeating the upgrade advice.
+	case strings.HasSuffix(message, "require_session: unexpected property"):
+		upgrade := "upgrade the hub to daemon API " + api.ClaimRequireSessionAPIVersion + " or newer to use require_session"
+		// Client error strings omit the hint, so the message carries it too.
+		return message + " (" + upgrade + ")", upgrade
+	}
+	return message, hint
 }
 
 // claimHandoffActor names whose assignments a claim may take over: the task

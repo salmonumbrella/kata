@@ -1780,6 +1780,10 @@ func checkFederationProjectionLifecycle(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return err
 	}
+	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{
+		IssueID: hubIssue.ID, Actor: "worker", TTL: time.Hour, Session: strings.Repeat("a", 64), WithChildren: true,
+	})
+	require.NoError(t, err)
 	binding, err := store.EnableProjectFederation(ctx, hub.ID, "operator")
 	if err != nil {
 		return err
@@ -1807,9 +1811,10 @@ func checkFederationProjectionLifecycle(t *testing.T, store db.Storage) error {
 	assert.Equal(t, enableEvent.HLCPhysicalMS, snapshotEvent.HLCPhysicalMS)
 	assert.Equal(t, enableEvent.HLCCounter, snapshotEvent.HLCCounter)
 	var snapshot struct {
-		UID      string   `json:"uid"`
-		Labels   []string `json:"labels"`
-		Comments []struct {
+		ClaimWithChildren bool     `json:"claim_with_children"`
+		UID               string   `json:"uid"`
+		Labels            []string `json:"labels"`
+		Comments          []struct {
 			UID      string `json:"comment_uid"`
 			Author   string `json:"author"`
 			Teammate string `json:"teammate"`
@@ -1818,6 +1823,7 @@ func checkFederationProjectionLifecycle(t *testing.T, store db.Storage) error {
 	}
 	require.NoError(t, json.Unmarshal([]byte(snapshotEvent.Payload), &snapshot))
 	assert.Equal(t, hubIssue.UID, snapshot.UID)
+	assert.True(t, snapshot.ClaimWithChildren)
 	assert.Equal(t, []string{"baseline"}, snapshot.Labels)
 	require.Len(t, snapshot.Comments, 2)
 	assert.Equal(t, comment.UID, snapshot.Comments[0].UID)
@@ -2254,7 +2260,7 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 
 	// A typed reply is a comment, which needs no lease. The attention slots
 	// it updates in the same transaction are communication too, so the
-	// reply's notification metadata must not count as uncovered work.
+	// reply's notification and claim link must not count as uncovered work.
 	replyUID, err := uid.New()
 	if err != nil {
 		return err
@@ -2262,8 +2268,9 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 	reply := NewRemoteEvent(t, hub, &issueUID, "issue.commented", "sync-agent", spokeUID, 306,
 		jsontext.Value(`{"comment_uid":"`+replyUID+`","author":"sync-agent","body":"answer","reply_to_uid":"`+commentUID+`","reply_kind":"reply","created_at":"2026-05-23T12:06:00.000Z"}`))
 	slot := `{"from":"sync-agent","message":"latest: reply by sync-agent","re":"` + replyUID + `","kind":"reply"}`
+	claim := `{"comment":"` + replyUID + `","text":"Retry"}`
 	replyNotice := NewRemoteEvent(t, hub, &issueUID, "issue.metadata_updated", "sync-agent", spokeUID, 307,
-		jsontext.Value(`{"diff":{"`+notification.MetadataKey("other-worker")+`":{"from":null,"to":`+slot+`}},"revision_new":7,"updated_at":"2026-05-23T12:06:00.000Z"}`))
+		jsontext.Value(`{"diff":{"`+notification.MetadataKey("other-worker")+`":{"from":null,"to":`+slot+`},"checklist.claim.01ARZ3NDEKTSV4RRFFQ69G5FAV":{"from":null,"to":`+claim+`}},"revision_new":7,"updated_at":"2026-05-23T12:06:00.000Z"}`))
 	_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{
 		ProjectID: hub.ID, SpokeInstanceUID: spokeUID, BoundActor: "sync-agent",
 		Events: []db.FederationIngestEvent{{SourceEventID: 17, Event: reply}, {SourceEventID: 18, Event: replyNotice}},
@@ -2275,11 +2282,11 @@ func checkFederationIngestLifecycle(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return fmt.Errorf("read claim violations after reply notification: %w", err)
 	}
-	assert.Equal(t, int64(2), violationCount, "reply notification slots are not leased work")
+	assert.Equal(t, int64(2), violationCount, "reply notifications and checklist links are not leased work")
 
 	// Other metadata in the same diff is still work and still needs the lease.
 	mixed := NewRemoteEvent(t, hub, &issueUID, "issue.metadata_updated", "sync-agent", spokeUID, 308,
-		jsontext.Value(`{"diff":{"`+notification.MetadataKey("third-worker")+`":{"from":null,"to":`+slot+`},"review.state":{"from":null,"to":"ready"}},"revision_new":8,"updated_at":"2026-05-23T12:07:00.000Z"}`))
+		jsontext.Value(`{"diff":{"`+notification.MetadataKey("third-worker")+`":{"from":null,"to":`+slot+`},"checklist.claim.notes":{"from":null,"to":"ready"}},"revision_new":8,"updated_at":"2026-05-23T12:07:00.000Z"}`))
 	_, err = store.IngestFederationEvents(ctx, db.FederationIngestParams{
 		ProjectID: hub.ID, SpokeInstanceUID: spokeUID, BoundActor: "sync-agent",
 		Events: []db.FederationIngestEvent{{SourceEventID: 19, Event: mixed}},
@@ -2780,6 +2787,9 @@ func checkFederationProjectAdoption(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return err
 	}
+	timed := db.ClaimOwnerParams{IssueID: first.ID, Actor: "alice", Session: strings.Repeat("a", 64), TTL: time.Hour}
+	_, err = store.ClaimOwner(ctx, timed)
+	require.NoError(t, err)
 	claimInstanceUID, err := uid.New()
 	if err != nil {
 		return err
@@ -2883,6 +2893,9 @@ func checkFederationProjectAdoption(t *testing.T, store db.Storage) error {
 	}
 	require.NotZero(t, firstSnapshot.ID)
 	payload := db.PayloadMap(jsontext.Value(firstSnapshot.Payload))
+	timed.Session = strings.Repeat("b", 64)
+	_, err = store.ClaimOwner(ctx, timed)
+	require.ErrorIs(t, err, db.ErrAlreadyAssigned)
 	author, ok := db.StringValue(payload["author"])
 	assert.True(t, ok)
 	assert.Equal(t, "alice", author)

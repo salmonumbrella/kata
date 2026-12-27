@@ -1,0 +1,1 @@
+Require sessions on request for timed claims and renewals, guard writes, filter and reserve descendant work, and report checklist verdicts.

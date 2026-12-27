@@ -26,7 +26,10 @@ type readyIssueForCLI struct {
 	Labels              []string       `json:"labels"`
 }
 
+const readyUnderHelp = "only issues below this issue, at any depth (use project#short_id or UID with --all)"
+
 type readyOptions struct {
+	Under    string
 	Limit    int
 	All      bool
 	Unowned  bool
@@ -57,6 +60,12 @@ func validateIssueFilters(cmd *cobra.Command, owner string, labels, noLabels []s
 }
 
 func (o readyOptions) validate(cmd *cobra.Command) error {
+	if cmd.Flags().Changed("under") {
+		// Validate without stripping a project qualifier.
+		if _, err := cli.RefToWire(o.Under, "--under", ""); err != nil {
+			return err
+		}
+	}
 	if o.Limit < 0 {
 		return &cli.Error{Message: "--limit must be non-negative", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
 	}
@@ -87,7 +96,11 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	if err != nil {
 		return readyResultForCLI{}, err
 	}
-	if o.PriorityFirst {
+	if o.Under != "" {
+		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionReadyUnder, "--under"); err != nil {
+			return readyResultForCLI{}, err
+		}
+	} else if o.PriorityFirst {
 		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL,
 			cli.APIVersionReadyPrioritySort, "priority-ordered ready"); err != nil {
 			if cliErr, ok := errors.AsType[*cli.Error](err); !o.AllowUnboundedPriorityFallback || !ok || cliErr.Code != "daemon_api_too_old" {
@@ -99,7 +112,7 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 			o.Limit = 0
 		}
 	}
-	if !o.PriorityFirst && o.All && (o.Unowned || o.Owner != "" || len(o.Labels) > 0 || len(o.NoLabels) > 0) {
+	if o.Under == "" && !o.PriorityFirst && o.All && (o.Unowned || o.Owner != "" || len(o.Labels) > 0 || len(o.NoLabels) > 0) {
 		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL,
 			cli.APIVersionReadyAndSearchFilters, "filtered ready --all"); err != nil {
 			return readyResultForCLI{}, err
@@ -110,14 +123,16 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	if err != nil {
 		return readyResultForCLI{}, err
 	}
-	params := &generated.ReadyIssuesQuery{Label: o.Labels, ExcludeLabel: o.NoLabels}
+	params := &generated.ReadyIssuesQuery{Under: nonemptyStringPointer(o.Under), Label: o.Labels, ExcludeLabel: o.NoLabels}
 	if o.PriorityFirst {
 		params.Sort = new(generated.Priority)
 	}
 	if o.Limit > 0 {
 		params.Limit = new(int64(o.Limit))
 	}
+	var session *string
 	if o.Unowned {
+		session, _ = claimSession("")
 		params.Unowned = &o.Unowned
 	}
 	if o.Owner != "" {
@@ -125,9 +140,10 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	}
 	if o.All {
 		response, callErr := apiClient.ReadyIssuesGlobalWithResponse(ctx, &generated.ReadyIssuesGlobalRequestOptions{
+			Header: &generated.ReadyIssuesGlobalHeaders{XKataClaimSession: session},
 			Query: &generated.ReadyIssuesGlobalQuery{
 				Sort: (*generated.ReadyIssuesGlobalQuerySort)(params.Sort), Limit: params.Limit,
-				Unowned: params.Unowned, Owner: params.Owner, Label: params.Label, ExcludeLabel: params.ExcludeLabel,
+				Under: params.Under, Unowned: params.Unowned, Owner: params.Owner, Label: params.Label, ExcludeLabel: params.ExcludeLabel,
 			},
 		})
 		if response == nil {
@@ -147,6 +163,7 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 		return readyResultForCLI{}, err
 	}
 	response, callErr := apiClient.ReadyIssuesWithResponse(ctx, &generated.ReadyIssuesRequestOptions{
+		Header:     &generated.ReadyIssuesHeaders{XKataClaimSession: session},
 		PathParams: &generated.ReadyIssuesPath{ProjectID: projectID}, Query: params,
 	})
 	if response == nil {

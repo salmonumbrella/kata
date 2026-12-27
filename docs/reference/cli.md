@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-25
+last_edited: 2026-12-27
 ---
 
 # CLI reference
@@ -980,6 +980,7 @@ the request and can cause `idempotency_mismatch`.
 kata list [--status open|closed|all] [--sort oldest|created] [--limit N]
 kata list [--label LABEL] [--no-label LABEL] [--owner NAME] [--unowned]
 kata list [--meta key[=value]] [--cursor CURSOR] [--include-total]
+kata list --mine
 kata list --all [--status open|closed|all] [--sort oldest|created] [--limit N]
               [--priority N | --max-priority N | --priority-unset]
               [--owner NAME | --unowned]
@@ -1171,7 +1172,8 @@ is absent because it did not match the filters, belongs to another project, or
 fell outside `--limit`, its child stays visible as a top-level row. JSON and
 agent output stay flat in the server's order.
 
-If the first page of an open or closed `kata list` is empty, Kata counts
+If the first page of an open or closed `kata list` is empty, and you didn't pass
+[`--mine`](#claims-and-sessions), Kata counts
 matching issues with the other status and prints a hint to stderr, for example
 `Hint: no open issues; 4 closed; see kata list --status all`. `--quiet`
 suppresses the hint. JSON output includes a `hints` entry with code
@@ -1503,11 +1505,11 @@ Comment:
 
 ```sh
 kata comment <ref> [--body TEXT | --body-file PATH | --body-stdin] \
-  [--idempotency-key KEY]
-kata comment <ref> --reply COMMENT [--idempotency-key KEY] [--force] --body TEXT
-kata comment <ref> --confirm COMMENT --body TEXT
-kata comment <ref> --refute COMMENT --body TEXT
-kata comment <ref> --supersede COMMENT --body TEXT
+  [--idempotency-key KEY] [--mine]
+kata comment <ref> --reply COMMENT [--idempotency-key KEY] [--force] [--mine] --body TEXT
+kata comment <ref> --confirm COMMENT [--mine] --body TEXT
+kata comment <ref> --refute COMMENT [--mine] --body TEXT
+kata comment <ref> --supersede COMMENT [--mine] --body TEXT
 kata comment edit <ref> <comment-uid-or-handle> \
   [--body TEXT | --body-file PATH | --body-stdin]
 ```
@@ -1534,14 +1536,16 @@ at least six characters, grow until unique within the visible project, and match
 case-insensitively; bare suffixes are not accepted. Kata computes handles on
 read and stores the edge with the full UID. Read views mark unavailable targets
 as pending, removed, or moved, and a moved target's link uses its current
-project and issue handle.
+project and issue handle. For a checklist step, pass `checklist:<item-id>`; see
+[Verify a checklist step](#verify-a-checklist-step).
 
 If you post a second reply with the same author, teammate, target, and kind,
 Kata rejects it with HTTP 409 and returns the existing reply's visible handle.
 Pass `--force` to post another. Pass `--idempotency-key` for a retryable write:
 identical requests return the original result, while changing the body,
-participant, target, or kind with that key returns a conflict. Equivalent target
-spellings share a receipt.
+participant, target, or kind with that key returns a conflict. Equivalent comment
+handles and UIDs share a receipt. A `checklist:<item-id>` selector and the claim's
+comment UID do not, so retry with the form you first sent.
 
 `KATA_TEAMMATE` sets an optional default for request attribution and comment creation.
 An invalid nonempty default causes CLI issue mutations to fail validation. Reads remain available. `--teammate`
@@ -1586,13 +1590,14 @@ kata close <ref> --done --message <text> \
   [--evidence <type:value>] \
   [--idempotency-key <key>] \
   [--if-match <revision>] \
+  [--mine] \
   [--dry-run]
 ```
 
 `kata close` removes the issue's `needs-review` label; reopening does not restore it.
 
-Closing an issue that's already closed succeeds, but saves neither the message nor
-the evidence, and `kata close` says so. Use `kata comment` to keep the message.
+By default, closing an already closed issue succeeds, but saves neither the
+message nor the evidence. Use `kata comment` to keep the message.
 With `--idempotency-key`, it fails with a conflict instead, unless it's an exact
 retry of the close that closed the issue.
 
@@ -1627,6 +1632,11 @@ post the comment twice; keep the comment text unchanged when you retry.
 close transaction and returns a revision conflict if it has changed. An exact
 retry with a matching idempotency key returns the committed receipt even after
 the original close advanced the issue state.
+
+`--mine` closes the issue only if [your session holds it](#claims-and-sessions),
+and `--dry-run` reports the same refusal. A `--comment` follows the close without
+its own check. On an exact keyed retry, the command adds the comment only if
+the issue is still closed. `--mine` rejects `--docbank`; link the files first.
 
 An opt-in
 [closing-session transcript setting](configuration.md#closing-session-transcripts)
@@ -1775,8 +1785,10 @@ kata label rm <ref> <label> [--comment TEXT]
 kata labels
 
 kata assign <ref> <owner> [--comment TEXT]
-kata unassign <ref> [--expect-owner <owner>] [--comment TEXT]
+kata unassign <ref> [--expect-owner <owner> | --mine] [--comment TEXT]
+kata unassign --mine
 kata claim <ref> [--ttl <duration>] [--force | --if-unowned] [--comment TEXT]
+kata claim <ref> --with-children --ttl <duration> [--force | --if-unowned]
 ```
 
 `kata claim` atomically assigns the issue to the current actor and fails if
@@ -1784,7 +1796,8 @@ someone else already holds it, unless you pass `--force`. To make the assignment
 temporary, pass `--ttl` with a whole number of seconds from one minute through
 24 hours, such as `10m` or `1h30m`.
 
-If the same actor repeats a temporary claim, Kata renews its expiry. Repeating a
+If the same actor repeats a temporary claim, Kata renews its expiry unless
+[another session holds it](#claims-and-sessions). Repeating a
 permanent claim keeps an existing temporary expiry; to create a permanent
 assignment, omit `--ttl` when claiming an unassigned issue. Once a timed
 assignment expires, `ready` and `next` treat the issue as unassigned even before
@@ -1804,7 +1817,8 @@ assignment has no expiry.
 
 On a push-enabled federated spoke, timed claims use the enrollment's bound actor
 as the owner. People sharing that enrollment share one claim identity, and their
-timed claims renew the same assignment. For distinct personal claims, use
+timed claims renew the same assignment unless they belong to different
+[sessions](#claims-and-sessions). For distinct personal claims, use
 separate spokes enrolled as each person, or connect directly to the hub with
 individual identity tokens. See
 [federation identities](../operations/federation.md#token-boundaries).
@@ -1822,6 +1836,7 @@ If the hub stalls before the claim is sent, Kata exits with code 7 and
 written to the hub, Kata exits with code 7 and `claim_pending`; retrying the
 same `--if-unowned --ttl` command on that spoke recovers the assignment if the
 first attempt committed on the hub, without taking over another session's claim.
+Retry from the same session.
 Raise `KATA_HTTP_TIMEOUT` when a slow hub needs more time.
 
 An actual owner change advances the issue revision, while a repeated permanent
@@ -1831,8 +1846,138 @@ removing a temporary assignment's expiry also advances the revision.
 
 `kata unassign --expect-owner <owner>` clears ownership only when the current
 owner matches the expected value, returning a conflict without changing the
-issue on a mismatch. Omitting `--expect-owner` unassigns the issue
-unconditionally.
+issue on a mismatch. To check the session too, use [`--mine`](#claims-and-sessions)
+instead. With neither flag, `unassign` is unconditional.
+
+### Claims and sessions
+
+When Kata can [identify your agent session](configuration.md#sessions-on-timed-claims),
+a timed claim belongs to that session as well as to your actor name. Until it
+expires, `kata claim` depends on who runs it:
+
+| Caller | Result |
+| --- | --- |
+| The same session and name | `--ttl` renews the claim. Without `--ttl`, nothing changes. |
+| Another session, under any name | Refused with `already_claimed`, even with `--force` alone. `--force --ttl` takes the claim over. |
+| No known session | Only names are compared. Under the same name, `--ttl` renews the claim for its original session. |
+
+A timed claim made without a session works by name until a session renews it.
+Output says whether a claim is session-bound. The MCP tool `kata_claim` follows
+the same rules; see [how MCP calls name a session](mcp.md#claims-and-sessions).
+
+To change an issue only if you still hold it, add `--mine` to `kata unassign`,
+`comment`, `close`, `meta set`, `meta unset`, or any `kata checklist` edit.
+
+Unless your actor and session hold an unexpired timed claim on that issue, the
+command fails with `claim_not_held` and changes nothing. After a lost reply to
+`unassign` or `close`, that error can mean the first attempt worked. Exact keyed
+retries skip the claim check.
+
+`comment --mine` checks your claim on `<ref>`, the issue you post on, not on the
+issue holding the comment you reply to; to require the claim on a finding's issue,
+post the verdict on that issue.
+
+To find your claims again, for example after a restart, run `kata list --mine`. It
+shows the open issues in this project, blocked ones included, on which your actor
+and session hold an unexpired timed claim. Each row shows when the claim expires:
+
+```text
+○ abc4        Fix login race (bot until 2026-12-26T15:30:00Z)
+```
+
+You can't combine it with `--all`, `--owner`, `--unowned`, `--status`, or
+`--include-total`. Claims from an earlier session ID aren't listed. Every `--mine`
+command fails if Kata can't identify your session.
+
+Session-bound claims and guarded writes need API `0.160.0` on the daemon
+and, for a spoke, on its hub and any relay. With an older one, claims work by
+name, and `unassign <ref> --mine` and other guarded writes fail without
+writing. With an older daemon, the CLI also refuses `list --mine` and
+project-wide `unassign --mine`. A newer spoke leaves name-only claims out
+of both commands, including claims made through an older hub or relay.
+
+On a push-enabled spoke, `list --mine` matches only your session, because the hub
+chooses the owner name. It reads the spoke's copy, so it works while the hub is
+unreachable, but can show a claim someone else has taken over until the spoke
+next pulls. It can also miss one of your own claims until then, if the hub granted
+the claim but its reply was lost.
+
+On a push-enabled spoke, `--mine` on a comment, close, metadata, or checklist
+write asks the hub first. If the hub can't confirm the claim, nothing is written.
+The spoke then checks the session in its own copy, saves the change, and pushes it
+later. If that copy doesn't show your claim yet, the write is refused until the
+next pull or until you run `kata claim <ref> --ttl <duration>`. Two cases aren't
+caught:
+
+- Someone takes over or reassigns the issue after the hub answers, and the spoke
+  saves your write before it has applied that change. This can happen through
+  the hub or through this spoke.
+- A change saved while you held the claim reaches the hub after a takeover.
+
+On a spoke, `--mine` writes return `claim_not_held` without contacting the hub
+if the spoke shows a permanent owner. This protects a reassignment that hasn't
+reached the hub yet. If a lost reply left the spoke showing an older permanent owner,
+pull the timed claim from the hub before retrying. The hub decides all other
+`--mine` releases and timed claims.
+
+Without `--ttl`, `kata claim` checks only the spoke's copy. If a newer claim
+hasn't reached that copy, the command can succeed, and its permanent assignment
+may later replace the newer claim on the hub.
+
+#### Release all your claims
+
+To release every timed claim your session holds in this project, run
+`kata unassign --mine` without a ref. Preview them with
+`kata list --mine --limit 0`. Permanent assignments and other sessions' claims
+stay, even under your name. Kata checks each claim again as it releases it and
+reports one result per issue:
+
+| Result | Meaning | Exit code |
+| --- | --- | --- |
+| `released` | The issue has no owner now. | 0 |
+| `skipped` | Your session no longer holds the claim, so Kata left the issue alone. | 5 |
+| `unconfirmed` | The release failed or its reply was lost. Run the command again. | The error's own code, such as 7 |
+
+One failure doesn't stop the rest. The first `unconfirmed` error sets the exit
+code, even if other claims were skipped. If you hold no claims, the command
+succeeds. `--comment` needs a ref.
+
+### Reserve an epic with its children
+
+```sh
+kata claim abc4 --with-children --ttl 2h
+```
+
+Claiming an epic doesn't stop other workers from picking up its steps. To keep
+the steps for your session, add `--with-children`. Until the claim ends,
+`ready --unowned`, `next --unowned`, and `next --claim` offer the unowned issues
+below the epic only to you, unless a closer reservation applies. This covers
+every depth and issues added later. Unlike [`--under`](#work-below-one-issue),
+the reservation follows parent links even through projects the worker can't
+read. Deleted issues and archived projects still stop it.
+
+The option needs `--ttl` and a [known session](#claims-and-sessions). Any caller
+with another session or none, including one using MCP tools, counts as another
+worker, even under your name.
+
+- **Take a step:** run `kata next --claim --under abc4 --ttl 2h`, or claim its ref.
+- **Hand over a step:** give another worker its ref. Anyone can still claim a
+  reserved step by ref, and plain `ready` and `next` still show it. If that
+  worker's claim lapses, the step is reserved for you again.
+- **Hand over a branch:** have the other worker claim its top issue with
+  `--with-children`. The nearest reservation decides who is offered a step.
+- **Add it to a claim you hold:** run the same command from the same session.
+  Renewing before the claim expires keeps the reservation, even without the
+  flag. After expiry, add `--with-children` again.
+- **End it:** release or reassign the epic, or let the claim expire. A takeover
+  ends it too. Unowned steps become available again unless another
+  reservation covers them. To drop only the option, run
+  `kata unassign abc4 --mine`, then claim without it.
+
+Every daemon sharing the database needs API `0.160.0` for `--with-children`.
+For a spoke, its hub and any relay need it too. If the command reaches an older
+daemon, it fails and claims nothing. Spokes can
+[list reserved steps the hub skips](../operations/federation.md#claiming-the-next-issue-from-a-spoke).
 
 ## Issue checklists
 
@@ -1841,20 +1986,25 @@ step needs its own owner, claim, or close evidence. Checklist state has no
 effect on closing an issue.
 
 ```sh
-kata checklist add <ref> <text>
+kata checklist add <ref> <text>...
 kata show <ref>
-kata checklist done <ref> <item-id>
-kata checklist undone <ref> <item-id>
+kata checklist done <ref> <item-id>...
+kata checklist undone <ref> <item-id>...
 kata checklist rename <ref> <item-id> <text>
 kata checklist remove <ref> <item-id>
 ```
 
-Each add generates a new 26-character item ID, even when the text matches an
+`add`, `done`, and `undone` accept several items and save them as one change.
+If any text is blank or any ID is invalid or unknown, nothing changes. Quote
+each text that contains spaces; otherwise `add` makes every word its own step.
+
+Each added step gets a new 26-character item ID, even when the text matches an
 existing item. If you lose the response, check `kata show <ref>` before
 retrying to avoid adding the same step twice.
 
-With `--json`, each action returns `item_id` and the updated
-`issue.metadata.checklist`. `kata show` prints each step with `[ ]` or `[x]`
+With `--json`, each action returns the updated `issue.metadata.checklist` and
+`item_id`. If you pass several items, it returns an `item_ids` array instead, in
+the order you gave them. `kata show` prints each step with `[ ]` or `[x]`
 and its full ID, under the issue revision to pass to `--if-match`. If two items
 share an ID, repair the array with `kata meta set --if-match` before editing
 that ID.
@@ -1863,9 +2013,62 @@ Each checklist command reads the current array, keeps unrecognized item
 fields, and writes only `checklist` using the issue revision it read. Add
 `--if-match <rev>` to require a revision you saw earlier. A stale edit fails
 with `revision_conflict` and changes nothing; run `kata show <ref>` and review
-the changes before retrying. On federated projects, checklist edits made on two
-daemons before they sync do not merge item by item. One checklist replaces the
-other.
+the changes before retrying. Add `--mine` to require that
+[your session still holds the issue](#claims-and-sessions). On federated
+projects, checklist edits made on two daemons before they sync do not merge item
+by item. One checklist replaces the other.
+
+### Verify a checklist step
+
+The worker posts the result against the step's item ID. Another agent reads the
+claim, then confirms or refutes it by the `c:` handle shown in `kata show` or
+`kata brief`:
+
+```sh
+kata comment <ref> --reply checklist:<item-id> --body TEXT
+kata comment <ref> --confirm c:7xk2qd --body TEXT
+```
+
+`--confirm` and `--refute` also accept `checklist:<item-id>`, which targets
+whichever claim is current when the command runs. If the claim you read has been
+replaced, your evidence attaches to the new one. The `c:` handle always targets
+the claim you checked.
+
+The first `--reply` posts a root comment as the step's claim. Later replies
+answer that claim. `--confirm`, `--refute`, and `--supersede` need a current
+claim, so before there is one, leave an observation as a plain comment.
+To replace a claim, run `--supersede` on its own issue with
+`checklist:<item-id>` or the claim's `c:` handle. The new comment becomes the
+claim and needs fresh evidence: earlier confirmations do not carry over.
+After a step is reworded, superseding the old claim by its `c:` handle only
+corrects the result for the earlier wording, so report on the revised step with
+`--reply checklist:<item-id>`.
+
+`kata show` and `kata brief` print the verdict under each claimed step:
+
+```text
+[x] 01ARZ3NDEKTSV4RRFFQ69G5FAV Retry after a lost reply
+    confirmed: c:7xk2qd by c:m4p9ra
+```
+
+| Verdict | Meaning |
+| --- | --- |
+| `unconfirmed` | The claim needs an independent check. |
+| `confirmed` | Another author or teammate confirmed the claim, and no refutation is open. |
+| `disputed` | A refutation is open. |
+| `changed` | The claim covers earlier wording of the step. Post a new claim with `--reply checklist:<item-id>`. |
+
+The verdict never changes the tick. Restoring the step's exact wording restores
+its verdict unless the claim was replaced or superseded in the meantime. If the
+claim is edited after a confirmation, it needs a new one.
+
+Kata refuses a missing or duplicate item ID and saves no comment. A retry with the
+same `--idempotency-key` and selector still works after the step is renamed or
+removed. Older daemons reject the `checklist:` selector.
+
+On federated projects, update the hub before its spokes. An older hub can record
+`claim.violated` when a step claim arrives from a spoke while another holder has
+the issue's lease.
 
 ## Issue metadata
 
@@ -1874,8 +2077,8 @@ kata schedule <ref> <date-or-time|-> [--if-match <rev>]
 kata schedule <ref> <date> --repeat '<rrule>' [--timezone <iana-zone>] [--if-match <rev>]
 kata schedule <ref> --repeat - [--if-match <rev>]
 kata deadline <ref> <date-or-time|-> [--if-match <rev>]
-kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>]
-kata meta unset <ref> <key> [--if-match <rev>]
+kata meta set <ref> <key> <value> [--json-value] [--if-match <rev>] [--mine]
+kata meta unset <ref> <key> [--if-match <rev>] [--mine]
 kata meta get <ref> [key]
 ```
 
@@ -2248,10 +2451,10 @@ the equivalent seconds-qualified spelling in the error.
 
 ```sh
 kata ready [--limit N] [--unowned] [--owner NAME] [--sort priority]
-kata ready [--label LABEL] [--no-label LABEL]
+kata ready [--label LABEL] [--no-label LABEL] [--under <issue-ref>]
 kata ready --all
 kata next [--unowned] [--owner NAME]
-kata next [--label LABEL] [--no-label LABEL]
+kata next [--label LABEL] [--no-label LABEL] [--under <issue-ref>]
 kata next [--all] [--full]
 ```
 
@@ -2283,7 +2486,8 @@ that order. This selection does not reorder `kata ready`.
 
 The scoped `--unowned`, `--owner`, `--label`, and `--no-label` filters work the
 same way for `next` as for `ready`, and `--unowned` and `--owner` are mutually
-exclusive. `next --all` searches all non-archived projects and composes with the
+exclusive. `--unowned` leaves out [steps others reserved](#reserve-an-epic-with-its-children).
+`next --all` searches all non-archived projects and composes with the
 scoped filters like `ready --all`, though you cannot combine it with
 `--project`. `next` has no `--limit` flag because it always returns zero or one
 result. Unless you pass `--claim`, `--quiet` does not change the output.
@@ -2297,39 +2501,66 @@ prints one `OK next ...` record or `OK next found=false`, and JSON returns
 detail and sections as `kata show`, pass `--full`. An empty `next --full` result
 uses the same successful empty output as compact mode.
 
+### Work below one issue
+
+```sh
+kata ready --under abc4
+kata next --claim --under abc4 --ttl 2h
+```
+
+To work through one epic, pass `--under` to `ready`, `next`, or `next --claim`.
+Kata then considers only the issues below that one, at any depth, and never the
+issue itself. If nothing below it is ready, the command succeeds with an empty
+result and claims nothing.
+
+- Closed issues don't hide what's below them, and the parent can be closed too.
+  A deleted issue, or one in a project that is archived or that you can't read,
+  hides everything below it.
+- You get issues only from the selected project, even if the parent is in
+  another one. To include every project you can read, add `--all` to `ready` or
+  `next`.
+- Name a parent in another project as `project#short_id` or by its full ULID.
+  With `--all`, always use one of these forms.
+
+If the parent doesn't exist, was deleted, or is in an archived project, the
+command fails. `--under` needs daemon API 0.160.0 or newer.
+
 ### Claim the next ready issue
 
 ```sh
 kata next --claim --ttl 2h --label bug --idempotency-key run-17 --json
 ```
 
-`--claim` picks the next ready issue that has no owner and assigns it to you in
-the same step, so two agents can't take the same issue. `--ttl` is required and
-sets how long you keep the issue, from 1 minute to 24 hours. You can filter with
-`--label` and `--no-label`, but you can't combine `--claim` with `--owner`,
-`--all`, or `--full`.
+`--claim` picks the next ready issue that has no owner and isn't
+[reserved by another session](#reserve-an-epic-with-its-children). It assigns the
+issue to you in the same step, so two agents can't take the same one. `--ttl` is
+required and sets how long you keep it, from 1 minute to 24 hours. Filter with
+`--label`, `--no-label`, and [`--under`](#work-below-one-issue), but you can't
+combine `--claim` with `--owner`, `--all`, or `--full`.
 
 `--claim` needs daemon API 0.157.0 or newer. To run it on a spoke, which holds a
 synced copy of a hub's project, see
 [Claim from a spoke](#claim-from-a-spoke).
 
 If you don't get a reply, run the command again with the same options and the
-same `--idempotency-key` to get the same issue. Without a key, running it again
-can claim a second issue. If no issue was ready, the key stays unused and you can
-send it again. Purging the issue also removes its key, so the same key can then
-claim another issue.
+same `--idempotency-key` to get the same issue. If the `--under` parent has since
+been deleted, the retry fails but the first claim stands. Without a key, running
+it again can claim a second issue. If no issue was ready, the key stays unused
+and you can send it again. Purging the issue also removes its key, so the same
+key can then claim another issue.
 
-JSON and agent output add two fields:
+JSON and agent output add three fields:
 
 - `changed` is `true` if this command assigned the issue.
-- `held` is `true` if the issue is open, your actor name owns it, and that
-  ownership hasn't expired. Start work only when it is `true`.
+- `held` is `true` if the issue is open, your actor name owns it, that
+  ownership hasn't expired, and no other session holds the claim. Start work only
+  when it is `true`.
+- `session_bound` is `true` if the claim [belongs to a session](#claims-and-sessions).
 
 Otherwise, a retry prints the issue with `held` set to `false` and exits with a
-conflict error. `held` compares actor names, not claims: a retry also reports
-`true` if the issue was released or expired and then claimed again under your
-actor name. If concurrent runs need to tell their claims apart, give each run a
-different actor name with `--as`.
+conflict error. If your session or the claim's session is unknown, `held`
+compares only actor names, so it can be `true` for another run's claim. To avoid
+that, give each run its own session, or its own actor name with `--as`.
 
 If no issue is ready, the command still succeeds. With `--quiet`, it prints only
 the issue's reference, and prints nothing if you don't hold an issue.
@@ -2346,8 +2577,9 @@ must [meet the enrollment requirements](../operations/federation.md#claiming-the
 Otherwise the command fails and claims nothing.
 
 The hub assigns the issue to the name the spoke is enrolled under and ignores
-`--as`. Agents on the same spoke share that name, so `held` can't tell their
-claims apart. Give each run its own `--idempotency-key`.
+`--as`. Agents on the same spoke share that name, so `held` can tell their
+claims apart only [by session](#claims-and-sessions). Give each run its own
+`--idempotency-key`.
 
 If the hub can't confirm the claim, the command exits with code 7:
 

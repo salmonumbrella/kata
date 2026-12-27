@@ -4,11 +4,15 @@
 
 export interface ClaimRequestBody {
   actor?: string
+  check?: boolean
   force?: boolean
   if_unowned?: boolean
+  release?: boolean
+  require_session?: boolean
   /**
    * @minimum 60
    * @maximum 86400
    */
   ttl_seconds?: number
+  with_children?: boolean
 }

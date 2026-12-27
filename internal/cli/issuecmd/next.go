@@ -12,6 +12,7 @@ import (
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
+	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
@@ -21,6 +22,7 @@ func NewNextCmd() *cobra.Command {
 		all      bool
 		unowned  bool
 		owner    string
+		under    string
 		labels   []string
 		noLabels []string
 		full     bool
@@ -45,13 +47,14 @@ On a spoke (a synced copy of a hub's project), the hub picks the issue and
 assigns it to the name the spoke is enrolled under, not --as. A read-only spoke
 can't claim.`,
 		Example: `  kata next --unowned --agent
+  kata next --under abc4 --claim --ttl 1h
   kata next --label bug --full --json
   kata next --claim --ttl 2h --idempotency-key run-123 --agent`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			options := readyOptions{
 				Limit: 1, PriorityFirst: true, AllowUnboundedPriorityFallback: true,
-				All: all, Unowned: unowned, Owner: owner,
+				All: all, Unowned: unowned, Owner: owner, Under: under,
 				Labels: labels, NoLabels: noLabels,
 			}
 			if claim {
@@ -71,6 +74,7 @@ can't claim.`,
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "select a ready issue across all non-archived projects")
 	cmd.Flags().BoolVar(&unowned, "unowned", false, "only issues with no owner")
+	cmd.Flags().StringVar(&under, "under", "", readyUnderHelp)
 	cmd.Flags().StringVar(&owner, "owner", "", "only issues owned by this actor")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "only issues with this label (repeatable, AND logic)")
 	cmd.Flags().StringSliceVar(&noLabels, "no-label", nil, "exclude issues with this label (repeatable)")
@@ -106,7 +110,11 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttl time.Duration, k
 	if err != nil {
 		return err
 	}
-	if err := cli.RequireDaemonAPIVersion(a.Ctx, a.Client, a.BaseURL, api.NextClaimAPIVersion, "next --claim"); err != nil {
+	version, feature := api.NextClaimAPIVersion, "next --claim"
+	if options.Under != "" {
+		version, feature = cli.APIVersionReadyUnder, "next --claim --under"
+	}
+	if err := cli.RequireDaemonAPIVersion(a.Ctx, a.Client, a.BaseURL, version, feature); err != nil {
 		return err
 	}
 	project, err := cli.PrepareProjectMutation(cmd, a, start, true)
@@ -125,11 +133,13 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttl time.Duration, k
 	req := &generated.ClaimNextReadyIssueRequestOptions{
 		PathParams: &generated.ClaimNextReadyIssuePath{ProjectID: project.ID},
 		Body: &generated.ClaimNextReadyIssueBody{
-			Actor: &actor, TTLSeconds: *seconds, Labels: options.Labels, ExcludeLabels: options.NoLabels,
+			Under: nonemptyStringPointer(options.Under), Actor: &actor, TTLSeconds: *seconds, Labels: options.Labels, ExcludeLabels: options.NoLabels,
 		},
 	}
+	session, _ := config.ClaimSession() // Plain claims can still work by name.
+	req.Header = &generated.ClaimNextReadyIssueHeaders{XKataClaimSession: session}
 	if key != "" {
-		req.Header = &generated.ClaimNextReadyIssueHeaders{IdempotencyKey: &key}
+		req.Header.IdempotencyKey = &key
 	}
 	resp, callErr := apiClient.ClaimNextReadyIssueWithResponse(a.Ctx, req)
 	if resp == nil {
@@ -157,9 +167,10 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttl time.Duration, k
 }
 
 type nextClaimOutput struct {
-	Issue   jsontext.Value `json:"issue"`
-	Changed bool           `json:"changed"`
-	Held    bool           `json:"held"`
+	SessionBound bool           `json:"session_bound"`
+	Issue        jsontext.Value `json:"issue"`
+	Changed      bool           `json:"changed"`
+	Held         bool           `json:"held"`
 }
 
 func printNext(cmd *cobra.Command, selected readyIssueForCLI, found, all, full bool, claim *nextClaimOutput) error {
@@ -176,7 +187,7 @@ func printNext(cmd *cobra.Command, selected readyIssueForCLI, found, all, full b
 			}
 			return nil
 		}
-		suffix = fmt.Sprintf(" changed=%t held=%t", claim.Changed, claim.Held)
+		suffix = fmt.Sprintf(" changed=%t held=%t session_bound=%t", claim.Changed, claim.Held, claim.SessionBound)
 		if selected.AssignmentExpiresOn != nil {
 			suffix += " assignment_expires_on=" + *selected.AssignmentExpiresOn
 		}
@@ -216,7 +227,7 @@ func printNext(cmd *cobra.Command, selected readyIssueForCLI, found, all, full b
 			owner = *selected.Owner
 		}
 		if claim != nil {
-			owner += cli.AssignmentExpirySuffix(selected.AssignmentExpiresOn)
+			owner += claimExpirySuffix(selected.AssignmentExpiresOn, claim.SessionBound)
 		}
 		return cli.NewRowRenderer(cmd.OutOrStdout()).RenderRows(cmd.OutOrStdout(), []cli.IssueRow{{
 			ID: issueRef, Title: selected.Title, Owner: owner,

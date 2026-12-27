@@ -105,3 +105,24 @@ func TestChecklistInvalidArgumentsNameFieldBeforeLookup(t *testing.T) {
 		})
 	}
 }
+
+func TestChecklistVerdictWithShortCommentPage(t *testing.T) {
+	session, _ := newCoordinationSession(t)
+	created := callAdministrationTool(t, session, "kata_create", map[string]any{"title": "Review export", "idempotency_key": "issue"})
+	ref := created["issue"].(map[string]any)["ref"]
+	add := callAdministrationTool(t, session, "kata_checklist", map[string]any{"ref": ref, "action": "add", "text": "Check export"})
+	id := add["item_id"].(string)
+	for _, kind := range []string{"reply", "confirm"} {
+		callAdministrationTool(t, session, "kata_comment", map[string]any{"ref": ref, "reply_to": "checklist:" + id, "kind": kind, "teammate": kind, "body": "I checked the exported data against all input samples.", "idempotency_key": kind})
+	}
+	for _, tool := range []string{"kata_show", "kata_brief"} {
+		out := callAdministrationTool(t, session, tool, map[string]any{"ref": ref, "comment_limit": 1})
+		require.True(t, out["comments_truncated"].(bool))
+		rows := out["verification"].(map[string]any)["checklist"].([]any)
+		require.Len(t, rows, 1)
+		row := rows[0].(map[string]any)
+		assert.Equal(t, id, row["item_id"])
+		assert.Equal(t, "confirmed", row["state"])
+		assert.Len(t, row["confirmations"], 1)
+	}
+}

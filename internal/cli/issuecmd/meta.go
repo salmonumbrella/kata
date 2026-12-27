@@ -80,6 +80,7 @@ See kata meta --help for the keys agents use.`,
 			return runMetaPatchGuarded(cmd, args[0], args[1], value, ifMatch, "set", guard)
 		},
 	}
+	addMineFlag(cmd)
 	cmd.Flags().BoolVar(&jsonValue, "json-value", false, "treat value and --if-value as raw JSON")
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
 	cmd.Flags().StringVar(&ifValue, "if-value", "", "apply only when the key has this value")
@@ -108,6 +109,7 @@ func newMetaUnsetCmd() *cobra.Command {
 			return runMetaPatchGuarded(cmd, args[0], args[1], jsontext.Value("null"), ifMatch, "unset", guard)
 		},
 	}
+	addMineFlag(cmd)
 	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
 	cmd.Flags().StringVar(&ifValue, "if-value", "", "clear only when the key has this value")
 	cmd.Flags().BoolVar(&jsonValue, "json-value", false, "treat --if-value as raw JSON")
@@ -261,11 +263,15 @@ func runMetaPatchGuarded(
 	if strings.TrimSpace(key) == "" {
 		return &cli.Error{Message: "metadata key must not be empty", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
 	}
+	session, err := writeSession(cmd)
+	if err != nil {
+		return err
+	}
 	ctx, baseURL, pid, ref, err := cli.ResolveIssueRefForWrite(cmd, rawRef, false)
 	if err != nil {
 		return err
 	}
-	client, err := cli.HTTPClientFor(ctx, baseURL)
+	client, err := writeClient(ctx, baseURL, session)
 	if err != nil {
 		return err
 	}
@@ -279,7 +285,7 @@ func runMetaPatchGuarded(
 			return err
 		}
 	}
-	options := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{key: value}, etag)
+	options := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{key: value}, etag, session)
 
 	if guard != nil {
 		encoded, err := json.Marshal(guard)

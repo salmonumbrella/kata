@@ -14,6 +14,7 @@ import (
 
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/notification"
 )
 
@@ -200,4 +201,60 @@ func commentConfirmationUsesParent(in notification.LinkInput) bool {
 	}
 	sender := notification.RecipientOf(in.Sender)
 	return sender == "" || sender != notification.RecipientOf(in.Target)
+}
+
+// A selector is resolved against the authorized graph before CreateComment.
+// Recheck only the wording and link under the issue lock so ticks can race.
+type checklistTarget struct {
+	id, text, uid string
+	link          metadata.ChecklistClaim
+}
+
+// unchangedIn reports whether the step still has the wording and link that the
+// selector resolved. A stored value without a readable link is never replaced.
+func (target checklistTarget) unchangedIn(current metadata.ChecklistSnapshot) bool {
+	item, err := current.Lookup(target.id)
+	link, stored := current.Claims[target.id]
+	return err == nil && *item.Text == target.text && link == target.link && (!stored || link.Comment != "")
+}
+
+// A handle supersede has no selector to recheck. Both forms move only links
+// still pointing to the target under the lock, preserving the original wording.
+func (target checklistTarget) hook(ctx context.Context, tx *sql.Tx, issue db.Issue, reply db.Comment) ([]db.CommentMetadataUpdate, error) {
+	current := metadata.ReadChecklist(string(issue.Metadata))
+	if target.id != "" {
+		if !target.unchangedIn(current) {
+			return nil, &db.MetadataGuardConflictError{Key: metadata.ChecklistClaimPrefix + target.id}
+		}
+		if issue.Status == "closed" {
+			return nil, db.ErrCommentReplyClosed
+		}
+	}
+	updates, err := commentNotificationHook()(ctx, tx, issue, reply)
+	if err != nil {
+		return nil, err
+	}
+	if reply.ReplyToUID == "" {
+		return appendChecklistClaim(updates, issue.ID, target.id, reply.UID, target.text)
+	}
+	if reply.ReplyKind == "supersede" {
+		for id, link := range current.Claims {
+			if link.Comment == reply.ReplyToUID {
+				updates, err = appendChecklistClaim(updates, issue.ID, id, reply.UID, link.Text)
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return updates, nil
+}
+
+func appendChecklistClaim(updates []db.CommentMetadataUpdate, issueID int64, id, uid, text string) ([]db.CommentMetadataUpdate, error) {
+	value, err := json.Marshal(metadata.ChecklistClaim{Comment: uid, Text: text})
+	if err != nil {
+		return nil, err
+	}
+	key := metadata.ChecklistClaimPrefix + id
+	return append(updates, db.CommentMetadataUpdate{IssueID: issueID, Patch: map[string]jsontext.Value{key: value}}), nil
 }

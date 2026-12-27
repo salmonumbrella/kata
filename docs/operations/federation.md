@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-12-24
+last_edited: 2026-12-27
 ---
 
 # Federation
@@ -2723,6 +2723,16 @@ ready issue, so agents on different computers can't take the same one. It needs:
 If any of these is missing, or the hub is offline, the command fails. The spoke
 doesn't claim from its own copy instead. The issue's owner is the enrollment's
 actor.
+
+With [`--under`](../reference/cli.md#work-below-one-issue), the hub must also run
+API `0.160.0` or newer, and the parent must be in the shared project. A parent
+created elsewhere must already have synced to the spoke. The hub finds the
+issues below it from its own links and doesn't follow a link through another
+project. `kata ready` and `kata next` without `--claim` read the spoke's copy
+instead, so they can list issues that `--claim` won't take. That includes
+[reserved steps](../reference/cli.md#reserve-an-epic-with-its-children) until
+the spoke pulls the reservation, and even after a pull on spokes running an API
+older than `0.160.0`.
 
 See [Claim from a spoke](../reference/cli.md#claim-from-a-spoke) for errors and
 retries.

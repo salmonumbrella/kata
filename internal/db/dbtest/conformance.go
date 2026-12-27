@@ -518,6 +518,8 @@ var storageScenarios = []Scenario{
 	{name: "claim next ready after merge", methods: []string{"ClaimNextReady", "MergeProjects"}, run: claimnext.AfterMerge},
 	{name: "claim next ready concurrent", methods: []string{"ClaimNextReady"}, run: claimnext.Concurrent},
 	{name: "claim next ready selection", methods: []string{"ClaimNextReady"}, run: claimnext.Selection},
+	{name: "claim next ready under", methods: []string{"ClaimNextReady", "ReadyIssues", "ReadyIssuesGlobal"}, run: claimnext.Under},
+	{name: "claim next ready with children", methods: []string{"ClaimNextReady", "ReadyIssues", "ReadyIssuesGlobal"}, run: claimnext.WithChildren},
 	{name: "claim next ready leases", methods: []string{"ClaimNextReady", "AcquireClaim"}, run: claimnext.Leases},
 	{
 		name:    "concurrent owner claim",
@@ -530,6 +532,10 @@ var storageScenarios = []Scenario{
 		run:     checkConcurrentGuardedOwnerClaim,
 	},
 	{
+		name:    "timed claim session",
+		methods: []string{"ClaimOwner", "CloseIssue", "CreateIssue", "CreateLink", "CreateProject", "InsertRemoteEvent", "IssueByID", "ListIssues", "UpdateOwnerGuarded", "UpdateOwner"},
+		run:     checkTimedClaimSession,
+	}, {
 		name:    "timed assignment owner mutations",
 		methods: []string{"ClaimOwner", "CreateIssue", "CreateProject", "EditIssue", "EditIssueAtomic", "UnassignOwner", "UpdateOwner"},
 		run:     checkTimedAssignmentOwnerMutations,
@@ -899,7 +905,7 @@ var storageScenarios = []Scenario{
 	{
 		name: "federation project adoption",
 		methods: []string{
-			"AcquireClaim", "AdoptProjectIntoFederation", "CountLiveClaims", "CountPendingClaims",
+			"AcquireClaim", "AdoptProjectIntoFederation", "ClaimOwner", "CountLiveClaims", "CountPendingClaims",
 			"CreateComment", "CreateExternalRootBinding", "CreateIssue", "CreateProject", "EnqueuePendingClaim", "EventsAfter",
 			"FederationBindingByProject", "IssueByUID", "PatchProjectMetadata",
 			"PendingFederationPushStats", "ProjectByID", "RemoveProject",

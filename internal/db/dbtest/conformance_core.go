@@ -1447,6 +1447,187 @@ func checkConcurrentGuardedOwnerClaim(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func checkTimedClaimSession(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	project, err := store.CreateProject(ctx, "session-project")
+	require.NoError(t, err)
+	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "queue", Author: "tester"})
+	require.NoError(t, err)
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	list := func(session string) []db.Issue {
+		t.Helper()
+		rows, err := store.ListIssues(ctx, db.ListIssuesParams{
+			ProjectID: project.ID, Status: "open", Owner: "bot", ClaimSession: session, OldestFirst: true, Limit: 1,
+		})
+		require.NoError(t, err)
+		return rows
+	}
+	release := func(actor, session string) error {
+		_, _, _, err := store.UpdateOwnerGuarded(ctx, db.UpdateOwnerParams{IssueID: issue.ID, Actor: actor, ExpectedSession: session})
+		return err
+	}
+	progress := func(session string, want error) {
+		t.Helper()
+		before, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		claim := db.HeldClaim{Session: session, Owner: "bot"}
+		_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
+			IssueID: issue.ID, Actor: "bot", Claim: claim, IfMatchRev: &before.Revision,
+			Patch: map[string]jsontext.Value{"checklist": jsontext.Value(`[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"verify","done":true}]`)},
+		})
+		require.ErrorIs(t, err, want)
+		_, _, err = store.CreateComment(ctx, db.CreateCommentParams{
+			IssueID: issue.ID, Author: "bot", Body: "verified", Claim: claim,
+		})
+		require.ErrorIs(t, err, want)
+		_, _, changed, err := store.CloseIssueGuarded(ctx, db.CloseIssueParams{
+			IssueID: issue.ID, Actor: "bot", Reason: "done", Claim: claim,
+		})
+		require.ErrorIs(t, err, want)
+		after, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		comments, err := store.CommentsByIssue(ctx, issue.ID)
+		require.NoError(t, err)
+		if want != nil {
+			require.Equal(t, before, after)
+			require.Empty(t, comments)
+		} else {
+			require.True(t, changed)
+			require.Contains(t, string(after.Metadata), "verify")
+			require.Len(t, comments, 1)
+		}
+	}
+	strict := db.ClaimOwnerParams{IssueID: issue.ID, Actor: "bot", Session: a, TTL: time.Hour, RequireSession: true}
+	refuse := func(params db.ClaimOwnerParams, want error) {
+		t.Helper()
+		before, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		result, err := store.ClaimOwner(ctx, params)
+		require.ErrorIs(t, err, want)
+		require.Empty(t, result.Events)
+		after, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+	}
+	refuse(strict, db.ErrClaimNotHeld)
+	p := db.ClaimOwnerParams{IssueID: issue.ID, Actor: "bot", Session: a, TTL: time.Minute, Now: time.Now().Add(-time.Hour)}
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.Empty(t, list(a))
+	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	refuse(strict, db.ErrClaimNotHeld)
+	strict.Session, strict.IfUnowned = b, true
+	taken, err := store.ClaimOwner(ctx, strict)
+	require.NoError(t, err)
+	require.Equal(t, b, taken.Session)
+	refuse(strict, db.ErrAlreadyAssigned)
+	strict.IfUnowned, strict.Now = false, *taken.Issue.AssignmentExpiresOn
+	refuse(strict, db.ErrClaimNotHeld)
+	strict.Now, strict.Actor = time.Time{}, "other"
+	refuse(strict, db.ErrClaimNotHeld)
+	strict.Actor, strict.Session = "bot", a
+	refuse(strict, db.ErrClaimNotHeld)
+	p.Now, p.Session, p.TTL = time.Now(), b, time.Hour
+	progress(a, db.ErrClaimNotHeld)
+
+	// A's older assignment arrives after B's with the same expiry.
+	origin, err := uid.New()
+	require.NoError(t, err)
+	require.NotNil(t, taken.Event)
+	payload, err := json.Marshal(map[string]any{
+		"owner": p.Actor, "assignment_expires_on": taken.Issue.AssignmentExpiresOn, "claim_session": a,
+	})
+	require.NoError(t, err)
+	older := NewRemoteEvent(t, project, &issue.UID, "issue.assigned", p.Actor, origin, taken.Event.HLCPhysicalMS-1, payload)
+	inserted, err := store.InsertRemoteEvent(ctx, project.ID, older)
+	require.NoError(t, err)
+	require.True(t, inserted)
+
+	require.Empty(t, list(a))
+	rows := list(b)
+	require.Len(t, rows, 1)
+	require.Equal(t, taken.Issue.AssignmentExpiresOn, rows[0].AssignmentExpiresOn)
+
+	// The older claim belongs to B and must not consume A's limit.
+	blocked, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "blocked", Author: "tester"})
+	require.NoError(t, err)
+	_, err = store.CreateLink(ctx, db.CreateLinkParams{FromIssueID: issue.ID, ToIssueID: blocked.ID, Type: "blocks", Author: "tester"})
+	require.NoError(t, err)
+	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: blocked.ID, Actor: "bot", Session: a, TTL: time.Hour})
+	require.NoError(t, err)
+	rows = list(a)
+	require.Len(t, rows, 1)
+	require.Equal(t, blocked.ID, rows[0].ID)
+	_, _, _, err = store.CloseIssue(ctx, blocked.ID, "done", "tester", "", nil)
+	require.NoError(t, err)
+
+	p.Session = a
+	for _, mode := range []struct {
+		ttl   time.Duration
+		force bool
+	}{{time.Hour, false}, {0, false}, {0, true}} {
+		p.TTL, p.Force = mode.ttl, mode.force
+		_, err = store.ClaimOwner(ctx, p)
+		require.ErrorIs(t, err, db.ErrAlreadyAssigned)
+	}
+	p.Actor = "other"
+	_, err = store.ClaimOwner(ctx, p)
+	require.ErrorIs(t, err, db.ErrAlreadyAssigned)
+	p.Actor = "bot"
+	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	require.ErrorIs(t, release("other", b), db.ErrClaimNotHeld)
+	current, err := store.IssueByID(ctx, issue.ID)
+	require.NoError(t, err)
+	require.Equal(t, taken.Issue.Revision, current.Revision)
+	require.Equal(t, taken.Issue.Owner, current.Owner)
+	require.Equal(t, taken.Issue.AssignmentExpiresOn, current.AssignmentExpiresOn)
+	p.Force, p.Session = false, b
+	noop, err := store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.False(t, noop.Changed)
+	require.Equal(t, b, noop.Session)
+	strict.Session, strict.TTL = b, 2*time.Hour
+	renewed, err := store.ClaimOwner(ctx, strict)
+	require.NoError(t, err)
+	require.Equal(t, b, renewed.Session)
+	require.True(t, renewed.Issue.AssignmentExpiresOn.After(*taken.Issue.AssignmentExpiresOn))
+	p.Session, p.TTL = "", 3*time.Hour
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	rows = list(b)
+	require.Len(t, rows, 1)
+	require.Equal(t, issue.ID, rows[0].ID)
+	require.NoError(t, release("bot", b))
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.ErrorIs(t, release("bot", b), db.ErrClaimNotHeld)
+	refuse(strict, db.ErrClaimNotHeld)
+	p.Session = b
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	p.Session, p.Force = a, true
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	require.ErrorIs(t, release("bot", b), db.ErrClaimNotHeld)
+	require.NoError(t, release("bot", a))
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	_, _, _, err = store.UpdateOwner(ctx, issue.ID, &p.Actor, "tester")
+	require.NoError(t, err)
+	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
+	require.Empty(t, list(a))
+	refuse(strict, db.ErrClaimNotHeld)
+	p.Session = b
+	_, err = store.ClaimOwner(ctx, p)
+	require.NoError(t, err)
+	progress(b, nil)
+	_, _, _, err = store.CloseIssueGuarded(ctx, db.CloseIssueParams{
+		IssueID: issue.ID, Actor: "bot", Reason: "done", Claim: db.HeldClaim{Session: a, Owner: "bot"},
+	})
+	require.ErrorIs(t, err, db.ErrClaimNotHeld)
+	return nil
+}
+
 func checkTimedAssignmentOwnerMutations(t *testing.T, store db.Storage) error {
 	t.Helper()
 	ctx := t.Context()

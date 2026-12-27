@@ -18,12 +18,22 @@ var (
 // Verification is derived from live, authorized comment edges on read and is
 // never persisted as issue state. Confirmed claims have no open refutation.
 type Verification struct {
+	Checklist       []ChecklistVerdict      `json:"checklist,omitempty"`
 	Evidence        []VerdictEvidence       `json:"evidence,omitempty"`
 	Claims          map[string]ClaimVerdict `json:"-"`
 	Required        bool                    `json:"required"`
 	Confirmed       []ConfirmedClaim        `json:"confirmed"`
 	OpenRefutations []OpenRefutation        `json:"open_refutations"`
 	Activity        bool                    `json:"-"`
+}
+
+// ChecklistVerdict relates a step to the handles behind its current verdict.
+type ChecklistVerdict struct {
+	ItemID        string   `json:"item_id"`
+	Claim         string   `json:"claim"`
+	State         string   `json:"state"`
+	Confirmations []string `json:"confirmations"`
+	Refutations   []string `json:"refutations"`
 }
 
 // ConfirmedClaim counts independent confirmations on one live claim comment.

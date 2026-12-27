@@ -36,25 +36,38 @@ func TestClaimNextReadyFederation(t *testing.T) {
 			var target *testenv.Env
 			var store db.Storage
 			var project db.Project
-			var issue db.Issue
-			headers := map[string]string{"Idempotency-Key": "run-one"}
+			var issue, parent db.Issue
+			seed := func(ctx context.Context, store db.Storage, pid int64, actor string, root db.Issue) {
+				t.Helper()
+				parent = root
+				var err error
+				issue, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: pid, Author: actor, Title: "child", Links: []db.InitialLink{{Type: "parent", ToNumber: root.ID}}})
+				require.NoError(t, err)
+				_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: pid, Author: actor, Title: "outside", Priority: new(int64(0))})
+				require.NoError(t, err)
+			}
+			headers := map[string]string{"Idempotency-Key": "run-one", "X-Kata-Claim-Session": strings.Repeat("a", 64)}
 			if relay {
 				root := federationtest.NewRecoveryRoot(t, "sqlite")
 				node := federationtest.NewRelayMatrixNode(t, "sqlite", "local-member")
 				i, _, err := root.Store.CreateIssue(db.WithRootAttribution(t.Context(), root.Signer, root.Account), db.CreateIssueParams{ProjectID: root.Project.ID, Author: root.Account, Title: "claim target"})
 				require.NoError(t, err)
+				seed(db.WithRootAttribution(t.Context(), root.Signer, root.Account), root.Store, root.Project.ID, root.Account, i)
 				federationtest.EnrollRelayMatrixReplica(t, root, node, "relay-project", false)
 				federationtest.SyncRelayMatrixNode(t, node)
 				target = &testenv.Env{URL: node.HTTP.URL, HTTP: node.HTTP.Client()}
-				store, project, issue = node.Store, node.Project, i
+				store, project = node.Store, node.Project
 				headers["Authorization"] = "Bearer " + node.UserToken
 			} else {
-				target, _, project, issue = directNextClaim(t, "")
+				target, _, project, parent = directNextClaim(t, "")
+				local, err := target.DB.IssueByUID(t.Context(), parent.UID, db.IncludeDeletedNo)
+				require.NoError(t, err)
+				seed(t.Context(), target.DB, project.ID, "tester", local)
 				store = target.DB
 			}
 			claim := func() api.ClaimNextReadyIssueResponseBody {
 				t.Helper()
-				resp, raw := daemontest.EnvDoRaw(t, target, http.MethodPost, daemontest.ProjectPath(project.ID)+"/ready/actions/claim", map[string]any{"actor": "local-user", "ttl_seconds": 300}, headers)
+				resp, raw := daemontest.EnvDoRaw(t, target, http.MethodPost, daemontest.ProjectPath(project.ID)+"/ready/actions/claim", map[string]any{"actor": "local-user", "ttl_seconds": 300, "under": parent.ShortID}, headers)
 				require.Equal(t, 200, resp.StatusCode, string(raw))
 				var out api.ClaimNextReadyIssueResponseBody
 				require.NoError(t, json.Unmarshal(raw, &out))
@@ -63,8 +76,11 @@ func TestClaimNextReadyFederation(t *testing.T) {
 			first := claim()
 			require.True(t, first.Changed)
 			require.True(t, first.Held)
+			require.True(t, first.SessionBound)
 			require.Equal(t, issue.UID, first.Issue.UID)
 			require.False(t, claim().Changed)
+			headers["X-Kata-Claim-Session"] = strings.Repeat("b", 64)
+			require.False(t, claim().Held)
 			delete(headers, "Idempotency-Key")
 			require.Nil(t, claim().Issue)
 			_, err := store.LeaveFederationReplica(t.Context(), project.ID)
@@ -85,12 +101,22 @@ func directNextClaim(t *testing.T, mode string) (*testenv.Env, *testenv.Env, db.
 	if mode == "denied" {
 		token = "invalid-token"
 	}
-	if mode == "old" || mode == "lost" {
+	if mode == "old" || mode == "lost" || mode == "old-under" {
 		upstream, err := url.Parse(hub.URL)
 		require.NoError(t, err)
 		proxy := httputil.NewSingleHostReverseProxy(upstream)
 		var dropped atomic.Bool
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if mode == "old-under" && strings.HasSuffix(r.URL.Path, "/ready/actions/claim") {
+				var body map[string]any
+				if err := json.UnmarshalRead(r.Body, &body); err != nil || body["under"] != issue.UID {
+					t.Errorf("expected parent UID, got %v (%v)", body, err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(400)
+				_, _ = w.Write([]byte(`{"status":400,"error":{"code":"validation","message":"validation failed: under: unexpected property"}}`))
+				return
+			}
 			if mode == "old" && strings.HasSuffix(r.URL.Path, "/federation/metadata") {
 				rec := httptest.NewRecorder()
 				proxy.ServeHTTP(rec, r)
@@ -218,6 +244,7 @@ func TestClaimNextReadyFederationFailure(t *testing.T) {
 		status int
 		code   string
 	}{
+		{"old-under", 400, "validation"},
 		{"old", 409, "federated_claim_next_unsupported"},
 		{"lost", 504, api.CodeClaimPending},
 		{"missing", 503, "federation_offline"},
@@ -236,13 +263,20 @@ func TestClaimNextReadyFederationFailure(t *testing.T) {
 				require.NoError(t, err)
 			}
 
+			body := map[string]any{"actor": "tester", "ttl_seconds": 300}
+			if tc.mode == "old-under" {
+				body["under"] = issue.ShortID
+			}
 			claim := func() (*http.Response, []byte) {
-				return daemontest.EnvDoRaw(t, target, http.MethodPost, daemontest.ProjectPath(sp.ID)+"/ready/actions/claim", map[string]any{"actor": "tester", "ttl_seconds": 300}, map[string]string{"Idempotency-Key": "run-one"})
+				return daemontest.EnvDoRaw(t, target, http.MethodPost, daemontest.ProjectPath(sp.ID)+"/ready/actions/claim", body, map[string]string{"Idempotency-Key": "run-one"})
 			}
 			resp, raw := claim()
 			current, err := hub.DB.IssueByID(t.Context(), issue.ID)
 			require.NoError(t, err)
 			daemontest.AssertAPIError(t, resp.StatusCode, raw, tc.status, tc.code)
+			if tc.mode == "old-under" {
+				require.Contains(t, string(raw), "upgrade the hub to use next --claim --under")
+			}
 			if tc.mode == "missing" {
 				require.Contains(t, string(raw), "federation claim credentials are unavailable")
 			}
@@ -258,4 +292,32 @@ func TestClaimNextReadyFederationFailure(t *testing.T) {
 			require.Contains(t, string(raw), `"changed":false`)
 		})
 	}
+}
+
+func TestClaimNextReadyWithChildren(t *testing.T) {
+	target, _, project, parent := directNextClaim(t, "")
+	ctx := t.Context()
+	local, err := target.DB.IssueByUID(ctx, parent.UID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	child, _, err := target.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Author: "tester", Title: "child", Links: []db.InitialLink{{Type: "parent", ToNumber: local.ID}}})
+	require.NoError(t, err)
+	a := map[string]string{api.ClaimSessionHeader: strings.Repeat("a", 64)}
+	b := map[string]string{api.ClaimSessionHeader: strings.Repeat("b", 64)}
+	path := daemontest.IssuePathRef(project.ID, parent.ShortID, "actions/claim")
+	ready := daemontest.ProjectPath(project.ID) + "/ready"
+	resp, raw := daemontest.EnvDoRaw(t, target, "POST", path, map[string]any{"actor": "tester", "ttl_seconds": 300, "with_children": true}, a)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	check := func(headers map[string]string, want bool) {
+		t.Helper()
+		resp, raw := daemontest.EnvDoRaw(t, target, "GET", ready+"?unowned=true", nil, headers)
+		require.Equal(t, 200, resp.StatusCode, string(raw))
+		require.Equal(t, want, strings.Contains(string(raw), child.UID))
+	}
+	check(a, true)
+	check(b, false)
+	resp, raw = daemontest.EnvDoRaw(t, target, "POST", ready+"/actions/claim", map[string]any{"actor": "tester", "ttl_seconds": 300}, b)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	var out api.ClaimNextReadyIssueResponseBody
+	require.NoError(t, json.Unmarshal(raw, &out))
+	require.Nil(t, out.Issue)
 }

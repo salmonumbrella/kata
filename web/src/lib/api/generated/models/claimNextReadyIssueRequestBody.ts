@@ -11,4 +11,9 @@ export interface ClaimNextReadyIssueRequestBody {
    * @maximum 86400
    */
   ttl_seconds: number
+  /**
+   * Only descendants of this issue, excluding the issue itself.
+   * @minLength 1
+   */
+  under?: string
 }

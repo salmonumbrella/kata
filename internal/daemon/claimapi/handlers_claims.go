@@ -1174,7 +1174,7 @@ func (c *ClaimHubClient) ClaimIssue(
 	hubProjectID int64,
 	ref string,
 	body api.ClaimRequestBody,
-	attemptID string,
+	attemptID, session string,
 ) (api.ClaimResponseBody, error) {
 	if c.TransportErr != nil {
 		return api.ClaimResponseBody{}, c.TransportErr
@@ -1195,6 +1195,9 @@ func (c *ClaimHubClient) ClaimIssue(
 	}
 	if attemptID != "" {
 		req.Header.Set(api.ClaimAttemptHeader, attemptID)
+	}
+	if session != "" {
+		req.Header.Set(api.ClaimSessionHeader, session)
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		remainingMS := max(time.Until(deadline).Milliseconds(), int64(1))

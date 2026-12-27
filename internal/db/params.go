@@ -95,6 +95,7 @@ type CreateIssueParams struct {
 // fields are written to the close event so a caller can recover its original
 // receipt after losing the response.
 type CloseIssueParams struct {
+	Claim                  HeldClaim
 	IssueID                int64
 	ExpectedProjectID      int64
 	Reason                 string
@@ -120,6 +121,7 @@ type CloseIssueParams struct {
 
 // ListIssuesParams filters single-project list output.
 type ListIssuesParams struct {
+	ClaimSession      string               // only live timed claims held by this session
 	PriorityUnset     bool                 // only issues with no priority
 	CreatedFirst      bool                 // created_at DESC; OldestFirst selects ASC
 	ShortestBodyFirst bool                 // body length ASC, id ASC
@@ -141,6 +143,20 @@ type ListIssuesParams struct {
 	// authorization candidate set applied in SQL before ordering and LIMIT.
 	AllowedIssueIDs []int64
 	IssueScope      *APITokenScope
+}
+
+// OrderBySQL builds the list ordering, computing the store's creation key only when needed.
+func (p ListIssuesParams) OrderBySQL(creationKey func() string) string {
+	switch {
+	case p.ShortestBodyFirst:
+		return "length(i.body), i.id"
+	case p.OldestFirst:
+		return creationKey() + " ASC, i.id ASC"
+	case p.CreatedFirst:
+		return creationKey() + " DESC, i.id DESC"
+	default:
+		return "i.updated_at DESC, i.id DESC"
+	}
 }
 
 // MetaFilter is one parsed metadata filter for ListIssues. Key is the flat
@@ -182,6 +198,7 @@ type ListAllIssuesParams struct {
 
 // CreateCommentParams carries inputs for CreateComment.
 type CreateCommentParams struct {
+	Claim HeldClaim
 	// ValidateReply enables local request validation. Replay/import writes may
 	// retain links whose targets have not arrived yet.
 	ValidateReply          bool
@@ -269,6 +286,9 @@ type EditIssueParams struct {
 // ClaimOwnerParams describes one atomic ownership claim. TTL zero preserves
 // the existing permanent-claim behavior. Now zero uses the store clock.
 type ClaimOwnerParams struct {
+	WithChildren                           bool
+	RequireSession                         bool
+	Session                                string
 	IdempotencyKey, IdempotencyFingerprint string
 	IssueID                                int64
 	Actor                                  string
@@ -285,6 +305,7 @@ type ClaimOwnerParams struct {
 // ClaimNextReadyParams selects unowned work in priority order at Now.
 // The store resolves keyed requests in the same transaction as selection.
 type ClaimNextReadyParams struct {
+	Session                string
 	Actor                  string
 	Principal              ClaimPrincipal
 	TTL                    time.Duration
@@ -297,6 +318,7 @@ type ClaimNextReadyParams struct {
 // ClaimResult contains the result of a ClaimOwner or ClaimNextReady operation. Event is the
 // final event for compatibility; Events preserves an expiry+assignment batch.
 type ClaimResult struct {
+	Session           string
 	ReplayFingerprint string
 	ReplayActor       string
 	ReplayOrigin      string
@@ -318,6 +340,8 @@ type ExpireAssignmentsParams struct {
 
 // ReadyIssuesFilter holds optional filters for the ready query.
 type ReadyIssuesFilter struct {
+	ClaimSession  string
+	UnderUID      string   // Only descendants of this issue, excluding the issue itself.
 	PriorityFirst bool     // priority ascending, unprioritized last, then ready order
 	Unowned       bool     // only issues effectively unassigned at At
 	Owner         string   // only active assignments to this owner (empty = no filter)
@@ -509,11 +533,12 @@ type ReopenIssueParams struct {
 
 // UpdateOwnerParams carries inputs for UpdateOwnerGuarded (assign and unassign).
 type UpdateOwnerParams struct {
-	IssueID       int64
-	Owner         *string
-	Actor         string
-	ExpectedOwner *string
-	IfMatchRev    *int64
+	ExpectedSession string
+	IssueID         int64
+	Owner           *string
+	Actor           string
+	ExpectedOwner   *string
+	IfMatchRev      *int64
 }
 
 // UpdatePriorityParams carries inputs for UpdatePriorityGuarded.
@@ -717,6 +742,7 @@ func IfMatch(rev int64) *int64 { return new(rev) }
 // issue's current revision (last-write-wins, the intended default for
 // convention keys). Non-nil enforces the optimistic-concurrency gate.
 type PatchIssueMetadataIn struct {
+	Claim      HeldClaim
 	IssueID    int64
 	IfMatchRev *int64
 	Actor      string
@@ -1137,4 +1163,12 @@ func CloseActorSubject(subject string) string {
 		return ""
 	}
 	return subject
+}
+
+// HeldClaim requires an unexpired timed assignment when Session is set.
+// A spoke omits the hub-chosen owner and checks both expiries.
+type HeldClaim struct {
+	HubExpiresOn *time.Time
+	Session      string
+	Owner        string
 }

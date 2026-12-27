@@ -406,6 +406,30 @@ components:
       required:
         - status
       type: object
+    ChecklistVerdict:
+      additionalProperties: true
+      properties:
+        claim:
+          type: string
+        confirmations:
+          items:
+            type: string
+          type: array
+        item_id:
+          type: string
+        refutations:
+          items:
+            type: string
+          type: array
+        state:
+          type: string
+      required:
+        - item_id
+        - claim
+        - state
+        - confirmations
+        - refutations
+      type: object
     ChildCounts:
       additionalProperties: true
       properties:
@@ -518,6 +542,10 @@ components:
           maximum: 86400
           minimum: 60
           type: integer
+        under:
+          description: Only descendants of this issue, excluding the issue itself.
+          minLength: 1
+          type: string
       required:
         - ttl_seconds
       type: object
@@ -527,7 +555,7 @@ components:
         changed:
           type: boolean
         held:
-          description: True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, even if it was released or expired and claimed again under that name. Concurrent runs that need to tell their claims apart should use different actor names. Start work only when it is true. The issue can still be reassigned before the reply arrives.
+          description: True if, when the daemon answered, the issue was open, the caller's actor name owned it, the ownership had not expired, and no other session held the claim. If the request or the claim has no session, only actor names are compared. Start work only when it is true. The issue can still be reassigned before the reply arrives.
           type: boolean
         issue:
           additionalProperties: true
@@ -660,7 +688,10 @@ components:
             - object
             - "null"
           x-omitempty: false
+        session_bound:
+          type: boolean
       required:
+        - session_bound
         - held
         - issue
         - changed
@@ -684,15 +715,23 @@ components:
       properties:
         actor:
           type: string
+        check:
+          type: boolean
         force:
           type: boolean
         if_unowned:
+          type: boolean
+        release:
+          type: boolean
+        require_session:
           type: boolean
         ttl_seconds:
           format: int64
           maximum: 86400
           minimum: 60
           type: integer
+        with_children:
+          type: boolean
       type: object
     ClaimResponseBody:
       additionalProperties: true
@@ -713,7 +752,10 @@ components:
           items:
             $ref: "#/components/schemas/Event"
           type: array
+        session_bound:
+          type: boolean
       required:
+        - session_bound
         - issue
         - events
         - changed
@@ -793,6 +835,8 @@ components:
             - audit-no-change
             - ""
           type: string
+        require_claim:
+          type: boolean
         retry_protocol:
           enum:
             - close-v1
@@ -1027,6 +1071,8 @@ components:
           type: string
         reply_to:
           type: string
+        require_claim:
+          type: boolean
         teammate:
           type: string
       required:
@@ -6689,6 +6735,8 @@ components:
         patch:
           additionalProperties: true
           type: object
+        require_claim:
+          type: boolean
       required:
         - patch
       type: object
@@ -10421,6 +10469,10 @@ components:
     Verification:
       additionalProperties: true
       properties:
+        checklist:
+          items:
+            $ref: "#/components/schemas/ChecklistVerdict"
+          type: array
         confirmed:
           items:
             $ref: "#/components/schemas/ConfirmedClaim"
@@ -10442,7 +10494,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.159.0
+  version: 0.160.0
 openapi: 3.1.0
 paths:
   /api/v1/audit/closes:
@@ -14824,6 +14876,11 @@ paths:
     get:
       operationId: listIssues
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - description: Opaque next_cursor from a matching stable-order page
           explode: false
           in: query
@@ -15158,6 +15215,11 @@ paths:
     post:
       operationId: claimIssue
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - in: path
           name: project_id
           required: true
@@ -15196,6 +15258,11 @@ paths:
     post:
       operationId: closeIssue
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - description: Client interface for action telemetry (web, tui, or cli); other values are ignored.
           in: header
           name: X-Kata-Surface
@@ -15929,6 +15996,11 @@ paths:
     post:
       operationId: createComment
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - description: "Numeric project ID or name:<project name>; name: alone requires an alias"
           in: path
           name: project_id
@@ -16570,6 +16642,11 @@ paths:
     post:
       operationId: patchIssueMetadata
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - in: path
           name: project_id
           required: true
@@ -16839,6 +16916,18 @@ paths:
     get:
       operationId: readyIssues
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
+        - description: Only descendants of this issue, excluding the issue itself.
+          explode: false
+          in: query
+          name: under
+          schema:
+            description: Only descendants of this issue, excluding the issue itself.
+            type: string
         - in: path
           name: project_id
           required: true
@@ -16902,6 +16991,11 @@ paths:
     post:
       operationId: claimNextReadyIssue
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
         - in: path
           name: project_id
           required: true
@@ -17265,6 +17359,18 @@ paths:
     get:
       operationId: readyIssuesGlobal
       parameters:
+        - in: header
+          name: X-Kata-Claim-Session
+          schema:
+            pattern: ^[0-9a-fA-F]{64}$
+            type: string
+        - description: Only descendants of this issue, excluding the issue itself.
+          explode: false
+          in: query
+          name: under
+          schema:
+            description: Only descendants of this issue, excluding the issue itself.
+            type: string
         - description: priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
           explode: false
           in: query

@@ -2,6 +2,7 @@ package storetest
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -83,5 +84,44 @@ func TestCommentMutationResponsesRespectNativeProjectPermissions(t *testing.T) {
 				}
 			})
 		}
+	})
+}
+
+func TestChecklistCommentRechecksStepInTransaction(t *testing.T) {
+	projectAccessBackends(t, func(t *testing.T, store db.Storage) {
+		const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+		f := daemontest.NewProjectAccessFixture(t, store)
+		path := fmt.Sprintf("/api/v1/projects/%d/issues/%s/", f.Public.ID, f.Visible.ShortID)
+		set := func(text string) {
+			t.Helper()
+			item := map[string]any{"id": id, "text": text, "done": false}
+			status, _, body := f.Request(t, http.MethodPost, path+"metadata", "member", map[string]any{
+				"actor": "member", "patch": map[string]any{"checklist": []any{item}},
+			}, nil)
+			require.Equal(t, 200, status, string(body))
+		}
+		request := map[string]string{"actor": "member", "body": "Result", "reply_to": "checklist:" + id, "kind": "reply"}
+		race := func(before func(), code string, wantComments int) {
+			t.Helper()
+			set("Retry")
+			wrapped := projectAccessBeforeComment{Storage: store, before: before}
+			racing := projectAccessFixtureWithStorage(t, f, wrapped)
+			status, _, body := racing.Request(t, http.MethodPost, path+"comments", "member", request, nil)
+			daemontest.AssertAPIError(t, status, body, 409, code)
+			comments, err := store.CommentsByIssue(t.Context(), f.Visible.ID)
+			require.NoError(t, err)
+			assert.Len(t, comments, wantComments)
+		}
+		race(func() { set("Renamed") }, "metadata_guard_failed", 0)
+		race(func() {
+			_, _, _, err := store.CloseIssue(t.Context(), f.Visible.ID, "done", "member", "Closed issue", nil)
+			require.NoError(t, err)
+		}, "issue_closed", 0)
+		_, _, _, err := store.ReopenIssue(t.Context(), f.Visible.ID, "member")
+		require.NoError(t, err)
+		race(func() {
+			status, _, body := f.Request(t, http.MethodPost, path+"comments", "member", request, nil)
+			require.Equal(t, 200, status, string(body))
+		}, "metadata_guard_failed", 1)
 	})
 }

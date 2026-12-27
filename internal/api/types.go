@@ -3,6 +3,8 @@ package api //nolint:revive // package name "api" is fixed by Plan 1 §4 wire-ty
 
 import (
 	"cmp"
+	"encoding/json/v2"
+	"errors"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -612,6 +614,7 @@ type LookalikeCandidate struct {
 // survives Huma's query parsing (which forbids pointer query types). Empty
 // string means no filter; otherwise parsed as 0..4.
 type ListIssuesRequest struct {
+	Session      string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	Cursor       string `query:"cursor,omitempty" doc:"Opaque next_cursor from a matching stable-order page"`
 	IncludeTotal bool   `query:"include_total,omitempty" doc:"Count all matching issues, ignoring cursor and limit"`
 	Compact      bool   `query:"compact,omitempty" doc:"Leave out issue bodies and keep only the metadata keys meta filters name, so a large issue cannot make the page too large to read"`
@@ -1043,16 +1046,18 @@ type EditIssueResponse struct {
 
 // CommentRequest is POST /api/v1/projects/{id}/issues/{ref}/comments.
 type CommentRequest struct {
+	Session string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectTarget
 	Ref            string `path:"ref" required:"true"`
 	IdempotencyKey string `header:"Idempotency-Key"`
 	Body           struct {
-		Teammate *string `json:"teammate,omitempty"`
-		Actor    string  `json:"actor,omitempty"`
-		Body     string  `json:"body" required:"true"`
-		ReplyTo  string  `json:"reply_to,omitempty"`
-		Kind     string  `json:"kind,omitempty" enum:"reply,confirm,refute,supersede" doc:"reply is a general response; confirm asserts verification or reproduction"`
-		Force    bool    `json:"force,omitempty"`
+		RequireClaim bool    `json:"require_claim,omitempty,omitzero"`
+		Teammate     *string `json:"teammate,omitempty"`
+		Actor        string  `json:"actor,omitempty"`
+		Body         string  `json:"body" required:"true"`
+		ReplyTo      string  `json:"reply_to,omitempty"`
+		Kind         string  `json:"kind,omitempty" enum:"reply,confirm,refute,supersede" doc:"reply is a general response; confirm asserts verification or reproduction"`
+		Force        bool    `json:"force,omitempty"`
 	}
 }
 
@@ -1094,6 +1099,7 @@ type ActionRequest struct {
 // CloseActionRequest adds retry and optimistic-concurrency headers to the
 // shared issue action body.
 type CloseActionRequest struct {
+	Session        string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	Surface        string `header:"X-Kata-Surface" doc:"Client interface for action telemetry (web, tui, or cli); other values are ignored."`
 	ProjectID      int64  `path:"project_id" required:"true"`
 	Ref            string `path:"ref" required:"true"`
@@ -1106,6 +1112,7 @@ type CloseActionRequest struct {
 // protocol marker and optional session provenance. Older daemons reject unknown
 // fields before they can ignore retry headers or provenance and mutate an issue.
 type CloseActionRequestBody struct {
+	RequireClaim bool `json:"require_claim,omitempty,omitzero"`
 	ActionRequestBody
 	RetryProtocol       string                 `json:"retry_protocol,omitempty" enum:"close-v1,"`
 	Transcript          *transcript.Transcript `json:"transcript,omitempty"`
@@ -1365,6 +1372,7 @@ type UnassignRequest struct {
 
 // ClaimRequest is POST /api/v1/projects/{id}/issues/{ref}/actions/claim.
 type ClaimRequest struct {
+	Session       string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectID     int64  `path:"project_id" required:"true"`
 	Ref           string `path:"ref" required:"true"`
 	Authorization string `header:"Authorization"`
@@ -1373,10 +1381,14 @@ type ClaimRequest struct {
 
 // ClaimRequestBody contains the issue-assignment claim options.
 type ClaimRequestBody struct {
-	Actor      string `json:"actor,omitempty"`
-	Force      bool   `json:"force,omitempty,omitzero"`
-	IfUnowned  bool   `json:"if_unowned,omitempty,omitzero"`
-	TTLSeconds *int64 `json:"ttl_seconds,omitempty" minimum:"60" maximum:"86400"`
+	WithChildren   bool   `json:"with_children,omitempty,omitzero"`
+	RequireSession bool   `json:"require_session,omitempty,omitzero"`
+	Check          bool   `json:"check,omitempty,omitzero"`
+	Release        bool   `json:"release,omitempty,omitzero"`
+	Actor          string `json:"actor,omitempty"`
+	Force          bool   `json:"force,omitempty,omitzero"`
+	IfUnowned      bool   `json:"if_unowned,omitempty,omitzero"`
+	TTLSeconds     *int64 `json:"ttl_seconds,omitempty" minimum:"60" maximum:"86400"`
 }
 
 // ClaimResponse is the response for POST /api/v1/projects/{id}/issues/{ref}/actions/claim.
@@ -1387,8 +1399,9 @@ type ClaimResponse struct {
 // ClaimResponseBody returns the resulting issue and committed events in order.
 // Event remains the final assignment event for existing clients.
 type ClaimResponseBody struct {
-	Issue db.Issue  `json:"issue"`
-	Event *db.Event `json:"event,omitempty"`
+	SessionBound bool      `json:"session_bound"`
+	Issue        db.Issue  `json:"issue"`
+	Event        *db.Event `json:"event,omitempty"`
 	// Events is a required array, never null: construction sites normalize a
 	// nil slice to the empty array at the response boundary.
 	Events []db.Event `json:"events"`
@@ -1406,14 +1419,27 @@ const NextClaimAPIVersion = "0.157.0"
 
 // ClaimNextReadyIssueRequest selects and assigns one ready issue in the project.
 type ClaimNextReadyIssueRequest struct {
+	Session        string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectID      int64  `path:"project_id" required:"true"`
 	Authorization  string `header:"Authorization"`
 	IdempotencyKey string `header:"Idempotency-Key" maxLength:"256"`
 	Body           ClaimNextReadyIssueRequestBody
 }
 
+// UnderRef scopes a claim to a parent issue. Only omission leaves it unscoped.
+type UnderRef string
+
+// UnmarshalJSON rejects null before it can become the zero value.
+func (r *UnderRef) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("under must be a string, not null")
+	}
+	return json.Unmarshal(data, (*string)(r))
+}
+
 // ClaimNextReadyIssueRequestBody filters the unowned queue before selection.
 type ClaimNextReadyIssueRequestBody struct {
+	Under         UnderRef `json:"under,omitempty" minLength:"1" doc:"Only descendants of this issue, excluding the issue itself."`
 	Actor         string   `json:"actor,omitempty"`
 	TTLSeconds    int64    `json:"ttl_seconds" minimum:"60" maximum:"86400"`
 	Labels        []string `json:"labels,omitempty"`
@@ -1427,9 +1453,10 @@ type ClaimNextReadyIssueResponse struct {
 
 // ClaimNextReadyIssueResponseBody reports the current assignment.
 type ClaimNextReadyIssueResponseBody struct {
-	Held    bool      `json:"held" doc:"True if the issue was open and its unexpired owner was the caller's actor name when the daemon answered, even if it was released or expired and claimed again under that name. Concurrent runs that need to tell their claims apart should use different actor names. Start work only when it is true. The issue can still be reassigned before the reply arrives."`
-	Issue   *IssueOut `json:"issue"`
-	Changed bool      `json:"changed"`
+	SessionBound bool      `json:"session_bound"`
+	Held         bool      `json:"held" doc:"True if, when the daemon answered, the issue was open, the caller's actor name owned it, the ownership had not expired, and no other session held the claim. If the request or the claim has no session, only actor names are compared. Start work only when it is true. The issue can still be reassigned before the reply arrives."`
+	Issue        *IssueOut `json:"issue"`
+	Changed      bool      `json:"changed"`
 }
 
 // TransformSchema preserves the required null value for an empty queue.
@@ -1440,6 +1467,8 @@ func (ClaimNextReadyIssueResponseBody) TransformSchema(registry huma.Registry, s
 
 // ReadyRequest is GET /api/v1/projects/{id}/ready.
 type ReadyRequest struct {
+	Session       string   `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
+	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	ProjectID     int64    `path:"project_id" required:"true"`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
 	Limit         int      `query:"limit,omitempty"`
@@ -1461,6 +1490,8 @@ type ReadyResponse struct {
 // ReadyGlobalRequest is GET /api/v1/ready (no project_id; spans every
 // non-archived project).
 type ReadyGlobalRequest struct {
+	Session       string   `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
+	Under         string   `query:"under,omitempty" doc:"Only descendants of this issue, excluding the issue itself."`
 	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
 	Limit         int      `query:"limit,omitempty"`
 	Unowned       bool     `query:"unowned,omitempty"`
@@ -1918,13 +1949,15 @@ type GetIssueMetadataResponse struct {
 // If-Match is optional: absent means an unconditional last-write-wins patch;
 // present it must be the current `"rev-N"` ETag (412 on mismatch).
 type PatchIssueMetadataRequest struct {
+	Session   string `header:"X-Kata-Claim-Session" pattern:"^[0-9a-fA-F]{64}$"`
 	ProjectID int64  `path:"project_id" required:"true"`
 	Ref       string `path:"ref" required:"true"`
 	IfMatch   string `header:"If-Match"`
 	Body      struct {
-		Actor string              `json:"actor,omitempty"`
-		Patch JSONRawMap          `json:"patch"`
-		Guard *MetadataPatchGuard `json:"guard,omitempty"`
+		RequireClaim bool                `json:"require_claim,omitempty,omitzero"`
+		Actor        string              `json:"actor,omitempty"`
+		Patch        JSONRawMap          `json:"patch"`
+		Guard        *MetadataPatchGuard `json:"guard,omitempty"`
 	}
 }
 

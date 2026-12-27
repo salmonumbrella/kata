@@ -42,7 +42,7 @@ func nextPending(key string) error {
 	return api.NewError(504, api.CodeClaimPending, "the hub may have assigned you an issue, but this spoke could not confirm it", hint, map[string]any{"sent": true, "pending": true})
 }
 
-func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project, in *api.ClaimNextReadyIssueRequest) (*api.ClaimNextReadyIssueResponse, error) {
+func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project, in *api.ClaimNextReadyIssueRequest, underUID string) (*api.ClaimNextReadyIssueResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, httpd.ForwardClaimBudget(ctx))
 	defer cancel()
 	through, err := cfg.DB.MaxEventID(ctx)
@@ -98,8 +98,15 @@ func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project,
 			Labels: in.Body.Labels, ExcludeLabels: in.Body.ExcludeLabels,
 		},
 	}
+	if underUID != "" {
+		req.Body.Under = &underUID
+	}
+	req.Header = &generated.ClaimNextReadyIssueHeaders{}
 	if in.IdempotencyKey != "" {
-		req.Header = &generated.ClaimNextReadyIssueHeaders{IdempotencyKey: &in.IdempotencyKey}
+		req.Header.IdempotencyKey = &in.IdempotencyKey
+	}
+	if in.Session != "" {
+		req.Header.XKataClaimSession = &in.Session
 	}
 	var sent atomic.Bool
 	traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
@@ -133,6 +140,7 @@ func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project,
 			if err != nil {
 				return nil, nextPending(in.IdempotencyKey)
 			}
+			out.Body.SessionBound = reply.SessionBound
 			return out, nil
 		}
 		if err != nil && !errors.Is(err, db.ErrNotFound) {

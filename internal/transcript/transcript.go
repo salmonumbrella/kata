@@ -3,6 +3,8 @@
 package transcript
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/url"
 	"strings"
@@ -31,6 +33,12 @@ type Transcript struct {
 	Agent     string `json:"agent" required:"true" pattern:"^[a-z0-9][a-z0-9-]*$" maxLength:"32"`
 	SessionID string `json:"session_id" required:"true" pattern:"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$" maxLength:"128"`
 	URL       string `json:"url,omitempty"`
+}
+
+// ClaimKey identifies a discovered session without exposing its ID or locator.
+func (t Transcript) ClaimKey() string {
+	sum := sha256.Sum256([]byte(t.Agent + "\x00" + t.SessionID))
+	return hex.EncodeToString(sum[:])
 }
 
 // Validate rejects unsupported session identifiers and unsafe locators.

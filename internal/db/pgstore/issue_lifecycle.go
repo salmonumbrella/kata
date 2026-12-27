@@ -121,7 +121,10 @@ func (s *Store) UnassignOwner(ctx context.Context, issueID int64, actor string, 
 // UpdateOwnerGuarded changes or clears ownership with optional revision and
 // expected-owner guards.
 func (s *Store) UpdateOwnerGuarded(ctx context.Context, p db.UpdateOwnerParams) (db.Issue, *db.Event, bool, error) {
-	return s.updateIssueAttribute(ctx, p.IssueID, p.Actor, p.IfMatchRev, func(current db.Issue, updatedAt string) (string, any, string, string, bool, error) {
+	return s.updateIssueAttribute(ctx, p.IssueID, p.Actor, p.IfMatchRev, func(tx *sql.Tx, current db.Issue, updatedAt string) (string, any, string, string, bool, error) {
+		if err := db.CheckHeldClaim(ctx, tx, current, db.HeldClaim{Session: p.ExpectedSession, Owner: p.Actor}); err != nil {
+			return "", nil, "", "", false, err
+		}
 		if p.ExpectedOwner != nil && !equalStringPointers(current.Owner, p.ExpectedOwner) {
 			return "", nil, "", "", false, db.ErrOwnerMismatch
 		}
@@ -147,7 +150,7 @@ func (s *Store) UpdatePriority(ctx context.Context, issueID int64, priority *int
 
 // UpdatePriorityGuarded changes priority state with an optional revision guard.
 func (s *Store) UpdatePriorityGuarded(ctx context.Context, p db.UpdatePriorityParams) (db.Issue, *db.Event, bool, error) {
-	return s.updateIssueAttribute(ctx, p.IssueID, p.Actor, p.IfMatchRev, func(current db.Issue, updatedAt string) (string, any, string, string, bool, error) {
+	return s.updateIssueAttribute(ctx, p.IssueID, p.Actor, p.IfMatchRev, func(_ *sql.Tx, current db.Issue, updatedAt string) (string, any, string, string, bool, error) {
 		if equalIntPointers(current.Priority, p.Priority) {
 			return "", nil, "", "", false, nil
 		}
@@ -165,7 +168,7 @@ func (s *Store) UpdatePriorityGuarded(ctx context.Context, p db.UpdatePriorityPa
 	})
 }
 
-type issueAttributePlan func(db.Issue, string) (
+type issueAttributePlan func(*sql.Tx, db.Issue, string) (
 	column string,
 	value any,
 	eventType string,
@@ -195,7 +198,7 @@ func (s *Store) updateIssueAttribute(
 			return &db.RevisionConflictError{CurrentRevision: current.Revision}
 		}
 		updatedAt := mutationTimestamp()
-		column, value, eventType, payload, shouldChange, err := plan(current, updatedAt)
+		column, value, eventType, payload, shouldChange, err := plan(tx, current, updatedAt)
 		if err != nil {
 			return err
 		}
@@ -252,6 +255,10 @@ func (s *Store) claimOwnerTx(
 	current db.Issue, project db.Project,
 ) (db.ClaimResult, error) {
 	p.Actor = strings.TrimSpace(p.Actor)
+	session, reserve, sessionErr := db.SessionForClaim(ctx, tx, current, p)
+	if sessionErr != nil {
+		return db.ClaimResult{Issue: current, CurrentOwner: current.Owner, Session: session}, sessionErr
+	}
 	now := p.Now
 	updatedAt := formatStoredTime(now)
 	var newExpiry *time.Time
@@ -262,7 +269,7 @@ func (s *Store) claimOwnerTx(
 		newExpiryText = formatStoredTime(expiresOn)
 	}
 
-	result := db.ClaimResult{Issue: current}
+	result := db.ClaimResult{Issue: current, Session: session}
 	var previousOwner *string
 	if current.Owner != nil {
 		owner := *current.Owner
@@ -319,6 +326,15 @@ func (s *Store) claimOwnerTx(
 		payload["idempotency_fingerprint"] = p.IdempotencyFingerprint
 	}
 	if newExpiry != nil {
+		if p.Session != "" {
+			session = p.Session
+		}
+		if session != "" {
+			payload["claim_session"] = session
+			if reserve || p.WithChildren {
+				payload["claim_with_children"] = true
+			}
+		}
 		payload["assignment_expires_on"] = formatStoredTime(*newExpiry)
 	}
 	if current.Owner != nil && *current.Owner == p.Actor && current.AssignmentExpiresOn != nil {
@@ -333,6 +349,7 @@ func (s *Store) claimOwnerTx(
 	if err := appendEvent(eventType, p.Actor, payload); err != nil {
 		return result, err
 	}
+	result.Session = session
 	result.Changed = true
 	result.PreviousOwner = previousOwner
 	var err error
@@ -411,6 +428,9 @@ func (s *Store) closeIssueWithEvents(
 		}
 		if p.IfMatchRev != nil && current.Revision != *p.IfMatchRev {
 			return &db.RevisionConflictError{CurrentRevision: current.Revision}
+		}
+		if err := db.CheckHeldClaim(ctx, tx, current, p.Claim); err != nil {
+			return err
 		}
 		if current.Status == "closed" {
 			issue = current

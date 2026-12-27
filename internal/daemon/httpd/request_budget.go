@@ -245,6 +245,8 @@ func LogSlowForwardClaim(
 
 // ClaimAttemptKey identifies one caller's claim on an issue.
 type ClaimAttemptKey struct {
+	WithChildren      bool
+	Session           string
 	IssueUID          string
 	Actor             string
 	CallerInstanceUID string

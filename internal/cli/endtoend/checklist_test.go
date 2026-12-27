@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/cli/clitest"
 	"go.kenn.io/kata/internal/cli/realdaemon"
@@ -138,4 +139,86 @@ func TestChecklistKeepsSiblingsAndExtraFields(t *testing.T) {
 	realdaemon.RunCLI(t, env, dir, "checklist", "undone", ref, second)
 	want := `[{"id":"` + first + `","text":"First","done":true,"extra":{"n":9007199254740993}},{"id":"` + second + `","text":"Second","done":false}]`
 	assert.Equal(t, want, strings.TrimSpace(realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist")))
+}
+
+func TestChecklistBatch(t *testing.T) {
+	env, dir, _, ref := realdaemon.SetupWorkspaceWithIssue(t, "Prepare report")
+	out := realdaemon.RunCLI(t, env, dir, "--json", "checklist", "add", ref, "One", " Two ", "Three", "--if-match", "1")
+	var patch struct {
+		Issue   metadataclient.MetaIssueWire `json:"issue"`
+		ItemIDs []string                     `json:"item_ids"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &patch))
+	assert.Equal(t, int64(2), patch.Issue.Revision)
+	var items []struct{ ID, Text string }
+	require.NoError(t, json.Unmarshal(patch.Issue.Metadata["checklist"], &items))
+	require.Len(t, items, 3)
+	require.Len(t, patch.ItemIDs, 3)
+	for i, text := range []string{"One", "Two", "Three"} {
+		assert.Equal(t, text, items[i].Text)
+		assert.Equal(t, items[i].ID, patch.ItemIDs[i])
+	}
+	a, b, c := patch.ItemIDs[0], patch.ItemIDs[1], patch.ItemIDs[2]
+	before := realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist")
+	_, _, err := realdaemon.RunCLIWithErr(t, env, dir, "checklist", "done", ref, a, checklistItemID)
+	assert.Equal(t, cli.KindNotFound, clitest.RequireCLIError(t, err, cli.ExitNotFound).Kind)
+	_, _, err = realdaemon.RunCLIWithErr(t, env, dir, "checklist", "done", ref, a, c, "--if-match", "1")
+	assert.Equal(t, "revision_conflict", clitest.RequireCLIError(t, err, cli.ExitConfirm).Code)
+	assert.Equal(t, before, realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist"))
+
+	out = realdaemon.RunCLI(t, env, dir, "--agent", "checklist", "done", ref, c, a, "--if-match", "rev-2")
+	assert.Contains(t, out, "item_ids="+c+","+a+" revision=rev-3")
+	assert.Contains(t, realdaemon.RunCLI(t, env, dir, "show", ref), "[x] "+a+" One\n[ ] "+b+" Two\n[x] "+c+" Three")
+	out = realdaemon.RunCLI(t, env, dir, "checklist", "undone", ref, a, c)
+	assert.Contains(t, out, a+" "+c+" rev-4")
+	assert.Contains(t, realdaemon.RunCLI(t, env, dir, "show", ref), "[ ] "+a+" One\n[ ] "+b+" Two\n[ ] "+c+" Three")
+}
+
+func TestChecklistClaimVerdict(t *testing.T) {
+	env, dir, _, ref := realdaemon.SetupWorkspaceWithIssue(t, "Retry")
+	run := func(args ...string) string { return realdaemon.RunCLI(t, env, dir, args...) }
+	const id = checklistItemID
+	const other = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	raw := fmt.Sprintf(`[{"id":%q,"text":"Retry","done":true},{"id":%q,"text":"Retry","done":false}]`, id, other)
+	run("meta", "set", ref, "checklist", raw, "--json-value")
+	run("comment", ref, "--reply", "checklist:"+id, "--teammate", "worker", "-m", "Retrying the CLI request after a lost reply creates one comment.")
+	run("comment", ref, "--confirm", "checklist:"+id, "--teammate", "reviewer", "-m", "Dropped the first response and retried with the same key. Both calls returned the same comment UID.")
+	var shown api.ShowIssueResponseBody
+	require.NoError(t, json.Unmarshal([]byte(run("--json", "show", ref)), &shown))
+	require.NotNil(t, shown.Verification)
+	require.Len(t, shown.Verification.Checklist, 1)
+	row := shown.Verification.Checklist[0]
+	assert.Equal(t, id, row.ItemID)
+	require.Len(t, row.Confirmations, 1)
+	line := "[x] " + id + " Retry\n    confirmed: " + row.Claim + " by " + row.Confirmations[0] + "\n[ ] " + other + " Retry"
+	for _, cmd := range []string{"show", "brief"} {
+		human := run(cmd, ref)
+		assert.Contains(t, human, line)
+		assert.NotContains(t, human, "checklist.claim."+id+" =")
+		agent := run("--agent", cmd, ref)
+		assert.Contains(t, agent, "- id="+id+" done=true text=Retry verdict=confirmed claim="+row.Claim+" confirmed_by="+row.Confirmations[0]+" refuted_by=")
+		assert.Contains(t, agent, "- key=checklist.claim."+id)
+	}
+	assert.JSONEq(t, raw, run("meta", "get", ref, "checklist"))
+	run("checklist", "rename", ref, id, "Recheck")
+	assert.Contains(t, run("show", ref), "    changed: "+row.Claim+" covers earlier wording, step needs a new claim")
+	run("checklist", "rename", ref, id, "Retry")
+	run("comment", ref, "--refute", "checklist:"+id, "--teammate", "critic", "-m", "I saw two comments after retrying the original request.")
+	assert.Contains(t, run("show", ref), "    disputed: "+row.Claim+" refuted by c:")
+	run("comment", ref, "--supersede", "checklist:"+id, "-m", "Corrected result")
+	assert.Contains(t, run("show", ref), " needs an independent check")
+
+	run("meta", "set", ref, "checklist.claim.notes", "keep")
+	const key = "checklist.claim." + id
+	for _, step := range []string{id, other} {
+		run("checklist", "remove", ref, step)
+		for _, cmd := range []string{"show", "brief"} {
+			human := run(cmd, ref)
+			assert.NotContains(t, human, key)
+			assert.Contains(t, human, `checklist.claim.notes = "keep"`)
+		}
+		var removed api.ShowIssueResponseBody
+		require.NoError(t, json.Unmarshal([]byte(run("--json", "show", ref)), &removed))
+		assert.Contains(t, removed.Issue.Metadata, key)
+	}
 }

@@ -119,3 +119,9 @@ func TestWalkEventPayloadVisitsMoveSnapshotSlots(t *testing.T) {
 	assert.NotContains(t, string(projected), "private")
 	assert.Contains(t, string(projected), "to_project_uid")
 }
+
+func TestAttentionOnlyDiffChecklistClaims(t *testing.T) {
+	const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	payload := jsontext.Value(`{"diff":{"checklist.claim.` + id + `":{"from":null,"to":"value"}}}`)
+	assert.True(t, AttentionOnlyDiff(payload))
+}

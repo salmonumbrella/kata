@@ -8,4 +8,5 @@ export interface PatchIssueMetadataRequestBody {
   actor?: string
   guard?: MetadataPatchGuard
   patch: PatchIssueMetadataRequestBodyPatch
+  require_claim?: boolean
 }
