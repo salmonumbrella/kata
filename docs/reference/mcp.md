@@ -385,8 +385,7 @@ Session-bound claims and `kata_unassign` with `mine` need API `0.160.0` on the
 daemon and, for a spoke, its hub and any relay; `kata_checklist` and `kata_close`
 with `mine` need `0.162.0`. If any of them is too old, `mine` calls fail without
 writing. Before `0.160.0`, a timed claim that names a session returns
-`session_bound: false`. On any version, `true` from a renewal that names no
-session can describe another session's claim. The CLI reference covers
+`session_bound: false`. The CLI reference covers
 [takeovers and federated spokes](cli.md#claims-and-sessions).
 
 MCP claims and `mine` calls, including releases, use the default `5s` request
