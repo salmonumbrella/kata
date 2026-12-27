@@ -286,6 +286,7 @@ type EditIssueParams struct {
 // ClaimOwnerParams describes one atomic ownership claim. TTL zero preserves
 // the existing permanent-claim behavior. Now zero uses the store clock.
 type ClaimOwnerParams struct {
+	WithChildren                           bool
 	Session                                string
 	IdempotencyKey, IdempotencyFingerprint string
 	IssueID                                int64
@@ -338,6 +339,7 @@ type ExpireAssignmentsParams struct {
 
 // ReadyIssuesFilter holds optional filters for the ready query.
 type ReadyIssuesFilter struct {
+	ClaimSession  string
 	UnderUID      string   // Only descendants of this issue, excluding the issue itself.
 	PriorityFirst bool     // priority ascending, unprioritized last, then ready order
 	Unowned       bool     // only issues effectively unassigned at At

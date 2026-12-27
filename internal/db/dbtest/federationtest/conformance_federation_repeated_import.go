@@ -382,15 +382,21 @@ func checkFederationRepeatedImport(t *testing.T, source db.Storage, backend dbte
 				payload["assignment_expires_on"] = "2099-01-01T00:00:00.000Z"
 				if i == 0 {
 					payload["claim_session"] = strings.Repeat("a", 64)
+					payload["claim_with_children"] = true
 				}
 			}
 		})
 		result, err := pushRepeatedImportBaseline(t, hub, h.target.ID, enrollment, origin, copied)
 		require.NoError(t, err)
 		var eventTypes []string
+		var reserved bool
 		for _, event := range result.Events {
+			if event.Type == "issue.restated" && event.IssueUID != nil && *event.IssueUID == h.issueUID {
+				reserved = string(db.PayloadMap([]byte(event.Payload))["claim_with_children"]) == "true"
+			}
 			eventTypes = append(eventTypes, event.Type)
 		}
+		require.Equal(t, i == 0, reserved)
 		require.Contains(t, eventTypes, "claim.violated")
 		require.Contains(t, eventTypes, "issue.restated")
 		_, err = hub.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "alice", Session: strings.Repeat("b", 64), TTL: time.Hour})

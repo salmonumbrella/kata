@@ -601,6 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.165.0` | Claim requests accept `with_children` to reserve the unowned issues below an epic, and ready lists accept `X-Kata-Claim-Session`. See [Claim sessions](#claim-sessions). |
 | `0.164.0` | Ready lists and next-issue claims accept `under` to consider only the issues below one parent. See [Ready issues](#ready-issues). |
 | `0.162.0` | Comment, close, and issue metadata requests accept `require_claim`, and claim requests accept `check`. See [Claim sessions](#claim-sessions). |
 | `0.161.0` | Project issue lists accept `X-Kata-Claim-Session` to return only the claims a session holds. See [Listing issues](#listing-issues). |
@@ -1083,6 +1084,9 @@ returns `404 project_not_found`. A parent the caller can't access also returns 4
 
 An empty `under` counts as no parent filter.
 
+With `unowned=true`, both routes leave out [reserved steps](cli.md#reserve-an-epic-with-its-children).
+To include your own session's, send [`X-Kata-Claim-Session`](#claim-sessions).
+
 To fetch the highest-priority due issue, combine `sort=priority` with
 `limit=1`. Parked issues do not count toward the limit. The CLI and MCP `next`
 check the API version first; against older daemons, they fall back to fetching
@@ -1216,6 +1220,11 @@ anything. See the [limits on spokes](cli.md#claims-and-sessions).
 To check a claim without changing it, send `"check": true` to `actions/claim`
 under the same rules as `release`, but not with it. Daemons before `0.162.0`
 reject both fields.
+
+To [reserve the steps below an epic](cli.md#reserve-an-epic-with-its-children),
+send `"with_children": true` to `actions/claim` with the header and `ttl_seconds`.
+If either is missing, or the daemon, hub, or a relay is older than `0.165.0`, the
+request returns 400 and claims nothing.
 
 ## Resolving projects inside mutations
 

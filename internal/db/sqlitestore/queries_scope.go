@@ -126,14 +126,28 @@ func readIssueScopeIDs(ctx context.Context, query uiQueryer, scope *db.APITokenS
 	return ids, nil
 }
 
-func appendUnderSQLite(ctx context.Context, query *strings.Builder, args *[]any, uid string) {
+func appendUnderSQLite(ctx context.Context, query *strings.Builder, args *[]any, uid string, r db.Reservations) {
+	// Reservations cross project boundaries even when the caller can only see the step.
+	const live = "i.deleted_at IS NULL AND p.deleted_at IS NULL"
+	if len(r.Others) > 0 {
+		roots, _ := json.Marshal(r.Others)
+		*args = append(*args, string(roots))
+		seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid IN (SELECT value FROM json_each(?)) AND " + live
+		step := live
+		if len(r.Mine) > 0 {
+			stops, _ := json.Marshal(r.Mine)
+			*args = append(*args, string(stops))
+			step += " AND i.uid NOT IN (SELECT value FROM json_each(?))"
+		}
+		query.WriteString(" AND i.id NOT IN (" + descendantsCTE(seed, step) + " SELECT id FROM descendants)")
+	}
 	if uid == "" {
 		return
 	}
 	// Recheck the root in the selection snapshot, including when claiming.
 	*args = append(*args, uid, uid)
 	visible := func() string {
-		return "i.deleted_at IS NULL AND p.deleted_at IS NULL AND " + authorizedProjectPredicate(ctx, "p.uid", args)
+		return live + " AND " + authorizedProjectPredicate(ctx, "p.uid", args)
 	}
 	seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = ? AND " + visible()
 	query.WriteString(" AND i.uid <> ? AND i.id IN (" + descendantsCTE(seed, visible()) + " SELECT id FROM descendants)")

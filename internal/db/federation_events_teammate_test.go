@@ -33,6 +33,8 @@ func TestValidateFederationEntries(t *testing.T) {
 		{name: "snapshot non-string", eventType: "issue.snapshot", payload: `{"comments":[{"teammate":42}]}`, wantField: "teammate"},
 		{name: "created invalid handle", eventType: "issue.created", payload: `{"comments":[{"teammate":"@invalid"}]}`, wantField: "teammate"},
 		{name: "created non-string", eventType: "issue.created", payload: `{"comments":[{"teammate":42}]}`, wantField: "teammate"},
+		{name: "invalid reservation", eventType: "issue.assignment_renewed", payload: `{"claim_with_children":"true"}`, wantField: "claim_with_children"},
+		{name: "null reservation", eventType: "issue.snapshot", payload: `{"claim_with_children":null}`, wantField: "claim_with_children"},
 		{name: "invalid snapshot digest", eventType: "issue.snapshot", payload: `{"claim_session":"invalid"}`, wantField: "claim_session"},
 		{name: "invalid restated digest", eventType: "issue.restated", payload: `{"claim_session":"invalid"}`, wantField: "claim_session"},
 		{name: "uppercase digest", eventType: "issue.assigned", payload: `{"claim_session":"` + strings.Repeat("A", 64) + `"}`, wantField: "claim_session"},

@@ -1148,7 +1148,8 @@ an actor name, such as `bot`, but each needs its own session ID. Claude Code and
 Codex subagents don't have their own ID that Kata can use, so give each delegate
 one. It puts `KATA_TRANSCRIPT_AGENT=worker KATA_TRANSCRIPT_SESSION_ID=<its-id>`
 before [every `claim` and `--mine` command](../reference/configuration.md#sessions-on-timed-claims)
-below, including `list --mine`, and reuses the ID after a restart.
+below, including `list --mine`, and on `ready --unowned` and `next --unowned`. It
+reuses the ID after a restart.
 
 1. The lead creates the child, adds the steps in order, and then gives the
    delegate its exact ref, here `d4ex`:
@@ -1203,6 +1204,12 @@ delegate, which starts at step 2. If the first delegate did start, its live clai
 stays in place and the new delegate's claim fails. Don't use
 `unassign --expect-owner bot` here: it checks only the name, so it would clear
 that claim.
+
+To keep a whole epic for your delegates without giving each child an owner,
+[reserve it](../reference/cli.md#reserve-an-epic-with-its-children) with
+`kata claim abc4 --with-children --ttl 2h`, and renew it while they work. Leave
+out `--owner` in step 1, and have delegates add `--if-unowned` to their first
+claim. They still need exact refs: Kata doesn't offer them your reserved steps.
 
 ## Keep durable notes
 

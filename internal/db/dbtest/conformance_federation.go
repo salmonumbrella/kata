@@ -1780,6 +1780,10 @@ func checkFederationProjectionLifecycle(t *testing.T, store db.Storage) error {
 	if err != nil {
 		return err
 	}
+	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{
+		IssueID: hubIssue.ID, Actor: "worker", TTL: time.Hour, Session: strings.Repeat("a", 64), WithChildren: true,
+	})
+	require.NoError(t, err)
 	binding, err := store.EnableProjectFederation(ctx, hub.ID, "operator")
 	if err != nil {
 		return err
@@ -1807,9 +1811,10 @@ func checkFederationProjectionLifecycle(t *testing.T, store db.Storage) error {
 	assert.Equal(t, enableEvent.HLCPhysicalMS, snapshotEvent.HLCPhysicalMS)
 	assert.Equal(t, enableEvent.HLCCounter, snapshotEvent.HLCCounter)
 	var snapshot struct {
-		UID      string   `json:"uid"`
-		Labels   []string `json:"labels"`
-		Comments []struct {
+		ClaimWithChildren bool     `json:"claim_with_children"`
+		UID               string   `json:"uid"`
+		Labels            []string `json:"labels"`
+		Comments          []struct {
 			UID      string `json:"comment_uid"`
 			Author   string `json:"author"`
 			Teammate string `json:"teammate"`
@@ -1818,6 +1823,7 @@ func checkFederationProjectionLifecycle(t *testing.T, store db.Storage) error {
 	}
 	require.NoError(t, json.Unmarshal([]byte(snapshotEvent.Payload), &snapshot))
 	assert.Equal(t, hubIssue.UID, snapshot.UID)
+	assert.True(t, snapshot.ClaimWithChildren)
 	assert.Equal(t, []string{"baseline"}, snapshot.Labels)
 	require.Len(t, snapshot.Comments, 2)
 	assert.Equal(t, comment.UID, snapshot.Comments[0].UID)

@@ -2,6 +2,7 @@ package issueapi
 
 import (
 	"context"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -33,6 +34,7 @@ func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, err
 		}
 		filter := db.ReadyIssuesFilter{
+			ClaimSession:    strings.ToLower(in.Session),
 			UnderUID:        under,
 			PriorityFirst:   in.Sort == "priority",
 			Unowned:         in.Unowned,
@@ -71,6 +73,7 @@ func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, err
 		}
 		filter := db.ReadyIssuesFilter{
+			ClaimSession:    strings.ToLower(in.Session),
 			UnderUID:        under,
 			PriorityFirst:   in.Sort == "priority",
 			Unowned:         in.Unowned,

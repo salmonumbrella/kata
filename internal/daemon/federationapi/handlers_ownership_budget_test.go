@@ -1348,7 +1348,11 @@ func TestClaim_SpokeSessionsOldHub(t *testing.T) {
 			decoder := json.NewDecoder(io.TeeReader(r.Body, &buf))
 			decoder.DisallowUnknownFields()
 			if err := decoder.Decode(&body); err != nil {
-				http.Error(w, `{"status":400,"error":{"code":"validation","message":"validation failed: release: unexpected property"}}`, 400)
+				field := "release"
+				if strings.Contains(err.Error(), "with_children") {
+					field = "with_children"
+				}
+				http.Error(w, `{"status":400,"error":{"code":"validation","message":"validation failed: `+field+`: unexpected property"}}`, 400)
 				return
 			}
 			r.Body = io.NopCloser(&buf)
@@ -1373,7 +1377,10 @@ func TestClaim_SpokeSessionsOldHub(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, federation.DirectSpokePushPending(f.spokeDB, nil)(ctx, f.binding, f.credential))
 	headers := map[string]string{"X-Kata-Claim-Session": strings.Repeat("a", 64)}
-	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":3600}`, headers)
+	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":3600,"with_children":true}`, headers)
+	require.Equal(t, 400, code, string(raw))
+	require.Contains(t, string(raw), "upgrade the hub to use claim --with-children")
+	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":3600}`, headers)
 	require.Equal(t, 200, code, string(raw))
 	require.Contains(t, string(raw), `"session_bound":false`)
 	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","release":true}`, headers)
@@ -1441,14 +1448,16 @@ func TestClaim_SpokeSessions(t *testing.T) {
 	const take = `{"actor":"tester","if_unowned":true,"ttl_seconds":3600}`
 	const release = `{"actor":"tester","release":true}`
 	post("a", take, 502)
+	post("a", `{"actor":"tester","if_unowned":true,"ttl_seconds":3600,"with_children":true}`, 409)
 	conflict := post("b", take, 409)
 	require.Contains(t, conflict, "another session of tester")
 	require.NotContains(t, conflict, "--force")
 	require.Contains(t, post("a", take, 200), `"session_bound":true`)
 	ids := strings.Fields(attempts.String())
-	require.Len(t, ids, 3)
+	require.Len(t, ids, 4)
 	require.NotEqual(t, ids[0], ids[1])
-	require.Equal(t, ids[0], ids[2])
+	require.NotEqual(t, ids[0], ids[2])
+	require.Equal(t, ids[0], ids[3])
 	require.Contains(t, post("b", `{"actor":"tester"}`, 409), "already_claimed")
 	conflict = post("b", `{"actor":"local-user","force":true}`, 409)
 	require.Contains(t, conflict, "another session of tester")

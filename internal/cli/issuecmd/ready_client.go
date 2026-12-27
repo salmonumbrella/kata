@@ -130,7 +130,9 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	if o.Limit > 0 {
 		params.Limit = new(int64(o.Limit))
 	}
+	var session *string
 	if o.Unowned {
+		session, _ = claimSession("")
 		params.Unowned = &o.Unowned
 	}
 	if o.Owner != "" {
@@ -138,6 +140,7 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 	}
 	if o.All {
 		response, callErr := apiClient.ReadyIssuesGlobalWithResponse(ctx, &generated.ReadyIssuesGlobalRequestOptions{
+			Header: &generated.ReadyIssuesGlobalHeaders{XKataClaimSession: session},
 			Query: &generated.ReadyIssuesGlobalQuery{
 				Sort: (*generated.ReadyIssuesGlobalQuerySort)(params.Sort), Limit: params.Limit,
 				Under: params.Under, Unowned: params.Unowned, Owner: params.Owner, Label: params.Label, ExcludeLabel: params.ExcludeLabel,
@@ -160,6 +163,7 @@ func (o readyOptions) fetch(cmd *cobra.Command) (readyResultForCLI, error) {
 		return readyResultForCLI{}, err
 	}
 	response, callErr := apiClient.ReadyIssuesWithResponse(ctx, &generated.ReadyIssuesRequestOptions{
+		Header:     &generated.ReadyIssuesHeaders{XKataClaimSession: session},
 		PathParams: &generated.ReadyIssuesPath{ProjectID: projectID}, Query: params,
 	})
 	if response == nil {

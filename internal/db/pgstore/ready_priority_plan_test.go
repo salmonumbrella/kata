@@ -48,10 +48,10 @@ func TestReadyPriorityUsesOrderedIndexes(t *testing.T) {
 					continue
 				}
 				t.Run(tc.name, func(t *testing.T) {
-					query, args := buildReadyIssuesQuery(ctx, project.ID, tc.filter, time.Now())
+					query, args := buildReadyIssuesQuery(ctx, project.ID, tc.filter, time.Now(), db.Reservations{})
 					index := "idx_issues_project_ready_priority"
 					if scope == "global" {
-						query, args = buildReadyIssuesGlobalQuery(ctx, tc.filter, time.Now())
+						query, args = buildReadyIssuesGlobalQuery(ctx, tc.filter, time.Now(), db.Reservations{})
 						index = "idx_issues_ready_priority"
 						if !tc.filter.PriorityFirst {
 							index = "idx_issues_ready_updated"

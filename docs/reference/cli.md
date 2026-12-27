@@ -1785,6 +1785,7 @@ kata labels
 kata assign <ref> <owner> [--comment TEXT]
 kata unassign <ref> [--expect-owner <owner> | --mine] [--comment TEXT]
 kata claim <ref> [--ttl <duration>] [--force | --if-unowned] [--comment TEXT]
+kata claim <ref> --with-children --ttl <duration> [--force | --if-unowned]
 ```
 
 `kata claim` atomically assigns the issue to the current actor and fails if
@@ -1918,6 +1919,43 @@ pull the timed claim from the hub before retrying. The hub decides all other
 Without `--ttl`, `kata claim` checks only the spoke's copy. If a newer claim
 hasn't reached that copy, the command can succeed, and its permanent assignment
 may later replace the newer claim on the hub.
+
+### Reserve an epic with its children
+
+```sh
+kata claim abc4 --with-children --ttl 2h
+```
+
+Claiming an epic doesn't stop other workers from picking up its steps. To keep
+the steps for your session, add `--with-children`. Until the claim ends,
+`ready --unowned`, `next --unowned`, and `next --claim` offer the unowned issues
+below the epic only to you, unless a closer reservation applies. This covers
+every depth and issues added later. Unlike [`--under`](#work-below-one-issue),
+the reservation follows parent links even through projects the worker can't
+read. Deleted issues and archived projects still stop it.
+
+The option needs `--ttl` and a [known session](#claims-and-sessions). Any caller
+with another session or none, including one using MCP tools, counts as another
+worker, even under your name.
+
+- **Take a step:** run `kata next --claim --under abc4 --ttl 2h`, or claim its ref.
+- **Hand over a step:** give another worker its ref. Anyone can still claim a
+  reserved step by ref, and plain `ready` and `next` still show it. If that
+  worker's claim lapses, the step is reserved for you again.
+- **Hand over a branch:** have the other worker claim its top issue with
+  `--with-children`. The nearest reservation decides who is offered a step.
+- **Add it to a claim you hold:** run the same command from the same session.
+  Renewing before the claim expires keeps the reservation, even without the
+  flag. After expiry, add `--with-children` again.
+- **End it:** release or reassign the epic, or let the claim expire. A takeover
+  ends it too. Unowned steps become available again unless another
+  reservation covers them. To drop only the option, run
+  `kata unassign abc4 --mine`, then claim without it.
+
+Every daemon sharing the database needs API `0.165.0` for `--with-children`.
+For a spoke, its hub and any relay need it too. If the command reaches an older
+daemon, it fails and claims nothing. Spokes can
+[list reserved steps the hub skips](../operations/federation.md#claiming-the-next-issue-from-a-spoke).
 
 ## Issue checklists
 
@@ -2369,7 +2407,8 @@ that order. This selection does not reorder `kata ready`.
 
 The scoped `--unowned`, `--owner`, `--label`, and `--no-label` filters work the
 same way for `next` as for `ready`, and `--unowned` and `--owner` are mutually
-exclusive. `next --all` searches all non-archived projects and composes with the
+exclusive. `--unowned` leaves out [steps others reserved](#reserve-an-epic-with-its-children).
+`next --all` searches all non-archived projects and composes with the
 scoped filters like `ready --all`, though you cannot combine it with
 `--project`. `next` has no `--limit` flag because it always returns zero or one
 result. Unless you pass `--claim`, `--quiet` does not change the output.
@@ -2413,9 +2452,10 @@ command fails. `--under` needs daemon API 0.164.0 or newer.
 kata next --claim --ttl 2h --label bug --idempotency-key run-17 --json
 ```
 
-`--claim` picks the next ready issue that has no owner and assigns it to you in
-the same step, so two agents can't take the same issue. `--ttl` is required and
-sets how long you keep the issue, from 1 minute to 24 hours. You can filter with
+`--claim` picks the next ready issue that has no owner and isn't
+[reserved by another session](#reserve-an-epic-with-its-children). It assigns the
+issue to you in the same step, so two agents can't take the same one. `--ttl` is
+required and sets how long you keep it, from 1 minute to 24 hours. Filter with
 `--label`, `--no-label`, and [`--under`](#work-below-one-issue), but you can't
 combine `--claim` with `--owner`, `--all`, or `--full`.
 
