@@ -58,13 +58,11 @@ func TestRefreshMirrorReadsOnlyChangedIssues(t *testing.T) {
 	_, err := ix.RefreshMirror(ctx, st, nil)
 	require.NoError(t, err)
 	st.reads = nil
-	_, err = ix.RefreshMirror(ctx, st, nil)
-	require.NoError(t, err)
-	require.Empty(t, st.reads)
 	st.issues[1].Title = "edited"
 	st.issues[1].ContentRevision++
-	_, err = ix.RefreshMirror(ctx, st, nil)
+	changed, err := ix.RefreshMirror(ctx, st, nil)
 	require.NoError(t, err)
+	require.Equal(t, 1, changed)
 	require.Equal(t, []string{"u2"}, st.reads)
 }
 
@@ -122,17 +120,16 @@ func TestRefreshMirrorWithNothingChangedWritesNothing(t *testing.T) {
 	st := &fakeStorage{issues: []db.Issue{
 		{ID: 1, UID: "u1", ProjectUID: "p1", Title: "a", Body: "b", ContentRevision: 1},
 	}}
-	if _, err := ix.RefreshMirror(ctx, st, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := ix.RefreshMirror(ctx, st, nil)
+	require.NoError(t, err)
+	st.reads = nil
 	ix.db.SetMaxOpenConns(1)
-	if _, err := ix.db.ExecContext(ctx, `PRAGMA query_only = ON`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ix.db.ExecContext(ctx, `PRAGMA query_only = ON`)
+	require.NoError(t, err)
 	changed, err := ix.RefreshMirror(ctx, st, nil)
-	if err != nil || changed != 0 {
-		t.Fatalf("unchanged refresh = (%d, %v), want (0, nil)", changed, err)
-	}
+	require.NoError(t, err)
+	require.Zero(t, changed)
+	require.Empty(t, st.reads)
 }
 
 // TestClosePostgresIndexLeavesTheCallersPoolOpen pins that a Postgres-backed

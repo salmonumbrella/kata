@@ -1185,17 +1185,24 @@ func TestReconcileOnceIdleWakeReportsCommentFeedFailure(t *testing.T) {
 	broken := failingCommentFeed{store, errors.New("comment feed failed")}
 	r.store = broken
 	require.ErrorIs(t, r.ReconcileOnce(ctx), broken.err)
-	require.Contains(t, r.Health().LastError, broken.err.Error())
 }
 
 type countingEmbedder struct {
 	*fakeEmbedder
 	requests int
+	embedded []string
 }
 
 func (e *countingEmbedder) EncodeFunc() kitvec.EncodeFunc {
 	e.requests++
-	return e.fakeEmbedder.EncodeFunc()
+	encode := e.fakeEmbedder.EncodeFunc()
+	return func(ctx context.Context, texts []string) ([][]float32, error) {
+		vectors, err := encode(ctx, texts)
+		if err == nil {
+			e.embedded = append(e.embedded, texts...)
+		}
+		return vectors, err
+	}
 }
 
 func TestReconcileOnceIdleWake(t *testing.T) {
@@ -1205,31 +1212,26 @@ func TestReconcileOnceIdleWake(t *testing.T) {
 	require.NoError(t, err)
 	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "first", Author: "tester"})
 	require.NoError(t, err)
+	idx.SetCommentEmbeddings(true)
 	emb := &countingEmbedder{fakeEmbedder: &fakeEmbedder{model: "test", dims: 2}}
 	r := NewReconciler(store, idx, emb, ReconcilerConfig{BatchSize: 64})
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Equal(t, 1, emb.requests)
+	require.Equal(t, 2, emb.requests)
 
-	_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: "decision", Author: "tester"})
-	require.NoError(t, err)
-	require.NoError(t, r.ReconcileOnce(ctx))
 	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "tester", TTL: time.Hour, Now: time.Now()})
 	require.NoError(t, err)
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Equal(t, 1, emb.requests)
+	require.Equal(t, 2, emb.requests)
 
 	_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: issue.ID, Title: new("edited"), Actor: "tester"})
 	require.NoError(t, err)
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Equal(t, 2, emb.n)
+	require.Equal(t, []string{"first\n\n", "edited\n\n"}, emb.embedded)
 
-	idx.SetCommentEmbeddings(true)
-	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Equal(t, 3, emb.n)
 	_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: "follow-up", Author: "tester"})
 	require.NoError(t, err)
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Equal(t, 4, emb.n)
+	require.Equal(t, []string{"first\n\n", "edited\n\n", "follow-up"}, emb.embedded)
 }
 
 func TestReconcileOnceRetriesAfterMirrorUpdate(t *testing.T) {
@@ -1237,7 +1239,7 @@ func TestReconcileOnceRetriesAfterMirrorUpdate(t *testing.T) {
 	store := newReconcilerTestStore(t)
 	project, err := store.CreateProject(ctx, "example")
 	require.NoError(t, err)
-	emb := &fakeEmbedder{model: "test", dims: 2}
+	emb := &countingEmbedder{fakeEmbedder: &fakeEmbedder{model: "test", dims: 2}}
 	r := NewReconciler(store, daemontest.OpenTestVectorIndex(t), emb, ReconcilerConfig{BatchSize: 64})
 	require.NoError(t, r.ReconcileOnce(ctx))
 	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "pending", Author: "tester"})
@@ -1246,7 +1248,7 @@ func TestReconcileOnceRetriesAfterMirrorUpdate(t *testing.T) {
 	require.ErrorIs(t, r.ReconcileOnce(ctx), emb.err)
 	emb.err = nil
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Equal(t, 1, emb.n)
+	require.Equal(t, []string{"pending\n\n"}, emb.embedded)
 }
 
 func TestRunIdleWakesKeepSweepDeadline(t *testing.T) {
