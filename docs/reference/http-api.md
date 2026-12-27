@@ -601,6 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.161.0` | Project issue lists accept `X-Kata-Claim-Session` to return only the claims a session holds. See [Listing issues](#listing-issues). |
 | `0.160.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
 | `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
 | `0.158.0` | Close audit rows include recorded transcripts and accept `issue` and `session` filters. |
@@ -1181,7 +1182,8 @@ or spokes. Send the same `X-Kata-Claim-Session` on the retry.
 To tie a timed claim to one agent session, send `X-Kata-Claim-Session` with 64
 hexadecimal digits on either claim request. The CLI sends the SHA-256 of the agent
 name, a NUL byte, and the session ID. The claim event stores it as `claim_session`.
-The rules are in [Claims and sessions](cli.md#claims-and-sessions).
+The rules are in [Claims and sessions](cli.md#claims-and-sessions). The header
+also filters [issue lists](#listing-issues).
 
 To release a claim, send `"release": true` to the issue's `actions/claim` route
 with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this
@@ -1275,6 +1277,13 @@ repeated positive `project_ids` values to return one filtered page across
 selected projects. The daemon rejects an empty or invalid selection.
 `project_ids` and `project_id` are mutually exclusive, and you must have
 authorization for every selected project.
+
+To list only the [claims a session holds](cli.md#claims-and-sessions), send
+`X-Kata-Claim-Session` to the project route, with the claiming actor as `owner`.
+If your credentials identify an actor, the daemon uses that one instead. It
+returns only open issues, ignoring `status`, and rejects `include_total`. Check
+for API 0.161.0 first: older daemons ignore the header and return everything that
+owner holds.
 
 If you omit `sort` or send an empty value, the project route defaults to
 `updated_at` descending and the global route defaults to `created_at`

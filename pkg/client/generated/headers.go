@@ -129,6 +129,21 @@ type SearchFederationProjectHeaders struct {
 	Authorization *string `json:"Authorization,omitempty"`
 }
 
+type ListIssuesHeaders struct {
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+}
+
+func (l ListIssuesHeaders) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(l.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type CreateIssueHeaders struct {
 	// XKataSurface Client interface for action telemetry (web, tui, or cli); other values are ignored.
 	XKataSurface *string `json:"X-Kata-Surface,omitempty"`

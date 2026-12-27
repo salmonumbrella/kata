@@ -85,14 +85,22 @@ func assignmentTTLSeconds(cmd *cobra.Command, ttl time.Duration) (*int64, error)
 // second of headroom, which leaves the forward about 14 s.
 const claimHTTPTimeout = 15 * time.Second
 
-func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {
+func claimSession(required bool) (*string, error) {
 	session, err := config.ClaimSession()
-	release := body.Release != nil && *body.Release
-	if release && err != nil {
-		return cli.ExternalCLIValidation(err.Error())
+	if required && err != nil {
+		return nil, cli.ExternalCLIValidation(err.Error())
 	}
-	if release && session == nil {
-		return cli.ExternalCLIValidation("--mine could not identify your agent session; set KATA_TRANSCRIPT_AGENT and KATA_TRANSCRIPT_SESSION_ID to the values you claimed with")
+	if required && session == nil {
+		return nil, cli.ExternalCLIValidation("--mine could not identify your agent session; set KATA_TRANSCRIPT_AGENT and KATA_TRANSCRIPT_SESSION_ID to the values you claimed with")
+	}
+	return session, nil
+}
+
+func runClaim(cmd *cobra.Command, raw string, body generated.ClaimIssueBody) error {
+	release := body.Release != nil && *body.Release
+	session, err := claimSession(release)
+	if err != nil {
+		return err
 	}
 	comment, handle, err := cli.PrepareFollowupComment(cmd)
 	if err != nil {

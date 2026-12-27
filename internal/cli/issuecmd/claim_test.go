@@ -170,8 +170,19 @@ func TestClaimSession(t *testing.T) {
 				_, _, err := d.Run("unassign", "abc4", "--mine")
 				require.ErrorContains(t, err, "session")
 				require.Len(t, d.Requests("POST", claimPath), 1)
+				_, _, err = d.Run("list", "--mine")
+				require.ErrorContains(t, err, "KATA_TRANSCRIPT_SESSION_ID")
+				require.Empty(t, d.Requests("GET", listPath))
 				return
 			}
+
+			respondList(d, completePage)
+			require.Empty(t, d.Output("--as", "tester", "list", "--mine"))
+			list := d.Request("GET", listPath)
+			require.Equal(t, tc.want, list.Header.Get(api.ClaimSessionHeader))
+			require.Equal(t, "tester", list.Query.Get("owner"))
+			require.NotContains(t, list.Query.Encode(), id)
+			require.Empty(t, d.Requests("GET", "/api/v1/issues"))
 
 			old := newBoundFakeDaemon(t, withAPIVersion("0.159.0"))
 			_, _, err := old.Run("unassign", "abc4", "--mine")

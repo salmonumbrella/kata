@@ -531,7 +531,7 @@ var storageScenarios = []Scenario{
 	},
 	{
 		name:    "timed claim session",
-		methods: []string{"ClaimOwner", "CreateIssue", "CreateProject", "InsertRemoteEvent", "IssueByID", "UpdateOwnerGuarded", "UpdateOwner"},
+		methods: []string{"ClaimOwner", "CloseIssue", "CreateIssue", "CreateLink", "CreateProject", "InsertRemoteEvent", "IssueByID", "ListIssues", "UpdateOwnerGuarded", "UpdateOwner"},
 		run:     checkTimedClaimSession,
 	}, {
 		name:    "timed assignment owner mutations",

@@ -5,13 +5,39 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"time"
+
+	"go.kenn.io/kit/search/sqlquery"
 )
+
+// FilterClaimSession applies the limit after matching the ordered candidates.
+// The current assignment's session lives in the event log.
+func FilterClaimSession(ctx context.Context, q sqlquery.Queryer, issues []Issue, p ListIssuesParams) ([]Issue, error) {
+	if p.ClaimSession == "" {
+		return issues, nil
+	}
+	now := ClaimNow(time.Time{})
+	out := issues[:0]
+	for _, issue := range issues {
+		if !issue.AssignmentExpiresOn.After(now) {
+			continue
+		}
+		session, err := ReadClaimSession(ctx, q, issue)
+		if err != nil {
+			return nil, err
+		}
+		if session == p.ClaimSession {
+			out = append(out, issue)
+			if len(out) == p.Limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
 
 // ReadClaimSession matches the materialized expiry in reverse CompareClock order.
 // Replicated events can arrive out of order and lack a local issue_id.
-func ReadClaimSession(ctx context.Context, q interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, issue Issue) (string, error) {
+func ReadClaimSession(ctx context.Context, q sqlquery.Queryer, issue Issue) (string, error) {
 	if issue.AssignmentExpiresOn == nil {
 		return "", nil
 	}
