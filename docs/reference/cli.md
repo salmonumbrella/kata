@@ -2334,10 +2334,10 @@ the equivalent seconds-qualified spelling in the error.
 
 ```sh
 kata ready [--limit N] [--unowned] [--owner NAME] [--sort priority]
-kata ready [--label LABEL] [--no-label LABEL]
+kata ready [--label LABEL] [--no-label LABEL] [--under <issue-ref>]
 kata ready --all
 kata next [--unowned] [--owner NAME]
-kata next [--label LABEL] [--no-label LABEL]
+kata next [--label LABEL] [--no-label LABEL] [--under <issue-ref>]
 kata next [--all] [--full]
 ```
 
@@ -2383,6 +2383,31 @@ prints one `OK next ...` record or `OK next found=false`, and JSON returns
 detail and sections as `kata show`, pass `--full`. An empty `next --full` result
 uses the same successful empty output as compact mode.
 
+### Work below one issue
+
+```sh
+kata ready --under abc4
+kata next --claim --under abc4 --ttl 2h
+```
+
+To work through one epic, pass `--under` to `ready`, `next`, or `next --claim`.
+Kata then considers only the issues below that one, at any depth, and never the
+issue itself. The other filters still apply. If nothing below it is ready, the
+command succeeds with an empty result and claims nothing.
+
+- Closed issues don't hide what's below them, and the parent can be closed too.
+  A deleted issue, or one in a project that is archived or that you can't read,
+  hides everything below it.
+- You get issues only from the selected project, even if the parent is in
+  another one. To include every project you can read, add `--all` to `ready` or
+  `next`.
+- Name a parent in another project as `project#short_id` or by its full ULID.
+  With `--all`, always use one of these forms.
+
+If the parent doesn't exist, was deleted, or is in an archived project, the
+command fails. `--under` needs daemon API 0.164.0 or newer; with an older
+daemon, the command fails and claims nothing.
+
 ### Claim the next ready issue
 
 ```sh
@@ -2392,8 +2417,8 @@ kata next --claim --ttl 2h --label bug --idempotency-key run-17 --json
 `--claim` picks the next ready issue that has no owner and assigns it to you in
 the same step, so two agents can't take the same issue. `--ttl` is required and
 sets how long you keep the issue, from 1 minute to 24 hours. You can filter with
-`--label` and `--no-label`, but you can't combine `--claim` with `--owner`,
-`--all`, or `--full`.
+`--label`, `--no-label`, and [`--under`](#work-below-one-issue), but you can't
+combine `--claim` with `--owner`, `--all`, or `--full`.
 
 `--claim` needs daemon API 0.157.0 or newer. To run it on a spoke, which holds a
 synced copy of a hub's project, see

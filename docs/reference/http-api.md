@@ -601,6 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.164.0` | Ready lists and next-issue claims accept `under` to consider only the issues below one parent. See [Ready issues](#ready-issues). |
 | `0.162.0` | Comment, close, and issue metadata requests accept `require_claim`, and claim requests accept `check`. See [Claim sessions](#claim-sessions). |
 | `0.161.0` | Project issue lists accept `X-Kata-Claim-Session` to return only the claims a session holds. See [Listing issues](#listing-issues). |
 | `0.160.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
@@ -1072,6 +1073,16 @@ value returns 400.
 | --- | --- | --- |
 | `GET /api/v1/projects/{project_id}/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
 | `GET /api/v1/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
+| Both routes | `under` | Parent issue ref; requires API `0.164.0`. |
+
+`under` returns only the issues [below that parent](cli.md#work-below-one-issue).
+`GET /api/v1/ready` needs `project#short_id` or a full ULID and returns 400 for a
+bare short ID. A missing or deleted parent returns `404 issue_not_found`, or
+`404 not_found` under a host access controller. A parent in an archived project
+returns `404 project_not_found`. A parent the caller can't access also returns 404.
+
+An empty `under` counts as no filter. Daemons before `0.164.0` ignore the
+parameter and return the whole queue, so check the API version first.
 
 To fetch the highest-priority due issue, combine `sort=priority` with
 `limit=1`. Parked issues do not count toward the limit. The CLI and MCP `next`
@@ -1081,8 +1092,11 @@ the full queue and selecting on the client.
 ## Claim the next ready issue
 
 `POST /api/v1/projects/{project_id}/ready/actions/claim` takes `ttl_seconds`
-(60 to 86400), optional `actor`, and optional `labels` and `exclude_labels`
-arrays. The daemon picks the highest-priority ready issue that has no owner and
+(60 to 86400), optional `actor`, optional `labels` and `exclude_labels`
+arrays, and an optional [`under`](#ready-issues) parent, which can't be empty.
+Daemons before `0.164.0` reject `under` and claim nothing.
+
+The daemon picks the highest-priority ready issue that has no owner and
 assigns it to the caller in one transaction, so two callers can't take the same
 issue.
 
@@ -1100,6 +1114,10 @@ a project, repeating a request with the same key returns the same issue, with
 its current details. If no issue was ready, the key stays unused and you can send
 it again. Purging the issue also removes its key, so the same key can then claim
 another issue.
+
+Once a key has claimed an issue, retries must name the same `under` parent, in
+any ref form. If that parent has since been deleted, a retry returns 404 and the
+first claim stands.
 
 If the request or the claim has no session, `held` compares only actor names.
 
