@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-12-24
+last_edited: 2026-12-27
 ---
 
 # Model Context Protocol server
@@ -319,7 +319,10 @@ comment handle or full UID), `kind` (`reply`, `confirm`, `refute`, or
 `supersede`, where `reply` is a general response and `confirm` asserts
 verification or reproduction), and an optional `force` flag to bypass
 duplicate-reply rejection. The required `idempotency_key` includes the
-resolved target and kind in its request identity. `kata_show` accepts
+resolved target and kind in its request identity. `reply_to` also accepts
+[`checklist:<item-id>`](#issue-checklists), which older daemons reject. Its
+request identity uses the selector, not the claim's comment UID, so retry with
+the same form. `kata_show` accepts
 `thread`, `inbound`, `kind`, and `since` selectors and returns handles, reply
 lines, backlinks, and edit state. Thread results keep their root inside the
 requested comment limit and report truncation. Use a comment's `author_filter` as the `inbound` author. A `kata_digest` actor's `actor_filters` contains the exact values to pass to its `actors` filter. Use a `kata_audit_closes` row's `actor_filter` as its `actor` filter. Endpoint identities and
@@ -918,6 +921,13 @@ read; a stale edit fails with `revision_conflict` and changes nothing. To check
 an earlier read too, pass its integer `revision`. Omit the field if you have no
 earlier revision. On `revision_conflict`, review the latest issue before
 retrying.
+
+To post a step's result, call `kata_comment` with `reply_to` set to
+`checklist:<item-id>` and `kind` set to `reply`. Another agent checks it with
+the same `reply_to` and `kind` set to `confirm` or `refute`. `kata_show` and
+`kata_brief` return each claimed step's verdict in `verification.checklist`.
+See [Verify a checklist step](cli.md#verify-a-checklist-step) for the rules and
+verdicts.
 
 ## Scheduling and someday
 

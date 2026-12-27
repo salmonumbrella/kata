@@ -1,7 +1,7 @@
 ---
 title: Metadata
 description: Reference Kata's issue and project metadata model, reserved keys, scheduling fields, and update rules.
-last_edited: 2026-12-24
+last_edited: 2026-12-27
 ---
 
 # Metadata
@@ -73,6 +73,7 @@ values of the wrong shape. Everything else is stored verbatim.
 | `deadline_on` | Issue | Date, local date-time, or UTC timestamp |
 | `someday` | Issue | Boolean |
 | `checklist` | Issue | Array of steps with a ULID `id`, string `text`, and boolean `done`. Edit individual steps with [`kata checklist`](cli.md#issue-checklists) or [`kata_checklist`](mcp.md#issue-checklists). |
+| `checklist.claim.<item-id>` | Issue | Object with the claim's `comment` UID and the step's `text`. Kata writes it when you [post a claim](cli.md#verify-a-checklist-step) and refuses metadata edits to it. |
 | `timezone` | Issue | IANA timezone name |
 | `notify_on_unblock` | Issue | Boolean |
 | `work.attention` | Issue | `ok`, `needs-human`, or `stuck` |

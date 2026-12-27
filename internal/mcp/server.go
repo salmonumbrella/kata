@@ -996,7 +996,7 @@ type EditInput struct {
 
 // CommentInput appends an idempotent comment.
 type CommentInput struct {
-	ReplyTo        string  `json:"reply_to,omitempty" jsonschema:"Comment reference to reply to, confirm, refute, or supersede"`
+	ReplyTo        string  `json:"reply_to,omitempty" jsonschema:"Comment reference or checklist:<item-id> to reply to, confirm, refute, or supersede; the first reply to a checklist item posts its claim"`
 	Kind           string  `json:"kind,omitempty" jsonschema:"reply, confirm, refute, or supersede; confirm asserts verification/reproduction; confirm/refute need 40 evidence characters"`
 	Force          bool    `json:"force,omitempty" jsonschema:"Allow another same-kind reply by this actor and teammate"`
 	Teammate       *string `json:"teammate,omitempty" jsonschema:"Teammate handle; empty suppresses the startup default"`

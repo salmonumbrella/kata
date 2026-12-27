@@ -228,6 +228,10 @@ const fragSearchCreateUpdate = `3. Search before creating:
    kata show abc4 --agent
    kata checklist done abc4 <item-id>
 
+   Post a step's result with kata comment --reply checklist:<item-id>.
+   Another agent checks it with --confirm or --refute and the same ID.
+   Before there is a claim, leave observations in a plain comment.
+
    Answer a specific comment with a typed reply, using the handle shown
    by kata show. --confirm and --refute take evidence in the body. Use
    --reply, --confirm, --refute, or --supersede the same way:

@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-25
+last_edited: 2026-12-27
 ---
 
 # CLI reference
@@ -1534,14 +1534,16 @@ at least six characters, grow until unique within the visible project, and match
 case-insensitively; bare suffixes are not accepted. Kata computes handles on
 read and stores the edge with the full UID. Read views mark unavailable targets
 as pending, removed, or moved, and a moved target's link uses its current
-project and issue handle.
+project and issue handle. For a checklist step, pass `checklist:<item-id>`; see
+[Verify a checklist step](#verify-a-checklist-step).
 
 If you post a second reply with the same author, teammate, target, and kind,
 Kata rejects it with HTTP 409 and returns the existing reply's visible handle.
 Pass `--force` to post another. Pass `--idempotency-key` for a retryable write:
 identical requests return the original result, while changing the body,
-participant, target, or kind with that key returns a conflict. Equivalent target
-spellings share a receipt.
+participant, target, or kind with that key returns a conflict. Equivalent comment
+handles and UIDs share a receipt. A `checklist:<item-id>` selector and the claim's
+comment UID do not, so retry with the form you first sent.
 
 `KATA_TEAMMATE` sets an optional default for request attribution and comment creation.
 An invalid nonempty default causes CLI issue mutations to fail validation. Reads remain available. `--teammate`
@@ -1866,6 +1868,44 @@ with `revision_conflict` and changes nothing; run `kata show <ref>` and review
 the changes before retrying. On federated projects, checklist edits made on two
 daemons before they sync do not merge item by item. One checklist replaces the
 other.
+
+### Verify a checklist step
+
+The worker posts the result against the step's item ID. Another agent checks it
+with the same ID:
+
+```sh
+kata comment <ref> --reply checklist:<item-id> --body TEXT
+kata comment <ref> --confirm checklist:<item-id> --body TEXT
+```
+
+The first `--reply` posts a root comment as the step's claim. Later replies
+answer that claim. `--confirm`, `--refute`, and `--supersede` need a current
+claim, so before there is one, leave an observation as a plain comment.
+`--supersede` makes the new comment the claim, and it needs its own
+confirmation.
+
+`kata show` and `kata brief` print the verdict under each claimed step:
+
+```text
+[x] 01ARZ3NDEKTSV4RRFFQ69G5FAV Retry after a lost reply
+    confirmed: c:7xk2qd by c:m4p9ra
+```
+
+| Verdict | Meaning |
+| --- | --- |
+| `unconfirmed` | The claim needs an independent check. |
+| `confirmed` | Another author or teammate confirmed the claim, and no refutation is open. |
+| `disputed` | A refutation is open. |
+| `changed` | The step was reworded after the claim. Post a new claim with `--reply`. |
+
+The verdict never changes the tick. Restoring the step's exact wording restores
+its verdict. If the claim is edited after a confirmation, it needs a new one.
+
+Kata refuses a missing or duplicate item ID and saves no comment. When retrying
+with an `--idempotency-key`, pass the same `checklist:<item-id>`, even if the
+step has since been renamed or removed. The claim's handle or UID with that key
+returns a conflict. Older daemons reject the `checklist:` selector.
 
 ## Issue metadata
 

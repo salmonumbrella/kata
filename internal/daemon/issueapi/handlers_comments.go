@@ -105,7 +105,7 @@ func registerCommentsHandlers(humaAPI huma.API, cfg httpd.Config) {
 			replyUID = step.uid
 			if replyUID == "" {
 				if kind != "reply" {
-					return nil, api.NewError(409, "checklist_claim_required", "checklist item needs a claim", "post a result with --reply first", nil)
+					return nil, api.NewError(409, "checklist_claim_required", "checklist item needs a claim", "the worker posts the result with --reply checklist:<item-id>; before that, an observer can post a plain comment", nil)
 				}
 				kind = ""
 			}
