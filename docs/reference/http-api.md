@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-26
+last_edited: 2026-12-27
 ---
 
 # HTTP API schema
@@ -601,6 +601,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.163.0` | Issue claim requests accept `require_session` to acquire or renew a timed claim only for the calling session. See [Claim sessions](#claim-sessions). |
 | `0.162.0` | Comment, close, and issue metadata requests accept `require_claim`, and claim requests accept `check`. See [Claim sessions](#claim-sessions). |
 | `0.161.0` | Project issue lists accept `X-Kata-Claim-Session` to return only the claims a session holds. See [Listing issues](#listing-issues). |
 | `0.160.0` | Timed claims can belong to a session: claim requests accept `X-Kata-Claim-Session` and `release`, and replies report `session_bound`. See [Claim sessions](#claim-sessions). |
@@ -1185,6 +1186,16 @@ hexadecimal digits on either claim request. The CLI sends the SHA-256 of the age
 name, a NUL byte, and the session ID. The claim event stores it as `claim_session`.
 The rules are in [Claims and sessions](cli.md#claims-and-sessions). The header
 also filters [issue lists](#listing-issues).
+
+To refuse any claim that wouldn't belong to the session, send
+`"require_session": true` to the issue's `actions/claim` route with the header and
+`ttl_seconds`, and without `force`, `check`, or `release`. Add
+`"if_unowned": true` to acquire a free or expired issue. On some local setups,
+this also acquires a task [handed over on its page](../workflows/agents.md#claim-work).
+Only an acquisition returns `409 already_claimed`, when the issue is occupied.
+Omit `if_unowned` to renew an unexpired claim the actor and session hold. If they don't hold one, the
+daemon returns `409 claim_not_held`. Daemons and hubs before `0.163.0` reject the
+field before assigning the issue. Don't retry without it.
 
 To release a claim, send `"release": true` to the issue's `actions/claim` route
 with the same header and without `ttl_seconds`, `force`, or `if_unowned`. If this

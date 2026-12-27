@@ -134,3 +134,44 @@ func TestClaim_Check(t *testing.T) {
 	require.Equal(t, 200, code, string(raw))
 	post(a, 200, body)
 }
+
+func TestClaim_RequireSession(t *testing.T) {
+	var calls atomic.Int32
+	f := newSpokeBudgetFixture(t, func(target *url.URL, proxy *httputil.ReverseProxy) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			r.Host = target.Host
+			if strings.HasSuffix(r.URL.Path, "/actions/claim") {
+				calls.Add(1)
+			}
+			proxy.ServeHTTP(w, r)
+		}
+	}, nil)
+	ctx := t.Context()
+	issue, _, err := f.spokeDB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.project.ID, Title: "work", Author: "tester"})
+	require.NoError(t, err)
+	require.NoError(t, federation.DirectSpokePushPending(f.spokeDB, nil)(ctx, f.binding, f.credential))
+	const renew = `{"actor":"tester","require_session":true,"ttl_seconds":3600}`
+	const acquire = `{"actor":"tester","require_session":true,"ttl_seconds":3600,"if_unowned":true}`
+	post := func(body, session string, want int) {
+		t.Helper()
+		code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, body, map[string]string{api.ClaimSessionHeader: session})
+		require.Equal(t, want, code, string(raw))
+	}
+	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	post(acquire, "", 400)
+	require.Zero(t, calls.Load())
+	post(renew, a, 409)
+	post(acquire, a, 200)
+	post(renew, b, 409)
+	post(renew, a, 200)
+	require.Equal(t, int32(4), calls.Load())
+	_, _, _, err = f.spokeDB.UpdateOwner(ctx, issue.ID, new("other"), "tester")
+	require.NoError(t, err)
+	headers := map[string]string{api.ClaimSessionHeader: a}
+	code, raw := f.postClaimWithHeaders(ctx, issue.ShortID, renew, headers)
+	daemontest.AssertAPIError(t, code, raw, 409, "claim_not_held")
+	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, acquire, headers)
+	conflict := daemontest.AssertAPIError(t, code, raw, 409, "already_claimed")
+	require.Equal(t, "other", conflict.Error.Data["current_owner"])
+	require.Equal(t, int32(4), calls.Load())
+}

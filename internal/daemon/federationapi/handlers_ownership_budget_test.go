@@ -1348,6 +1348,10 @@ func TestClaim_SpokeSessionsOldHub(t *testing.T) {
 			decoder := json.NewDecoder(io.TeeReader(r.Body, &buf))
 			decoder.DisallowUnknownFields()
 			if err := decoder.Decode(&body); err != nil {
+				if err.Error() == `json: unknown field "require_session"` {
+					http.Error(w, `{"status":400,"error":{"code":"validation","message":"validation failed: require_session: unexpected property"}}`, 400)
+					return
+				}
 				http.Error(w, `{"status":400,"error":{"code":"validation","message":"validation failed: release: unexpected property"}}`, 400)
 				return
 			}
@@ -1379,6 +1383,11 @@ func TestClaim_SpokeSessionsOldHub(t *testing.T) {
 	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","release":true}`, headers)
 	require.Equal(t, 400, code, string(raw))
 	require.Contains(t, string(raw), "upgrade the hub")
+	code, raw = f.postClaimWithHeaders(ctx, issue.ShortID, `{"actor":"tester","ttl_seconds":3600,"require_session":true}`, headers)
+	rejected := daemontest.AssertAPIError(t, code, raw, 400, "validation")
+	require.Contains(t, rejected.Error.Message, "require_session: unexpected property")
+	require.Contains(t, rejected.Error.Message, "upgrade the hub to daemon API "+api.ClaimRequireSessionAPIVersion)
+	require.Contains(t, rejected.Error.Hint, "upgrade the hub", string(raw))
 	for _, store := range []db.Storage{f.hub.DB, f.spokeDB} {
 		current, err := store.IssueByUID(ctx, issue.UID, db.IncludeDeletedNo)
 		require.NoError(t, err)

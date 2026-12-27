@@ -1497,15 +1497,37 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 			require.Len(t, comments, 1)
 		}
 	}
+	strict := db.ClaimOwnerParams{IssueID: issue.ID, Actor: "bot", Session: a, TTL: time.Hour, RequireSession: true}
+	refuse := func(params db.ClaimOwnerParams, want error) {
+		t.Helper()
+		before, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		result, err := store.ClaimOwner(ctx, params)
+		require.ErrorIs(t, err, want)
+		require.Empty(t, result.Events)
+		after, err := store.IssueByID(ctx, issue.ID)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+	}
+	refuse(strict, db.ErrClaimNotHeld)
 	p := db.ClaimOwnerParams{IssueID: issue.ID, Actor: "bot", Session: a, TTL: time.Minute, Now: time.Now().Add(-time.Hour)}
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
 	require.Empty(t, list(a))
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
-	p.Now, p.Session, p.TTL = time.Now(), b, time.Hour
-	taken, err := store.ClaimOwner(ctx, p)
+	refuse(strict, db.ErrClaimNotHeld)
+	strict.Session, strict.IfUnowned = b, true
+	taken, err := store.ClaimOwner(ctx, strict)
 	require.NoError(t, err)
 	require.Equal(t, b, taken.Session)
+	refuse(strict, db.ErrAlreadyAssigned)
+	strict.IfUnowned, strict.Now = false, *taken.Issue.AssignmentExpiresOn
+	refuse(strict, db.ErrClaimNotHeld)
+	strict.Now, strict.Actor = time.Time{}, "other"
+	refuse(strict, db.ErrClaimNotHeld)
+	strict.Actor, strict.Session = "bot", a
+	refuse(strict, db.ErrClaimNotHeld)
+	p.Now, p.Session, p.TTL = time.Now(), b, time.Hour
 	progress(a, db.ErrClaimNotHeld)
 
 	// A's older assignment arrives after B's with the same expiry.
@@ -1564,9 +1586,11 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.False(t, noop.Changed)
 	require.Equal(t, b, noop.Session)
-	p.TTL = 2 * time.Hour
-	_, err = store.ClaimOwner(ctx, p)
+	strict.Session, strict.TTL = b, 2*time.Hour
+	renewed, err := store.ClaimOwner(ctx, strict)
 	require.NoError(t, err)
+	require.Equal(t, b, renewed.Session)
+	require.True(t, renewed.Issue.AssignmentExpiresOn.After(*taken.Issue.AssignmentExpiresOn))
 	p.Session, p.TTL = "", 3*time.Hour
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
@@ -1577,6 +1601,7 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
 	require.ErrorIs(t, release("bot", b), db.ErrClaimNotHeld)
+	refuse(strict, db.ErrClaimNotHeld)
 	p.Session = b
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)
@@ -1591,6 +1616,7 @@ func checkTimedClaimSession(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.ErrorIs(t, release("bot", a), db.ErrClaimNotHeld)
 	require.Empty(t, list(a))
+	refuse(strict, db.ErrClaimNotHeld)
 	p.Session = b
 	_, err = store.ClaimOwner(ctx, p)
 	require.NoError(t, err)

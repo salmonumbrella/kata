@@ -240,7 +240,9 @@ none.
 
 For [timed claims](cli.md#claims-and-sessions), the CLI finds your session by the
 rules above, even when transcript recording is off. The claim event stores a hash
-of the agent name and session ID, never the ID or a transcript link.
+of the agent name and session ID, never the ID or a transcript link. MCP calls
+name their session with `transcript`; over stdio, the server's own session is the
+default ([details](mcp.md#name-the-session)).
 
 Claude Code subagents inherit their lead's ID, so Kata treats them all as one
 session. Codex subagents carry two different IDs, so Kata can't identify theirs.

@@ -970,3 +970,19 @@ func TestMCPServeBindsProjectAndUsesStdoutOnlyForProtocol(t *testing.T) {
 	require.Equal(t, "kata", response.Result.Meta.ServerInfo.Name)
 	require.Equal(t, version.Version, response.Result.Meta.ServerInfo.Version)
 }
+
+func TestMCPTranscriptDefaultWithoutRecording(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("KATA_HOME", home)
+	for _, key := range []string{"KATA_TRANSCRIPT_AGENT", "KATA_TRANSCRIPT_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "PI_SESSION_ID"} {
+		t.Setenv(key, "")
+	}
+	t.Setenv("KATA_CLOSE_TRANSCRIPT_ENABLED", "false")
+	t.Setenv("WORKER_RUN", "first-run")
+	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[close.transcript.session_id_env]\nworker = \"WORKER_RUN\"\n"), 0600))
+	require.Nil(t, mcpTranscriptDefault("127.0.0.1:8080"))
+	session := mcpTranscriptDefault("")
+	require.NotNil(t, session)
+	require.Equal(t, "worker", session.Agent)
+	require.Equal(t, "first-run", session.SessionID)
+}

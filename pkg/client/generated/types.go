@@ -799,12 +799,13 @@ func (c ClaimPrincipalOut) Validate() error {
 }
 
 type ClaimRequestBody struct {
-	Actor      *string `json:"actor,omitempty"`
-	Check      *bool   `json:"check,omitempty"`
-	Force      *bool   `json:"force,omitempty"`
-	IfUnowned  *bool   `json:"if_unowned,omitempty"`
-	Release    *bool   `json:"release,omitempty"`
-	TTLSeconds *int64  `json:"ttl_seconds,omitempty" validate:"omitempty,gte=60,lte=86400"`
+	Actor          *string `json:"actor,omitempty"`
+	Check          *bool   `json:"check,omitempty"`
+	Force          *bool   `json:"force,omitempty"`
+	IfUnowned      *bool   `json:"if_unowned,omitempty"`
+	Release        *bool   `json:"release,omitempty"`
+	RequireSession *bool   `json:"require_session,omitempty"`
+	TTLSeconds     *int64  `json:"ttl_seconds,omitempty" validate:"omitempty,gte=60,lte=86400"`
 }
 
 func (c ClaimRequestBody) Validate() error {

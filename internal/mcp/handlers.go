@@ -920,33 +920,69 @@ func (h toolHandlers) comment(ctx context.Context, _ *sdkmcp.CallToolRequest, in
 	}, nil
 }
 
-func (h toolHandlers) claim(ctx context.Context, _ *sdkmcp.CallToolRequest, input ClaimInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
+// A minimum API version requests a checked write. Ordinary claims can
+// still use the actor alone when no session was discovered.
+func (h toolHandlers) claimSession(ctx context.Context, input TranscriptOverrideInput, minimum, feature string) (*string, error) {
+	ref := input.sessionRef(h.options.TranscriptDefault)
+	if ref == nil {
+		if minimum != "" {
+			return nil, fmt.Errorf("%s requires a session. Pass transcript with agent and session_id", feature)
+		}
+		return nil, nil
+	}
+	if err := ref.Validate(); err != nil {
+		return nil, err
+	}
+	if minimum != "" {
+		if err := h.requireDaemonAPI(ctx, minimum, feature); err != nil {
+			return nil, err
+		}
+	}
+	return new(ref.ClaimKey()), nil
+}
+
+func (h toolHandlers) claim(ctx context.Context, _ *sdkmcp.CallToolRequest, input ClaimInput) (*sdkmcp.CallToolResult, ClaimOutput, error) {
 	if input.Force && input.IfUnowned {
-		return nil, MutationOutput{}, errors.New("force and if_unowned are mutually exclusive")
+		return nil, ClaimOutput{}, errors.New("force and if_unowned are mutually exclusive")
 	}
 	if input.TTLSeconds != nil && (*input.TTLSeconds < 60 || *input.TTLSeconds > 86400) {
-		return nil, MutationOutput{}, errors.New("ttl_seconds must be between 60 and 86400")
+		return nil, ClaimOutput{}, errors.New("ttl_seconds must be between 60 and 86400")
+	}
+	var minimum string
+	if input.RequireSession {
+		if input.Force {
+			return nil, ClaimOutput{}, errors.New("require_session and force are mutually exclusive")
+		}
+		if input.TTLSeconds == nil {
+			return nil, ClaimOutput{}, errors.New("require_session requires ttl_seconds")
+		}
+		minimum = api.ClaimRequireSessionAPIVersion
 	}
 	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
 	if err != nil {
-		return nil, MutationOutput{}, err
+		return nil, ClaimOutput{}, err
+	}
+	session, err := h.claimSession(ctx, input.TranscriptOverrideInput, minimum, "require_session")
+	if err != nil {
+		return nil, ClaimOutput{}, err
 	}
 	response, err := h.options.Client.ClaimIssue(ctx, &generated.ClaimIssueRequestOptions{
+		Header:     &generated.ClaimIssueHeaders{XKataClaimSession: session},
 		PathParams: &generated.ClaimIssuePath{ProjectID: project.ID, Ref: ref},
 		Body: &generated.ClaimIssueBody{
 			Actor: optionalString(h.options.Actor), Force: optionalTrue(input.Force), IfUnowned: optionalTrue(input.IfUnowned),
-			TTLSeconds: input.TTLSeconds,
+			TTLSeconds: input.TTLSeconds, RequireSession: optionalTrue(input.RequireSession),
 		},
 	})
 	if err != nil {
-		return nil, MutationOutput{}, err
+		return nil, ClaimOutput{}, err
 	}
 	result, output, err := h.mutationResult(ctx, project, response.Issue, response.Changed, nil, response.Event)
 	if err != nil {
-		return nil, MutationOutput{}, err
+		return nil, ClaimOutput{}, err
 	}
 	output.PreviousOwner = response.PreviousOwner
-	return result, output, nil
+	return result, ClaimOutput{MutationOutput: output, SessionBound: response.SessionBound}, nil
 }
 
 func (h toolHandlers) setLabel(ctx context.Context, _ *sdkmcp.CallToolRequest, input SetLabelInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
@@ -995,7 +1031,7 @@ func (h toolHandlers) setDeadline(ctx context.Context, _ *sdkmcp.CallToolRequest
 	if input.Deadline != nil {
 		value = *input.Deadline
 	}
-	return h.patchMetadata(ctx, project, ref, map[string]any{"deadline_on": value}, input.Revision)
+	return h.patchMetadata(ctx, project, ref, map[string]any{"deadline_on": value}, input.Revision, nil)
 }
 
 func (h toolHandlers) setSchedule(ctx context.Context, _ *sdkmcp.CallToolRequest, input SetScheduleInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
@@ -1014,7 +1050,7 @@ func (h toolHandlers) setSchedule(ctx context.Context, _ *sdkmcp.CallToolRequest
 	if input.Schedule != nil {
 		value = *input.Schedule
 	}
-	return h.patchMetadata(ctx, project, ref, map[string]any{"scheduled_on": value}, input.Revision)
+	return h.patchMetadata(ctx, project, ref, map[string]any{"scheduled_on": value}, input.Revision, nil)
 }
 
 func (h toolHandlers) setMetadata(ctx context.Context, _ *sdkmcp.CallToolRequest, input SetMetadataInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
@@ -1031,10 +1067,10 @@ func (h toolHandlers) setMetadata(ctx context.Context, _ *sdkmcp.CallToolRequest
 			return nil, MutationOutput{}, errors.New("metadata keys must not be empty")
 		}
 	}
-	return h.patchMetadata(ctx, project, ref, input.Patch, input.Revision)
+	return h.patchMetadata(ctx, project, ref, input.Patch, input.Revision, nil)
 }
 
-func (h toolHandlers) patchMetadata(ctx context.Context, project ProjectIdentity, ref string, patch map[string]any, revision *int64) (*sdkmcp.CallToolResult, MutationOutput, error) {
+func (h toolHandlers) patchMetadata(ctx context.Context, project ProjectIdentity, ref string, patch map[string]any, revision *int64, session *string) (*sdkmcp.CallToolResult, MutationOutput, error) {
 	var etag string
 	if revision != nil {
 		if *revision < 0 {
@@ -1042,7 +1078,7 @@ func (h toolHandlers) patchMetadata(ctx context.Context, project ProjectIdentity
 		}
 		etag = recurrenceclient.ETag(*revision)
 	}
-	opts := metadataclient.PatchOptions(project.ID, ref, patch, etag)
+	opts := metadataclient.PatchOptions(project.ID, ref, patch, etag, session)
 	opts.Body.Actor = &h.options.Actor
 	response, err := h.options.Client.PatchIssueMetadata(ctx, opts)
 	if err != nil {
@@ -1071,10 +1107,15 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 		}
 		evidence = append(evidence, converted)
 	}
-	var headers *generated.CloseIssueHeaders
+	headers := &generated.CloseIssueHeaders{}
+	if input.Mine {
+		headers.XKataClaimSession, err = h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimCheckAPIVersion, "mine")
+		if err != nil {
+			return nil, MutationOutput{}, err
+		}
+	}
 	var retryProtocol *generated.CloseActionRequestBodyRetryProtocol
 	if input.IdempotencyKey != "" || input.Revision != nil {
-		headers = &generated.CloseIssueHeaders{}
 		protocol := generated.CloseV1
 		retryProtocol = &protocol
 		if input.IdempotencyKey != "" {
@@ -1097,6 +1138,7 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 			Evidence:      evidence,
 			DryRun:        optionalTrue(input.DryRun),
 			RetryProtocol: retryProtocol,
+			RequireClaim:  optionalTrue(input.Mine),
 		},
 		Header: headers,
 	})

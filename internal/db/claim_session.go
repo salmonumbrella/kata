@@ -76,6 +76,22 @@ func ReadClaimSession(ctx context.Context, q sqlquery.Queryer, issue Issue) (str
 // SessionForClaim returns the session of the claimant's own live claim. Under
 // any owner name, only a timed takeover can replace another session's claim.
 func SessionForClaim(ctx context.Context, tx *sql.Tx, issue Issue, p ClaimOwnerParams) (string, error) {
+	if p.RequireSession {
+		if p.Session == "" || p.Actor == "" || p.Force || p.TTL <= 0 {
+			return "", ErrClaimNotHeld
+		}
+		if !p.IfUnowned {
+			// The stores expire claims at p.Now. CheckHeldClaim also checks
+			// the clock after reading the session under the write lock.
+			if issue.AssignmentExpiresOn == nil || !issue.AssignmentExpiresOn.After(p.Now) {
+				return "", ErrClaimNotHeld
+			}
+			if err := CheckHeldClaim(ctx, tx, issue, HeldClaim{Owner: p.Actor, Session: p.Session}); err != nil {
+				return "", err
+			}
+			return p.Session, nil
+		}
+	}
 	if issue.Owner == nil || issue.AssignmentExpiresOn == nil || !issue.AssignmentExpiresOn.After(p.Now) {
 		return "", nil
 	}

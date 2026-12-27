@@ -48,14 +48,20 @@ func Fetch(ctx context.Context, client *kataclient.Client, pid int64, ref string
 	return out.Issue, response, err
 }
 
-// PatchOptions builds a metadata patch, conditional when an ETag is supplied.
-func PatchOptions(pid int64, ref string, patch map[string]any, etag string) *generated.PatchIssueMetadataRequestOptions {
+// PatchOptions builds a metadata patch, applying the supplied revision and claim guards.
+func PatchOptions(pid int64, ref string, patch map[string]any, etag string, session *string) *generated.PatchIssueMetadataRequestOptions {
 	opts := &generated.PatchIssueMetadataRequestOptions{
 		PathParams: &generated.PatchIssueMetadataPath{ProjectID: pid, Ref: ref},
 		Body:       &generated.PatchIssueMetadataBody{Patch: patch},
 	}
-	if etag != "" {
-		opts.Header = &generated.PatchIssueMetadataHeaders{IfMatch: &etag}
+	if etag != "" || session != nil {
+		opts.Header = &generated.PatchIssueMetadataHeaders{XKataClaimSession: session}
+		if etag != "" {
+			opts.Header.IfMatch = &etag
+		}
+	}
+	if session != nil {
+		opts.Body.RequireClaim = new(true)
 	}
 	return opts
 }

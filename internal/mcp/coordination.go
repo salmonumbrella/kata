@@ -9,6 +9,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/notification"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
@@ -24,7 +25,9 @@ type AssignInput struct {
 
 // UnassignInput names the issue whose owner to clear.
 type UnassignInput struct {
+	TranscriptOverrideInput
 	ContributionInput
+	Mine          bool    `json:"mine,omitempty" jsonschema:"Release only a live timed claim held by this session; omit expected_owner"`
 	Ref           string  `json:"ref"`
 	ExpectedOwner *string `json:"expected_owner,omitempty" jsonschema:"Clear only while this actor still owns the issue"`
 }
@@ -97,7 +100,7 @@ func registerCoordinationTools(server *sdkmcp.Server, handlers toolHandlers) {
 	addTool(server, "kata.inbox", "Read inbox", "List open issues that ask an exact recipient for attention. Follow next_cursor until absent, including empty pages. Reading does not clear them. Native Events can signal changes.", read, handlers.inbox)
 	addContributionTool(server, handlers, "kata.notify", "Request attention", "Send or clear an exact-recipient inbox signal. Optional re requests a comment answer; broadcasts use the daemon's bounded audience and rate limit. Identical targeted retries are no-ops unless no_replace is true, which returns a conflict. This does not change work.attention.", mutating, handlers.notify)
 	addTool(server, "kata.status", "Issue status", "Show who owns or holds an issue and which actor this server writes as.", read, handlers.status)
-	addContributionTool(server, handlers, "kata.unassign", "Unassign issue", "Clear an issue's owner, optionally only while an expected owner still holds it.", mutating, handlers.unassign)
+	addContributionTool(server, handlers, "kata.unassign", "Unassign issue", "Clear an issue's owner, optionally only while an expected owner still holds it. Pass mine to release only a live timed claim held by your session; transcript names the session.", mutating, handlers.unassign)
 }
 
 func (h toolHandlers) assign(ctx context.Context, _ *sdkmcp.CallToolRequest, input AssignInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
@@ -131,6 +134,9 @@ func (h toolHandlers) assign(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 func (h toolHandlers) unassign(ctx context.Context, _ *sdkmcp.CallToolRequest, input UnassignInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
 	var expected *string
 	if input.ExpectedOwner != nil {
+		if input.Mine {
+			return nil, MutationOutput{}, errors.New("mine and expected_owner are mutually exclusive")
+		}
 		if expected = optionalString(*input.ExpectedOwner); expected == nil {
 			return nil, MutationOutput{}, errors.New("expected_owner must not be empty")
 		}
@@ -138,6 +144,21 @@ func (h toolHandlers) unassign(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
 	if err != nil {
 		return nil, MutationOutput{}, err
+	}
+	if input.Mine {
+		session, err := h.claimSession(ctx, input.TranscriptOverrideInput, api.ClaimReleaseAPIVersion, "mine")
+		if err != nil {
+			return nil, MutationOutput{}, err
+		}
+		response, err := h.options.Client.ClaimIssue(ctx, &generated.ClaimIssueRequestOptions{
+			PathParams: &generated.ClaimIssuePath{ProjectID: project.ID, Ref: ref},
+			Header:     &generated.ClaimIssueHeaders{XKataClaimSession: session},
+			Body:       &generated.ClaimIssueBody{Actor: &h.options.Actor, Release: new(true)},
+		})
+		if err != nil {
+			return nil, MutationOutput{}, err
+		}
+		return h.mutationResult(ctx, project, response.Issue, response.Changed, nil, response.Event)
 	}
 	response, err := h.options.Client.UnassignIssue(ctx, &generated.UnassignIssueRequestOptions{
 		PathParams: &generated.UnassignIssuePath{ProjectID: project.ID, Ref: ref},

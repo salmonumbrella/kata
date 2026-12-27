@@ -94,8 +94,8 @@ func runChecklist(cmd *cobra.Command, rawRef string, edit metadata.ChecklistEdit
 	if err != nil {
 		return cli.RefError(err)
 	}
-	opts := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{"checklist": value}, recurrenceclient.ETag(issue.Revision))
-	body, err := sendMetaPatch(ctx, client, baseURL, session, opts)
+	opts := metadataclient.PatchOptions(pid, ref.RefForAPI, map[string]any{"checklist": value}, recurrenceclient.ETag(issue.Revision), session)
+	body, err := sendMetaPatch(ctx, client, baseURL, opts)
 	if err != nil {
 		return err
 	}
