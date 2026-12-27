@@ -176,22 +176,24 @@ Use returned web_url values for links rather than constructing URLs.
 Inspect an issue before claiming. ` + MCPBriefRule + `If needed, load kata_load_issue_discovery for
 next/ready/show/brief and kata_load_issue_mutation for claim.
 ` + call("kata_next", `{"project":"spoke-project","unowned":true}`) +
-			call("kata_claim", `{"ref":"spoke-project#abc4","if_unowned":true,"ttl_seconds":7200,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
+			call("kata_claim", `{"ref":"spoke-project#abc4","require_session":true,"if_unowned":true,"ttl_seconds":7200,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
 Replace example-agent and run-17 with your agent and a session_id no other agent
 uses, the same on every call. Over stdio, omit transcript if the server started
 with your session ID in its environment, such as CLAUDE_CODE_SESSION_ID.
 Subagents sharing a server pass their own.
 
-` + MCPClaimRules + `ttl_seconds is 60 to 86400. Continue only if the call used your session
-and the result has session_bound true. False means the claim works by actor name
-only; if you need session protection, stop.
+` + MCPClaimRules + `ttl_seconds is 60 to 86400. Keep require_session and the same session when
+renewing. It then renews only a claim you still hold. It needs daemon API
+0.163.0, and older daemons and hubs refuse before assigning. If the kata_claim
+schema lacks it, stop if you need session protection. Ordinary claims omit it and
+may return session_bound false, which means they work by actor name only.
 
 Release with mine and the same transcript, if you pass one. If kata_unassign is
 absent, load kata_load_coordination and refresh.
 ` + call("kata_unassign", `{"ref":"spoke-project#abc4","mine":true,"transcript":{"agent":"example-agent","session_id":"run-17"}}`) + `
 Do the same for kata_checklist and kata_close. If a claim or mine call is
-refused, stop: another session may hold the issue. Don't force, drop mine or
-switch to expected_owner, which checks only the actor name.
+refused, stop: another session may hold the issue. Don't force, drop
+require_session or mine, or switch to expected_owner, which checks only the actor name.
 
 Maintain your own work.attention (ok, stuck, needs-human) and work.attention_msg.
 Read sibling work.* without writing it. On closed issues, ignore work.* except

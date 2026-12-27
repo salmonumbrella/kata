@@ -1013,7 +1013,7 @@ type ClaimInput struct {
 	ContributionInput
 	Ref            string `json:"ref" jsonschema:"Issue reference; use project#ref in multi-project mode"`
 	Force          bool   `json:"force,omitempty" jsonschema:"Replace a different current owner; another session's live claim also needs ttl_seconds"`
-	RequireSession bool   `json:"require_session,omitempty" jsonschema:"Claim only for this session. Requires a session and ttl_seconds. Cannot be combined with force. With if_unowned, take a free or expired issue. Without it, only renew a claim this session holds"`
+	RequireSession bool   `json:"require_session,omitempty" jsonschema:"Claim only for this session. Requires a session and ttl_seconds. Cannot be combined with force. With if_unowned, take a free or expired issue. Without it, only renew a claim this session holds. Unsupported daemons and hubs reject the call before assigning"`
 	IfUnowned      bool   `json:"if_unowned,omitempty" jsonschema:"Claim only when the issue has no active owner"`
 	TTLSeconds     *int64 `json:"ttl_seconds,omitempty" jsonschema:"Expire the assignment after 60 through 86400 seconds"`
 }
