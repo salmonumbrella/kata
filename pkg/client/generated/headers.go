@@ -155,7 +155,19 @@ type AssignIssueHeaders struct {
 }
 
 type ClaimIssueHeaders struct {
-	Authorization *string `json:"Authorization,omitempty"`
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+	Authorization     *string `json:"Authorization,omitempty"`
+}
+
+func (c ClaimIssueHeaders) Validate() error {
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(c.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type CloseIssueHeaders struct {
@@ -265,12 +277,25 @@ type PatchProjectMetadataHeaders struct {
 }
 
 type ClaimNextReadyIssueHeaders struct {
-	Authorization  *string `json:"Authorization,omitempty"`
-	IdempotencyKey *string `json:"Idempotency-Key,omitempty" validate:"omitempty,max=256"`
+	XKataClaimSession *string `json:"X-Kata-Claim-Session,omitempty"`
+	Authorization     *string `json:"Authorization,omitempty"`
+	IdempotencyKey    *string `json:"Idempotency-Key,omitempty" validate:"omitempty,max=256"`
 }
 
 func (c ClaimNextReadyIssueHeaders) Validate() error {
-	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+	var errors runtime.ValidationErrors
+	if err := runtime.ValidatePattern(c.XKataClaimSession, `^[0-9a-fA-F]{64}$`); err != nil {
+		errors = errors.Append("XKataClaimSession", err)
+	}
+	if c.IdempotencyKey != nil {
+		if err := typesValidator.Var(c.IdempotencyKey, "omitempty,max=256"); err != nil {
+			errors = errors.Append("IdempotencyKey", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type CreateRecurrenceHeaders struct {

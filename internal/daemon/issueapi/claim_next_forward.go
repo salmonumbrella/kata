@@ -98,8 +98,12 @@ func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project,
 			Labels: in.Body.Labels, ExcludeLabels: in.Body.ExcludeLabels,
 		},
 	}
+	req.Header = &generated.ClaimNextReadyIssueHeaders{}
 	if in.IdempotencyKey != "" {
-		req.Header = &generated.ClaimNextReadyIssueHeaders{IdempotencyKey: &in.IdempotencyKey}
+		req.Header.IdempotencyKey = &in.IdempotencyKey
+	}
+	if in.Session != "" {
+		req.Header.XKataClaimSession = &in.Session
 	}
 	var sent atomic.Bool
 	traceCtx := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
@@ -133,6 +137,7 @@ func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project,
 			if err != nil {
 				return nil, nextPending(in.IdempotencyKey)
 			}
+			out.Body.SessionBound = reply.SessionBound
 			return out, nil
 		}
 		if err != nil && !errors.Is(err, db.ErrNotFound) {

@@ -530,6 +530,10 @@ var storageScenarios = []Scenario{
 		run:     checkConcurrentGuardedOwnerClaim,
 	},
 	{
+		name:    "timed claim session",
+		methods: []string{"ClaimOwner", "CreateIssue", "CreateProject", "InsertRemoteEvent", "IssueByID", "UpdateOwnerGuarded", "UpdateOwner"},
+		run:     checkTimedClaimSession,
+	}, {
 		name:    "timed assignment owner mutations",
 		methods: []string{"ClaimOwner", "CreateIssue", "CreateProject", "EditIssue", "EditIssueAtomic", "UnassignOwner", "UpdateOwner"},
 		run:     checkTimedAssignmentOwnerMutations,
@@ -899,7 +903,7 @@ var storageScenarios = []Scenario{
 	{
 		name: "federation project adoption",
 		methods: []string{
-			"AcquireClaim", "AdoptProjectIntoFederation", "CountLiveClaims", "CountPendingClaims",
+			"AcquireClaim", "AdoptProjectIntoFederation", "ClaimOwner", "CountLiveClaims", "CountPendingClaims",
 			"CreateComment", "CreateExternalRootBinding", "CreateIssue", "CreateProject", "EnqueuePendingClaim", "EventsAfter",
 			"FederationBindingByProject", "IssueByUID", "PatchProjectMetadata",
 			"PendingFederationPushStats", "ProjectByID", "RemoveProject",

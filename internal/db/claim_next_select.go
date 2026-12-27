@@ -43,7 +43,7 @@ func SelectReady[P any](ctx context.Context, p ClaimNextReadyParams, hub bool,
 			}
 			// Once writing starts, any failure must roll back the whole batch.
 			return claim(ClaimOwnerParams{
-				IssueID: issue.ID, Actor: p.Actor, IfUnowned: true, TTL: p.TTL,
+				IssueID: issue.ID, Actor: p.Actor, Session: p.Session, IfUnowned: true, TTL: p.TTL,
 				IdempotencyKey: p.IdempotencyKey, IdempotencyFingerprint: p.IdempotencyFingerprint, Now: p.Now,
 			}, issue, project)
 		}
@@ -54,7 +54,7 @@ func SelectReady[P any](ctx context.Context, p ClaimNextReadyParams, hub bool,
 }
 
 // ReadNextClaim loads the current issue for a recorded claim.
-func ReadNextClaim(row *sql.Row, lookup func(string) (Issue, error)) (ClaimResult, error) {
+func ReadNextClaim(ctx context.Context, tx *sql.Tx, row *sql.Row, lookup func(string) (Issue, error)) (ClaimResult, error) {
 	var uid string
 	var result ClaimResult
 	if err := row.Scan(&uid, &result.ReplayActor, &result.ReplayOrigin, &result.ReplayFingerprint); err != nil {
@@ -68,5 +68,8 @@ func ReadNextClaim(row *sql.Row, lookup func(string) (Issue, error)) (ClaimResul
 		return result, nil
 	}
 	result.Issue = issue
+	if err == nil {
+		result.Session, err = ReadClaimSession(ctx, tx, issue)
+	}
 	return result, err
 }

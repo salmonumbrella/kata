@@ -439,6 +439,8 @@ func TestClaim_TimedAssignmentPullOnlySpokeReturnsFederatedReadOnly(t *testing.T
 	assert.Contains(t, string(raw), `"code":"federated_read_only"`)
 	hubIssue, err := hub.DB.IssueByUID(t.Context(), issue.UID, db.IncludeDeletedNo)
 	require.NoError(t, err)
+	resp, raw = daemontest.EnvDoRaw(t, spoke, http.MethodPost, daemontest.IssuePathRef(spokeProject.ID, issue.ShortID, "actions/claim"), map[string]any{"actor": "tester", "release": true}, map[string]string{"X-Kata-Claim-Session": strings.Repeat("a", 64)})
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, 409, "federated_read_only")
 	assert.Nil(t, hubIssue.Owner, "pull-only spoke must not forward the timed assignment to the hub")
 	assert.Nil(t, hubIssue.AssignmentExpiresOn)
 	spokeIssue, err := spoke.DB.IssueByUID(t.Context(), issue.UID, db.IncludeDeletedNo)

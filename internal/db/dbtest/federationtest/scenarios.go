@@ -26,7 +26,7 @@ var Scenarios = []dbtest.Scenario{
 	dbtest.Check("peer ingest committed events", checkPeerIngestCommittedEvents, "IngestFederationEvents"),
 	dbtest.CheckWithBackend("native cron remote validation", checkNativeCronValidation),
 	dbtest.CheckWithBackend("native cron adoption author", checkNativeCronAdoptionAuthor),
-	dbtest.CheckWithBackend("federation repeated import", checkFederationRepeatedImport, "IngestFederationEvents", "AdoptProjectIntoFederation", "CommentsByIssue", "LabelsByIssue"),
+	dbtest.CheckWithBackend("federation repeated import", checkFederationRepeatedImport, "IngestFederationEvents", "AdoptProjectIntoFederation", "ClaimOwner", "CommentsByIssue", "LabelsByIssue"),
 	dbtest.CheckWithBackend("federation repeated import placement", checkFederationRepeatedImportPlacement, "IngestFederationEvents", "AdoptProjectIntoFederation", "ReadFederation", "LinksByIssue"),
 	dbtest.Check("federation acknowledge push", checkFederationAcknowledgePush, "AcknowledgeFederationPush", "AdoptProjectIntoFederation", "InsertRemoteEvents", "EventsAfter", "FederationBindingByProject", "MaxEventID"),
 	dbtest.CheckWithBackend("federation import issue held elsewhere", checkFederationImportIssueHeldElsewhere, "IngestFederationEvents", "RemoveProject"),

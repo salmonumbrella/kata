@@ -182,6 +182,9 @@ func TestNextClaimOldDaemon(t *testing.T) {
 }
 
 func TestNextClaimResponse(t *testing.T) {
+	clitest.SetupKataEnv(t)
+	clearTranscriptEnv(t)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "00000000-0000-4000-8000-000000000001")
 	t.Setenv("KATA_HTTP_TIMEOUT", "")
 	d := newBoundFakeDaemon(t)
 	const path = "/api/v1/projects/7/ready/actions/claim"
@@ -189,6 +192,7 @@ func TestNextClaimResponse(t *testing.T) {
 	require.Equal(t, "bbb2\n", d.Output("next", "--claim", "--ttl", "2h", "--label", " bug", "--quiet", "--agent", "--idempotency-key", "run"))
 	req := d.Request("POST", path)
 	require.Equal(t, "run", req.Header.Get("Idempotency-Key"))
+	require.Equal(t, "1c70eea224a65d97d245b39dd1247c2091ccedf28cc14b4f58ca0e5d038132cd", req.Header.Get("X-Kata-Claim-Session"))
 	budget, err := strconv.Atoi(req.Header.Get(api.RequestTimeoutHeader))
 	require.NoError(t, err)
 	assert.Greater(t, budget, int(cli.DefaultHTTPTimeout.Milliseconds()))
@@ -202,5 +206,5 @@ func TestNextClaimResponse(t *testing.T) {
 	d.Respond("POST "+path, api.ClaimNextReadyIssueResponseBody{Issue: &nextFixture})
 	stdout, _, err := d.Run("next", "--claim", "--ttl", "2h", "--idempotency-key", "run", "--agent")
 	require.ErrorContains(t, err, "no longer hold")
-	require.Contains(t, stdout, "changed=false held=false")
+	require.Contains(t, stdout, "changed=false held=false session_bound=false")
 }

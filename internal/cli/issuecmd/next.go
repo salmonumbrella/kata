@@ -12,6 +12,7 @@ import (
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
+	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
@@ -128,8 +129,10 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttl time.Duration, k
 			Actor: &actor, TTLSeconds: *seconds, Labels: options.Labels, ExcludeLabels: options.NoLabels,
 		},
 	}
+	session, _ := config.ClaimSession() // Plain claims can still work by name.
+	req.Header = &generated.ClaimNextReadyIssueHeaders{XKataClaimSession: session}
 	if key != "" {
-		req.Header = &generated.ClaimNextReadyIssueHeaders{IdempotencyKey: &key}
+		req.Header.IdempotencyKey = &key
 	}
 	resp, callErr := apiClient.ClaimNextReadyIssueWithResponse(a.Ctx, req)
 	if resp == nil {
@@ -157,9 +160,10 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttl time.Duration, k
 }
 
 type nextClaimOutput struct {
-	Issue   jsontext.Value `json:"issue"`
-	Changed bool           `json:"changed"`
-	Held    bool           `json:"held"`
+	SessionBound bool           `json:"session_bound"`
+	Issue        jsontext.Value `json:"issue"`
+	Changed      bool           `json:"changed"`
+	Held         bool           `json:"held"`
 }
 
 func printNext(cmd *cobra.Command, selected readyIssueForCLI, found, all, full bool, claim *nextClaimOutput) error {
@@ -176,7 +180,7 @@ func printNext(cmd *cobra.Command, selected readyIssueForCLI, found, all, full b
 			}
 			return nil
 		}
-		suffix = fmt.Sprintf(" changed=%t held=%t", claim.Changed, claim.Held)
+		suffix = fmt.Sprintf(" changed=%t held=%t session_bound=%t", claim.Changed, claim.Held, claim.SessionBound)
 		if selected.AssignmentExpiresOn != nil {
 			suffix += " assignment_expires_on=" + *selected.AssignmentExpiresOn
 		}
@@ -216,7 +220,7 @@ func printNext(cmd *cobra.Command, selected readyIssueForCLI, found, all, full b
 			owner = *selected.Owner
 		}
 		if claim != nil {
-			owner += cli.AssignmentExpirySuffix(selected.AssignmentExpiresOn)
+			owner += claimExpirySuffix(selected.AssignmentExpiresOn, claim.SessionBound)
 		}
 		return cli.NewRowRenderer(cmd.OutOrStdout()).RenderRows(cmd.OutOrStdout(), []cli.IssueRow{{
 			ID: issueRef, Title: selected.Title, Owner: owner,

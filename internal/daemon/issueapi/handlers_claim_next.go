@@ -52,7 +52,7 @@ func claimNextReadyIssueHandler(cfg httpd.Config) func(context.Context, *api.Cla
 		labels := slices.Compact(slices.Sorted(slices.Values(in.Body.Labels)))
 		excluded := slices.Compact(slices.Sorted(slices.Values(in.Body.ExcludeLabels)))
 		params := db.ClaimNextReadyParams{
-			Actor: actor, Principal: principal.ClaimPrincipal,
+			Actor: actor, Session: strings.ToLower(in.Session), Principal: principal.ClaimPrincipal,
 			TTL: time.Duration(in.Body.TTLSeconds) * time.Second,
 			Filter: db.ReadyIssuesFilter{Labels: labels, ExcludeLabels: excluded,
 				DefaultTimezone: cfg.EffectiveTimezone(), IssueScope: httpd.IssueScopeFromContext(ctx)},
@@ -74,7 +74,8 @@ func claimNextReadyIssueHandler(cfg httpd.Config) func(context.Context, *api.Cla
 		if result.Changed {
 			cfg.Publish().EventsByProject(result.Events)
 		}
-		return nextClaimResponse(ctx, cfg, result, nextClaimHeld(result.Issue, actor, time.Now()))
+		held := nextClaimHeld(result.Issue, actor, time.Now()) && (params.Session == "" || result.Session == "" || result.Session == params.Session)
+		return nextClaimResponse(ctx, cfg, result, held)
 	}
 }
 
@@ -82,6 +83,7 @@ func nextClaimResponse(ctx context.Context, cfg httpd.Config, result db.ClaimRes
 	out := &api.ClaimNextReadyIssueResponse{}
 	out.Body.Changed = result.Changed
 	out.Body.Held = held
+	out.Body.SessionBound = result.Session != ""
 	if result.Issue.ID != 0 {
 		issues, err := hydrateIssueOuts(ctx, cfg.DB, cfg.EffectiveTimezone(), result.Issue.ProjectID, []db.Issue{result.Issue})
 		if err != nil {

@@ -6,6 +6,7 @@ export interface ClaimRequestBody {
   actor?: string
   force?: boolean
   if_unowned?: boolean
+  release?: boolean
   /**
    * @minimum 60
    * @maximum 86400
