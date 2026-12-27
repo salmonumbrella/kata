@@ -199,7 +199,7 @@ func TestNextClaimResponse(t *testing.T) {
 		var body api.ClaimNextReadyIssueRequestBody
 		req.Decode(t, &body)
 		require.Equal(t, []string{"bug"}, body.Labels)
-		require.Equal(t, "other#abc4", body.Under)
+		require.Equal(t, "other#abc4", string(body.Under))
 		require.Equal(t, int64(7200), body.TTLSeconds)
 
 		d = newBoundFakeDaemon(t)

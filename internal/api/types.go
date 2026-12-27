@@ -3,6 +3,8 @@ package api //nolint:revive // package name "api" is fixed by Plan 1 §4 wire-ty
 
 import (
 	"cmp"
+	"encoding/json/v2"
+	"errors"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -1422,9 +1424,20 @@ type ClaimNextReadyIssueRequest struct {
 	Body           ClaimNextReadyIssueRequestBody
 }
 
+// UnderRef scopes a claim to a parent issue. Only omission leaves it unscoped.
+type UnderRef string
+
+// UnmarshalJSON rejects null before it can become the zero value.
+func (r *UnderRef) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return errors.New("under must be a string, not null")
+	}
+	return json.Unmarshal(data, (*string)(r))
+}
+
 // ClaimNextReadyIssueRequestBody filters the unowned queue before selection.
 type ClaimNextReadyIssueRequestBody struct {
-	Under         string   `json:"under,omitempty" minLength:"1" doc:"Only descendants of this issue, excluding the issue itself."`
+	Under         UnderRef `json:"under,omitempty" minLength:"1" doc:"Only descendants of this issue, excluding the issue itself."`
 	Actor         string   `json:"actor,omitempty"`
 	TTLSeconds    int64    `json:"ttl_seconds" minimum:"60" maximum:"86400"`
 	Labels        []string `json:"labels,omitempty"`

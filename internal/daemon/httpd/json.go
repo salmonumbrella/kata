@@ -10,8 +10,6 @@ import (
 	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
-
-	"go.kenn.io/kata/internal/api"
 )
 
 // apiSchemaSource generates each API schema once per process. Building a schema
@@ -185,15 +183,15 @@ func unmarshalAPIJSON(data []byte, value any) error {
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
-	return validateJSONMembers(decoded, target, "body")
+	return rejectNullArrays(decoded, target, "body")
 }
 
-func validateJSONMembers(value any, target reflect.Type, path string) error {
+func rejectNullArrays(value any, target reflect.Type, path string) error {
 	for target.Kind() == reflect.Pointer {
 		target = target.Elem()
 	}
 
-	if target.Kind() == reflect.Array || (target.Kind() == reflect.Slice && target.Elem().Kind() != reflect.Uint8) {
+	if target.Kind() == reflect.Slice && target.Elem().Kind() != reflect.Uint8 {
 		if value == nil {
 			return fmt.Errorf("%s: null is not allowed for an array", path)
 		}
@@ -202,7 +200,23 @@ func validateJSONMembers(value any, target reflect.Type, path string) error {
 			return nil
 		}
 		for i, item := range items {
-			if err := validateJSONMembers(item, target.Elem(), fmt.Sprintf("%s[%d]", path, i)); err != nil {
+			if err := rejectNullArrays(item, target.Elem(), fmt.Sprintf("%s[%d]", path, i)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if target.Kind() == reflect.Array {
+		if value == nil {
+			return fmt.Errorf("%s: null is not allowed for an array", path)
+		}
+		items, ok := value.([]any)
+		if !ok {
+			return nil
+		}
+		for i, item := range items {
+			if err := rejectNullArrays(item, target.Elem(), fmt.Sprintf("%s[%d]", path, i)); err != nil {
 				return err
 			}
 		}
@@ -224,10 +238,7 @@ func validateJSONMembers(value any, target reflect.Type, path string) error {
 			}
 			return fmt.Errorf("%s.%s: unknown object member", path, name)
 		}
-		if member == nil && name == "under" && target == reflect.TypeFor[api.ClaimNextReadyIssueRequestBody]() {
-			return fmt.Errorf("%s.%s: null is not allowed", path, name)
-		}
-		if err := validateJSONMembers(member, fieldType, path+"."+name); err != nil {
+		if err := rejectNullArrays(member, fieldType, path+"."+name); err != nil {
 			return err
 		}
 	}

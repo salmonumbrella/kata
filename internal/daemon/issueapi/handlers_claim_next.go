@@ -49,7 +49,7 @@ func claimNextReadyIssueHandler(cfg httpd.Config) func(context.Context, *api.Cla
 		if slices.ContainsFunc(slices.Concat(in.Body.Labels, in.Body.ExcludeLabels), func(label string) bool { return !db.ValidLabel(label) }) {
 			return nil, api.NewError(400, "validation", db.InvalidLabelMessage, "", nil)
 		}
-		in.Body.Under, err = resolveUnder(ctx, cfg.DB, in.ProjectID, in.Body.Under)
+		under, err := resolveUnder(ctx, cfg.DB, in.ProjectID, string(in.Body.Under))
 		if err != nil {
 			return nil, err
 		}
@@ -58,7 +58,7 @@ func claimNextReadyIssueHandler(cfg httpd.Config) func(context.Context, *api.Cla
 		params := db.ClaimNextReadyParams{
 			Actor: actor, Session: strings.ToLower(in.Session), Principal: principal.ClaimPrincipal,
 			TTL: time.Duration(in.Body.TTLSeconds) * time.Second,
-			Filter: db.ReadyIssuesFilter{UnderUID: in.Body.Under, Labels: labels, ExcludeLabels: excluded,
+			Filter: db.ReadyIssuesFilter{UnderUID: under, Labels: labels, ExcludeLabels: excluded,
 				DefaultTimezone: cfg.EffectiveTimezone(), IssueScope: httpd.IssueScopeFromContext(ctx)},
 		}
 		var spoke string
@@ -70,7 +70,7 @@ func claimNextReadyIssueHandler(cfg httpd.Config) func(context.Context, *api.Cla
 			if principal.Enrollment || params.Filter.IssueScope != nil {
 				return nil, nextUnsupported()
 			}
-			return forwardNextClaim(ctx, cfg, project, in)
+			return forwardNextClaim(ctx, cfg, project, in, under)
 		}
 		if err != nil {
 			return nil, err
