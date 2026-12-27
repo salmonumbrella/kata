@@ -165,9 +165,9 @@ func appendUnderPostgres(ctx context.Context, query *strings.Builder, args *[]an
 	if uid == "" {
 		return
 	}
-	visible := live + " AND " + authorizedProjectPredicate(ctx, "p.uid", args)
 	// Recheck the root in the selection snapshot, including when claiming.
 	root := numberedArg(args)(uid)
+	visible := live + " AND " + authorizedProjectPredicate(ctx, "p.uid", args)
 	seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = " + root + " AND " + visible
 	query.WriteString(" AND i.uid <> " + root + " AND i.id IN (" + descendantsCTE(seed, visible) + " SELECT id FROM descendants)")
 }

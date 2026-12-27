@@ -144,11 +144,11 @@ func appendUnderSQLite(ctx context.Context, query *strings.Builder, args *[]any,
 	if uid == "" {
 		return
 	}
+	// Recheck the root in the selection snapshot, including when claiming.
+	*args = append(*args, uid, uid)
 	visible := func() string {
 		return live + " AND " + authorizedProjectPredicate(ctx, "p.uid", args)
 	}
-	// Recheck the root in the selection snapshot, including when claiming.
-	*args = append(*args, uid, uid)
 	seed := "SELECT i.id FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.uid = ? AND " + visible()
 	query.WriteString(" AND i.uid <> ? AND i.id IN (" + descendantsCTE(seed, visible()) + " SELECT id FROM descendants)")
 }

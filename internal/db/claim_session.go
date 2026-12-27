@@ -140,7 +140,7 @@ func ReadReservations(ctx context.Context, q sqlquery.Queryer, filter ReadyIssue
 		if err != nil {
 			return r, err
 		}
-		if !reserve || session == "" {
+		if !reserve {
 			continue
 		}
 		if session == filter.ClaimSession {
