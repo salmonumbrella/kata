@@ -119,7 +119,8 @@ type ChecklistSnapshot struct {
 	Claims map[string]ChecklistClaim
 }
 
-// ReadChecklist ignores malformed links and leaves malformed checklists unannotated.
+// ReadChecklist leaves malformed checklists unannotated. A claim key holding a
+// value it cannot read gets a zero link, which is distinct from a missing key.
 func ReadChecklist(raw string) ChecklistSnapshot {
 	var values map[string]jsontext.Value
 	var s ChecklistSnapshot
@@ -129,13 +130,19 @@ func ReadChecklist(raw string) ChecklistSnapshot {
 	s.Items, _ = ParseChecklist(values["checklist"])
 	s.Claims = make(map[string]ChecklistClaim)
 	for key, value := range values {
-		id, ok := ChecklistClaimItemID(key)
-		var link ChecklistClaim
-		if ok && json.Unmarshal(value, &link) == nil && reULID.MatchString(link.Comment) {
-			s.Claims[id] = link
+		if id, ok := ChecklistClaimItemID(key); ok {
+			s.Claims[id] = readChecklistClaim(value)
 		}
 	}
 	return s
+}
+
+func readChecklistClaim(value jsontext.Value) ChecklistClaim {
+	var link ChecklistClaim
+	if json.Unmarshal(value, &link, json.RejectUnknownMembers(true)) != nil || !reULID.MatchString(link.Comment) {
+		return ChecklistClaim{}
+	}
+	return link
 }
 
 // Lookup returns the one step with this ID, refusing ambiguous IDs.

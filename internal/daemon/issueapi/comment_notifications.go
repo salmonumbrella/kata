@@ -210,13 +210,20 @@ type checklistTarget struct {
 	link          metadata.ChecklistClaim
 }
 
+// unchangedIn reports whether the step still has the wording and link that the
+// selector resolved. A stored value without a readable link is never replaced.
+func (target checklistTarget) unchangedIn(current metadata.ChecklistSnapshot) bool {
+	item, err := current.Lookup(target.id)
+	link, stored := current.Claims[target.id]
+	return err == nil && *item.Text == target.text && link == target.link && (!stored || link.Comment != "")
+}
+
 // A handle supersede has no selector to recheck. Both forms move only links
 // still pointing to the target under the lock, preserving the original wording.
 func (target checklistTarget) hook(ctx context.Context, tx *sql.Tx, issue db.Issue, reply db.Comment) ([]db.CommentMetadataUpdate, error) {
 	current := metadata.ReadChecklist(string(issue.Metadata))
 	if target.id != "" {
-		item, err := current.Lookup(target.id)
-		if err != nil || *item.Text != target.text || current.Claims[target.id] != target.link {
+		if !target.unchangedIn(current) {
 			return nil, &db.MetadataGuardConflictError{Key: metadata.ChecklistClaimPrefix + target.id}
 		}
 		if issue.Status == "closed" {

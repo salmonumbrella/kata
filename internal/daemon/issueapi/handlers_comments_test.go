@@ -3,6 +3,7 @@ package issueapi_test
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -776,6 +777,45 @@ func setChecklistStep(t *testing.T, ts *httptest.Server, pid, num int64, text st
 	}
 	resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, num, "metadata"), map[string]any{"actor": "worker", "patch": map[string]any{"checklist": items}})
 	require.Equal(t, 200, resp.StatusCode, string(bs))
+}
+
+func TestChecklistCommentPreservesUnknownClaim(t *testing.T) {
+	const key = "checklist.claim." + stepID
+	for _, tc := range []struct{ name, kind string }{{"legacy", "reply"}, {"future", "supersede"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
+			setChecklistStep(t, ts, pid, num, "Retry")
+			value := jsontext.Value(`"legacy note"`)
+			if tc.name == "future" {
+				claim, _, err := h.DB().CreateComment(t.Context(), db.CreateCommentParams{IssueID: num, Author: "worker", Body: "Retry succeeded"})
+				require.NoError(t, err)
+				_, _, err = h.DB().CreateComment(t.Context(), db.CreateCommentParams{IssueID: num, Author: "peer", Body: "I checked all samples against the calibration report.", ReplyToUID: claim.UID, ReplyKind: "confirm"})
+				require.NoError(t, err)
+				value = jsontext.Value(`{"comment":"` + claim.UID + `","text":"Retry","version":99}`)
+			}
+			_, err := h.DB().PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{
+				IssueID: num, Actor: "worker", Patch: map[string]jsontext.Value{key: value},
+			})
+			require.NoError(t, err)
+			var show api.ShowIssueResponseBody
+			daemontest.GetAndUnmarshal(t, ts, daemontest.IssueURL(pid, num, ""), 200, &show)
+			if show.Verification != nil {
+				assert.Empty(t, show.Verification.Checklist)
+			}
+			before, err := h.DB().CommentsByIssue(t.Context(), num)
+			require.NoError(t, err)
+			resp, _ := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, num, "comments"), map[string]string{
+				"actor": "worker", "body": "New result", "reply_to": "checklist:" + stepID, "kind": tc.kind,
+			})
+			assert.Equal(t, http.StatusConflict, resp.StatusCode)
+			after, err := h.DB().CommentsByIssue(t.Context(), num)
+			require.NoError(t, err)
+			assert.Len(t, after, len(before))
+			var current getIssueMetadataBody
+			daemontest.GetAndUnmarshal(t, ts, daemontest.IssueURL(pid, num, "metadata"), 200, &current)
+			assert.JSONEq(t, string(value), string(current.Issue.Metadata[key]))
+		})
+	}
 }
 
 func TestChecklistCommentRetryAndSupersede(t *testing.T) {

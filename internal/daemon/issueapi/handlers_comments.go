@@ -500,16 +500,16 @@ func resolveChecklistTarget(ctx context.Context, store db.Storage, issue db.Issu
 		return target, api.NewError(409, "ambiguous_checklist_item", err.Error(), "", nil)
 	}
 	target = checklistTarget{id: id, text: *item.Text, link: s.Claims[id]}
-	if target.link.Comment == "" {
+	if target.link.Comment == "" || target.link.Text != *item.Text {
 		return target, nil
 	}
-	records, err := httpd.ReadCommentRecords(ctx, store, db.CommentGraphQuery{ProjectID: issue.ProjectID, SelectedIssueID: issue.ID, VerdictClosure: true})
+	records, err := httpd.ReadCommentRecords(ctx, store, db.CommentGraphQuery{ProjectID: issue.ProjectID, Reference: &db.CommentGraphReference{UID: target.link.Comment, Supersedes: true}})
 	if err != nil {
 		return target, err
 	}
 	rows, _ := commentref.ChecklistVerdicts(s, issue.UID, records, commentref.Evaluate(records, issue.UID))
 	for _, row := range rows {
-		if row.ItemID == id && row.State != "changed" {
+		if row.ItemID == id {
 			target.uid = target.link.Comment
 			break
 		}
