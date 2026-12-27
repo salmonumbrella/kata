@@ -304,6 +304,9 @@ func requestRejected(apiErr *embedclient.APIError) bool {
 
 // ReconcileOnce refreshes the mirror, fills eligible documents for the desired
 // generation, cuts over when no eligible backfill remains, and updates health.
+// If the last full pass cleared the backlog and neither mirror changed,
+// it reports success after refresh until the next full sweep is due.
+//
 // Deferred shared content stays pending and retryable without blocking eligible
 // private search from moving to the configured recipe.
 //

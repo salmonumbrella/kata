@@ -37,7 +37,7 @@ func (ix *Index) RefreshMirror(ctx context.Context, store db.Storage, allowed fu
 		changed := 0
 		for _, key := range page {
 			issue, ok := issues[key.UID]
-			if !ok {
+			if !ok || issue.ProjectUID != key.ProjectUID {
 				continue
 			}
 			res, err := ix.db.ExecContext(ctx, `

@@ -40,12 +40,8 @@ func (f *fakeStorage) ListIssueContent(_ context.Context, afterID int64, limit i
 func (f *fakeStorage) IssuesByUIDs(_ context.Context, uids []string, _ db.IncludeDeleted) (map[string]db.Issue, error) {
 	f.reads = append(f.reads, uids...)
 	out := make(map[string]db.Issue, len(uids))
-	wanted := make(map[string]bool, len(uids))
-	for _, uid := range uids {
-		wanted[uid] = true
-	}
 	for _, issue := range f.issues {
-		if wanted[issue.UID] {
+		if slices.Contains(uids, issue.UID) {
 			out[issue.UID] = issue
 		}
 	}
