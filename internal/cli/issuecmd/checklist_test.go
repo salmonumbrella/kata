@@ -11,11 +11,17 @@ import (
 
 func TestChecklistValidatesBeforeLookup(t *testing.T) {
 	d := clitest.NewFakeDaemon(t)
-	for _, tc := range []struct{ action, value, message string }{
-		{"add", "  ", "blank"},
-		{"done", "01arz3ndektsv4rrffq69g5fav", "uppercase Crockford"},
+	for _, tc := range []struct {
+		action, message string
+		values          []string
+	}{
+		{"add", "blank", []string{"  "}},
+		{"add", "blank", []string{"First", "  "}},
+		{"done", "uppercase Crockford", []string{"01arz3ndektsv4rrffq69g5fav"}},
+		{"done", "uppercase Crockford", []string{"01ARZ3NDEKTSV4RRFFQ69G5FAV", "bad"}},
 	} {
-		_, _, err := d.Run("--project", "example-project", "checklist", tc.action, "abc4", tc.value)
+		args := []string{"--project", "example-project", "checklist", tc.action, "abc4"}
+		_, _, err := d.Run(append(args, tc.values...)...)
 		assert.Equal(t, cli.KindValidation, clitest.RequireCLIError(t, err, cli.ExitValidation).Kind)
 		assert.ErrorContains(t, err, tc.message)
 	}

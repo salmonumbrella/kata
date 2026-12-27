@@ -34,39 +34,59 @@ func NewChecklistEdit(action, id, text string) (ChecklistEdit, error) {
 // Apply returns the replacement array and the affected item ID.
 // Callers must guard the patch with the revision that supplied raw.
 func (edit ChecklistEdit) Apply(raw jsontext.Value) (jsontext.Value, string, error) {
+	value, ids, err := ApplyChecklistEdits(raw, []ChecklistEdit{edit})
+	if err != nil {
+		return nil, "", err
+	}
+	return value, ids[0], nil
+}
+
+// ApplyChecklistEdits builds one replacement from a single snapshot and
+// returns affected IDs in argument order. A failed edit discards the batch.
+func ApplyChecklistEdits(raw jsontext.Value, edits []ChecklistEdit) (jsontext.Value, []string, error) {
 	items := []ChecklistItem{}
 	var err error
 	if raw != nil {
 		items, err = ParseChecklist(raw)
 		if err != nil {
-			return nil, "", err
+			return nil, nil, err
 		}
 	}
-	id := edit.id
-	if edit.action == "add" {
-		id, err = uid.New()
+	ids := make([]string, len(edits))
+	for i, edit := range edits {
+		items, ids[i], err = edit.apply(items)
 		if err != nil {
-			return nil, "", err
-		}
-		items = append(items, ChecklistItem{ID: id, Text: &edit.text, Done: new(false)})
-	} else {
-		index, err := checklistIndex(items, id)
-		if err != nil {
-			return nil, "", err
-		}
-		switch edit.action {
-		case "done", "undone":
-			items[index].Done = new(edit.action == "done")
-		case "rename":
-			items[index].Text = &edit.text
-		case "remove":
-			items = slices.Delete(items, index, index+1)
-		default:
-			return nil, "", fmt.Errorf("unknown checklist action %q", edit.action)
+			return nil, nil, err
 		}
 	}
 	value, err := json.Marshal(items)
-	return value, id, err
+	return value, ids, err
+}
+
+func (edit ChecklistEdit) apply(items []ChecklistItem) ([]ChecklistItem, string, error) {
+	id := edit.id
+	if edit.action == "add" {
+		id, err := uid.New()
+		if err != nil {
+			return nil, "", err
+		}
+		return append(items, ChecklistItem{ID: id, Text: &edit.text, Done: new(false)}), id, nil
+	}
+	index, err := checklistIndex(items, id)
+	if err != nil {
+		return nil, "", err
+	}
+	switch edit.action {
+	case "done", "undone":
+		items[index].Done = new(edit.action == "done")
+	case "rename":
+		items[index].Text = &edit.text
+	case "remove":
+		items = slices.Delete(items, index, index+1)
+	default:
+		return nil, "", fmt.Errorf("unknown checklist action %q", edit.action)
+	}
+	return items, id, nil
 }
 
 func checklistIndex(items []ChecklistItem, id string) (int, error) {
