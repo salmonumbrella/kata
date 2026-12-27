@@ -175,7 +175,7 @@ func registerRelayHandlers(humaAPI huma.API, cfg httpd.Config) {
 			cfg.FederationWakeProject(in.ProjectID)
 		}
 		state := cfg.Search()
-		if in.Body.Stream == db.RelayStreamArtifact && state.EmbeddingWake != nil && (len(in.Body.Artifacts) > 0 || result.Through > 0) {
+		if result.ArtifactsChanged && state.EmbeddingWake != nil {
 			state.EmbeddingWake()
 		}
 		return &api.RelayAcceptResponse{Body: result}, nil

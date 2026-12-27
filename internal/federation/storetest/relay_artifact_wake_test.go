@@ -74,7 +74,7 @@ func TestEmbeddingArtifactOnlyArrivalWakesWorker(t *testing.T) {
 				t.Cleanup(func() { require.NoError(t, ix.Close()) })
 				worker := search.NewReconciler(receiver.Store, ix, client, search.ReconcilerConfig{SweepEvery: time.Hour})
 				if direction == "push" {
-					server := daemon.NewServer(httpd.Config{DB: root.Store, RootSigning: httpd.NewRootSigning(root.Signer), FederationCredentials: root.Credentials, EmbeddingWake: worker.RetryNow, Auth: config.AuthConfig{Token: "bootstrap-test-token", RequireTokenIdentity: true}})
+					server := daemon.NewServer(httpd.Config{DB: root.Store, RootSigning: httpd.NewRootSigning(root.Signer), FederationCredentials: root.Credentials, EmbeddingWake: worker.Wake, Auth: config.AuthConfig{Token: "bootstrap-test-token", RequireTokenIdentity: true}})
 					t.Cleanup(func() { require.NoError(t, server.Close()) })
 					root.HTTP = httptest.NewServer(server.Handler())
 					t.Cleanup(root.HTTP.Close)
@@ -126,16 +126,21 @@ func TestEmbeddingArtifactOnlyArrivalWakesWorker(t *testing.T) {
 				durable, err := origin.Store.(db.EmbeddingArtifactStorage).RetainEmbeddingArtifact(ctx, artifact)
 				require.NoError(t, err)
 				require.True(t, durable)
+				var wakes atomic.Int32
+				runner := federation.Runner{DB: relay.Store, Credentials: relay.Credentials, OnArtifactsChanged: func() {
+					wakes.Add(1)
+					worker.Wake()
+				}}
 				if direction == "push" {
 					federationtest.SyncRelayMatrixNode(t, relay)
 				} else {
-					runner := federation.Runner{DB: relay.Store, Credentials: relay.Credentials, OnSyncComplete: worker.RetryNow}
 					if direction == "pull_lost_ack" {
 						loseAck.Store(true)
 						require.Error(t, runner.RunOnce(ctx))
 					} else {
 						require.NoError(t, runner.RunOnce(ctx))
 					}
+					require.EqualValues(t, 1, wakes.Load())
 				}
 				retained, err := receiver.Store.(db.EmbeddingArtifactStorage).StoredEmbeddingArtifact(ctx, project.UID, artifact.Digest)
 				require.NoError(t, err)
@@ -143,10 +148,11 @@ func TestEmbeddingArtifactOnlyArrivalWakesWorker(t *testing.T) {
 				//nolint:kennlint // sleeptest: Native database and HTTP worker progress requires real I/O; bounded polling observes retained state.
 				require.Eventually(t, func() bool { return worker.Health().Backlog == 0 }, 5*time.Second, 10*time.Millisecond, "artifact-only durable arrival must wake local reconciliation")
 				require.Zero(t, calls.Load(), "received compatible chunks must avoid document calls")
-				if direction == "pull_lost_ack" {
+				if direction != "push" {
 					loseAck.Store(false)
-					federationtest.SyncRelayMatrixNode(t, relay)
-					require.Zero(t, calls.Load(), "lost acknowledgement retries retain exact bytes without generation")
+					require.NoError(t, runner.RunOnce(ctx))
+					require.EqualValues(t, 1, wakes.Load(), "quiet sync or replay must not wake search")
+					require.Zero(t, calls.Load(), "retries retain exact bytes without generation")
 				}
 				hits, err := ix.Query(db.WithAuthorizedProjects(ctx, []string{project.UID}), client.Generation().Fingerprint(), kitvec.Vector{0, 1}, 1)
 				require.NoError(t, err)

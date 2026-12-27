@@ -38,4 +38,5 @@ type RelayAcceptance struct {
 	MissingDigests    []string `json:"missing_digests,omitempty"`
 	InsertedEventUIDs []string `json:"-"`
 	InsertedEvents    []Event  `json:"-"`
+	ArtifactsChanged  bool     `json:"-"`
 }

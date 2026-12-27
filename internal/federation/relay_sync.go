@@ -24,8 +24,8 @@ var relaySyncTurnBatches = 8
 // relaySyncBatchLimit is the delivery count one event or receipt batch carries.
 var relaySyncBatchLimit = federationPollLimit
 
-// relaySyncTurn records that a budgeted loop stopped with work still pending.
-type relaySyncTurn struct{ remaining bool }
+// relaySyncTurn tracks pending work and local artifact changes across batches.
+type relaySyncTurn struct{ remaining, artifactsChanged bool }
 
 // spent records one processed nonempty batch and reports whether the loop's
 // turn budget is used up. Delivery counts, manifest bytes and vector bytes all

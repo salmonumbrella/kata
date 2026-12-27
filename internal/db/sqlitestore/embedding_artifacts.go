@@ -37,20 +37,18 @@ func (d *Store) RetainEmbeddingArtifact(ctx context.Context, artifact embedding.
 		// A local encoder may finish after disconnect fenced project writes.
 		// Keep the artifact locally, but don't create relay work the leave can't drain.
 		enqueueRelay := err != nil || binding.Role != db.FederationRoleSpoke || !binding.Enabled || binding.PushEnabled
-		durable, err = d.retainEmbeddingArtifactTx(ctx, tx, artifact, enqueueRelay)
+		durable, _, err = d.retainEmbeddingArtifactTx(ctx, tx, artifact, enqueueRelay)
 		return err
 	})
 	return durable && err == nil, err
 }
 
 // The receiver uses the same transaction for portable bytes and hop acceptance.
-func (d *Store) retainEmbeddingArtifactTx(ctx context.Context, tx *sql.Tx, artifact embedding.EmbeddingArtifact, enqueueRelay bool) (bool, error) {
+func (d *Store) retainEmbeddingArtifactTx(ctx context.Context, tx *sql.Tx, artifact embedding.EmbeddingArtifact, enqueueRelay bool) (durable, changed bool, err error) {
 	if !db.ProjectAttributionVisible(ctx, artifact.ProjectUID) {
-		return false, db.ErrNotFound
+		return false, false, db.ErrNotFound
 	}
-	durable := false
-	err := func() error {
-		durable = false
+	err = func() error {
 		var projectID, issueID int64
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM projects WHERE uid=? AND deleted_at IS NULL`, artifact.ProjectUID).Scan(&projectID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -108,6 +106,7 @@ func (d *Store) retainEmbeddingArtifactTx(ctx context.Context, tx *sql.Tx, artif
 				return db.ErrRemoteEventConflict
 			}
 			if expiry.Valid && contentExists {
+				changed = true
 				if _, err := tx.ExecContext(ctx, `UPDATE federation_embedding_artifacts SET staging_expires_at=NULL WHERE project_uid=? AND digest=?`, artifact.ProjectUID, artifact.Digest); err != nil {
 					return err
 				}
@@ -141,6 +140,7 @@ func (d *Store) retainEmbeddingArtifactTx(ctx context.Context, tx *sql.Tx, artif
 			return err
 		}
 		durable = contentExists
+		changed = durable
 		if durable {
 			if err := pruneSupersededArtifactsTx(ctx, tx, artifact, input); err != nil {
 				return err
@@ -151,7 +151,7 @@ func (d *Store) retainEmbeddingArtifactTx(ctx context.Context, tx *sql.Tx, artif
 		}
 		return nil
 	}()
-	return durable && err == nil, err
+	return durable && err == nil, changed && err == nil, err
 }
 
 // pruneSupersededArtifactsTx removes the issue's durable artifacts for older

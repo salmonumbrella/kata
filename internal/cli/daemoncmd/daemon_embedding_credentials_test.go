@@ -97,32 +97,32 @@ func TestEmbeddingCredentialReloadRetriesRejectedBacklog(t *testing.T) {
 	admission := func() (*activity.Lease, bool, <-chan struct{}) {
 		return activity.NewLease(func() { cycles <- struct{}{} }, nil), true, nil
 	}
-	_, idx, health, retry, err := startEmbeddingReconciler(ctx, workers, admission, ec, client, filepath.Join(home, "vectors.db"), store, httpd.NewEventBroadcaster(), log.New(io.Discard, "", 0))
+	state, err := startEmbeddingReconciler(ctx, workers, admission, ec, client, filepath.Join(home, "vectors.db"), store, httpd.NewEventBroadcaster(), log.New(io.Discard, "", 0))
 	require.NoError(t, err)
 	defer func() {
 		cancel()
 		require.True(t, workers.Wait(t.Context()))
-		require.NoError(t, idx.Close())
+		require.NoError(t, state.VectorIndex.Close())
 	}()
 	select {
 	case <-cycles:
 	case <-time.After(time.Second):
 		t.Fatal("initial rejection did not complete")
 	}
-	require.Equal(t, http.StatusUnauthorized, health().LastErrorStatus)
-	require.Equal(t, int64(1), health().Backlog)
+	require.Equal(t, http.StatusUnauthorized, state.ReconcilerHealth().LastErrorStatus)
+	require.Equal(t, int64(1), state.ReconcilerHealth().Backlog)
 	require.Equal(t, int32(1), calls.Load())
 
 	body := fmt.Sprintf("[search.embeddings]\nbase_url=%q\nmodel=\"m\"\ndims=2\napi_key=\"reloaded-key\"\n", srv.URL)
 	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(body), 0600))
-	require.NoError(t, reloadEmbeddingCredentials(t.Context(), ec, filepath.Join(home, "kata.db"), client, retry))
+	require.NoError(t, reloadEmbeddingCredentials(t.Context(), ec, filepath.Join(home, "kata.db"), client, state.retryNow))
 	select {
 	case <-cycles:
 	case <-time.After(time.Second):
 		t.Fatal("credential reload did not retry pending work immediately")
 	}
-	require.Zero(t, health().Backlog)
-	require.Equal(t, int64(1), health().Embedded)
+	require.Zero(t, state.ReconcilerHealth().Backlog)
+	require.Equal(t, int64(1), state.ReconcilerHealth().Embedded)
 }
 
 func TestEmbeddingReloadDoesNotMisrouteChangedProviderKey(t *testing.T) {

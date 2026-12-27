@@ -189,7 +189,7 @@ func syncFederationOnceWithPulledEvents(
 	binding = current
 	for {
 		pushThisTurn := allowPush && binding.PushEnabled
-		remaining, _, err := syncFederationOnceWithFence(ctx, store, binding, creds, pushThisTurn, opts, onPulledEvents, nil, credentialStores...)
+		remaining, _, err := syncFederationOnceWithFence(ctx, store, binding, creds, pushThisTurn, opts, onPulledEvents, &relaySyncTurn{}, nil, credentialStores...)
 		if err != nil || !remaining {
 			return err
 		}
@@ -219,6 +219,7 @@ func syncFederationOnceWithFence(
 	pushThisTurn bool,
 	opts clientpkg.Opts,
 	onPulledEvents func(projectID int64, events []db.Event),
+	turn *relaySyncTurn,
 	validateLease func(context.Context) error,
 	credentialStores ...config.FederationCredentialStore,
 ) (bool, bool, error) {
@@ -264,7 +265,6 @@ func syncFederationOnceWithFence(
 		return false, false, recordFederationSyncError(ctx, store, binding.ProjectID, err)
 	}
 	if binding.RelayConfig != nil {
-		turn := &relaySyncTurn{}
 		if err := syncRelayBinding(ctx, store, binding, hubProjectID, client, onPulledEvents, validateLease, turn); err != nil {
 			if leaseErr := validateFederationRunnerLease(ctx, validateLease); leaseErr != nil {
 				return false, false, leaseErr
@@ -2243,10 +2243,10 @@ type Runner struct {
 	// provider-managed spoke credential with 401 or 403, so ended requests can
 	// be confirmed and replaced automatically.
 	OnProviderRefused func(projectName string, requestID uuid.UUID)
-	// OnSyncComplete wakes local reconciliation after a sync attempt. A failed
-	// acknowledgement can leave valid artifacts durably committed.
-	OnSyncComplete func()
-	OnPulledEvents func(projectID int64, events []db.Event)
+	// OnArtifactsChanged wakes local search after durable artifact changes,
+	// even if a subsequent acknowledgement failed.
+	OnArtifactsChanged func()
+	OnPulledEvents     func(projectID int64, events []db.Event)
 	// OnPulledEventsFrom takes precedence over OnPulledEvents and receives the
 	// fork source for hook jobs caused by this admitted spoke pass. The source
 	// is nil when the pass has no parent activity lease.
@@ -2882,9 +2882,10 @@ func (r *Runner) runSpoke(
 	opts := r.clientOpts()
 	var errs []error
 	onPulledEvents := r.pulledEventsCallback(drain)
-	remaining, pushed, syncErr := syncFederationOnceWithFence(ctx, r.DB, binding, cred, binding.PushEnabled, opts, onPulledEvents, validateLease, credentialStore)
-	if r.OnSyncComplete != nil {
-		r.OnSyncComplete()
+	turn := &relaySyncTurn{}
+	remaining, pushed, syncErr := syncFederationOnceWithFence(ctx, r.DB, binding, cred, binding.PushEnabled, opts, onPulledEvents, turn, validateLease, credentialStore)
+	if turn.artifactsChanged && r.OnArtifactsChanged != nil {
+		r.OnArtifactsChanged()
 	}
 	retryReason, _, _ := classifySyncRetry(syncErr)
 	if !noAnswer(syncErr) && retryReason != syncRetryUnavailable {
