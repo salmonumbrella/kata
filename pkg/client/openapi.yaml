@@ -392,6 +392,29 @@ components:
       required:
         - status
       type: object
+    ChecklistVerdict:
+      properties:
+        claim:
+          type: string
+        confirmations:
+          items:
+            type: string
+          type: array
+        item_id:
+          type: string
+        refutations:
+          items:
+            type: string
+          type: array
+        state:
+          type: string
+      required:
+        - item_id
+        - claim
+        - state
+        - confirmations
+        - refutations
+      type: object
     ChildCounts:
       properties:
         open:
@@ -10105,6 +10128,10 @@ components:
       type: object
     Verification:
       properties:
+        checklist:
+          items:
+            $ref: "#/components/schemas/ChecklistVerdict"
+          type: array
         confirmed:
           items:
             $ref: "#/components/schemas/ConfirmedClaim"

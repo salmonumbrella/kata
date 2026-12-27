@@ -40,10 +40,10 @@ work.attention_msg, and add the needs-review label.`,
 		Args: cobra.ExactArgs(1),
 	}
 	addMineFlag(cmd)
-	cmd.Flags().StringVar(&reply, "reply", "", "reply to a comment reference")
-	cmd.Flags().StringVar(&confirm, "confirm", "", "verify or reproduce a comment with at least 40 characters of evidence")
-	cmd.Flags().StringVar(&refute, "refute", "", "refute a comment with at least 40 characters of evidence")
-	cmd.Flags().StringVar(&supersede, "supersede", "", "supersede a comment reference")
+	cmd.Flags().StringVar(&reply, "reply", "", "reply to a comment, or post the claim for checklist:<item-id>")
+	cmd.Flags().StringVar(&confirm, "confirm", "", "verify or reproduce a comment by c: handle with at least 40 characters of evidence (checklist:<item-id> targets the current claim)")
+	cmd.Flags().StringVar(&refute, "refute", "", "refute a comment by c: handle with at least 40 characters of evidence (checklist:<item-id> targets the current claim)")
+	cmd.Flags().StringVar(&supersede, "supersede", "", "supersede a comment or checklist:<item-id> claim")
 	cmd.MarkFlagsMutuallyExclusive("reply", "confirm", "refute", "supersede")
 	cmd.Flags().BoolVar(&force, "force", false, "allow another reply of the same kind by this author and teammate")
 	cmd.Flags().StringVarP(&src.Body, "body", "m", "", "comment body")

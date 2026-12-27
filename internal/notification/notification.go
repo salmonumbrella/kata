@@ -247,8 +247,7 @@ func messagePrefix(kind Kind) (string, bool) {
 }
 
 // AttentionOnlyDiff reports whether an issue.metadata_updated payload changes
-// only notification slots. Such a change asks someone to look at an issue; it
-// is communication like a comment, not leased work on the issue.
+// only notification slots or checklist claim links created alongside comments.
 func AttentionOnlyDiff(payload jsontext.Value) bool {
 	var decoded struct {
 		Diff map[string]jsontext.Value `json:"diff"`
@@ -257,7 +256,10 @@ func AttentionOnlyDiff(payload jsontext.Value) bool {
 		return false
 	}
 	for key := range decoded.Diff {
-		if !strings.HasPrefix(key, KeyPrefix) {
+		if strings.HasPrefix(key, KeyPrefix) {
+			continue
+		}
+		if _, ok := metadata.ChecklistClaimItemID(key); !ok {
 			return false
 		}
 	}

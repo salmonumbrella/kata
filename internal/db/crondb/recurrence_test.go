@@ -45,7 +45,7 @@ func TestComposeRecurrenceIssueMetadataDefensivelyRejectsInvalidReservedValue(t 
 	assert.ErrorIs(t, err, db.ErrInvalidRecurrence)
 }
 
-func TestRecurrencePRState(t *testing.T) {
+func TestRecurrencePRStateAndChecklistClaims(t *testing.T) {
 	saved := jsontext.Value(`{"work.pr_state":"approved","work.attention":"ok"}`)
 	assert.NoError(t, ValidateRecurrenceTemplatePatch("Review", saved, nil))
 	assert.ErrorIs(t, ValidateRecurrenceTemplatePatch("Review", saved, &saved), db.ErrInvalidRecurrence)
@@ -56,6 +56,16 @@ func TestRecurrencePRState(t *testing.T) {
 	value, err = ComposeRecurrenceIssueMetadata(jsontext.Value(`{"work.pr_state":"open","work.attention":"working"}`), "2026-11-23", "UTC")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"work.pr_state":"open","scheduled_on":"2026-11-23","timezone":"UTC"}`, string(value))
+
+	assert.NoError(t, ValidateRecurrenceTemplate("Review", jsontext.Value(`{"checklist.claim.notes":"keep"}`)))
+	claim := jsontext.Value(`{"checklist.claim.01ARZ3NDEKTSV4RRFFQ69G5FAV":"legacy","checklist.claim.notes":"keep"}`)
+	assert.ErrorIs(t, ValidateRecurrenceTemplatePatch("Review", claim, &claim), db.ErrInvalidRecurrence)
+	value, err = ComposeRecurrenceIssueMetadata(claim, "2026-11-23", "UTC")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"checklist.claim.notes":"keep","scheduled_on":"2026-11-23","timezone":"UTC"}`, string(value))
+	value, err = ComposeExistingRecurrenceIssueMetadata(claim, "2026-11-23", "UTC")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"checklist.claim.01ARZ3NDEKTSV4RRFFQ69G5FAV":"legacy","checklist.claim.notes":"keep","scheduled_on":"2026-11-23","timezone":"UTC"}`, string(value))
 }
 
 func TestComposeRecurrenceMetadataPreservesLegacyAttention(t *testing.T) {

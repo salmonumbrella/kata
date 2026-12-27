@@ -173,24 +173,42 @@ func validateRecurrenceIssueMetadataObject(object map[string]jsontext.Value, sou
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		if db.RecurringMetadataKey(key) {
-			continue
+		if err := validateRecurrenceIssueMetadataKey(object, key, source); err != nil {
+			return err
 		}
-		if _, reserved := metadata.IssueRegistry[key]; !reserved {
-			continue
+	}
+	return nil
+}
+
+// validateRecurrenceIssueMetadataKey applies one key's reservation, deleting
+// from object any value that a new occurrence must not inherit.
+func validateRecurrenceIssueMetadataKey(object map[string]jsontext.Value, key string, source recurrenceMetadataSource) error {
+	if db.RecurringMetadataKey(key) {
+		return nil
+	}
+	if _, claim := metadata.ChecklistClaimItemID(key); claim {
+		if source == suppliedTemplate {
+			return fmt.Errorf("%w: template_metadata %q is maintained by comments", db.ErrInvalidRecurrence, key)
 		}
-		// Preserve legacy values on existing issues; omit them from new occurrences.
-		work := key == "work.attention" || key == "work.pr_state"
-		if work && source == retainedMetadata {
-			continue
+		if source == inheritedTemplate {
+			delete(object, key)
 		}
-		if err := metadata.ValidateCreateValue(metadata.IssueRegistry, key, object[key]); err != nil {
-			if work && source == inheritedTemplate {
-				delete(object, key)
-				continue
-			}
-			return fmt.Errorf("%w: template_metadata %q: %v", db.ErrInvalidRecurrence, key, err)
+		return nil
+	}
+	if _, reserved := metadata.IssueRegistry[key]; !reserved {
+		return nil
+	}
+	// Preserve legacy values on existing issues; omit them from new occurrences.
+	work := key == "work.attention" || key == "work.pr_state"
+	if work && source == retainedMetadata {
+		return nil
+	}
+	if err := metadata.ValidateCreateValue(metadata.IssueRegistry, key, object[key]); err != nil {
+		if work && source == inheritedTemplate {
+			delete(object, key)
+			return nil
 		}
+		return fmt.Errorf("%w: template_metadata %q: %v", db.ErrInvalidRecurrence, key, err)
 	}
 	return nil
 }

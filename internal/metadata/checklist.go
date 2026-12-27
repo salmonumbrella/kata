@@ -25,10 +25,20 @@ func NewChecklistEdit(action, id, text string) (ChecklistEdit, error) {
 	if (action == "add" || action == "rename") && text == "" {
 		return ChecklistEdit{}, errors.New("checklist text must not be blank")
 	}
-	if action != "add" && !reULID.MatchString(id) {
-		return ChecklistEdit{}, errors.New("expected a 26-character checklist item ID in uppercase Crockford base32")
+	if action != "add" {
+		if err := ValidateChecklistItemID(id); err != nil {
+			return ChecklistEdit{}, err
+		}
 	}
 	return ChecklistEdit{action, id, text}, nil
+}
+
+// ValidateChecklistItemID checks the ID syntax shared by edits and comment selectors.
+func ValidateChecklistItemID(id string) error {
+	if !reULID.MatchString(id) {
+		return errors.New("expected a 26-character checklist item ID in uppercase Crockford base32")
+	}
+	return nil
 }
 
 // Apply returns the replacement array and the affected item ID.
@@ -83,4 +93,66 @@ func checklistIndex(items []ChecklistItem, id string) (int, error) {
 		return -1, fmt.Errorf("%w: %s", ErrChecklistItemNotFound, id)
 	}
 	return index, nil
+}
+
+// ChecklistClaimPrefix reserves per-item links maintained by comment writes.
+const ChecklistClaimPrefix = "checklist.claim."
+
+// ChecklistClaimItemID returns the item ID for a server-maintained claim key.
+func ChecklistClaimItemID(key string) (string, bool) {
+	id, ok := strings.CutPrefix(key, ChecklistClaimPrefix)
+	if !ok || !reULID.MatchString(id) {
+		return "", false
+	}
+	return id, true
+}
+
+// ChecklistClaim binds a comment UID to the wording it addressed.
+type ChecklistClaim struct {
+	Comment string `json:"comment"`
+	Text    string `json:"text"`
+}
+
+// ChecklistSnapshot holds the steps and their links at one issue revision.
+type ChecklistSnapshot struct {
+	Items  []ChecklistItem
+	Claims map[string]ChecklistClaim
+}
+
+// ReadChecklist leaves malformed checklists unannotated. A claim key holding a
+// value it cannot read gets a zero link, which is distinct from a missing key.
+func ReadChecklist(raw string) ChecklistSnapshot {
+	var values map[string]jsontext.Value
+	var s ChecklistSnapshot
+	if json.Unmarshal([]byte(raw), &values) != nil {
+		return s
+	}
+	s.Items, _ = ParseChecklist(values["checklist"])
+	s.Claims = make(map[string]ChecklistClaim)
+	for key, value := range values {
+		if id, ok := ChecklistClaimItemID(key); ok {
+			s.Claims[id] = readChecklistClaim(value)
+		}
+	}
+	return s
+}
+
+func readChecklistClaim(value jsontext.Value) ChecklistClaim {
+	var link struct {
+		Comment string  `json:"comment"`
+		Text    *string `json:"text"` // Tells missing or null apart from empty.
+	}
+	if json.Unmarshal(value, &link, json.RejectUnknownMembers(true)) != nil || link.Text == nil || !reULID.MatchString(link.Comment) {
+		return ChecklistClaim{}
+	}
+	return ChecklistClaim{Comment: link.Comment, Text: *link.Text}
+}
+
+// Lookup returns the one step with this ID, refusing ambiguous IDs.
+func (s ChecklistSnapshot) Lookup(id string) (ChecklistItem, error) {
+	i, err := checklistIndex(s.Items, id)
+	if err != nil {
+		return ChecklistItem{}, err
+	}
+	return s.Items[i], nil
 }

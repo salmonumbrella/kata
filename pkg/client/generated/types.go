@@ -523,6 +523,18 @@ func (c CaptureTelemetryEventResponseBody) Validate() error {
 	return errors
 }
 
+type ChecklistVerdict struct {
+	Claim         string   `json:"claim" validate:"required"`
+	Confirmations []string `json:"confirmations" validate:"required"`
+	ItemID        string   `json:"item_id" validate:"required"`
+	Refutations   []string `json:"refutations" validate:"required"`
+	State         string   `json:"state" validate:"required"`
+}
+
+func (c ChecklistVerdict) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
 type ChildCounts struct {
 	Open  int64 `json:"open"`
 	Total int64 `json:"total"`
@@ -10893,14 +10905,22 @@ func (v VerdictEvidence) Validate() error {
 }
 
 type Verification struct {
-	Confirmed       []ConfirmedClaim  `json:"confirmed" validate:"required"`
-	Evidence        []VerdictEvidence `json:"evidence,omitempty"`
-	OpenRefutations []OpenRefutation  `json:"open_refutations" validate:"required"`
-	Required        bool              `json:"required"`
+	Checklist       []ChecklistVerdict `json:"checklist,omitempty"`
+	Confirmed       []ConfirmedClaim   `json:"confirmed" validate:"required"`
+	Evidence        []VerdictEvidence  `json:"evidence,omitempty"`
+	OpenRefutations []OpenRefutation   `json:"open_refutations" validate:"required"`
+	Required        bool               `json:"required"`
 }
 
 func (v Verification) Validate() error {
 	var errors runtime.ValidationErrors
+	for i, item := range v.Checklist {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("Checklist[%d]", i), err)
+			}
+		}
+	}
 	if err := typesValidator.Var(v.Confirmed, "required"); err != nil {
 		errors = errors.Append("Confirmed", err)
 	}
