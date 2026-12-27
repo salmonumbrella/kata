@@ -224,9 +224,9 @@ const fragSearchCreateUpdate = `3. Search before creating:
    Use kata checklist for small steps in one issue. For an owner, claim or
    close evidence, use a child issue.
 
-   kata checklist add abc4 "Review logs"
+   kata checklist add abc4 "Review logs" "Send report"
    kata show abc4 --agent
-   kata checklist done abc4 <item-id>
+   kata checklist done abc4 <item-id> <item-id>
 
    Answer a specific comment with a typed reply, using the handle shown
    by kata show. --confirm and --refute take evidence in the body. Use

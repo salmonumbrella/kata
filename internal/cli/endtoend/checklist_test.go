@@ -139,3 +139,36 @@ func TestChecklistKeepsSiblingsAndExtraFields(t *testing.T) {
 	want := `[{"id":"` + first + `","text":"First","done":true,"extra":{"n":9007199254740993}},{"id":"` + second + `","text":"Second","done":false}]`
 	assert.Equal(t, want, strings.TrimSpace(realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist")))
 }
+
+func TestChecklistBatch(t *testing.T) {
+	env, dir, _, ref := realdaemon.SetupWorkspaceWithIssue(t, "Prepare report")
+	out := realdaemon.RunCLI(t, env, dir, "--json", "checklist", "add", ref, "One", " Two ", "Three", "--if-match", "1")
+	var patch struct {
+		Issue   metadataclient.MetaIssueWire `json:"issue"`
+		ItemIDs []string                     `json:"item_ids"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &patch))
+	assert.Equal(t, int64(2), patch.Issue.Revision)
+	var items []struct{ ID, Text string }
+	require.NoError(t, json.Unmarshal(patch.Issue.Metadata["checklist"], &items))
+	require.Len(t, items, 3)
+	require.Len(t, patch.ItemIDs, 3)
+	for i, text := range []string{"One", "Two", "Three"} {
+		assert.Equal(t, text, items[i].Text)
+		assert.Equal(t, items[i].ID, patch.ItemIDs[i])
+	}
+	a, b, c := patch.ItemIDs[0], patch.ItemIDs[1], patch.ItemIDs[2]
+	before := realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist")
+	_, _, err := realdaemon.RunCLIWithErr(t, env, dir, "checklist", "done", ref, a, checklistItemID)
+	assert.Equal(t, cli.KindNotFound, clitest.RequireCLIError(t, err, cli.ExitNotFound).Kind)
+	_, _, err = realdaemon.RunCLIWithErr(t, env, dir, "checklist", "done", ref, a, c, "--if-match", "1")
+	assert.Equal(t, "revision_conflict", clitest.RequireCLIError(t, err, cli.ExitConfirm).Code)
+	assert.Equal(t, before, realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist"))
+
+	out = realdaemon.RunCLI(t, env, dir, "--agent", "checklist", "done", ref, c, a, "--if-match", "rev-2")
+	assert.Contains(t, out, "item_ids="+c+","+a+" revision=rev-3")
+	assert.Contains(t, realdaemon.RunCLI(t, env, dir, "show", ref), "[x] "+a+" One\n[ ] "+b+" Two\n[x] "+c+" Three")
+	out = realdaemon.RunCLI(t, env, dir, "checklist", "undone", ref, a, c)
+	assert.Contains(t, out, a+" "+c+" rev-4")
+	assert.Contains(t, realdaemon.RunCLI(t, env, dir, "show", ref), "[ ] "+a+" One\n[ ] "+b+" Two\n[ ] "+c+" Three")
+}

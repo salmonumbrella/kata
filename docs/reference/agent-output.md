@@ -312,7 +312,8 @@ Checklist:
 ```
 
 `kata checklist <action> --agent` prints one `OK` line with `ref`, `item_id`,
-`revision`, and `changed`.
+`revision`, and `changed`. With several items, `item_ids` replaces `item_id` and
+lists the IDs in the order given, separated by commas.
 
 #### Teams, project access, bridges and root keys
 
