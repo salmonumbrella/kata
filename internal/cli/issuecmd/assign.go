@@ -36,15 +36,31 @@ func NewUnassignCmd() *cobra.Command {
 	var expectedOwner string
 	var mine bool
 	cmd := &cobra.Command{
-		Use:   "unassign <issue-ref>",
-		Short: "clear the owner of an issue",
-		Long: `Clear the owner. A bare unassign clears whoever owns it. Pass
+		Use:   "unassign [issue-ref]",
+		Short: "clear an owner or release this session's timed claims",
+		Long: `Clear the owner. With just a ref, clear whoever owns it. Pass
 --expect-owner <name> to clear it only if that name owns it, or --mine to
-clear it only if this agent session holds an unexpired timed claim on it.`,
-		Example: `  kata unassign abc4 --mine --agent
+clear it only if this agent session holds an unexpired timed claim on it.
+Without a ref, --mine releases all live timed claims held by this session
+in the current project. Preview with kata list --mine --limit 0. Each
+release checks the claim again. Claims that changed hands are skipped.`,
+		Example: `  kata unassign --mine --agent
+  kata unassign abc4 --mine --agent
   kata unassign abc4 --expect-owner alice --agent`,
-		Args: cobra.ExactArgs(1),
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				if !mine {
+					return &cli.Error{
+						Kind: cli.KindUsage, ExitCode: cli.ExitUsage,
+						Message: "unassign needs an issue ref, or --mine to release this session's claims in this project",
+					}
+				}
+				if cmd.Flags().Changed("comment") {
+					return cli.ExternalCLIValidation("--comment needs an issue ref")
+				}
+				return releaseMine(cmd)
+			}
 			if mine {
 				return runClaim(cmd, args[0], generated.ClaimIssueBody{Release: new(true)})
 			}

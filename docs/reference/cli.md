@@ -1784,6 +1784,7 @@ kata labels
 
 kata assign <ref> <owner> [--comment TEXT]
 kata unassign <ref> [--expect-owner <owner> | --mine] [--comment TEXT]
+kata unassign --mine
 kata claim <ref> [--ttl <duration>] [--force | --if-unowned] [--comment TEXT]
 ```
 
@@ -1885,8 +1886,9 @@ You can't combine it with `--all`, `--owner`, `--unowned`, `--status`, or
 command fails if Kata can't identify your session.
 
 Sessions need API `0.160.0` on the daemon and, for a spoke, on its hub and any
-relay. With an older one, claims work by name, `unassign --mine` fails, and
-`list --mine` leaves those claims out. `list --mine` also fails unless the daemon
+relay. With an older one, claims work by name, `unassign <ref> --mine` fails, and
+`list --mine` leaves those claims out, so `unassign --mine` without a ref doesn't
+release them. `list --mine` and the form without a ref also fail unless the daemon
 you connect to has API `0.161.0`. For comments, closes, metadata, and
 checklists, `--mine` needs `0.162.0` on the daemon, hub, and any relay, and
 otherwise fails without writing.
@@ -1918,6 +1920,24 @@ pull the timed claim from the hub before retrying. The hub decides all other
 Without `--ttl`, `kata claim` checks only the spoke's copy. If a newer claim
 hasn't reached that copy, the command can succeed, and its permanent assignment
 may later replace the newer claim on the hub.
+
+#### Release all your claims
+
+To release every timed claim your session holds in this project, run
+`kata unassign --mine` without a ref. Preview them with
+`kata list --mine --limit 0`. Permanent assignments and other sessions' claims
+stay, even under your name. Kata checks each claim again as it releases it and
+reports one result per issue:
+
+| Result | Meaning | Exit code |
+| --- | --- | --- |
+| `released` | The issue has no owner now. | 0 |
+| `skipped` | Your session no longer holds the claim, so Kata left the issue alone. | 5 |
+| `unconfirmed` | The release failed or its reply was lost. Run the command again. | The error's own code, such as 7 |
+
+One failure doesn't stop the rest. The first `unconfirmed` error sets the exit
+code, even if other claims were skipped. If you hold no claims, the command
+succeeds. `--comment` needs a ref.
 
 ## Issue checklists
 
