@@ -477,7 +477,7 @@ func checkCrossIssueSupersede(issue db.Issue, target commentref.Record) error {
 		if link.Comment != target.UID {
 			continue
 		}
-		if _, err := s.Lookup(id); err == nil {
+		if _, err := s.Lookup(id); !errors.Is(err, metadata.ErrChecklistItemNotFound) {
 			return api.NewError(400, "validation", "supersede this checklist claim on "+target.ProjectName+"#"+issue.ShortID, "", nil)
 		}
 	}

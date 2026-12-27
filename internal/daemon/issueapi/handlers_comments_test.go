@@ -773,10 +773,13 @@ func TestChecklistCommentGuards(t *testing.T) {
 	assert.Empty(t, comments)
 }
 
-func setChecklistStep(t *testing.T, ts *httptest.Server, pid, num int64, text string) {
+func setChecklistStep(t *testing.T, ts *httptest.Server, pid, num int64, texts ...string) {
 	t.Helper()
 	items := []map[string]any{}
-	if text != "" {
+	for _, text := range texts {
+		if text == "" {
+			continue
+		}
 		items = append(items, map[string]any{"id": stepID, "text": text, "done": false})
 	}
 	resp, bs := daemontest.PostJSON(t, ts, daemontest.IssueURL(pid, num, "metadata"), map[string]any{"actor": "worker", "patch": map[string]any{"checklist": items}})
@@ -869,7 +872,7 @@ func TestChecklistCommentRetryAndSupersede(t *testing.T) {
 }
 
 func TestChecklistCommentSupersede(t *testing.T) {
-	for _, state := range []string{"unconfirmed", "changed", "replacement"} {
+	for _, state := range []string{"unconfirmed", "changed", "duplicate", "replacement"} {
 		t.Run(state, func(t *testing.T) {
 			h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
 			ref := daemontest.IssueRefByID(t, h, num)
@@ -905,7 +908,9 @@ func TestChecklistCommentSupersede(t *testing.T) {
 			setChecklistStep(t, ts, pid, num, "Retry")
 			claim := post(num, "reply", selector)
 			suffix := commentref.Handles([]string{claim.UID})[claim.UID]
-			if state != "unconfirmed" {
+			if state == "duplicate" {
+				setChecklistStep(t, ts, pid, num, "Retry", "Retry twice")
+			} else if state != "unconfirmed" {
 				setChecklistStep(t, ts, pid, num, "Retry twice")
 			}
 			if state != "replacement" {
@@ -919,6 +924,11 @@ func TestChecklistCommentSupersede(t *testing.T) {
 				comments, err := h.DB().CommentsByIssue(t.Context(), other.Issue.ID)
 				require.NoError(t, err)
 				assert.Empty(t, comments)
+				if state == "duplicate" {
+					setChecklistStep(t, ts, pid, num, "Retry")
+					check("c:"+suffix, "unconfirmed")
+					return
+				}
 				check("c:"+suffix, state)
 				return
 			}
