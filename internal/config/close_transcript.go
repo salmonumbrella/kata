@@ -134,6 +134,15 @@ func ReadCloseTranscriptConfig() (CloseTranscriptConfig, error) {
 // ClaimSession discovers the caller even when transcript recording is off.
 // Missing, invalid or conflicting session settings leave claims name-based.
 func ClaimSession() (*string, error) {
+	ref, err := ClaimSessionRef()
+	if err != nil || ref == nil {
+		return nil, err
+	}
+	return new(ref.ClaimKey()), nil
+}
+
+// ClaimSessionRef discovers the session independently of recording policy.
+func ClaimSessionRef() (*transcript.Transcript, error) {
 	raw, _, err := decodeCloseTranscriptFile()
 	if err != nil {
 		return nil, err
@@ -142,7 +151,7 @@ func ClaimSession() (*string, error) {
 	if err != nil || ref == nil {
 		return nil, nil
 	}
-	return new(ref.ClaimKey()), nil
+	return ref, nil
 }
 
 func decodeCloseTranscriptFile() (closeTranscriptFile, string, error) {

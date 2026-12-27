@@ -18,6 +18,7 @@ import (
 type ChecklistInput struct {
 	ContributionInput
 	TranscriptOverrideInput
+	Mine     bool   `json:"mine,omitempty" jsonschema:"Edit only while this session holds a live timed claim on the issue"`
 	Ref      string `json:"ref" jsonschema:"Issue reference; use project#ref in multi-project mode"`
 	Action   string `json:"action" jsonschema:"Action to perform on one item"`
 	ItemID   string `json:"item_id,omitempty" jsonschema:"Full item ID from kata_show, required except for add"`
@@ -74,6 +75,13 @@ func (h toolHandlers) checklist(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	if err != nil {
 		return nil, ChecklistOutput{}, err
 	}
-	result, mutation, err := h.patchMetadata(ctx, project, ref, map[string]any{"checklist": value}, &issue.Revision)
+	var session *string
+	if input.Mine {
+		session, err = h.claimSession(ctx, input.TranscriptOverrideInput, claimCheckAPI)
+		if err != nil {
+			return nil, ChecklistOutput{}, err
+		}
+	}
+	result, mutation, err := h.patchMetadata(ctx, project, ref, map[string]any{"checklist": value}, &issue.Revision, session)
 	return result, ChecklistOutput{MutationOutput: mutation, ItemID: id}, err
 }

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -162,7 +161,7 @@ func newMCPServeCmd() *cobra.Command {
 			// server never registers or advertises it.
 			admission := mcpserver.NewToolAdmission()
 			transcriptConfig, _ := config.ReadCloseTranscriptConfig()
-			transcriptDefault := mcpTranscriptDefault(httpAddress, transcriptConfig)
+			transcriptDefault := mcpTranscriptDefault(httpAddress)
 			newServer := func(events bool) (*sdkmcp.Server, error) {
 				return mcpserver.New(mcpserver.Options{
 					StartupSections:   mcpserver.ServeStartupSections(),
@@ -397,11 +396,11 @@ func asReadCloser(reader io.Reader) io.ReadCloser {
 	return io.NopCloser(reader)
 }
 
-func mcpTranscriptDefault(httpAddress string, cfg config.CloseTranscriptConfig) *transcript.Transcript {
+func mcpTranscriptDefault(httpAddress string) *transcript.Transcript {
 	if strings.TrimSpace(httpAddress) != "" {
 		return nil
 	}
-	session, _, _ := transcript.Discover(os.Getenv, cfg.SessionIDEnv)
+	session, _ := config.ClaimSessionRef()
 	return session
 }
 

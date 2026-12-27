@@ -300,8 +300,8 @@ func registerIssueDiscoveryTools(server *sdkmcp.Server, handlers toolHandlers) {
 func registerIssueMutationTools(server *sdkmcp.Server, handlers toolHandlers) {
 	additive := toolHints(false, false, false)
 	mutating := toolHints(false, true, false)
-	addContributionTool(server, handlers, "kata.checklist", "Edit checklist item", "Add, mark done or undone, rename, or remove one step inside an issue. Use item IDs from kata_show. Each add creates a new ID. On revision conflict, review the issue before retrying.", nonIdempotent(toolHints(false, true, false)), handlers.checklist)
-	addContributionTool(server, handlers, "kata.claim", "Claim issue", "Claim an issue for the bound actor. Without force the call fails when another owner already holds it; force replaces that owner. Pass ttl_seconds to expire the claim, and renew it before expiry by claiming again with ttl_seconds, without if_unowned.", mutating, handlers.claim)
+	addContributionTool(server, handlers, "kata.checklist", "Edit checklist item", "Add, mark done or undone, rename, or remove one step inside an issue. Use item IDs from kata_show. Each add creates a new ID. On revision conflict, review the issue before retrying. Pass mine to edit only while your session holds a live timed claim; transcript names the session.", nonIdempotent(toolHints(false, true, false)), handlers.checklist)
+	addContributionTool(server, handlers, "kata.claim", "Claim issue", "Claim an issue for the bound actor. Without force the call fails when another owner already holds it; force replaces that owner. Pass ttl_seconds to expire the claim, and renew it before expiry by claiming again with ttl_seconds, without if_unowned. A timed claim belongs to the session in transcript, or to the server's own session over stdio. Check session_bound in the result. Taking over another session's live claim needs force and ttl_seconds.", mutating, handlers.claim)
 	addTool(server, "kata.comment", "Add comment", "Append a finding a later reader needs using a required idempotency key. Keep live status in work.attention_msg.", additive, handlers.comment)
 	addTool(server, "kata.create", "Create issue", "Create project work after searching for duplicates. A stable idempotency key is required.", additive, handlers.create)
 	addContributionTool(server, handlers, "kata.edit", "Edit issue", "Edit issue fields, ownership, priority, and relationship deltas atomically.", mutating, handlers.edit)
@@ -375,7 +375,10 @@ func addContributionTool[In contributionInput, Out any](
 			var zero Out
 			return nil, zero, err
 		}
-		if input, ok := any(in).(interface{ transcriptOverride() *transcript.Transcript }); ok {
+		// Claim identity is sent only as a digest, never as event provenance.
+		switch input := any(in).(type) {
+		case ClaimInput, UnassignInput, CloseInput:
+		case interface{ transcriptOverride() *transcript.Transcript }:
 			ref := input.transcriptOverride()
 			if ref == nil {
 				ref = handlers.options.TranscriptDefault
@@ -388,7 +391,7 @@ func addContributionTool[In contributionInput, Out any](
 }
 
 func registerCloseTool(server *sdkmcp.Server, handlers toolHandlers) {
-	addContributionTool(server, handlers, "kata.close", "Close issue", "Close a completed issue with a reason, substantive message, and typed evidence. Work whose PR is open and not merged is not complete. Cite an independently confirmed claim with confirmed on done, or an independently refuted claim with refuted on wontfix, duplicate, or superseded; verify.required=true requires confirmed on done.", toolHints(false, true, false), handlers.close)
+	addContributionTool(server, handlers, "kata.close", "Close issue", "Close a completed issue with a reason, substantive message, and typed evidence. Work whose PR is open and not merged is not complete. Cite an independently confirmed claim with confirmed on done, or an independently refuted claim with refuted on wontfix, duplicate, or superseded; verify.required=true requires confirmed on done. Pass mine to close only while your session holds a live timed claim; transcript names the session and isn't recorded on the close.", toolHints(false, true, false), handlers.close)
 }
 
 func addTool[In, Out any](
@@ -1007,11 +1010,18 @@ type CommentInput struct {
 
 // ClaimInput claims an issue, optionally replacing its current owner.
 type ClaimInput struct {
+	TranscriptOverrideInput
 	ContributionInput
 	Ref        string `json:"ref" jsonschema:"Issue reference; use project#ref in multi-project mode"`
-	Force      bool   `json:"force,omitempty" jsonschema:"Replace a different current owner"`
+	Force      bool   `json:"force,omitempty" jsonschema:"Replace a different current owner; another session's live claim also needs ttl_seconds"`
 	IfUnowned  bool   `json:"if_unowned,omitempty" jsonschema:"Claim only when the issue has no active owner"`
 	TTLSeconds *int64 `json:"ttl_seconds,omitempty" jsonschema:"Expire the assignment after 60 through 86400 seconds"`
+}
+
+// ClaimOutput reports whether the claim is bound to a session.
+type ClaimOutput struct {
+	MutationOutput
+	SessionBound bool `json:"session_bound" jsonschema:"Whether the claim belongs to a session; false means it works by actor name"`
 }
 
 // SetLabelInput makes label presence explicit and naturally idempotent.
@@ -1069,7 +1079,9 @@ type Evidence struct {
 
 // CloseInput makes the completion assertion explicit.
 type CloseInput struct {
+	TranscriptOverrideInput
 	ContributionInput
+	Mine           bool       `json:"mine,omitempty" jsonschema:"Close only while this session holds a live timed claim on the issue"`
 	Ref            string     `json:"ref" jsonschema:"Issue reference; use project#ref in multi-project mode"`
 	Reason         string     `json:"reason" jsonschema:"Close reason: done, wontfix, duplicate, superseded, or audit-no-change"`
 	Message        string     `json:"message" jsonschema:"Substantive completion message"`

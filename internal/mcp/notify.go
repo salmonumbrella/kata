@@ -76,7 +76,7 @@ func (h toolHandlers) notify(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 		if input.IfFrom != nil {
 			return h.clearNotificationIfFrom(ctx, project, ref, to, *input.IfFrom)
 		}
-		result, mutation, err := h.patchMetadata(ctx, project, ref, map[string]any{notification.MetadataKey(to): nil}, nil)
+		result, mutation, err := h.patchMetadata(ctx, project, ref, map[string]any{notification.MetadataKey(to): nil}, nil, nil)
 		return result, NotifyOutput{MutationOutput: mutation, Recipients: []string{to}}, err
 	}
 	var replace *bool
