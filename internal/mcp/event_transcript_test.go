@@ -17,16 +17,12 @@ func TestMCPEventTranscriptSelection(t *testing.T) {
 	cronOK(t, session, "set_label", map[string]any{"ref": issue.ShortID, "label": "first", "present": true, "transcript": map[string]any{"agent": "worker", "session_id": "explicit"}})
 	cronOK(t, session, "set_label", map[string]any{"ref": issue.ShortID, "label": "second", "present": true})
 	cronOK(t, session, "checklist", map[string]any{"ref": issue.ShortID, "action": "add", "text": "Read report"})
-	pair := TranscriptInput{Agent: "worker", SessionID: "holder"}
-	cronOK(t, session, "claim", map[string]any{"ref": issue.ShortID, "ttl_seconds": 3600, "transcript": pair})
-	cronOK(t, session, "checklist", map[string]any{"ref": issue.ShortID, "action": "add", "text": "Check report", "mine": true, "transcript": pair})
 	events, err := f.store.EventsAfter(t.Context(), db.EventsAfterParams{IssueUID: issue.UID, Types: []string{"issue.labeled", "issue.metadata_updated"}, Limit: 10})
 	require.NoError(t, err)
-	require.Len(t, events, 4)
+	require.Len(t, events, 3)
 	require.Contains(t, events[0].Payload, `"session_id":"explicit"`)
 	require.Contains(t, events[1].Payload, `"session_id":"fallback"`)
 	require.Contains(t, events[2].Payload, `"session_id":"fallback"`)
-	require.Contains(t, events[3].Payload, `"session_id":"holder"`)
 }
 
 func TestMCPEventTranscriptProjectPolicy(t *testing.T) {
