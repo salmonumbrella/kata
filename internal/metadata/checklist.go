@@ -137,14 +137,11 @@ func ReadChecklist(raw string) ChecklistSnapshot {
 	return s
 }
 
-// storedChecklistClaim tells a missing or null text apart from an empty one.
-type storedChecklistClaim struct {
-	Comment string  `json:"comment"`
-	Text    *string `json:"text"`
-}
-
 func readChecklistClaim(value jsontext.Value) ChecklistClaim {
-	var link storedChecklistClaim
+	var link struct {
+		Comment string  `json:"comment"`
+		Text    *string `json:"text"` // Tells missing or null apart from empty.
+	}
 	if json.Unmarshal(value, &link, json.RejectUnknownMembers(true)) != nil || link.Text == nil || !reULID.MatchString(link.Comment) {
 		return ChecklistClaim{}
 	}

@@ -1292,9 +1292,7 @@ func HydrateShowIssueResponse(ctx context.Context, cfg httpd.Config, issue db.Is
 	steps := metadata.ReadChecklist(string(issue.Metadata))
 	var claims []commentref.Record
 	v.Checklist, claims = commentref.ChecklistVerdicts(steps, issue.UID, records, v)
-	if len(claims) > 0 {
-		httpd.RecordCommentResponseScope(ctx, records, claims)
-	}
+	httpd.RecordCommentResponseScope(ctx, records, claims)
 	if issue.Status == "closed" {
 		effective, err := effectiveCloseEventForShow(ctx, cfg.DB, issue)
 		if err != nil {

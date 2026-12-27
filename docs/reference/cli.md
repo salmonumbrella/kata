@@ -1904,10 +1904,9 @@ The verdict never changes the tick. Restoring the step's exact wording restores
 its verdict unless the claim was replaced or superseded in the meantime. If the
 claim is edited after a confirmation, it needs a new one.
 
-Kata refuses a missing or duplicate item ID and saves no comment. When retrying
-with an `--idempotency-key`, pass the same `checklist:<item-id>`, even if the
-step has since been renamed or removed. The claim's handle or UID with that key
-returns a conflict. Older daemons reject the `checklist:` selector.
+Kata refuses a missing or duplicate item ID and saves no comment. A retry with the
+same `--idempotency-key` and selector still works after the step is renamed or
+removed. Older daemons reject the `checklist:` selector.
 
 On federated projects, update the hub before its spokes. An older hub can record
 `claim.violated` when a step claim arrives from a spoke while another holder has

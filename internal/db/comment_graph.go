@@ -24,8 +24,7 @@ type CommentGraphQuery struct {
 	SelectedIssueID int64
 	// VerdictClosure follows transitive confirm/refute/supersede chains from SelectedIssueID.
 	VerdictClosure bool
-	// Reference reads at most two matching identities, without bodies or graph
-	// hydration.
+	// Reference reads at most two matching identities, without graph hydration.
 	Reference *CommentGraphReference
 }
 
@@ -113,7 +112,36 @@ func ReadCommentGraphTx(
 	}
 	where += " AND " + projectPredicate(&args)
 	if query.Reference != nil {
-		return data, readCommentReference(ctx, tx, &data, *query.Reference, where, args, bind)
+		ref := query.Reference
+		// The match and its supersede share one scope, so a hidden supersede cannot affect a visible match.
+		scope, scopeArgs := where, slices.Clone(args)
+		if ref.UID != "" {
+			args = append(args, strings.ToUpper(ref.UID))
+			where += " AND UPPER(c.uid)=" + bind(len(args))
+			// The suffix equality enables the handle index; UPPER remains the exact match.
+			args = append(args, strings.ToUpper(ref.UID))
+			where += " AND lower(substr(c.uid,21))=lower(substr(" + bind(len(args)) + ",21))"
+		} else {
+			args = append(args, "%"+ref.Suffix)
+			where += " AND LOWER(c.uid) LIKE " + bind(len(args))
+			if ref.IssueShortID != "" {
+				args = append(args, ref.IssueShortID)
+				where += " AND i.short_id=" + bind(len(args))
+			} else {
+				args = append(args, ref.IssueID)
+				where += " AND c.issue_id=" + bind(len(args))
+			}
+		}
+		const columns = `SELECT c.uid,c.issue_id,i.uid,i.short_id,i.project_id,p.uid,p.name,COALESCE(c.reply_kind,'')`
+		err := appendCommentIdentities(ctx, tx, &data, "", columns+commentGraphFrom+where+" LIMIT 2", args)
+		if err != nil || !ref.Supersedes || len(data.Comments) == 0 {
+			return data, err
+		}
+		scopeArgs = append(scopeArgs, ref.UID)
+		// CROSS JOIN keeps SQLite on the reply index without planner statistics.
+		err = appendCommentIdentities(ctx, tx, &data, ref.UID, columns+` FROM comments c CROSS JOIN issues i CROSS JOIN projects p`+scope+
+			` AND i.id=c.issue_id AND p.id=i.project_id AND c.reply_to_uid=`+bind(len(scopeArgs))+` AND c.reply_kind='supersede' LIMIT 1`, scopeArgs)
+		return data, err
 	}
 	statement := commentGraphSelect + where // #nosec G202 -- Only backend placeholders and static predicates are concatenated.
 	statementArgs := args
@@ -234,40 +262,6 @@ func ReadCommentGraphTx(
 	return data, nil
 }
 
-// readCommentReference applies the scope in where to both the match and its
-// superseding comment, so a hidden supersede cannot affect a visible match.
-func readCommentReference(ctx context.Context, tx *sql.Tx, data *CommentGraphData, ref CommentGraphReference, where string, args []any, bind func(int) string) error {
-	scope, scopeArgs := where, slices.Clone(args)
-	if ref.UID != "" {
-		args = append(args, strings.ToUpper(ref.UID))
-		where += " AND UPPER(c.uid)=" + bind(len(args))
-		// The suffix equality enables the handle index; UPPER remains the exact match.
-		args = append(args, strings.ToUpper(ref.UID))
-		where += " AND lower(substr(c.uid,21))=lower(substr(" + bind(len(args)) + ",21))"
-	} else {
-		args = append(args, "%"+ref.Suffix)
-		where += " AND LOWER(c.uid) LIKE " + bind(len(args))
-		if ref.IssueShortID != "" {
-			args = append(args, ref.IssueShortID)
-			where += " AND i.short_id=" + bind(len(args))
-		} else {
-			args = append(args, ref.IssueID)
-			where += " AND c.issue_id=" + bind(len(args))
-		}
-	}
-	const columns = `SELECT c.uid,c.issue_id,i.uid,i.short_id,i.project_id,p.uid,p.name,c.reply_kind`
-	err := appendCommentIdentities(ctx, tx, data, "", columns+commentGraphFrom+where+" LIMIT 2", args)
-	if err != nil || !ref.Supersedes || len(data.Comments) == 0 {
-		return err
-	}
-	scopeArgs = append(scopeArgs, ref.UID)
-	// CROSS JOIN keeps SQLite on the reply index without planner statistics.
-	statement := columns + ` FROM comments c CROSS JOIN issues i CROSS JOIN projects p` + scope +
-		` AND i.id=c.issue_id AND p.id=i.project_id AND c.reply_to_uid=` + bind(len(scopeArgs)) +
-		` AND c.reply_kind='supersede' LIMIT 1`
-	return appendCommentIdentities(ctx, tx, data, ref.UID, statement, scopeArgs)
-}
-
 // appendCommentIdentities adds the rows of statement as replies to replyToUID.
 func appendCommentIdentities(ctx context.Context, tx *sql.Tx, data *CommentGraphData, replyToUID, statement string, args []any) error {
 	rows, err := tx.QueryContext(ctx, statement, args...) // #nosec G202 -- Predicates are static SQL; reference values are bound arguments.
@@ -277,12 +271,10 @@ func appendCommentIdentities(ctx context.Context, tx *sql.Tx, data *CommentGraph
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		record := CommentGraphRecord{Comment: Comment{ReplyToUID: replyToUID}}
-		var kind sql.NullString
 		if err := rows.Scan(&record.Comment.UID, &record.Comment.IssueID, &record.IssueUID,
-			&record.IssueShortID, &record.ProjectID, &record.ProjectUID, &record.ProjectName, &kind); err != nil {
+			&record.IssueShortID, &record.ProjectID, &record.ProjectUID, &record.ProjectName, &record.Comment.ReplyKind); err != nil {
 			return err
 		}
-		record.Comment.ReplyKind = kind.String
 		RecordExposedIssue(ctx, record.Comment.IssueID)
 		data.Comments = append(data.Comments, record)
 	}

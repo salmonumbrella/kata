@@ -320,9 +320,8 @@ comment handle or full UID), `kind` (`reply`, `confirm`, `refute`, or
 verification or reproduction), and an optional `force` flag to bypass
 duplicate-reply rejection. The required `idempotency_key` includes the
 resolved target and kind in its request identity. `reply_to` also accepts
-[`checklist:<item-id>`](#issue-checklists), which older daemons reject. Its
-request identity uses the selector, not the claim's comment UID, so retry with
-the same form. `kata_show` accepts
+[`checklist:<item-id>`](#issue-checklists). Its request identity uses the
+selector, so retry with the same form. `kata_show` accepts
 `thread`, `inbound`, `kind`, and `since` selectors and returns handles, reply
 lines, backlinks, and edit state. Thread results keep their root inside the
 requested comment limit and report truncation. Use a comment's `author_filter` as the `inbound` author. A `kata_digest` actor's `actor_filters` contains the exact values to pass to its `actors` filter. Use a `kata_audit_closes` row's `actor_filter` as its `actor` filter. Endpoint identities and
