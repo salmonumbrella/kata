@@ -1040,8 +1040,9 @@ produce for, status adds a `reason`:
   the upstream hub was unreachable, the federation credential was missing, or
   artifact sync failed. `last_error` holds the failure, and the daemon log
   records each one. The worker retries on its next fill and clears the reason
-  after a check succeeds. Status shows a failure only while the selection it
-  was observed under is still current.
+  after a check succeeds or a completed pass finds no remaining work for
+  that producer. An interrupted pass keeps the last failure until then.
+  Status shows it only while the same producer selection is current.
 
 When `waiting` appears without a `reason`, the producer is expected to supply
 vectors and nothing has failed on this daemon.

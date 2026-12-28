@@ -120,7 +120,7 @@ func SyncFederationOnceWithPulledEvents(
 	onPulledEvents func(projectID int64, events []db.Event),
 	credentialStores ...config.FederationCredentialStore,
 ) error {
-	return syncFederationOnceWithPulledEvents(ctx, store, binding, creds, opts, true, onPulledEvents, credentialStores...)
+	return syncFederationOnceWithPulledEvents(ctx, store, binding, creds, opts, true, onPulledEvents, nil, credentialStores...)
 }
 
 // SyncFederationPullOnlyOnce performs one synchronous pull without changing
@@ -152,7 +152,13 @@ func SyncFederationPullOnlyOnceWithPulledEvents(
 	if binding.RelayConfig != nil {
 		return errors.New("pull-only federation sync is not supported for relay bindings")
 	}
-	return syncFederationOnceWithPulledEvents(ctx, store, binding, creds, opts, false, onPulledEvents, credentialStores...)
+	return syncFederationOnceWithPulledEvents(ctx, store, binding, creds, opts, false, onPulledEvents, nil, credentialStores...)
+}
+
+// SyncOnce runs an on-demand sync with the same event and search callbacks
+// as the background runner, without changing its scheduling or retry state.
+func (r *Runner) SyncOnce(ctx context.Context, binding db.FederationBinding, creds config.FederationCredential) error {
+	return syncFederationOnceWithPulledEvents(ctx, r.DB, binding, creds, r.Opts, true, r.pulledEventsCallback(nil), r.OnArtifactsChanged, r.Credentials)
 }
 
 func syncFederationOnceWithPulledEvents(
@@ -163,6 +169,7 @@ func syncFederationOnceWithPulledEvents(
 	opts clientpkg.Opts,
 	allowPush bool,
 	onPulledEvents func(projectID int64, events []db.Event),
+	onArtifactsChanged func(),
 	credentialStores ...config.FederationCredentialStore,
 ) error {
 	finish, err := federationcoord.BeginSync(
@@ -189,7 +196,7 @@ func syncFederationOnceWithPulledEvents(
 	binding = current
 	for {
 		pushThisTurn := allowPush && binding.PushEnabled
-		remaining, _, err := syncFederationOnceWithFence(ctx, store, binding, creds, pushThisTurn, opts, onPulledEvents, nil, credentialStores...)
+		remaining, _, err := syncFederationOnceWithFence(ctx, store, binding, creds, pushThisTurn, opts, onPulledEvents, onArtifactsChanged, nil, credentialStores...)
 		if err != nil || !remaining {
 			return err
 		}
@@ -219,6 +226,7 @@ func syncFederationOnceWithFence(
 	pushThisTurn bool,
 	opts clientpkg.Opts,
 	onPulledEvents func(projectID int64, events []db.Event),
+	onArtifactsChanged func(),
 	validateLease func(context.Context) error,
 	credentialStores ...config.FederationCredentialStore,
 ) (bool, bool, error) {
@@ -265,7 +273,12 @@ func syncFederationOnceWithFence(
 	}
 	if binding.RelayConfig != nil {
 		turn := &relaySyncTurn{}
-		if err := syncRelayBinding(ctx, store, binding, hubProjectID, client, onPulledEvents, validateLease, turn); err != nil {
+		err := syncRelayBinding(ctx, store, binding, hubProjectID, client, onPulledEvents, validateLease, turn)
+		// A later acknowledgement can fail after the local commit.
+		if turn.artifactsChanged && onArtifactsChanged != nil {
+			onArtifactsChanged()
+		}
+		if err != nil {
 			if leaseErr := validateFederationRunnerLease(ctx, validateLease); leaseErr != nil {
 				return false, false, leaseErr
 			}
@@ -2243,10 +2256,10 @@ type Runner struct {
 	// provider-managed spoke credential with 401 or 403, so ended requests can
 	// be confirmed and replaced automatically.
 	OnProviderRefused func(projectName string, requestID uuid.UUID)
-	// OnSyncComplete wakes local reconciliation after a sync attempt. A failed
-	// acknowledgement can leave valid artifacts durably committed.
-	OnSyncComplete func()
-	OnPulledEvents func(projectID int64, events []db.Event)
+	// OnArtifactsChanged wakes local search after current artifacts arrive or a
+	// relay reset replaces issues, even if a later acknowledgement fails.
+	OnArtifactsChanged func()
+	OnPulledEvents     func(projectID int64, events []db.Event)
 	// OnPulledEventsFrom takes precedence over OnPulledEvents and receives the
 	// fork source for hook jobs caused by this admitted spoke pass. The source
 	// is nil when the pass has no parent activity lease.
@@ -2882,10 +2895,7 @@ func (r *Runner) runSpoke(
 	opts := r.clientOpts()
 	var errs []error
 	onPulledEvents := r.pulledEventsCallback(drain)
-	remaining, pushed, syncErr := syncFederationOnceWithFence(ctx, r.DB, binding, cred, binding.PushEnabled, opts, onPulledEvents, validateLease, credentialStore)
-	if r.OnSyncComplete != nil {
-		r.OnSyncComplete()
-	}
+	remaining, pushed, syncErr := syncFederationOnceWithFence(ctx, r.DB, binding, cred, binding.PushEnabled, opts, onPulledEvents, r.OnArtifactsChanged, validateLease, credentialStore)
 	retryReason, _, _ := classifySyncRetry(syncErr)
 	if !noAnswer(syncErr) && retryReason != syncRetryUnavailable {
 		claimCtx, resets := db.WithFederationMoveResetCapture(ctx)

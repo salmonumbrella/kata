@@ -112,6 +112,7 @@ func RunArtifactManifestAcknowledgedPrefix(t *testing.T, store db.Storage) {
 	}
 	accepted, err := store.AcceptRelayDeliveries(ctx, grant.Enrollment.RelayBindingUID, batch)
 	require.NoError(t, err)
+	require.False(t, accepted.ArtifactsChanged)
 	require.Equal(t, int64(7), accepted.Through, "later durable hit cannot skip unresolved middle")
 	require.Equal(t, batch.Envelopes[0].Digest, accepted.Digest)
 	require.Equal(t, []string{sets[1].Digest}, accepted.MissingDigests)
@@ -162,6 +163,8 @@ func RunArtifactManifestAcknowledgedPrefix(t *testing.T, store db.Storage) {
 	require.Equal(t, sets[1], retained)
 	retry, err = store.AcceptRelayDeliveries(ctx, grant.Enrollment.RelayBindingUID, batch)
 	require.NoError(t, err)
+	require.True(t, accepted.ArtifactsChanged)
+	accepted.ArtifactsChanged = false // Only the first commit changes local search inputs.
 	require.Equal(t, accepted, retry, "lost bytes reply preserves committed acceptance")
 	_, _, err = store.RevokeAPIToken(ctx, parent.ID, "admin")
 	require.NoError(t, err)
@@ -205,6 +208,7 @@ func RunArtifactManifestStaging(t *testing.T, store db.Storage) {
 		}
 		accepted, err := store.AcceptRelayDeliveries(ctx, grant.Enrollment.RelayBindingUID, batch)
 		require.NoError(t, err)
+		require.False(t, accepted.ArtifactsChanged)
 		require.Zero(t, accepted.Through)
 		require.Empty(t, accepted.Digest)
 		require.Equal(t, []string{artifact.Digest}, accepted.MissingDigests)
@@ -223,6 +227,8 @@ func RunArtifactManifestStaging(t *testing.T, store db.Storage) {
 	require.Equal(t, artifact, retained, "manifest retry promotes exact staged bytes without a vector payload")
 	replayed, err := store.AcceptRelayDeliveries(ctx, grant.Enrollment.RelayBindingUID, batch)
 	require.NoError(t, err)
+	require.True(t, accepted.ArtifactsChanged)
+	accepted.ArtifactsChanged = false // Only the first commit changes local search inputs.
 	require.Equal(t, accepted, replayed, "lost promotion reply retries the same durable prefix")
 	_, err = store.AcceptRelayDeliveries(db.WithAuthorizedProjects(ctx, []string{}), grant.Enrollment.RelayBindingUID, batch)
 	require.ErrorIs(t, err, db.ErrNotFound)

@@ -68,7 +68,7 @@ func TestServicePostgresFederationLogsLeaseRefusal(t *testing.T) {
 	require.NoError(t, err)
 	leasePostgres.DB = leasePool
 	t.Cleanup(func() { require.NoError(t, leasePostgres.Close()); require.NoError(t, ownerPool.Close()) })
-	spoke.store = &separateRunnerLeaseStore{Storage: spoke.store, postgres: leasePostgres}
+	spoke.federationRunner.DB = &separateRunnerLeaseStore{Storage: spoke.store, postgres: leasePostgres}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)

@@ -604,7 +604,7 @@ func TestFormerLeaderLeavesHubAnswerUnrecorded(t *testing.T) {
 				HubURL:       hub.URL,
 				HubProjectID: 42,
 				Token:        "token",
-			}, tc.push, clientOptsWithDefault(clientpkg.Opts{}), nil, func(context.Context) error {
+			}, tc.push, clientOptsWithDefault(clientpkg.Opts{}), nil, nil, func(context.Context) error {
 				if leaseLost.Load() {
 					return errTestFederationLeaseLost
 				}
@@ -667,7 +667,7 @@ func TestPullDoesNotResetProjectAfterLeaseLoss(t *testing.T) {
 	_, _, err = syncFederationOnceWithFence(ctx, spoke.DB, binding, config.FederationCredential{
 		HubURL:       hub.URL,
 		HubProjectID: 42,
-	}, false, clientOptsWithDefault(clientpkg.Opts{}), nil, func(context.Context) error {
+	}, false, clientOptsWithDefault(clientpkg.Opts{}), nil, nil, func(context.Context) error {
 		if leaseLost.Load() {
 			return errTestFederationLeaseLost
 		}

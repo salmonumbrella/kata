@@ -143,7 +143,9 @@ func (r *Reconciler) setProducerError(projectUID string, failure httpd.ProducerF
 	}
 	if r.health.ProducerErrors == nil {
 		r.health.ProducerErrors = make(map[string]httpd.ProducerFailure)
+		r.failedThisPass = make(map[string]bool)
 	}
+	r.failedThisPass[projectUID] = true
 	r.health.ProducerErrors[projectUID] = failure
 }
 

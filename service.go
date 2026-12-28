@@ -297,7 +297,7 @@ type Service struct {
 	broadcaster            *httpd.EventBroadcaster
 	publish                httpd.EventPublisher
 	federationWake         *federation.WakeQueue
-	federationRetries      *federation.SyncRetries
+	federationRunner       *federation.Runner
 	gitHubSyncWake         chan struct{}
 	gitHubSyncFetcher      githubsync.Fetcher
 	gitHubSyncProgress     *githubsync.ProgressTracker
@@ -322,7 +322,6 @@ type Service struct {
 	todoistSyncWake        chan struct{}
 	todoistSyncFetcher     todoistsync.Fetcher
 	todoistSyncProgress    *issuesync.ProgressTracker
-	federationCredentials  config.FederationCredentialStore
 	logger                 *slog.Logger
 	defaultTimezone        string
 	hostAccessEnabled      bool
@@ -623,6 +622,16 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		}
 	}
 	federationRetries := federation.NewSyncRetries()
+	federationRunner := &federation.Runner{
+		DB:          store,
+		Credentials: federationCredentials,
+		Interval:    30 * time.Second,
+		Wake:        federationWake,
+		Retries:     federationRetries,
+		OnError: func(err error) {
+			logger.Error("kata federation worker", "err", err)
+		},
+	}
 	serverConfig := httpd.Config{
 		DB:            store,
 		EmbeddingsOff: cfg.Embeddings.Off,
@@ -636,9 +645,7 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		Broadcaster:           broadcaster,
 		FederationWake:        federationWake.WakeAll,
 		FederationWakeProject: federationWake.WakeProject,
-		FederationSyncOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
-			return federation.SyncFederationOnceWithPulledEvents(ctx, store, binding, credential, clientpkg.Opts{}, publisher.Events, federationCredentials)
-		},
+		FederationSyncOnce:    federationRunner.SyncOnce,
 		FederationPullOnce: func(ctx context.Context, binding db.FederationBinding, credential config.FederationCredential) error {
 			return federation.SyncFederationPullOnlyOnceWithPulledEvents(ctx, store, binding, credential, clientpkg.Opts{}, publisher.Events, federationCredentials)
 		},
@@ -699,7 +706,8 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 	}
 	if reconciler != nil {
 		serverConfig.ReconcilerHealth = reconciler.Health
-		serverConfig.EmbeddingWake = reconciler.RetryNow
+		serverConfig.EmbeddingWake = reconciler.Wake
+		federationRunner.OnArtifactsChanged = reconciler.Wake
 	}
 	mcpEventsService := newMCPEventsService(ctx, cfg.MCPEvents, serverConfig, broadcaster, deps.mcpEventsWebhook, logger)
 	serverConfig.MCPEvents = mcpEventsService
@@ -708,14 +716,14 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 	}
 	server := daemon.NewServer(serverConfig)
 
-	return &Service{
+	s := &Service{
 		store:                  store,
 		embeddingReconciler:    reconciler,
 		server:                 server,
 		broadcaster:            broadcaster,
 		publish:                publisher,
 		federationWake:         federationWake,
-		federationRetries:      federationRetries,
+		federationRunner:       federationRunner,
 		gitHubSyncWake:         gitHubSyncWake,
 		gitHubSyncFetcher:      gitHubSyncFetcher,
 		gitHubSyncProgress:     gitHubSyncProgress,
@@ -740,7 +748,6 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		todoistSyncWake:        todoistSyncWake,
 		todoistSyncFetcher:     todoistSyncFetcher,
 		todoistSyncProgress:    todoistSyncProgress,
-		federationCredentials:  federationCredentials,
 		logger:                 logger,
 		defaultTimezone:        cfg.DefaultTimezone,
 		hostAccessEnabled:      cfg.Access != nil,
@@ -749,7 +756,9 @@ func newService(ctx context.Context, cfg Config, deps serviceDeps) (*Service, er
 		lifetimeCtx:            lifetimeCtx,
 		lifetimeCancel:         lifetimeCancel,
 		closeDone:              make(chan struct{}),
-	}, nil
+	}
+	federationRunner.OnPulledEvents = s.publishWorkerEvents
+	return s, nil
 }
 
 // newMCPEventsService builds the embedded Events service. Events failures
@@ -1062,34 +1071,15 @@ func (s *Service) runWorkers(ctx context.Context, selection workerSelection) err
 		s.mu.Unlock()
 	}()
 	forwardFederationWakes := httpd.SubscribeFederationWakes(s.broadcaster, s.store, s.federationWake.WakeProject, s.federationWake.WakeAll)
-	federationWakeDone := make(chan struct{})
-	go func() {
-		defer close(federationWakeDone)
-		forwardFederationWakes(runCtx)
-	}()
-	embeddingSub := s.broadcaster.Subscribe(httpd.SubFilter{})
-	embeddingWakeDone := make(chan struct{})
-	go func() {
-		defer close(embeddingWakeDone)
-		for {
-			select {
-			case <-runCtx.Done():
-				return
-			case msg, ok := <-embeddingSub.Ch:
-				if !ok {
-					return
-				}
-				if msg.Kind == httpd.StreamKindEvent && s.embeddingReconciler != nil {
-					s.embeddingReconciler.Wake()
-				}
-			}
-		}
-	}()
+	var forwarders sync.WaitGroup
+	forwarders.Go(func() { forwardFederationWakes(runCtx) })
+	if s.embeddingReconciler != nil {
+		forwardEmbeddingWakes := httpd.SubscribeEmbeddingWakes(s.broadcaster, s.embeddingReconciler.Wake)
+		forwarders.Go(func() { forwardEmbeddingWakes(runCtx) })
+	}
 	defer func() {
 		cancel()
-		<-federationWakeDone
-		<-embeddingWakeDone
-		embeddingSub.Unsub()
+		forwarders.Wait()
 	}()
 
 	var workers []namedWorker
@@ -1135,19 +1125,6 @@ func (s *Service) runWorkers(ctx context.Context, selection workerSelection) err
 }
 
 func (s *Service) serviceWorkers() []namedWorker {
-	runner := &federation.Runner{
-		DB:          s.store,
-		Credentials: s.federationCredentials,
-		Interval:    30 * time.Second,
-		Wake:        s.federationWake,
-		Retries:     s.federationRetries,
-		OnError: func(err error) {
-			s.logger.Error("kata federation worker", "err", err)
-		},
-		OnPulledEvents: func(projectID int64, events []db.Event) {
-			s.publishWorkerEvents(projectID, events)
-		},
-	}
 	gitHubSyncRunner := githubsync.NewRunner(githubsync.RunnerConfig{
 		Progress: s.gitHubSyncProgress,
 		Store:    s.store,
@@ -1257,7 +1234,7 @@ func (s *Service) serviceWorkers() []namedWorker {
 		s.logger.Error("kata assignment-expiry worker", "err", err)
 	}
 	workers := []namedWorker{
-		{name: "federation", run: runner.Run},
+		{name: "federation", run: s.federationRunner.Run},
 		{name: "github-sync", run: gitHubSyncRunner.Run},
 		{name: "notion-sync", run: notionSyncRunner.Run},
 		{name: "plane-sync", run: planeSyncRunner.Run},

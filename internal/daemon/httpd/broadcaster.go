@@ -1,6 +1,7 @@
 package httpd
 
 import (
+	"context"
 	"encoding/json/v2"
 	"sync"
 
@@ -149,6 +150,35 @@ func (b *EventBroadcaster) Subscribe(filter SubFilter) Subscription {
 				close(sub.ch)
 			}
 		},
+	}
+}
+
+// SubscribeEmbeddingWakes wakes search for local and pulled events and stream resets.
+func SubscribeEmbeddingWakes(b *EventBroadcaster, wake func()) func(context.Context) {
+	return b.subscribeEventWakes(func(StreamMsg) { wake() }, wake)
+}
+
+func (b *EventBroadcaster) subscribeEventWakes(onEvent func(StreamMsg), catchUp func()) func(context.Context) {
+	sub := b.Subscribe(SubFilter{})
+	return func(ctx context.Context) {
+		defer func() { sub.Unsub() }()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg, ok := <-sub.Ch:
+				if !ok {
+					if ctx.Err() != nil {
+						return
+					}
+					// Subscribe before catching up so writes during recovery are covered.
+					sub = b.Subscribe(SubFilter{})
+					catchUp()
+				} else {
+					onEvent(msg)
+				}
+			}
+		}
 	}
 }
 

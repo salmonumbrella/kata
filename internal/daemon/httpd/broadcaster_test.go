@@ -1,8 +1,10 @@
 package httpd_test
 
 import (
+	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -160,4 +162,27 @@ func TestBroadcaster_MoveWakesSourceWithoutUnrelatedOverflow(t *testing.T) {
 		t.Fatalf("unexpected destination delivery: %+v", extra)
 	default:
 	}
+}
+
+func TestEmbeddingWakesRecoverAfterOverflow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		b := httpd.NewEventBroadcaster()
+		wakes := 0
+		forward := httpd.SubscribeEmbeddingWakes(b, func() { wakes++ })
+		// Fill the subscription and overflow it before starting the loop.
+		probe := b.Subscribe(httpd.SubFilter{})
+		buffer := cap(probe.Ch)
+		probe.Unsub()
+		for range buffer + 1 {
+			b.Broadcast(httpd.NewResetMsg(0, 0))
+		}
+		go forward(ctx)
+		synctest.Wait()
+		require.Equal(t, buffer+1, wakes, "wake for buffered resets and catch up once")
+		b.Broadcast(httpd.NewEventMsg(1, db.Event{ProjectID: 1}))
+		synctest.Wait()
+		require.Equal(t, buffer+2, wakes, "later edits still wake search")
+	})
 }

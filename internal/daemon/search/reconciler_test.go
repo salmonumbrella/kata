@@ -850,42 +850,114 @@ func TestRunDrainsAfterTransientFailureThenExitsOnCancel(t *testing.T) {
 	})
 }
 
-func TestReconcileDefersProjectAfterArtifactSyncUnavailable(t *testing.T) {
+// newRelaySpokeProject creates a project whose embeddings a relay spoke may
+// only generate after its upstream producer check passes.
+func newRelaySpokeProject(t *testing.T, store *sqlitestore.Store, name, bindingUID string) db.Project {
+	t.Helper()
 	ctx := t.Context()
-	store := newReconcilerTestStore(t)
-	project, err := store.CreateProject(ctx, "shared-project")
+	project, err := store.CreateProject(ctx, name)
 	require.NoError(t, err)
-	for range 2 {
-		_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "shared task", Author: "member"})
-		require.NoError(t, err)
-	}
-	_, err = store.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: project.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: 1, HubProjectUID: project.UID, Actor: "member", Enabled: true, PushEnabled: true})
+	_, err = store.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: project.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: project.ID, HubProjectUID: project.UID, Actor: "member", Enabled: true, PushEnabled: true})
 	require.NoError(t, err)
 	upstream := "00000000000000000000000001"
 	public, _, err := ed25519.GenerateKey(nil)
 	require.NoError(t, err)
 	require.NoError(t, store.PinRootAuthority(ctx, db.RootKeyPin{ProjectUID: project.UID, AuthorityUID: upstream, KeyID: db.RootPublicKeyID(public), PublicKey: public}))
-	_, err = store.SetRelayBindingConfig(ctx, project.ID, db.RelayBindingConfig{ProtocolVersion: db.RelayProtocolVersion, BindingUID: "00000000000000000000000002", UpstreamInstanceUID: upstream, AuthorityUID: upstream, HubPath: []string{upstream, store.InstanceUID()}, LocalActor: "member", ResetEpoch: 1})
+	_, err = store.SetRelayBindingConfig(ctx, project.ID, db.RelayBindingConfig{ProtocolVersion: db.RelayProtocolVersion, BindingUID: bindingUID, UpstreamInstanceUID: upstream, AuthorityUID: upstream, HubPath: []string{upstream, store.InstanceUID()}, LocalActor: "member", ResetEpoch: 1})
 	require.NoError(t, err)
-	emb := newReconcilerArtifactEmbedder(t, "example-model")
-	unavailable := true
-	r := NewReconciler(store, daemontest.OpenTestVectorIndex(t), emb, ReconcilerConfig{
-		BatchSize: 1,
-		FederationProducerAllowed: func(_ context.Context, uid string, _ embedding.ArtifactIdentity, _ activity.Admission, syncArtifacts bool) (bool, error) {
-			require.Equal(t, project.UID, uid)
-			if unavailable && syncArtifacts {
+	return project
+}
+
+func TestReconcileDefersProjectAfterArtifactSyncUnavailable(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		store := newReconcilerTestStore(t)
+		project := newRelaySpokeProject(t, store, "shared-project", "00000000000000000000000002")
+		for range 2 {
+			_, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "shared task", Author: "member"})
+			require.NoError(t, err)
+		}
+		emb := newReconcilerArtifactEmbedder(t, "example-model")
+		unavailable := true
+		r := NewReconciler(store, daemontest.OpenTestVectorIndex(t), emb, ReconcilerConfig{
+			BatchSize: 1,
+			FederationProducerAllowed: func(_ context.Context, uid string, _ embedding.ArtifactIdentity, _ activity.Admission, syncArtifacts bool) (bool, error) {
+				assert.Equal(t, project.UID, uid)
+				if unavailable && syncArtifacts {
+					return false, db.ErrEmbeddingProducerUnavailable
+				}
+				return true, nil
+			},
+		})
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- r.Run(runCtx) }()
+		defer func() {
+			cancel()
+			require.ErrorIs(t, <-done, context.Canceled)
+		}()
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		require.Contains(t, r.Health().ProducerErrors, project.UID)
+		require.Empty(t, emb.inputs())
+		require.EqualValues(t, 2, r.Health().Backlog)
+		unavailable = false
+		time.Sleep(30 * time.Second)
+		synctest.Wait()
+		require.Empty(t, r.Health().ProducerErrors)
+		require.Len(t, emb.inputs(), 2)
+		require.Zero(t, r.Health().Backlog)
+	})
+}
+
+func newDeferredRelayReconciler(t *testing.T, store *sqlitestore.Store, unavailableUID string) *Reconciler {
+	t.Helper()
+	return NewReconciler(store, daemontest.OpenTestVectorIndex(t), newReconcilerArtifactEmbedder(t, "example-model"), ReconcilerConfig{
+		FederationProducerAllowed: func(_ context.Context, uid string, _ embedding.ArtifactIdentity, _ activity.Admission, _ bool) (bool, error) {
+			if uid == unavailableUID {
 				return false, db.ErrEmbeddingProducerUnavailable
 			}
-			return true, nil
+			return false, nil // The other project's hub is its producer.
 		},
 	})
+}
+
+func TestReconcileKeepsProducerErrorWhenMirrorRefreshFails(t *testing.T) {
+	ctx := t.Context()
+	store := newReconcilerTestStore(t)
+	project := newRelaySpokeProject(t, store, "shared-project", "00000000000000000000000002")
+	_, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "shared task", Author: "member"})
+	require.NoError(t, err)
+	r := newDeferredRelayReconciler(t, store, project.UID)
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Empty(t, emb.inputs())
-	require.EqualValues(t, 2, r.Health().Backlog)
-	unavailable = false
+	failures := r.Health().ProducerErrors
+	require.Contains(t, failures, project.UID)
+
+	refreshErr := errors.New("eligibility unavailable")
+	r.cfg.EmbeddingProjectAllowed = func(context.Context, string) (bool, error) {
+		return false, refreshErr
+	}
+	require.ErrorIs(t, r.ReconcileOnce(ctx), refreshErr)
+	require.Equal(t, failures, r.Health().ProducerErrors)
+}
+
+func TestReconcileDropsProducerErrorWhileOtherWorkWaits(t *testing.T) {
+	ctx := t.Context()
+	store := newReconcilerTestStore(t)
+	project := newRelaySpokeProject(t, store, "shared-project", "00000000000000000000000002")
+	other := newRelaySpokeProject(t, store, "other-project", "00000000000000000000000003")
+	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "shared task", Author: "member"})
+	require.NoError(t, err)
+	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: other.ID, Title: "other task", Author: "member"})
+	require.NoError(t, err)
+	r := newDeferredRelayReconciler(t, store, project.UID)
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Len(t, emb.inputs(), 2)
-	require.Zero(t, r.Health().Backlog)
+	require.Contains(t, r.Health().ProducerErrors, project.UID)
+	_, _, _, err = store.SoftDeleteIssue(ctx, issue.ID, "member", "obsolete")
+	require.NoError(t, err)
+	require.NoError(t, r.ReconcileOnce(ctx))
+	require.EqualValues(t, 1, r.Health().Backlog)
+	require.Empty(t, r.Health().ProducerErrors)
 }
 
 func TestReconcilerFailureCause(t *testing.T) {

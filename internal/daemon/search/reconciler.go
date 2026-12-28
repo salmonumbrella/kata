@@ -58,9 +58,10 @@ type Reconciler struct {
 	retry chan struct{}
 	now   func() time.Time
 
-	mu       sync.Mutex
-	health   httpd.ReconcilerHealth
-	progress embeddingProgress
+	mu             sync.Mutex
+	health         httpd.ReconcilerHealth
+	failedThisPass map[string]bool
+	progress       embeddingProgress
 }
 
 type embeddingProgress struct {
@@ -223,21 +224,21 @@ func (r *Reconciler) runLeader(ctx context.Context) error {
 		case <-timer.C:
 		}
 		attempted, err := r.reconcileAdmitted(ctx)
-		if !attempted {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			timer.Reset(0)
-			continue
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if err == nil {
+		switch {
+		case !attempted:
+			timer.Reset(0)
+		case err == nil:
 			rejected = false
 			backoff = r.cfg.MinBackoff
-			timer.Reset(r.cfg.SweepEvery)
-		} else {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			delay := r.cfg.SweepEvery
+			if r.hasProducerErrors() {
+				delay = min(delay, 30*time.Second)
 			}
+			timer.Reset(delay)
+		default:
 			if leaseErr := r.idx.ValidateReconcilerLease(ctx); leaseErr != nil {
 				return errors.Join(err, leaseErr)
 			}
@@ -311,6 +312,9 @@ func requestRejected(apiErr *embedclient.APIError) bool {
 // keep the old recipe active.
 func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	// Opt-out needs neither issue admission nor a valid embedding recipe.
+	r.mu.Lock()
+	clear(r.failedThisPass)
+	r.mu.Unlock()
 	commentsEnabled := r.idx.CommentEmbeddingsEnabled()
 	var commentErr error
 	if !commentsEnabled {
@@ -430,6 +434,12 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	return nil
 }
 
+func (r *Reconciler) hasProducerErrors() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.health.ProducerErrors) > 0
+}
+
 func (r *Reconciler) commentProgress(issueBacklog int64) func(int64) {
 	return func(pending int64) {
 		r.mu.Lock()
@@ -454,6 +464,12 @@ func (r *Reconciler) markSuccess() {
 	now := time.Now().UTC()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// Only a completed pass establishes that previously blocked work is gone.
+	for uid := range r.health.ProducerErrors {
+		if !r.failedThisPass[uid] {
+			delete(r.health.ProducerErrors, uid)
+		}
+	}
 	r.health.LastSuccessAt = &now
 	r.health.LastError = ""
 	r.health.FailureCause = ""
