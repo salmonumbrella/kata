@@ -922,6 +922,25 @@ func newDeferredRelayReconciler(t *testing.T, store *sqlitestore.Store, unavaila
 	})
 }
 
+func TestReconcileKeepsProducerErrorWhenMirrorRefreshFails(t *testing.T) {
+	ctx := t.Context()
+	store := newReconcilerTestStore(t)
+	project := newRelaySpokeProject(t, store, "shared-project", "00000000000000000000000002")
+	_, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "shared task", Author: "member"})
+	require.NoError(t, err)
+	r := newDeferredRelayReconciler(t, store, project.UID)
+	require.NoError(t, r.ReconcileOnce(ctx))
+	failures := r.Health().ProducerErrors
+	require.Contains(t, failures, project.UID)
+
+	refreshErr := errors.New("eligibility unavailable")
+	r.cfg.EmbeddingProjectAllowed = func(context.Context, string) (bool, error) {
+		return false, refreshErr
+	}
+	require.ErrorIs(t, r.ReconcileOnce(ctx), refreshErr)
+	require.Equal(t, failures, r.Health().ProducerErrors)
+}
+
 func TestReconcileDropsProducerErrorWhileOtherWorkWaits(t *testing.T) {
 	ctx := t.Context()
 	store := newReconcilerTestStore(t)
