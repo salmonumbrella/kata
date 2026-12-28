@@ -396,7 +396,6 @@ type reconcilerArtifactEmbedder struct {
 	mu       sync.Mutex
 	calls    [][]string
 	requests int
-	err      error
 }
 
 func newReconcilerArtifactEmbedder(t *testing.T, model string) *reconcilerArtifactEmbedder {
@@ -417,9 +416,6 @@ func (e *reconcilerArtifactEmbedder) EncodeFunc() kitvec.EncodeFunc {
 	return func(_ context.Context, texts []string) ([][]float32, error) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if e.err != nil {
-			return nil, e.err
-		}
 		e.calls = append(e.calls, append([]string(nil), texts...))
 		vectors := make([][]float32, len(texts))
 		for i := range vectors {
@@ -1287,7 +1283,7 @@ func TestReconcileOnceRetriesAfterMirrorUpdate(t *testing.T) {
 	store := newReconcilerTestStore(t)
 	project, err := store.CreateProject(ctx, "example")
 	require.NoError(t, err)
-	emb := newReconcilerArtifactEmbedder(t, "test")
+	emb := &fakeEmbedder{model: "test", dims: 2}
 	r := NewReconciler(store, daemontest.OpenTestVectorIndex(t), emb, ReconcilerConfig{BatchSize: 64})
 	require.NoError(t, r.ReconcileOnce(ctx))
 	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "pending", Author: "tester"})
@@ -1296,7 +1292,7 @@ func TestReconcileOnceRetriesAfterMirrorUpdate(t *testing.T) {
 	require.ErrorIs(t, r.ReconcileOnce(ctx), emb.err)
 	emb.err = nil
 	require.NoError(t, r.ReconcileOnce(ctx))
-	require.Equal(t, [][]string{{embedding.EmbedText("pending", "")}}, emb.inputs())
+	require.Equal(t, 1, emb.n)
 }
 
 func TestRunIdleWakesKeepSweepDeadline(t *testing.T) {

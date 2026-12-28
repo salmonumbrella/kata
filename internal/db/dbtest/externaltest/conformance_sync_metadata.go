@@ -466,16 +466,13 @@ func checkMetadataAndAtomicEdit(t *testing.T, store db.Storage) error {
 	title := "atomically edited"
 	owner := "alice"
 	priority := int64(2)
-	revisionsBefore, err := store.ListIssueContentRevisions(ctx, fixture.Project.ID, 100)
+	revisionsBefore, err := store.ListIssueContentRevisions(ctx, fixture.Issue.ID-1, 1)
 	if err != nil {
 		return fmt.Errorf("list issue content revisions before atomic edit: %w", err)
 	}
-	var originalContentRevision int64
-	for _, revision := range revisionsBefore {
-		if revision.ID == fixture.Issue.ID {
-			originalContentRevision = revision.ContentRevision
-		}
-	}
+	require.Len(t, revisionsBefore, 1)
+	require.Equal(t, fixture.Issue.ID, revisionsBefore[0].ID)
+	originalContentRevision := revisionsBefore[0].ContentRevision
 	atomicResult, err := store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{
 		IssueID: fixture.Issue.ID, Actor: "atomic-editor", Title: &title, Owner: &owner,
 		SetPriority: &priority, AddBlocks: []int64{blocked.ID}, AddRelated: []int64{related.ID},
@@ -487,15 +484,13 @@ func checkMetadataAndAtomicEdit(t *testing.T, store db.Storage) error {
 	assert.Equal(t, title, atomicResult.Issue.Title)
 	assert.Equal(t, &owner, atomicResult.Issue.Owner)
 	assert.Equal(t, &priority, atomicResult.Issue.Priority)
-	revisionsAfter, err := store.ListIssueContentRevisions(ctx, fixture.Project.ID, 100)
+	revisionsAfter, err := store.ListIssueContentRevisions(ctx, fixture.Issue.ID-1, 1)
 	if err != nil {
 		return fmt.Errorf("list issue content revisions after atomic edit: %w", err)
 	}
-	for _, revision := range revisionsAfter {
-		if revision.ID == fixture.Issue.ID {
-			assert.Equal(t, originalContentRevision+1, revision.ContentRevision)
-		}
-	}
+	require.Len(t, revisionsAfter, 1)
+	require.Equal(t, fixture.Issue.ID, revisionsAfter[0].ID)
+	assert.Equal(t, originalContentRevision+1, revisionsAfter[0].ContentRevision)
 	require.Len(t, atomicResult.Events, 3)
 	assert.Equal(t, []string{"issue.updated", "issue.priority_set", "issue.links_changed"}, []string{
 		atomicResult.Events[0].Type, atomicResult.Events[1].Type, atomicResult.Events[2].Type,
