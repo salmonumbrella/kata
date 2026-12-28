@@ -59,9 +59,10 @@ type Reconciler struct {
 	now     func() time.Time
 	sweepAt time.Time // Next full pass after catching up, owned by the reconciler loop.
 
-	mu       sync.Mutex
-	health   httpd.ReconcilerHealth
-	progress embeddingProgress
+	mu             sync.Mutex
+	health         httpd.ReconcilerHealth
+	failedThisPass map[string]bool
+	progress       embeddingProgress
 }
 
 type embeddingProgress struct {
@@ -237,7 +238,7 @@ func (r *Reconciler) runLeader(ctx context.Context) error {
 			if !r.sweepAt.IsZero() {
 				delay = r.sweepAt.Sub(r.now())
 			}
-			if len(r.Health().ProducerErrors) > 0 {
+			if r.hasProducerErrors() {
 				delay = min(delay, 30*time.Second)
 			}
 			timer.Reset(delay)
@@ -322,7 +323,10 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	r.sweepAt = time.Time{}
 
 	// Opt-out needs neither issue admission nor a valid embedding recipe.
-	commentsEnabled := r.startPass()
+	r.mu.Lock()
+	clear(r.failedThisPass)
+	r.mu.Unlock()
+	commentsEnabled := r.idx.CommentEmbeddingsEnabled()
 	var commentErr error
 	var commentChanges int
 	if !commentsEnabled {
@@ -451,13 +455,10 @@ func (r *Reconciler) ReconcileOnce(ctx context.Context) error {
 	return nil
 }
 
-// startPass drops earlier passes' producer failures, so status and the retry
-// delay see only this pass's, and reports whether comments are embedded.
-func (r *Reconciler) startPass() bool {
+func (r *Reconciler) hasProducerErrors() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	clear(r.health.ProducerErrors)
-	return r.idx.CommentEmbeddingsEnabled()
+	return len(r.health.ProducerErrors) > 0
 }
 
 func (r *Reconciler) commentProgress(issueBacklog int64) func(int64) {
@@ -484,6 +485,12 @@ func (r *Reconciler) markSuccess() {
 	now := time.Now().UTC()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// Only a completed pass establishes that previously blocked work is gone.
+	for uid := range r.health.ProducerErrors {
+		if !r.failedThisPass[uid] {
+			delete(r.health.ProducerErrors, uid)
+		}
+	}
 	r.health.LastSuccessAt = &now
 	r.health.LastError = ""
 	r.health.FailureCause = ""
