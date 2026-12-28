@@ -57,11 +57,11 @@ func TestRefreshMirrorMatchesLiveFeedAcrossBackends(t *testing.T) {
 			changed, err = idx.RefreshMirror(ctx, store, nil)
 			require.NoError(t, err)
 			require.Equal(t, 1, changed)
-			_, _, _, err = store.RestoreIssue(ctx, issues[504].ID, "tester")
+			issues[504], _, _, err = store.RestoreIssue(ctx, issues[504].ID, "tester")
 			require.NoError(t, err)
-			_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "new task", Author: "tester"})
+			added, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "new task", Author: "tester"})
 			require.NoError(t, err)
-			_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: issues[500].ID, Title: new("edited title"), Body: new("edited body"), Actor: "tester"})
+			issues[500], _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: issues[500].ID, Title: new("edited title"), Body: new("edited body"), Actor: "tester"})
 			require.NoError(t, err)
 			_, err = store.MoveIssueProject(ctx, db.MoveIssueProjectIn{IssueID: issues[501].ID, FromProjectID: project.ID, ToProjectID: target.ID, IfMatchRev: issues[501].Revision, Actor: "tester", Single: true})
 			require.NoError(t, err)
@@ -70,17 +70,9 @@ func TestRefreshMirrorMatchesLiveFeedAcrossBackends(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 4, changed)
 			want := make(map[string]vector.MirrorRowForTest)
-			var afterID int64
-			for {
-				page, err := store.ListIssueContent(ctx, afterID, 500)
-				require.NoError(t, err)
-				if len(page) == 0 {
-					break
-				}
-				for _, issue := range page {
-					want[issue.UID] = vector.MirrorRowForTest{ProjectUID: issue.ProjectUID, Content: embedding.EmbedText(issue.Title, issue.Body), Revision: issue.ContentRevision}
-					afterID = issue.ID
-				}
+			issues[501].ProjectUID = target.UID
+			for _, issue := range append(issues, added) {
+				want[issue.UID] = vector.MirrorRowForTest{ProjectUID: issue.ProjectUID, Content: embedding.EmbedText(issue.Title, issue.Body), Revision: issue.ContentRevision}
 			}
 			got, err := idx.MirrorRowsForTest(ctx)
 			require.NoError(t, err)
@@ -96,7 +88,7 @@ func TestRefreshMirrorMatchesLiveFeedAcrossBackends(t *testing.T) {
 	}
 }
 
-func TestListIssueContentExcludesDirectSpokesAcrossBackends(t *testing.T) {
+func TestListIssueContentRevisionsExcludesDirectSpokesAcrossBackends(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			ctx := t.Context()
@@ -114,7 +106,7 @@ func TestListIssueContentExcludesDirectSpokesAcrossBackends(t *testing.T) {
 			for _, enabled := range []bool{true, false} {
 				_, err = store.UpsertFederationBinding(ctx, db.FederationBinding{ProjectID: shared.ID, Role: db.FederationRoleSpoke, HubURL: "https://hub.example", HubProjectID: 1, HubProjectUID: shared.UID, Enabled: enabled})
 				require.NoError(t, err)
-				page, err := store.ListIssueContent(ctx, 0, 1)
+				page, err := store.ListIssueContentRevisions(ctx, 0, 1)
 				require.NoError(t, err)
 				require.Len(t, page, 1)
 				require.Equal(t, localIssue.UID, page[0].UID)
@@ -145,7 +137,7 @@ func TestListIssueContentExcludesDirectSpokesAcrossBackends(t *testing.T) {
 			require.NoError(t, store.PinRootAuthority(ctx, db.RootKeyPin{ProjectUID: relay.UID, AuthorityUID: authority, KeyID: db.RootPublicKeyID(public), PublicKey: public}))
 			_, err = store.SetRelayBindingConfig(ctx, relay.ID, db.RelayBindingConfig{ProtocolVersion: db.RelayProtocolVersion, BindingUID: bindingUID, AuthorityUID: authority, UpstreamInstanceUID: authority, HubPath: []string{authority, store.InstanceUID()}, LocalActor: "tester", ResetEpoch: 1})
 			require.NoError(t, err)
-			page, err := store.ListIssueContent(ctx, 0, 10)
+			page, err := store.ListIssueContentRevisions(ctx, 0, 10)
 			require.NoError(t, err)
 			require.Len(t, page, 3)
 			require.Equal(t, []string{localIssue.UID, hubIssue.UID, relayIssue.UID}, []string{page[0].UID, page[1].UID, page[2].UID})
@@ -183,6 +175,35 @@ func TestRefreshMirrorProjectPolicyRemovesVectors(t *testing.T) {
 			count, err = idx.VectorCountForTest(ctx)
 			require.NoError(t, err)
 			require.Zero(t, count)
+		})
+	}
+}
+
+func TestRefreshMirrorDefersMoveBetweenReads(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			store, idx := openVectorBackend(t, backend)
+			source, err := store.CreateProject(ctx, "source-project")
+			require.NoError(t, err)
+			target, err := store.CreateProject(ctx, "target-project")
+			require.NoError(t, err)
+			issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: source.ID, Title: "task", Author: "tester"})
+			require.NoError(t, err)
+
+			// Policy runs after reading the project key and before fetching text.
+			changed, err := idx.RefreshMirror(ctx, store, func(ctx context.Context, projectUID string) (bool, error) {
+				require.Equal(t, source.UID, projectUID)
+				_, err := store.MoveIssueProject(ctx, db.MoveIssueProjectIn{IssueID: issue.ID, FromProjectID: source.ID, ToProjectID: target.ID, IfMatchRev: issue.Revision, Actor: "tester", Single: true})
+				return true, err
+			})
+			require.NoError(t, err)
+			require.Zero(t, changed)
+			_, err = idx.RefreshMirror(ctx, store, nil)
+			require.NoError(t, err)
+			rows, err := idx.MirrorRowsForTest(ctx)
+			require.NoError(t, err)
+			require.Equal(t, target.UID, rows[issue.UID].ProjectUID)
 		})
 	}
 }

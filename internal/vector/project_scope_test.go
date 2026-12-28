@@ -159,9 +159,9 @@ func TestEmbeddingArtifactImportSemanticRetrieval(t *testing.T) {
 			require.NoError(t, err)
 			_, err = idx.RefreshMirror(ctx, store, nil)
 			require.NoError(t, err)
-			content, err := store.ListIssueContent(ctx, 0, 10)
+			revisions, err := store.ListIssueContentRevisions(ctx, 0, 10)
 			require.NoError(t, err)
-			require.Len(t, content, 1)
+			require.Len(t, revisions, 1)
 			identity := embedding.ArtifactIdentity{ProjectUID: project.UID, IssueUID: issue.UID, ProducerInstanceUID: "00000000000000000000000002", Provider: "openai-compatible", Model: "example-model", Dimensions: 2, InputType: "none", Normalization: "l2", Preprocessing: "kata.issue/v2", RecipeVersion: 2, SplitMaxRunes: 2000, SplitOverlap: 200, RecipeFingerprint: strings.Repeat("a", 64)}
 			artifact, err := embedding.NewArtifact(identity, embedding.EmbedText(issue.Title, issue.Body), [][]float32{{1, 0}, {0, 1}})
 			require.NoError(t, err)
@@ -171,8 +171,8 @@ func TestEmbeddingArtifactImportSemanticRetrieval(t *testing.T) {
 			require.NoError(t, idx.EnsureBuilding(ctx, key, generation))
 			expected := artifact.ArtifactIdentity
 			expected.ProducerInstanceUID = store.InstanceUID()
-			require.ErrorIs(t, idx.ImportArtifact(ctx, key, artifact, expected, content[0].ContentRevision+1), kitvec.ErrStale)
-			require.ErrorIs(t, idx.ImportArtifact(db.WithAuthorizedProjects(ctx, []string{}), key, artifact, expected, content[0].ContentRevision), db.ErrNotFound)
+			require.ErrorIs(t, idx.ImportArtifact(ctx, key, artifact, expected, revisions[0].ContentRevision+1), kitvec.ErrStale)
+			require.ErrorIs(t, idx.ImportArtifact(db.WithAuthorizedProjects(ctx, []string{}), key, artifact, expected, revisions[0].ContentRevision), db.ErrNotFound)
 			for _, mode := range []string{"recipe", "model", "revision", "input_type", "normalization", "dimensions", "project"} {
 				wrong := expected
 				switch mode {
@@ -191,13 +191,13 @@ func TestEmbeddingArtifactImportSemanticRetrieval(t *testing.T) {
 				case "project":
 					wrong.ProjectUID = "00000000000000000000000005"
 				}
-				require.Error(t, idx.ImportArtifact(ctx, key, artifact, wrong, content[0].ContentRevision), mode)
+				require.Error(t, idx.ImportArtifact(ctx, key, artifact, wrong, revisions[0].ContentRevision), mode)
 			}
 			pending, err := idx.Backlog(ctx, key)
 			require.NoError(t, err)
 			require.EqualValues(t, 1, pending, "rejected imports never stamp content")
-			require.NoError(t, idx.ImportArtifact(ctx, key, artifact, expected, content[0].ContentRevision))
-			require.NoError(t, idx.ImportArtifact(ctx, key, artifact, expected, content[0].ContentRevision), "exact replay is idempotent")
+			require.NoError(t, idx.ImportArtifact(ctx, key, artifact, expected, revisions[0].ContentRevision))
+			require.NoError(t, idx.ImportArtifact(ctx, key, artifact, expected, revisions[0].ContentRevision), "exact replay is idempotent")
 			require.NoError(t, idx.CutOver(ctx, key))
 			var calls atomic.Int32
 			_, err = idx.Fill(ctx, key, func(_ context.Context, _ []string) ([][]float32, error) {

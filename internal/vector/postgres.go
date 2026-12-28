@@ -181,14 +181,18 @@ func (p *postgresIndex) refreshMirror(ctx context.Context, store db.Storage, all
 	if err != nil {
 		return 0, fmt.Errorf("vector: scan postgres mirror keys: %w", err)
 	}
-	changed, stale, err := syncMirror(ctx, store.ListIssueContent, issueMirrorKey, known, allowed, func(page []db.IssueContent) (int, error) {
+	changed, stale, err := syncMirror(ctx, store.ListIssueContentRevisions, issueMirrorKey, known, allowed, func(page []db.IssueContentRevision) (int, error) {
+		issues, err := loadMirrorIssues(ctx, store, page)
+		if err != nil {
+			return 0, err
+		}
 		tx, err := p.beginReconcilerTx(ctx)
 		if err != nil {
 			return 0, fmt.Errorf("vector: begin postgres mirror upsert: %w", err)
 		}
 		defer func() { _ = tx.Rollback() }()
 		changed := 0
-		for _, issue := range page {
+		for _, issue := range issues {
 			result, err := tx.ExecContext(ctx, `
 			INSERT INTO issue_vector_mirror(issue_uid, project_uid, content, content_revision)
 			VALUES($1, $2, $3, $4)

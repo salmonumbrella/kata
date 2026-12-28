@@ -343,7 +343,7 @@ var alreadyImplemented = map[string]bool{
 	"ListExternalFieldMappings":            true, // external_roots.go
 	"ListCommentContent":                   true, // discovery.go
 	"CommentContentByUIDs":                 true, // discovery.go
-	"ListIssueContent":                     true, // discovery.go
+	"ListIssueContentRevisions":            true, // discovery.go
 	"ListIssues":                           true, // issues.go
 	"ListPendingClaimRequests":             true, // claims_pending.go
 	"ListPendingClaimRequestsForIssue":     true, // claims_pending.go

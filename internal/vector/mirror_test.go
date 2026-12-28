@@ -15,19 +15,20 @@ import (
 )
 
 type fakeStorage struct {
-	db.Storage // nil embed: only ListIssueContent may be called
-	issues     []db.IssueContent
-	pageErr    error
+	db.Storage
+	reads   []string
+	issues  []db.Issue
+	pageErr error
 }
 
-func (f *fakeStorage) ListIssueContent(_ context.Context, afterID int64, limit int) ([]db.IssueContent, error) {
+func (f *fakeStorage) ListIssueContentRevisions(_ context.Context, afterID int64, limit int) ([]db.IssueContentRevision, error) {
 	if afterID > 0 && f.pageErr != nil {
 		return nil, f.pageErr
 	}
-	var out []db.IssueContent
+	var out []db.IssueContentRevision
 	for _, ic := range f.issues {
 		if ic.ID > afterID {
-			out = append(out, ic)
+			out = append(out, db.IssueContentRevision{ID: ic.ID, UID: ic.UID, ProjectUID: ic.ProjectUID, ContentRevision: ic.ContentRevision})
 		}
 		if len(out) == limit {
 			break
@@ -36,8 +37,37 @@ func (f *fakeStorage) ListIssueContent(_ context.Context, afterID int64, limit i
 	return out, nil
 }
 
+func (f *fakeStorage) IssuesByUIDs(_ context.Context, uids []string, _ db.IncludeDeleted) (map[string]db.Issue, error) {
+	f.reads = append(f.reads, uids...)
+	out := make(map[string]db.Issue, len(uids))
+	for _, issue := range f.issues {
+		if slices.Contains(uids, issue.UID) {
+			out[issue.UID] = issue
+		}
+	}
+	return out, nil
+}
+
+func TestRefreshMirrorReadsOnlyChangedIssues(t *testing.T) {
+	ctx := t.Context()
+	ix := openTestIndex(t)
+	st := &fakeStorage{issues: []db.Issue{
+		{ID: 1, UID: "u1", ProjectUID: "p1", Title: "a", ContentRevision: 1},
+		{ID: 2, UID: "u2", ProjectUID: "p1", Title: "b", ContentRevision: 1},
+	}}
+	_, err := ix.RefreshMirror(ctx, st, nil)
+	require.NoError(t, err)
+	st.reads = nil
+	st.issues[1].Title = "edited"
+	st.issues[1].ContentRevision++
+	changed, err := ix.RefreshMirror(ctx, st, nil)
+	require.NoError(t, err)
+	require.Equal(t, 1, changed)
+	require.Equal(t, []string{"u2"}, st.reads)
+}
+
 func TestRefreshMirrorStartsAfterZero(t *testing.T) {
-	st := &fakeStorage{issues: []db.IssueContent{
+	st := &fakeStorage{issues: []db.Issue{
 		{ID: -1, UID: "negative", ProjectUID: "p1", ContentRevision: 1},
 		{ID: 0, UID: "zero", ProjectUID: "p1", ContentRevision: 1},
 		{ID: 1, UID: "positive", ProjectUID: "p1", ContentRevision: 1},
@@ -51,7 +81,7 @@ func TestRefreshMirrorStartsAfterZero(t *testing.T) {
 func TestRefreshMirrorFeedFailureKeepsUnseenRows(t *testing.T) {
 	ctx := t.Context()
 	ix := openTestIndex(t)
-	st := &fakeStorage{issues: []db.IssueContent{
+	st := &fakeStorage{issues: []db.Issue{
 		{ID: 1, UID: "u1", ProjectUID: "p1", Title: "a", ContentRevision: 1},
 		{ID: 2, UID: "u2", ProjectUID: "p1", Title: "b", Body: "body", ContentRevision: 1},
 	}}
@@ -87,20 +117,19 @@ func openTestIndex(t *testing.T) *Index {
 func TestRefreshMirrorWithNothingChangedWritesNothing(t *testing.T) {
 	ctx := t.Context()
 	ix := openTestIndex(t)
-	st := &fakeStorage{issues: []db.IssueContent{
+	st := &fakeStorage{issues: []db.Issue{
 		{ID: 1, UID: "u1", ProjectUID: "p1", Title: "a", Body: "b", ContentRevision: 1},
 	}}
-	if _, err := ix.RefreshMirror(ctx, st, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, err := ix.RefreshMirror(ctx, st, nil)
+	require.NoError(t, err)
+	st.reads = nil
 	ix.db.SetMaxOpenConns(1)
-	if _, err := ix.db.ExecContext(ctx, `PRAGMA query_only = ON`); err != nil {
-		t.Fatal(err)
-	}
+	_, err = ix.db.ExecContext(ctx, `PRAGMA query_only = ON`)
+	require.NoError(t, err)
 	changed, err := ix.RefreshMirror(ctx, st, nil)
-	if err != nil || changed != 0 {
-		t.Fatalf("unchanged refresh = (%d, %v), want (0, nil)", changed, err)
-	}
+	require.NoError(t, err)
+	require.Zero(t, changed)
+	require.Empty(t, st.reads)
 }
 
 // TestClosePostgresIndexLeavesTheCallersPoolOpen pins that a Postgres-backed
@@ -122,7 +151,7 @@ func TestClosePostgresIndexLeavesTheCallersPoolOpen(t *testing.T) {
 func TestRefreshMirrorUpdatesProjectMoveWithoutRevisionBump(t *testing.T) {
 	ctx := t.Context()
 	ix := openTestIndex(t)
-	st := &fakeStorage{issues: []db.IssueContent{
+	st := &fakeStorage{issues: []db.Issue{
 		{ID: 1, UID: "u1", ProjectUID: "p1", Title: "a", Body: "b", ContentRevision: 1},
 	}}
 	if _, err := ix.RefreshMirror(ctx, st, nil); err != nil {
@@ -148,7 +177,7 @@ func TestRefreshMirrorUpdatesProjectMoveWithoutRevisionBump(t *testing.T) {
 func TestRefreshMirrorUpsertsAndDeletes(t *testing.T) {
 	ctx := t.Context()
 	ix := openTestIndex(t)
-	st := &fakeStorage{issues: []db.IssueContent{
+	st := &fakeStorage{issues: []db.Issue{
 		{ID: 1, UID: "u1", ProjectUID: "p1", Title: "a", Body: "b", ContentRevision: 1},
 		{ID: 2, UID: "u2", ProjectUID: "p1", Title: "c", Body: "d", ContentRevision: 1},
 	}}
@@ -165,7 +194,7 @@ func TestRefreshMirrorUpsertsAndDeletes(t *testing.T) {
 	}
 
 	// Edit u1, delete u2.
-	st.issues = []db.IssueContent{
+	st.issues = []db.Issue{
 		{ID: 1, UID: "u1", ProjectUID: "p1", Title: "a2", Body: "b", ContentRevision: 2},
 	}
 	if _, err := ix.RefreshMirror(ctx, st, nil); err != nil {
@@ -203,7 +232,7 @@ func TestPruneMirrorFailureKeepsWholeBatch(t *testing.T) {
 			uids := []string{"u1", "u2"}
 			st := &fakeStorage{}
 			for i, uid := range uids {
-				st.issues = append(st.issues, db.IssueContent{ID: int64(i + 1), UID: uid, ProjectUID: "p1", Title: uid, ContentRevision: 1})
+				st.issues = append(st.issues, db.Issue{ID: int64(i + 1), UID: uid, ProjectUID: "p1", Title: uid, ContentRevision: 1})
 			}
 			_, err := ix.RefreshMirror(ctx, st, nil)
 			require.NoError(t, err)
@@ -252,7 +281,7 @@ func TestRefreshMirrorProjectPolicyChangesBetweenPages(t *testing.T) {
 	ix := openTestIndex(t)
 	st := &fakeStorage{}
 	for i := range mirrorPageSize + 1 {
-		st.issues = append(st.issues, db.IssueContent{ID: int64(i + 1), UID: fmt.Sprint(i), ProjectUID: "project", Title: "issue", ContentRevision: 1})
+		st.issues = append(st.issues, db.Issue{ID: int64(i + 1), UID: fmt.Sprint(i), ProjectUID: "project", Title: "issue", ContentRevision: 1})
 	}
 	calls := 0
 	_, err := ix.RefreshMirror(ctx, st, func(_ context.Context, project string) (bool, error) {
@@ -280,7 +309,7 @@ func TestRefreshMirrorProjectPolicyChangesBetweenPages(t *testing.T) {
 func TestRefreshMirrorProjectPolicyErrorPreservesRows(t *testing.T) {
 	ctx := t.Context()
 	ix := openTestIndex(t)
-	st := &fakeStorage{issues: []db.IssueContent{{ID: 1, UID: "u1", ProjectUID: "p1", Title: "one", ContentRevision: 1}}}
+	st := &fakeStorage{issues: []db.Issue{{ID: 1, UID: "u1", ProjectUID: "p1", Title: "one", ContentRevision: 1}}}
 	if _, err := ix.RefreshMirror(ctx, st, nil); err != nil {
 		t.Fatal(err)
 	}

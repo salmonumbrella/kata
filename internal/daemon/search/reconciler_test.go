@@ -188,8 +188,8 @@ type bindingTransitionStore struct {
 	binding db.FederationBinding
 }
 
-func (s *bindingTransitionStore) ListIssueContent(ctx context.Context, afterID int64, limit int) ([]db.IssueContent, error) {
-	page, err := s.Store.ListIssueContent(ctx, afterID, limit)
+func (s *bindingTransitionStore) ListIssueContentRevisions(ctx context.Context, afterID int64, limit int) ([]db.IssueContentRevision, error) {
+	page, err := s.Store.ListIssueContentRevisions(ctx, afterID, limit)
 	if err != nil || len(page) == 0 {
 		return page, err
 	}
@@ -392,9 +392,10 @@ func TestReconcileRecipeChangeCutsOverWhileSharedIssuesAndCommentsAreDeferred(t 
 }
 
 type reconcilerArtifactEmbedder struct {
-	client *embedding.Client
-	mu     sync.Mutex
-	calls  [][]string
+	client   *embedding.Client
+	mu       sync.Mutex
+	calls    [][]string
+	requests int
 }
 
 func newReconcilerArtifactEmbedder(t *testing.T, model string) *reconcilerArtifactEmbedder {
@@ -411,6 +412,7 @@ func (e *reconcilerArtifactEmbedder) ArtifactIdentity(projectUID, issueUID, prod
 }
 
 func (e *reconcilerArtifactEmbedder) EncodeFunc() kitvec.EncodeFunc {
+	e.requests++
 	return func(_ context.Context, texts []string) ([][]float32, error) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -1232,4 +1234,90 @@ func TestCommentMirrorFailureStillFillsIssues(t *testing.T) {
 	require.NoError(t, r.ReconcileOnce(ctx))
 	require.Equal(t, [][]string{{embedding.EmbedText(issue.Title, issue.Body)}, {"pending comment"}}, emb.inputs())
 	require.Empty(t, r.Health().LastError)
+}
+
+func TestReconcileOnceIdleWakeReportsCommentFeedFailure(t *testing.T) {
+	ctx := t.Context()
+	store, idx := newReconcilerTestStore(t), daemontest.OpenTestVectorIndex(t)
+	idx.SetCommentEmbeddings(true)
+	r := NewReconciler(store, idx, &fakeEmbedder{model: "test", dims: 2}, ReconcilerConfig{BatchSize: 64})
+	require.NoError(t, r.ReconcileOnce(ctx))
+
+	broken := failingCommentFeed{store, errors.New("comment feed failed")}
+	r.store = broken
+	require.ErrorIs(t, r.ReconcileOnce(ctx), broken.err)
+}
+
+func TestReconcileOnceIdleWake(t *testing.T) {
+	ctx := t.Context()
+	store, idx := newReconcilerTestStore(t), daemontest.OpenTestVectorIndex(t)
+	project, err := store.CreateProject(ctx, "example")
+	require.NoError(t, err)
+	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "first", Author: "tester"})
+	require.NoError(t, err)
+	idx.SetCommentEmbeddings(true)
+	emb := newReconcilerArtifactEmbedder(t, "test")
+	r := NewReconciler(store, idx, emb, ReconcilerConfig{BatchSize: 64})
+	require.NoError(t, r.ReconcileOnce(ctx))
+	require.Equal(t, 2, emb.requests)
+
+	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{IssueID: issue.ID, Actor: "tester", TTL: time.Hour, Now: time.Now()})
+	require.NoError(t, err)
+	require.NoError(t, r.ReconcileOnce(ctx))
+	require.Equal(t, 2, emb.requests)
+
+	_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: issue.ID, Title: new("edited"), Actor: "tester"})
+	require.NoError(t, err)
+	require.NoError(t, r.ReconcileOnce(ctx))
+	want := [][]string{{embedding.EmbedText(issue.Title, issue.Body)}, {embedding.EmbedText("edited", issue.Body)}}
+	require.Equal(t, want, emb.inputs())
+
+	_, _, err = store.CreateComment(ctx, db.CreateCommentParams{IssueID: issue.ID, Body: "follow-up", Author: "tester"})
+	require.NoError(t, err)
+	require.NoError(t, r.ReconcileOnce(ctx))
+	require.Equal(t, append(want, []string{"follow-up"}), emb.inputs())
+}
+
+func TestReconcileOnceRetriesAfterMirrorUpdate(t *testing.T) {
+	ctx := t.Context()
+	store := newReconcilerTestStore(t)
+	project, err := store.CreateProject(ctx, "example")
+	require.NoError(t, err)
+	emb := &fakeEmbedder{model: "test", dims: 2}
+	r := NewReconciler(store, daemontest.OpenTestVectorIndex(t), emb, ReconcilerConfig{BatchSize: 64})
+	require.NoError(t, r.ReconcileOnce(ctx))
+	_, _, err = store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "pending", Author: "tester"})
+	require.NoError(t, err)
+	emb.err = errors.New("unavailable")
+	require.ErrorIs(t, r.ReconcileOnce(ctx), emb.err)
+	emb.err = nil
+	require.NoError(t, r.ReconcileOnce(ctx))
+	require.Equal(t, 1, emb.n)
+}
+
+func TestRunIdleWakesKeepSweepDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		emb := newReconcilerArtifactEmbedder(t, "test")
+		r := NewReconciler(newReconcilerTestStore(t), daemontest.OpenTestVectorIndex(t), emb, ReconcilerConfig{})
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		defer func() {
+			cancel()
+			synctest.Wait()
+			require.ErrorIs(t, <-done, context.Canceled)
+		}()
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		require.Equal(t, 1, emb.requests)
+		for range 4 {
+			time.Sleep(time.Minute)
+			r.Wake()
+			synctest.Wait()
+			require.Equal(t, 1, emb.requests)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		require.Equal(t, 2, emb.requests)
+	})
 }
