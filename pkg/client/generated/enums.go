@@ -1418,7 +1418,7 @@ func (i IssuePlanningDatesQueryKind) Validate() error {
 	}
 }
 
-// ReadyIssuesQuerySort priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+// ReadyIssuesQuerySort Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
 type ReadyIssuesQuerySort string
 
 const (
@@ -1491,7 +1491,7 @@ func (s SearchIssuesQueryMode) Validate() error {
 	}
 }
 
-// ReadyIssuesGlobalQuerySort priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+// ReadyIssuesGlobalQuerySort Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
 type ReadyIssuesGlobalQuerySort string
 
 const (

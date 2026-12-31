@@ -30,9 +30,12 @@ func NewNextCmd() *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "next",
-		Short: "show or claim the highest-priority ready issue",
-		Long: `Print the single highest-priority issue from kata ready, with the same
-filters. An empty queue succeeds (exit 0): --agent prints "OK next found=false",
+		Short: "show or claim the next ready issue",
+		Long: `Print one issue using the same filters as kata ready. Prefer issues without
+lease hints, then other marked issues, then recent refusals oldest first.
+Within each group, lower priority numbers come first and unset priorities last.
+Compact output marks lease hints. --full displays the issue as kata show does.
+An empty queue succeeds (exit 0): --agent prints "OK next found=false",
 --json returns a null issue.
 
 --claim also assigns the issue to you in the same step, so two agents can't
@@ -219,7 +222,7 @@ func printNext(cmd *cobra.Command, selected readyIssueForCLI, found, all, full b
 			owner += cli.AssignmentExpirySuffix(selected.AssignmentExpiresOn)
 		}
 		return cli.NewRowRenderer(cmd.OutOrStdout()).RenderRows(cmd.OutOrStdout(), []cli.IssueRow{{
-			ID: issueRef, Title: selected.Title, Owner: owner,
+			ID: issueRef, Title: selected.displayTitle(), Owner: owner,
 			Priority: selected.Priority, Status: selected.Status,
 		}})
 	}
@@ -238,6 +241,9 @@ func writeNextAgent(w io.Writer, issueRef string, issue readyIssueForCLI, suffix
 		if _, err := fmt.Fprintf(w, " owner=%s", cli.AgentValue(*issue.Owner)); err != nil {
 			return err
 		}
+	}
+	if issue.KnownLease {
+		suffix += " known_lease=true"
 	}
 	_, err := fmt.Fprintf(w, " title=%s%s\n", cli.AgentText(issue.Title), suffix)
 	return err

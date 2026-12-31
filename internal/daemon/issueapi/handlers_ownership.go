@@ -638,6 +638,12 @@ func forwardTimedAssignmentClaim(
 		} else if managePending && claimapi.IsDefinitiveClaimRejection(err) {
 			cfg.ForwardedClaims.CompleteAttempt(attemptKey, attemptID, ttl, now)
 		}
+		if status, ok := errors.AsType[*claimapi.ClaimHubStatusError](err); !principal.Enrollment && ok && status != nil &&
+			status.StatusCode == http.StatusConflict &&
+			claimapi.HubStatusErrorCode(status) == "claim_denied" &&
+			claimapi.IsDefinitiveClaimRejection(err) {
+			cfg.ForwardedClaims.RecordDenial(binding, issue, cfg.DB.InstanceUID(), time.Now())
+		}
 		if ctx.Err() != nil {
 			return nil, true, ctx.Err()
 		}
@@ -685,6 +691,7 @@ func forwardTimedAssignmentClaim(
 	if managePending {
 		cfg.ForwardedClaims.CompleteAttempt(attemptKey, attemptID, ttl, time.Now().UTC())
 	}
+	cfg.ForwardedClaims.ClearDenial(issue.ProjectID, issue.UID)
 	// The hub responded, so an earlier refresh failure should not suppress status.
 	_ = cfg.DB.ClearClaimStatusRefreshError(claimCtx, issue.ProjectID, issue.UID)
 	return response, true, nil

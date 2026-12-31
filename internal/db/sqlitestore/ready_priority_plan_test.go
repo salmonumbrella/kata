@@ -41,30 +41,51 @@ SELECT printf('%026d', n), CASE WHEN n <= 100 THEN ? ELSE ? END, printf('%06d', 
 					continue
 				}
 				t.Run(tc.name, func(t *testing.T) {
-					query, args := buildReadyIssuesQuery(ctx, project.ID, tc.filter, time.Now())
-					index := "idx_issues_project_ready_priority"
-					if scope == "global" {
-						query, args = buildReadyIssuesGlobalQuery(ctx, tc.filter, time.Now())
-						index = "idx_issues_ready_priority"
-						if !tc.filter.PriorityFirst {
-							index = "idx_issues_ready_updated"
-						}
-					}
-					rows, err := store.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+					free, marked := tc.filter, tc.filter
+					free.KnownLease, marked.KnownLease = new(false), new(true)
+					hinted := free
+					hinted.Denials = []db.ReadyDenial{{
+						ProjectID: project.ID, ProjectUID: project.UID, IssueUID: "00000000000000000000000100",
+						HubURL: "https://hub.example", HubProjectID: 42, HubProjectUID: project.UID,
+						Actor: "worker", CreatedAt: time.Now(), Until: time.Now().Add(time.Minute), Order: 1,
+					}}
+					// Selective owner queries remain planner-selected.
+					ownerHint := hinted
+					ownerHint.Owner, ownerHint.Unowned = "missing-owner", false
+					ownerQuery, _ := buildReadyIssuesGlobalQuery(ctx, ownerHint, time.Now())
+					require.NotContains(t, ownerQuery, "INDEXED BY")
+					ownerHint.PreferUnleased = true
+					ownerHint.KnownLease = nil
+					ownerRows, err := store.ReadyIssuesGlobal(ctx, 1, ownerHint)
 					require.NoError(t, err)
-					var details []string
-					for rows.Next() {
-						var id, parent, unused int
-						var detail string
-						require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
-						details = append(details, detail)
+					require.Empty(t, ownerRows)
+					// The unmarked partition must retain its ordered index with a denial join.
+					for _, filter := range []db.ReadyIssuesFilter{tc.filter, free, marked, hinted} {
+						query, args := buildReadyIssuesQuery(ctx, project.ID, filter, time.Now())
+						index := "idx_issues_project_ready_priority"
+						if scope == "global" {
+							query, args = buildReadyIssuesGlobalQuery(ctx, filter, time.Now())
+							index = "idx_issues_ready_priority"
+							if !filter.PriorityFirst {
+								index = "idx_issues_ready_updated"
+							}
+						}
+						rows, err := store.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+						require.NoError(t, err)
+						var details []string
+						for rows.Next() {
+							var id, parent, unused int
+							var detail string
+							require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+							details = append(details, detail)
+						}
+						require.NoError(t, rows.Err())
+						require.NoError(t, rows.Close())
+						plan := strings.Join(details, "\n")
+						t.Log(plan)
+						require.Contains(t, plan, index)
+						require.NotContains(t, plan, "TEMP B-TREE")
 					}
-					require.NoError(t, rows.Err())
-					require.NoError(t, rows.Close())
-					plan := strings.Join(details, "\n")
-					t.Log(plan)
-					require.Contains(t, plan, index)
-					require.NotContains(t, plan, "TEMP B-TREE")
 					var issue db.Issue
 					if scope == "global" {
 						issues, err := store.ReadyIssuesGlobal(ctx, 1, tc.filter)
@@ -100,16 +121,23 @@ func BenchmarkReadyPriorityLimitOne(b *testing.B) {
 			require.NoError(b, err)
 			_, err = store.ExecContext(ctx, "ANALYZE issues")
 			require.NoError(b, err)
-			filter := db.ReadyIssuesFilter{PriorityFirst: true}
-			issues, err := store.ReadyIssues(ctx, project.ID, 1, filter)
-			require.NoError(b, err)
-			require.Len(b, issues, 1)
-			b.ResetTimer()
-			for b.Loop() {
-				issues, err := store.ReadyIssues(ctx, project.ID, 1, filter)
-				if err != nil || len(issues) != 1 {
-					b.Fatalf("ready issues: %v, rows %d", err, len(issues))
-				}
+			for _, tc := range []struct {
+				name   string
+				prefer bool
+			}{{"baseline", false}, {"discovery", true}} {
+				b.Run(tc.name, func(b *testing.B) {
+					filter := db.ReadyIssuesFilter{PriorityFirst: true, PreferUnleased: tc.prefer}
+					issues, err := store.ReadyIssues(ctx, project.ID, 1, filter)
+					require.NoError(b, err)
+					require.Len(b, issues, 1)
+					b.ResetTimer()
+					for b.Loop() {
+						issues, err := store.ReadyIssues(ctx, project.ID, 1, filter)
+						if err != nil || len(issues) != 1 {
+							b.Fatalf("ready issues: %v, rows %d", err, len(issues))
+						}
+					}
+				})
 			}
 		})
 	}

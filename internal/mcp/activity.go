@@ -26,7 +26,7 @@ import (
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
-// NextInput selects the highest-priority ready issue.
+// NextInput selects a ready issue using discovery order and priority.
 type NextInput struct {
 	Project       string   `json:"project,omitempty"`
 	Owner         string   `json:"owner,omitempty"`
@@ -272,6 +272,12 @@ func (h toolHandlers) next(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 	}
 	selected := issues[0]
 	for _, candidate := range issues[1:] {
+		if a, b := candidate.readyLeaseRank(), selected.readyLeaseRank(); a != b {
+			if a < b {
+				selected = candidate
+			}
+			continue
+		}
 		if selected.Priority == nil && candidate.Priority != nil ||
 			selected.Priority != nil && candidate.Priority != nil && *candidate.Priority < *selected.Priority {
 			selected = candidate

@@ -5410,12 +5410,18 @@ type IssueOut struct {
 	CreatedAt           time.Time    `json:"created_at" validate:"required"`
 
 	// DeadlineOnDate deadline_on as a YYYY-MM-DD calendar date; date-only values keep their written date; other values use their saved zone, then the issue timezone, then the daemon timezone, then UTC; omitted when deadline_on is absent or unreadable.
-	DeadlineOnDate *string        `json:"deadline_on_date,omitempty"`
-	DeletedAt      *time.Time     `json:"deleted_at,omitempty"`
-	ID             int64          `json:"id"`
-	Labels         []string       `json:"labels,omitempty"`
-	Metadata       map[string]any `json:"metadata"`
-	OccurrenceKey  *string        `json:"occurrence_key,omitempty"`
+	DeadlineOnDate *string    `json:"deadline_on_date,omitempty"`
+	DeletedAt      *time.Time `json:"deleted_at,omitempty"`
+	ID             int64      `json:"id"`
+
+	// KnownLease Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success.
+	KnownLease *bool    `json:"known_lease,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
+
+	// LeaseRefusalOrder Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority.
+	LeaseRefusalOrder *int64         `json:"lease_refusal_order,omitempty"`
+	Metadata          map[string]any `json:"metadata"`
+	OccurrenceKey     *string        `json:"occurrence_key,omitempty"`
 
 	// Oversized Set on a compact row too large to send whole; the row then carries only the issue's identity and status.
 	Oversized    *bool      `json:"oversized,omitempty"`
@@ -6149,12 +6155,18 @@ type ListGlobalIssueOut struct {
 	CreatedAt           time.Time    `json:"created_at" validate:"required"`
 
 	// DeadlineOnDate deadline_on as a YYYY-MM-DD calendar date; date-only values keep their written date; other values use their saved zone, then the issue timezone, then the daemon timezone, then UTC; omitted when deadline_on is absent or unreadable.
-	DeadlineOnDate *string        `json:"deadline_on_date,omitempty"`
-	DeletedAt      *time.Time     `json:"deleted_at,omitempty"`
-	ID             int64          `json:"id"`
-	Labels         []string       `json:"labels,omitempty"`
-	Metadata       map[string]any `json:"metadata"`
-	OccurrenceKey  *string        `json:"occurrence_key,omitempty"`
+	DeadlineOnDate *string    `json:"deadline_on_date,omitempty"`
+	DeletedAt      *time.Time `json:"deleted_at,omitempty"`
+	ID             int64      `json:"id"`
+
+	// KnownLease Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success.
+	KnownLease *bool    `json:"known_lease,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
+
+	// LeaseRefusalOrder Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority.
+	LeaseRefusalOrder *int64         `json:"lease_refusal_order,omitempty"`
+	Metadata          map[string]any `json:"metadata"`
+	OccurrenceKey     *string        `json:"occurrence_key,omitempty"`
 
 	// Oversized Set on a compact row too large to send whole; the row then carries only the issue's identity and status.
 	Oversized    *bool      `json:"oversized,omitempty"`
@@ -7874,12 +7886,18 @@ type ReadyGlobalIssueOut struct {
 	CreatedAt           time.Time    `json:"created_at" validate:"required"`
 
 	// DeadlineOnDate deadline_on as a YYYY-MM-DD calendar date; date-only values keep their written date; other values use their saved zone, then the issue timezone, then the daemon timezone, then UTC; omitted when deadline_on is absent or unreadable.
-	DeadlineOnDate *string        `json:"deadline_on_date,omitempty"`
-	DeletedAt      *time.Time     `json:"deleted_at,omitempty"`
-	ID             int64          `json:"id"`
-	Labels         []string       `json:"labels,omitempty"`
-	Metadata       map[string]any `json:"metadata"`
-	OccurrenceKey  *string        `json:"occurrence_key,omitempty"`
+	DeadlineOnDate *string    `json:"deadline_on_date,omitempty"`
+	DeletedAt      *time.Time `json:"deleted_at,omitempty"`
+	ID             int64      `json:"id"`
+
+	// KnownLease Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success.
+	KnownLease *bool    `json:"known_lease,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
+
+	// LeaseRefusalOrder Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority.
+	LeaseRefusalOrder *int64         `json:"lease_refusal_order,omitempty"`
+	Metadata          map[string]any `json:"metadata"`
+	OccurrenceKey     *string        `json:"occurrence_key,omitempty"`
 
 	// Oversized Set on a compact row too large to send whole; the row then carries only the issue's identity and status.
 	Oversized    *bool      `json:"oversized,omitempty"`

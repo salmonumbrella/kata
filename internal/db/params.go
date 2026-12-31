@@ -316,8 +316,24 @@ type ExpireAssignmentsParams struct {
 	Limit     int
 }
 
+// ReadyDenial is an advisory observation from a spoke connected directly to its root.
+type ReadyDenial struct {
+	RelayConfig                  string // Exact encoded negotiated binding, empty for a plain spoke.
+	Order                        int64  // Positive, increasing across projects on this daemon.
+	ProjectID, HubProjectID      int64
+	ProjectUID, IssueUID, HubURL string
+	HubProjectUID, Actor         string
+	AllowInsecure                bool
+	CreatedAt, Until             time.Time
+}
+
 // ReadyIssuesFilter holds optional filters for the ready query.
 type ReadyIssuesFilter struct {
+	// PreferUnleased orders read-only ready discovery in a consistent snapshot.
+	PreferUnleased bool
+	Denials        []ReadyDenial // Oldest refusal first.
+	// KnownLease is the internal partition selector. Nil leaves claim selection unchanged.
+	KnownLease    *bool
 	PriorityFirst bool     // priority ascending, unprioritized last, then ready order
 	Unowned       bool     // only issues effectively unassigned at At
 	Owner         string   // only active assignments to this owner (empty = no filter)

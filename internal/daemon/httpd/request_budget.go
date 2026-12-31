@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -335,16 +336,90 @@ func (l *keyedLocker[K]) lock(ctx context.Context, key K) (func(), error) {
 }
 
 type forwardedClaimTracker struct {
-	mu          sync.Mutex
-	maxEntries  int
-	pending     map[ClaimAttemptKey]pendingClaimAttempt
-	completed   map[string]time.Time
-	committed   map[CommittedClaimKey]committedClaimAttempt
-	unpublished map[string]map[string]struct{}
+	mu               sync.Mutex
+	maxEntries       int
+	pending          map[ClaimAttemptKey]pendingClaimAttempt
+	completed        map[string]time.Time
+	committed        map[CommittedClaimKey]committedClaimAttempt
+	unpublished      map[string]map[string]struct{}
+	denials          []db.ReadyDenial
+	lastRefusalOrder int64
 
 	claimLocks   keyedLocker[CommittedClaimKey]
 	forwardLocks keyedLocker[ClaimAttemptKey]
 	applyLocks   keyedLocker[string]
+}
+
+// RecordDenial moves a refused issue to the back of the retry queue.
+func (t *forwardedClaimTracker) RecordDenial(
+	b db.FederationBinding, issue db.Issue, instanceUID string, now time.Time,
+) {
+	if t == nil || b.Role != db.FederationRoleSpoke || !b.Enabled || !b.PushEnabled ||
+		b.ProjectID != issue.ProjectID {
+		return
+	}
+	var relayConfig string
+	if c := b.RelayConfig; c != nil {
+		// A two-node validated path connects this instance directly to the root.
+		if len(c.HubPath) != 2 || c.UpstreamRevoked || c.Validate(instanceUID) != nil ||
+			b.HubProjectUID != issue.ProjectUID {
+			return
+		}
+		encoded, err := db.EncodeRelayBindingConfig(c)
+		if err != nil || encoded == nil {
+			return
+		}
+		relayConfig = *encoded
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.denials = slices.DeleteFunc(t.denials, func(d db.ReadyDenial) bool {
+		return !now.Before(d.Until) ||
+			(d.ProjectID == issue.ProjectID && d.IssueUID == issue.UID)
+	})
+	if len(t.denials) >= t.entryLimit() {
+		t.denials = slices.Delete(t.denials, 0, 1)
+	}
+	// Keep the retry order comparable across separate project reads, including
+	// simultaneous refusals and clock adjustments. Expiry still uses real time.
+	t.lastRefusalOrder = max(t.lastRefusalOrder+1, now.UnixMicro())
+	t.denials = append(t.denials, db.ReadyDenial{
+		RelayConfig: relayConfig, Order: t.lastRefusalOrder,
+		ProjectID: issue.ProjectID, ProjectUID: issue.ProjectUID,
+		IssueUID: issue.UID, HubURL: b.HubURL,
+		HubProjectID: b.HubProjectID, HubProjectUID: b.HubProjectUID,
+		Actor: b.Actor, AllowInsecure: b.AllowInsecure,
+		CreatedAt: b.CreatedAt, Until: now.Add(time.Minute),
+	})
+}
+
+// ClearDenial drops the advisory observation after a successful claim.
+func (t *forwardedClaimTracker) ClearDenial(projectID int64, issueUID string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.denials = slices.DeleteFunc(t.denials, func(d db.ReadyDenial) bool {
+		return d.ProjectID == projectID && d.IssueUID == issueUID
+	})
+}
+
+// ReadyDenials returns a detached, oldest-first snapshot.
+func (t *forwardedClaimTracker) ReadyDenials(projectID int64, now time.Time) []db.ReadyDenial {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []db.ReadyDenial
+	for _, d := range t.denials {
+		if now.Before(d.Until) && (projectID == 0 || projectID == d.ProjectID) {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func newForwardedClaimTracker() *forwardedClaimTracker {

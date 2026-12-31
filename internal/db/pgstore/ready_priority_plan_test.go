@@ -48,37 +48,48 @@ func TestReadyPriorityUsesOrderedIndexes(t *testing.T) {
 					continue
 				}
 				t.Run(tc.name, func(t *testing.T) {
-					query, args := buildReadyIssuesQuery(ctx, project.ID, tc.filter, time.Now())
-					index := "idx_issues_project_ready_priority"
-					if scope == "global" {
-						query, args = buildReadyIssuesGlobalQuery(ctx, tc.filter, time.Now())
-						index = "idx_issues_ready_priority"
-						if !tc.filter.PriorityFirst {
-							index = "idx_issues_ready_updated"
+					free, marked := tc.filter, tc.filter
+					free.KnownLease, marked.KnownLease = new(false), new(true)
+					hinted := free
+					hinted.Denials = []db.ReadyDenial{{
+						ProjectID: project.ID, ProjectUID: project.UID, IssueUID: "00000000000000000000000490",
+						HubURL: "https://hub.example", HubProjectID: 42, HubProjectUID: project.UID,
+						Actor: "worker", CreatedAt: time.Now(), Until: time.Now().Add(time.Minute), Order: 1,
+					}}
+					// The unmarked partition must retain its ordered index with a denial join.
+					for _, filter := range []db.ReadyIssuesFilter{tc.filter, free, marked, hinted} {
+						query, args := buildReadyIssuesQuery(ctx, project.ID, filter, time.Now())
+						index := "idx_issues_project_ready_priority"
+						if scope == "global" {
+							query, args = buildReadyIssuesGlobalQuery(ctx, filter, time.Now())
+							index = "idx_issues_ready_priority"
+							if !filter.PriorityFirst {
+								index = "idx_issues_ready_updated"
+							}
 						}
+						tx, err := store.BeginTx(ctx, nil)
+						require.NoError(t, err)
+						defer func() { _ = tx.Rollback() }()
+						_, err = tx.ExecContext(ctx, "SET LOCAL enable_seqscan = off")
+						require.NoError(t, err)
+						_, err = tx.ExecContext(ctx, "SET LOCAL enable_sort = off")
+						require.NoError(t, err)
+						rows, err := tx.QueryContext(ctx, "EXPLAIN (COSTS OFF) "+query+" LIMIT 1", args...)
+						require.NoError(t, err)
+						var details []string
+						for rows.Next() {
+							var detail string
+							require.NoError(t, rows.Scan(&detail))
+							details = append(details, detail)
+						}
+						require.NoError(t, rows.Err())
+						require.NoError(t, rows.Close())
+						require.NoError(t, tx.Rollback())
+						plan := strings.Join(details, "\n")
+						t.Log(plan)
+						require.Contains(t, plan, index)
+						require.NotContains(t, plan, "Sort")
 					}
-					tx, err := store.BeginTx(ctx, nil)
-					require.NoError(t, err)
-					defer func() { _ = tx.Rollback() }()
-					_, err = tx.ExecContext(ctx, "SET LOCAL enable_seqscan = off")
-					require.NoError(t, err)
-					_, err = tx.ExecContext(ctx, "SET LOCAL enable_sort = off")
-					require.NoError(t, err)
-					rows, err := tx.QueryContext(ctx, "EXPLAIN (COSTS OFF) "+query+" LIMIT 1", args...)
-					require.NoError(t, err)
-					var details []string
-					for rows.Next() {
-						var detail string
-						require.NoError(t, rows.Scan(&detail))
-						details = append(details, detail)
-					}
-					require.NoError(t, rows.Err())
-					require.NoError(t, rows.Close())
-					require.NoError(t, tx.Rollback())
-					plan := strings.Join(details, "\n")
-					t.Log(plan)
-					require.Contains(t, plan, index)
-					require.NotContains(t, plan, "Sort")
 					var issue db.Issue
 					if scope == "global" {
 						issues, err := store.ReadyIssuesGlobal(ctx, 1, tc.filter)

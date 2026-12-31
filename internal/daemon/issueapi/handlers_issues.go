@@ -1659,12 +1659,14 @@ func hydrateIssueOuts(ctx context.Context, store db.Storage, defaultTimezone str
 			return nil, err
 		}
 		row := api.IssueOut{
-			Issue:       iss,
-			QualifiedID: httpd.QualifiedID(project.Name, iss.ShortID),
-			Labels:      labelsByID[iss.ID],
-			Blocks:      peerSlice(peerCache, rel.Blocks),
-			BlockedBy:   peerSlice(peerCache, rel.BlockedBy),
-			Related:     peerSlice(peerCache, rel.Related),
+			Issue:             iss,
+			KnownLease:        iss.ReadyKnownLease,
+			LeaseRefusalOrder: iss.ReadyRefusalOrder,
+			QualifiedID:       httpd.QualifiedID(project.Name, iss.ShortID),
+			Labels:            labelsByID[iss.ID],
+			Blocks:            peerSlice(peerCache, rel.Blocks),
+			BlockedBy:         peerSlice(peerCache, rel.BlockedBy),
+			Related:           peerSlice(peerCache, rel.Related),
 			// Blocked is server-computed display state (ready predicate),
 			// kept separate from the full blocked_by hydration above.
 			Blocked:         rel.ActivelyBlocked,

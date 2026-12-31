@@ -1,7 +1,7 @@
 ---
 title: Agent output format
 description: Reference Kata's compact, stable agent output format and its command-specific response contracts.
-last_edited: 2026-12-26
+last_edited: 2026-12-31
 ---
 
 # Agent output format
@@ -366,7 +366,8 @@ OK next issue=abc4 priority=1 owner=agent-a title="Fix callback race"
 ```
 
 The fields appear in this order: `issue`, optional `priority`, optional
-`owner`, and `title`. Absent priority and owner values are omitted instead of
+`owner`, `title`, and an optional trailing `known_lease=true` advisory marker.
+Absent priority and owner values are omitted instead of
 rendered as sentinels. A cross-project selection uses a qualified value such as
 `issue=example-project#abc4`.
 

@@ -290,7 +290,7 @@ func registerIssueDiscoveryTools(server *sdkmcp.Server, handlers toolHandlers) {
 	addTool(server, "kata.graph", "Issue graph", "Read the bounded reachable relationship graph for one issue.", read, handlers.graph)
 	addTool(server, "kata.labels", "List labels", "List labels already used in the selected project scope with issue counts.", read, handlers.labels)
 	addTool(server, "kata.list", "List issues", "List compact issue summaries in the selected project scope with bounded filters.", read, handlers.list)
-	addTool(server, "kata.next", "Next issue", "Select the highest-priority ready issue.", read, handlers.next)
+	addTool(server, "kata.next", "Next issue", "Select ready work: unmarked, leases, then oldest refusals.", read, handlers.next)
 	addTool(server, "kata.ready", "List ready issues", "List open issues with no open blocking predecessor in the selected project scope.", read, handlers.ready)
 	addTool(server, "kata.search", "Search issues", "Search titles, bodies, comments, and close messages before creating duplicate work. Lexical results contain every query word, so use one or two distinctive words. Set all=true with mode=lexical for oldest-first pages across projects.", searchRead, handlers.search)
 	addTool(server, "kata.brief", "Brief issue", "Read an issue with parent, blockers, related issues and handoff guidance.", read, handlers.brief)
@@ -1098,6 +1098,8 @@ type ProjectIdentity struct {
 // IssueSummary is the compact issue form used by list-like tools.
 type IssueSummary struct {
 	projectUID          string
+	LeaseRefusalOrder   *int64    `json:"lease_refusal_order,omitempty" jsonschema:"Same-daemon advisory refusal rank; lower first."`
+	KnownLease          bool      `json:"known_lease,omitempty,omitzero" jsonschema:"Advisory lease/refusal hint; not claim authority."`
 	Author              string    `json:"author,omitempty"`
 	AccountableActor    *string   `json:"accountable_actor,omitempty"`
 	SourceActor         *string   `json:"source_actor,omitempty"`

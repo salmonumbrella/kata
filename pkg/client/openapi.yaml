@@ -557,10 +557,17 @@ components:
             id:
               format: int64
               type: integer
+            known_lease:
+              description: Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success.
+              type: boolean
             labels:
               items:
                 type: string
               type: array
+            lease_refusal_order:
+              description: Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority.
+              format: int64
+              type: integer
             metadata:
               additionalProperties: true
               type: object
@@ -5096,10 +5103,17 @@ components:
         id:
           format: int64
           type: integer
+        known_lease:
+          description: Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success.
+          type: boolean
         labels:
           items:
             type: string
           type: array
+        lease_refusal_order:
+          description: Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority.
+          format: int64
+          type: integer
         metadata:
           additionalProperties: true
           type: object
@@ -5780,10 +5794,17 @@ components:
         id:
           format: int64
           type: integer
+        known_lease:
+          description: Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success.
+          type: boolean
         labels:
           items:
             type: string
           type: array
+        lease_refusal_order:
+          description: Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority.
+          format: int64
+          type: integer
         metadata:
           additionalProperties: true
           type: object
@@ -7421,10 +7442,17 @@ components:
         id:
           format: int64
           type: integer
+        known_lease:
+          description: Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success.
+          type: boolean
         labels:
           items:
             type: string
           type: array
+        lease_refusal_order:
+          description: Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority.
+          format: int64
+          type: integer
         metadata:
           additionalProperties: true
           type: object
@@ -16565,12 +16593,12 @@ paths:
           schema:
             format: int64
             type: integer
-        - description: priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+        - description: Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
           explode: false
           in: query
           name: sort
           schema:
-            description: priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+            description: Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
             enum:
               - priority
               - ""
@@ -16985,12 +17013,12 @@ paths:
     get:
       operationId: readyIssuesGlobal
       parameters:
-        - description: priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+        - description: Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
           explode: false
           in: query
           name: sort
           schema:
-            description: priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+            description: Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
             enum:
               - priority
               - ""

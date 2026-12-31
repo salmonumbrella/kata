@@ -519,7 +519,8 @@ var storageScenarios = []Scenario{
 	{name: "claim next ready after merge", methods: []string{"ClaimNextReady", "MergeProjects"}, run: claimnext.AfterMerge},
 	{name: "claim next ready concurrent", methods: []string{"ClaimNextReady"}, run: claimnext.Concurrent},
 	{name: "claim next ready selection", methods: []string{"ClaimNextReady"}, run: claimnext.Selection},
-	{name: "claim next ready leases", methods: []string{"ClaimNextReady", "AcquireClaim"}, run: claimnext.Leases},
+	{name: "claim next ready leases", methods: []string{"ClaimNextReady", "AcquireClaim", "ReadyIssues", "ReadyIssuesGlobal"}, run: claimnext.Leases},
+	{name: "spoke ready discovery", methods: []string{"ReadyIssues", "ReadyIssuesGlobal"}, run: claimnext.SpokeDiscovery},
 	{
 		name:    "concurrent owner claim",
 		methods: []string{"ClaimOwner", "CreateIssue", "CreateProject"},

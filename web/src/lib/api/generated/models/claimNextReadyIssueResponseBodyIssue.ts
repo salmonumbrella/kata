@@ -28,7 +28,11 @@ export type ClaimNextReadyIssueResponseBodyIssue = {
   deadline_on_date?: string
   deleted_at?: string
   id: number
+  /** Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success. */
+  known_lease?: boolean
   labels?: string[]
+  /** Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority. */
+  lease_refusal_order?: number
   metadata: ClaimNextReadyIssueResponseBodyIssueMetadata
   occurrence_key?: string
   /** Set on a compact row too large to send whole; the row then carries only the issue's identity and status. */
