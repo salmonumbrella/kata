@@ -1655,6 +1655,16 @@ func checkBoundedAssignmentExpiry(t *testing.T, store db.Storage) error {
 	assert.Equal(t, second.Revision+2, closedSecond.Revision)
 	assert.Nil(t, closedSecond.AssignmentExpiresOn, "closing preserves the owner without an expiry")
 
+	_, err = store.ClaimOwner(ctx, db.ClaimOwnerParams{
+		IssueID: second.ID, Actor: "agent-one", TTL: time.Minute, Now: base.Add(3 * time.Minute),
+	})
+	require.ErrorIs(t, err, db.ErrClaimIssueClosed, "a delayed renewal cannot give a closed issue a new expiry")
+	afterRenewal, err := store.IssueByID(ctx, second.ID)
+	require.NoError(t, err)
+	assert.Equal(t, closedSecond.Revision, afterRenewal.Revision)
+	assert.Equal(t, closedSecond.Owner, afterRenewal.Owner)
+	assert.Nil(t, afterRenewal.AssignmentExpiresOn)
+
 	events, err := store.ExpireAssignments(ctx, db.ExpireAssignmentsParams{
 		ProjectID: project.ID, Now: base.Add(10 * time.Minute), Limit: 1,
 	})

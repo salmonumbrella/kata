@@ -91,6 +91,45 @@ func TestClaim_AgentGuardedConflictPermanent(t *testing.T) {
 	assert.Contains(t, stderr, "already assigned to alice\nHint: choose another issue or check kata status <ref>\n")
 }
 
+func TestClaim_ClosedIssueConflicts(t *testing.T) {
+	env, dir := realdaemon.SetupCLIEnv(t)
+	pid := clitest.ResolvePIDViaHTTP(t, env.URL, dir)
+	for _, owned := range []bool{true, false} {
+		name := "unowned"
+		if owned {
+			name = "previously claimed"
+		}
+		t.Run(name, func(t *testing.T) {
+			issue := realdaemon.CreateIssueViaHTTPFull(t, env, dir, name)
+			if owned {
+				realdaemon.RunCLIAs(t, env, dir, "worker-1", "claim", issue.ShortID, "--if-unowned", "--ttl", "1m")
+			}
+			realdaemon.RunCLIAs(t, env, dir, "worker-1", "close", issue.ShortID, "--done",
+				"--message", "Corrected the export header and checked the generated sample file.", "--test", "test -d .")
+			before := mustGetIssueViaHTTP(t, env.URL, pid, issue.ShortID)
+			require.Nil(t, before.AssignmentExpiresOn)
+			ctx := clitest.ContextWithBaseURL(t.Context(), env.URL)
+			for _, attempt := range []struct {
+				actor string
+				flags []string
+			}{
+				{"worker-1", []string{"--ttl", "1m"}},
+				{"worker-2", []string{"--if-unowned", "--ttl", "1h"}},
+				{"worker-2", nil},
+				{"worker-2", []string{"--force"}},
+				{"worker-2", []string{"--force", "--ttl", "1h"}},
+			} {
+				args := append([]string{"--workspace", dir, "--agent", "--as", attempt.actor, "claim", issue.ShortID}, attempt.flags...)
+				_, stderr, err := clitest.ExecuteRootCapture(t, ctx, args...)
+				_ = clitest.RequireCLIError(t, err, cli.ExitConflict)
+				assert.Contains(t, stderr, "issue is closed")
+				assert.Contains(t, stderr, "kata reopen <ref>")
+				assert.Equal(t, before, mustGetIssueViaHTTP(t, env.URL, pid, issue.ShortID))
+			}
+		})
+	}
+}
+
 // mustGetIssueViaHTTP retrieves an issue from the API and fails the test if it doesn't exist.
 func mustGetIssueViaHTTP(t *testing.T, baseURL string, pid int64, ref string) struct {
 	Owner               *string    `json:"owner"`
