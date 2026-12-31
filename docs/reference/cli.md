@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # CLI reference
@@ -1874,7 +1874,9 @@ To make an existing temporary assignment permanent, run
 `kata assign <ref> <owner>`. `kata edit <ref> --owner <owner>` does the same.
 Closing an issue also removes the expiry while keeping its owner, and reopening
 does not restart the timer. The `reopen` result shows the owner and that the
-assignment has no expiry.
+assignment has no expiry. Claiming a closed issue returns a conflict, including
+when renewing or passing `--force`. Use `kata assign <ref> <owner>` to correct
+the owner of finished work.
 
 On a push-enabled federated spoke, timed claims use the enrollment's bound actor
 as the owner. People sharing that enrollment share one claim identity, and their

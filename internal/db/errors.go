@@ -44,6 +44,9 @@ var (
 	// owns the issue and Force=false.
 	ErrAlreadyAssigned = errors.New("already assigned")
 
+	// ErrClaimIssueClosed is returned by ClaimOwner for an already closed issue.
+	ErrClaimIssueClosed = errors.New("issue is closed")
+
 	// ErrOwnerMismatch is returned by guarded unassign when the current owner
 	// does not match the caller's expected owner.
 	ErrOwnerMismatch = errors.New("owner mismatch")

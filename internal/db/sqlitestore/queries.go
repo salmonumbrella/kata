@@ -2476,6 +2476,9 @@ func (d *Store) claimOwnerTx(
 	ctx context.Context, tx *sql.Tx, p db.ClaimOwnerParams,
 	issue db.Issue, projectName string,
 ) (db.ClaimResult, error) {
+	if issue.Status == "closed" {
+		return db.ClaimResult{Issue: issue}, db.ErrClaimIssueClosed
+	}
 	p.Actor = strings.TrimSpace(p.Actor)
 	now := p.Now
 	nowText := now.Format(sqliteTimeFormat)

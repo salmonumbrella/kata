@@ -243,6 +243,10 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 			})
 			return err
 		})
+		if errors.Is(err, db.ErrClaimIssueClosed) {
+			return nil, api.NewError(409, "issue_closed", "issue is closed",
+				"use kata reopen <ref> only if there is work left", nil)
+		}
 		if errors.Is(err, db.ErrAlreadyAssigned) {
 			expiry := result.Issue.AssignmentExpiresOn
 			ownsTimedClaim := expiry != nil && result.CurrentOwner != nil && *result.CurrentOwner == actor
