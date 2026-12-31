@@ -30,6 +30,24 @@ import (
 	"go.kenn.io/kata/internal/version"
 )
 
+func TestMCPClaimTimeoutMatchesCLI(t *testing.T) {
+	for _, tc := range []struct {
+		name, url, override string
+		want                time.Duration
+	}{
+		{"local default", "http://127.0.0.1", "", 15 * time.Second},
+		{"remote default", "https://daemon.example", "", 15 * time.Second},
+		{"local override", "http://127.0.0.1", "5s", 5 * time.Second},
+		{"remote floor", "https://daemon.example", "5s", 11 * time.Second},
+		{"remote longer override", "https://daemon.example", "25s", 25 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("KATA_HTTP_TIMEOUT", tc.override)
+			require.Equal(t, tc.want, mcpClaimTimeout(internalclient.ResolvedDaemon{BaseURL: tc.url}))
+		})
+	}
+}
+
 func TestMCPServeProjectModesRejectFlagConflicts(t *testing.T) {
 	tests := []struct {
 		name string

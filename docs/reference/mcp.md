@@ -458,15 +458,15 @@ refresh the tool list when the server sends the standard
 `notifications/tools/list_changed` notification. This adds their detailed typed
 tools to the catalog without loading every section up front.
 
-The first `tools/list` from the workspace-bound default `kata mcp serve` is
-about 119 KB for 41 tools. With every default-available section loaded, it
-grows to about 354 KB for 132 tools. Detailed storage, team, and token tools
+The first `tools/list` from the workspace-bound default `kata mcp serve`
+contains the startup tools and section loaders. Loading all default-available
+sections adds their detailed schemas. Detailed storage, team, and token tools
 require startup flags and fall outside these default catalogs.
 
 | Loader | Detailed tools |
 | --- | --- |
 | `kata_load_issue_discovery` | `kata_search`, `kata_list`, `kata_show`, `kata_brief`, `kata_ready`, `kata_next`, `kata_labels`, `kata_graph` |
-| `kata_load_issue_mutation` | `kata_create`, `kata_edit`, `kata_comment`, `kata_edit_comment`, `kata_claim`, `kata_set_label`, `kata_checklist`, `kata_set_metadata`, `kata_set_schedule`, `kata_set_deadline`, `kata_move` |
+| `kata_load_issue_mutation` | `kata_create`, `kata_edit`, `kata_comment`, `kata_edit_comment`, `kata_claim`, `kata_next_claim`, `kata_set_label`, `kata_checklist`, `kata_set_metadata`, `kata_set_schedule`, `kata_set_deadline`, `kata_move` |
 | `kata_load_coordination` | `kata_assign`, `kata_unassign`, `kata_notify`, `kata_inbox`, `kata_status`, and `kata_event_subscriptions` when the server offers Events |
 | `kata_load_cron` | `kata_cron_export`, `kata_cron_import`, `kata_cron_capabilities`, `kata_cron_runtimes`, `kata_cron_new_uid`, `kata_cron_jobs`, `kata_cron_job`, `kata_cron_job_dispatch`, `kata_cron_job_history`, `kata_cron_job_inputs`, `kata_cron_job_create`, `kata_cron_job_update`, `kata_cron_job_delete`, `kata_cron_job_restore`, `kata_cron_job_validate`, `kata_cron_job_pause`, `kata_cron_job_resume`, `kata_cron_project_pause`, `kata_cron_project_resume`, `kata_cron_job_request_run`, `kata_cron_run_request_cancel`, `kata_cron_request_list`, `kata_cron_workflows`, `kata_cron_workflow`, `kata_cron_workflow_create`, `kata_cron_workflow_update`, `kata_cron_workflow_delete`, `kata_cron_workflow_restore`, `kata_cron_workflow_validate`, `kata_cron_runs`, `kata_cron_run_stats`, `kata_cron_run`, `kata_cron_run_observe`, `kata_cron_run_usage` |
 | `kata_load_issue_lifecycle` | `kata_close` (also in the first list), `kata_file_evidence`, `kata_reopen`, `kata_delete`, `kata_restore`, `kata_purge`, `kata_wait`, `kata_audit_closes` |
@@ -591,6 +591,23 @@ before expiry, call `kata_claim` again with `ttl_seconds` and without
 is `ok`, Kata sets `work.attention` to `needs-human` with the message
 `claim expired without hand-off`; a new claim leaves the attention state and
 message unchanged.
+
+`kata_next` remains read-only. Queue workers can use `kata_next_claim` instead
+of reading and claiming in separate calls. It uses the same atomic daemon
+operation as `kata next --claim`. Supply `ttl_seconds` (60–86400), a stable
+`idempotency_key`, and optionally `labels` and `exclude_labels`; a multi-project
+connection requires an explicit in-scope `project`. The result contains
+`issue` when selected, `changed`, and `held`. Start work only when `held` is
+true. Retry an uncertain call with the same key and arguments; use a new key
+for a new acquisition. Replaying a released or expired claim can return an
+issue with `held: false`; it must not be treated as ownership. Use distinct
+acquisition keys and separate claim identities for independent workers. On a
+writable federated spoke, the enrollment actor is the claim identity, so
+changing the startup actor alone does not distinguish workers sharing that
+enrollment (see [claim from a spoke](cli.md#claim-from-a-spoke)). An empty
+queue returns no issue, with `held: false`. The tool requires a daemon that
+supports `next --claim`. Its forwarded request budget defaults to 15 seconds,
+matching the CLI; `KATA_HTTP_TIMEOUT` overrides it.
 
 `kata_edit` supports field, owner, priority, relationship, scheduling, and
 generic metadata changes. Keep issue-field or relationship changes separate

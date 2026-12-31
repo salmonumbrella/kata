@@ -70,7 +70,8 @@ func NewDaemonMCPHandler(ctx context.Context, store db.Storage, cfg config.MCPCo
 		return mcpserver.New(mcpserver.Options{
 			TranscriptConfig: transcriptConfig,
 			Client:           apiClient, LongRunningClient: longRunningClient,
-			Scope: scope, Actor: cfg.Actor, Version: version.Version,
+			ClaimTimeout: mcpClaimTimeout(resolved),
+			Scope:        scope, Actor: cfg.Actor, Version: version.Version,
 			StartupSections: cfg.StartupSections, ObserveToolCall: observe,
 			Events: events, Admission: admission,
 		})

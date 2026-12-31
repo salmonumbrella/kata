@@ -42,6 +42,9 @@ const (
 	// DefaultHTTPTimeout is the normal non-streaming request and
 	// configured-remote probe budget.
 	DefaultHTTPTimeout = 5 * time.Second
+	// DefaultClaimHTTPTimeout allows a forwarded timed claim enough time for
+	// the hub dial and bounded synchronization.
+	DefaultClaimHTTPTimeout = 15 * time.Second
 )
 
 // ParseHTTPTimeout parses a positive Go duration, returning fallback for an

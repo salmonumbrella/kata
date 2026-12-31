@@ -131,6 +131,45 @@ func TestTeammateInferredContribution(t *testing.T) {
 	require.NotContains(t, slots, notification.MetadataKey("alice/codex"))
 }
 
+func TestTeammateNextClaimContribution(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		env        *string
+		flags      []string
+	}{
+		{"inferred", "codex", nil, nil},
+		{"environment", "worker-1", new("worker-1"), nil},
+		{"flag", "worker-2", new("worker-1"), []string{"--teammate", "worker-2"}},
+		{"suppressed", "", new(""), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, dir, pid, ref := realdaemon.SetupWorkspaceWithIssue(t, "Claim attribution")
+			t.Setenv("CODEX_THREAD_ID", "00000000-0000-4000-8000-000000000002")
+			if tc.env != nil {
+				t.Setenv("KATA_TEAMMATE", *tc.env)
+			}
+			args := append([]string{}, tc.flags...)
+			args = append(args, "next", "--claim", "--ttl", "1h")
+			realdaemon.RunCLIAs(t, env, dir, "alice", args...)
+			issue, err := env.DB.IssueByShortID(t.Context(), pid, ref, db.IncludeDeletedNo)
+			require.NoError(t, err)
+			require.NotNil(t, issue.Owner)
+			require.Equal(t, "alice", *issue.Owner)
+			events, err := env.DB.EventsAfter(t.Context(), db.EventsAfterParams{IssueUID: issue.UID, Types: []string{"issue.assigned"}, Limit: 10})
+			require.NoError(t, err)
+			require.Len(t, events, 1)
+			require.Equal(t, "alice", events[0].Actor)
+			var payload map[string]any
+			require.NoError(t, json.Unmarshal([]byte(events[0].Payload), &payload))
+			if tc.want == "" {
+				require.NotContains(t, payload, "attributed_teammate")
+			} else {
+				require.Equal(t, tc.want, payload["attributed_teammate"])
+			}
+		})
+	}
+}
+
 func TestTeammateInterruptedCloseContribution(t *testing.T) {
 	for _, tc := range []struct {
 		name, want string

@@ -12,6 +12,7 @@ import (
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
+	"go.kenn.io/kata/internal/teammate/selection"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
@@ -131,7 +132,8 @@ func runNextClaim(cmd *cobra.Command, options readyOptions, ttl time.Duration, k
 	if key != "" {
 		req.Header = &generated.ClaimNextReadyIssueHeaders{IdempotencyKey: &key}
 	}
-	resp, callErr := apiClient.ClaimNextReadyIssueWithResponse(a.Ctx, req)
+	ctx := selection.WithTranscriptProject(a.Ctx, project.Name)
+	resp, callErr := apiClient.ClaimNextReadyIssueWithResponse(ctx, req)
 	if resp == nil {
 		return cli.ExternalCLITransportError(resp, callErr)
 	}

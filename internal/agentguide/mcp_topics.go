@@ -174,7 +174,12 @@ Use returned web_url values for links rather than constructing URLs.
 	case "claiming":
 		return "# Pick up and own work\n\n" + scope + `
 Inspect an issue before claiming. ` + MCPBriefRule + `If needed, load kata_load_issue_discovery for
-next/ready/show/brief and kata_load_issue_mutation for claim.
+next/ready/show/brief and kata_load_issue_mutation for claim. Queue workers
+can use kata_next_claim to select and claim atomically. Use a unique key per
+acquisition and reuse it only for an uncertain retry. Inspect the returned
+issue and start work only when held is true and the claim identity is yours.
+` + call("kata_next_claim", `{"project":"spoke-project","ttl_seconds":7200,"idempotency_key":"queue-worker-attempt-1"}`) + `
+For a specific inspected issue, select and claim it explicitly instead.
 ` + call("kata_next", `{"project":"spoke-project","unowned":true}`) +
 			call("kata_claim", `{"ref":"spoke-project#abc4","if_unowned":true,"ttl_seconds":7200}`) + `
 A current owner conflict is not permission to force takeover. if_unowned is an

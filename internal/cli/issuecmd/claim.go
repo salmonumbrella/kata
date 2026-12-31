@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"go.kenn.io/kata/internal/cli"
+	daemonclient "go.kenn.io/kata/internal/client"
 	"go.kenn.io/kata/internal/textsafe"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
@@ -81,7 +82,7 @@ func assignmentTTLSeconds(cmd *cobra.Command, ttl time.Duration) (*int64, error)
 // daemon forwards a timed claim to the hub inside this budget, and that forward
 // needs one full remote dial plus time to finish. The daemon keeps about a
 // second of headroom, which leaves the forward about 14 s.
-const claimHTTPTimeout = 15 * time.Second
+const claimHTTPTimeout = daemonclient.DefaultClaimHTTPTimeout
 
 func runClaim(cmd *cobra.Command, raw string, force, ifUnowned bool, ttlSeconds *int64) error {
 	comment, handle, err := cli.PrepareFollowupComment(cmd)
