@@ -21,16 +21,9 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
    AND i.status = 'open'
    AND i.deleted_at IS NULL
    AND NOT EXISTS (
-     SELECT 1
-       FROM links l
-       JOIN issues blocker ON blocker.id = l.from_issue_id
-       JOIN projects blocker_project ON blocker_project.id = blocker.project_id
-      WHERE l.type = 'blocks'
+     SELECT 1 FROM links l` + db.ActiveBlockerJoinSQL + `
         AND l.to_issue_id = i.id
         AND ` + authorizedLinkPredicate(ctx, "l.", &args) + `
-        AND blocker.status = 'open'
-        AND blocker.deleted_at IS NULL
-        AND blocker_project.deleted_at IS NULL
    )`)
 	addArg := func(value any) string {
 		args = append(args, value)
@@ -116,16 +109,9 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
    AND i.deleted_at IS NULL
    AND p.deleted_at IS NULL
    AND NOT EXISTS (
-     SELECT 1
-       FROM links l
-       JOIN issues blocker ON blocker.id = l.from_issue_id
-       JOIN projects blocker_project ON blocker_project.id = blocker.project_id
-      WHERE l.type = 'blocks'
+     SELECT 1 FROM links l` + db.ActiveBlockerJoinSQL + `
         AND l.to_issue_id = i.id
         AND ` + authorizedLinkPredicate(ctx, "l.", &args) + `
-        AND blocker.status = 'open'
-        AND blocker.deleted_at IS NULL
-        AND blocker_project.deleted_at IS NULL
    )`)
 	addArg := func(value any) string {
 		args = append(args, value)

@@ -48,6 +48,10 @@ type AgentIssueMutation struct {
 	Changed       bool    `json:"changed"`
 	Reused        bool    `json:"reused,omitzero"`
 	PreviousOwner *string `json:"previous_owner,omitempty"`
+	OpenBlockedBy []struct {
+		QualifiedID string `json:"qualified_id"`
+		Title       string `json:"title"`
+	} `json:"open_blocked_by,omitempty"`
 }
 
 // outputFormatFlag records every --format occurrence in order. pflag calls Set

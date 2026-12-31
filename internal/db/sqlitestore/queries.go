@@ -2615,13 +2615,9 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 		WHERE i.project_id = ? AND i.status = 'open' AND i.deleted_at IS NULL
 		  AND COALESCE(json_extract(i.metadata, '$.someday'), 0) != 1
 		  AND NOT EXISTS (
-		    SELECT 1 FROM links l
-		    JOIN issues blocker ON blocker.id = l.from_issue_id
-		    JOIN projects bp ON bp.id = blocker.project_id
-		    WHERE l.type = 'blocks' AND l.to_issue_id = i.id
+		    SELECT 1 FROM links l` + db.ActiveBlockerJoinSQL + `
+		      AND l.to_issue_id = i.id
 		      AND ` + authorizedLinkPredicate(ctx, "l.", &args) + `
-		      AND blocker.status = 'open' AND blocker.deleted_at IS NULL
-		      AND bp.deleted_at IS NULL
 		  )`)
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
@@ -2717,13 +2713,9 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 		  AND p.deleted_at IS NULL
 		  AND COALESCE(json_extract(i.metadata, '$.someday'), 0) != 1
 		  AND NOT EXISTS (
-		    SELECT 1 FROM links l
-		    JOIN issues blocker ON blocker.id = l.from_issue_id
-		    JOIN projects bp ON bp.id = blocker.project_id
-		    WHERE l.type = 'blocks' AND l.to_issue_id = i.id
+		    SELECT 1 FROM links l` + db.ActiveBlockerJoinSQL + `
+		      AND l.to_issue_id = i.id
 		      AND ` + authorizedLinkPredicate(ctx, "l.", &args) + `
-		      AND blocker.status = 'open' AND blocker.deleted_at IS NULL
-		      AND bp.deleted_at IS NULL
 		  )`)
 	appendAllowedIssueIDsSQLite(&q, &args, filter.AllowedIssueIDs)
 	q.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))

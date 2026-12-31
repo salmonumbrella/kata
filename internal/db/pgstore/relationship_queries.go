@@ -178,19 +178,9 @@ func (s *Store) appendActivelyBlockedToRelationships(
 	ctx context.Context, issueIDs []int64, out map[int64]db.IssueRelationships,
 ) error {
 	args := []any{issueIDs}
-	query := `SELECT DISTINCT l.to_issue_id
-		FROM links l
-		JOIN issues blocked ON blocked.id = l.to_issue_id
-		JOIN issues blocker ON blocker.id = l.from_issue_id
-		JOIN projects blocker_project ON blocker_project.id = blocker.project_id
-		WHERE l.type = 'blocks'
-		  AND blocked.status = 'open'
-		  AND blocked.deleted_at IS NULL
-		  AND blocker.status = 'open'
-		  AND blocker.deleted_at IS NULL
-		  AND blocker_project.deleted_at IS NULL
-		  AND l.to_issue_id = ANY($1::bigint[])
-		  AND ` + authorizedLinkPredicate(ctx, "l.", &args)
+	query := `SELECT DISTINCT l.to_issue_id` + db.ActiveBlockerLinksSQL + `
+		AND l.to_issue_id = ANY($1::bigint[])
+		AND ` + authorizedLinkPredicate(ctx, "l.", &args)
 	rows, err := s.QueryContext(ctx, query, args...)
 	if err != nil {
 		return mapSQLError(err, nil)
@@ -206,6 +196,15 @@ func (s *Store) appendActivelyBlockedToRelationships(
 		out[issueID] = rel
 	}
 	return mapSQLError(rows.Err(), nil)
+}
+
+// OpenBlockers reads the active incoming blockers of one issue.
+func (s *Store) OpenBlockers(
+	ctx context.Context, issueID int64, scope *db.APITokenScope,
+) ([]db.OpenBlocker, error) {
+	out, err := db.ReadOpenBlockers(ctx, s, issueID, scope,
+		issueScopeMembersCTE, authorizedLinkPredicate)
+	return out, mapSQLError(err, nil)
 }
 
 // ChildrenOfIssue returns visible direct children in list order.

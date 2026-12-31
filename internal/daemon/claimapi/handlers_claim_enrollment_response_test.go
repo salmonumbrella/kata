@@ -85,6 +85,14 @@ func TestClaim_EnrollmentBearerResponseOmitsPrivateIssueContent(t *testing.T) {
 	hub := testenv.New(t)
 	hubProject := createPrivateContentHubProject(t, hub, "github.com/test/private-hub")
 	issue := createPrivateEnrollmentIssue(t, hub, hubProject.ID)
+	blocker, _, err := hub.DB.CreateIssue(t.Context(), db.CreateIssueParams{
+		ProjectID: hubProject.ID, Title: "Private prerequisite", Author: "tester",
+	})
+	require.NoError(t, err)
+	_, err = hub.DB.CreateLink(t.Context(), db.CreateLinkParams{
+		FromIssueID: blocker.ID, ToIssueID: issue.ID, Type: "blocks", Author: "tester",
+	})
+	require.NoError(t, err)
 	spokeUID, err := katauid.New()
 	require.NoError(t, err)
 	enrollment := daemontest.CreateClaimEnrollment(t, hub, hubProject.ID, spokeUID, "claim")
@@ -107,6 +115,9 @@ func TestClaim_EnrollmentBearerResponseOmitsPrivateIssueContent(t *testing.T) {
 	require.NotNil(t, out.Issue.Owner)
 	assert.Equal(t, "tester", *out.Issue.Owner)
 	require.NotNil(t, out.Issue.AssignmentExpiresOn)
+	assert.NotContains(t, string(raw), blocker.Title)
+	assert.NotContains(t, string(raw), blocker.UID)
+	assert.NotContains(t, string(raw), "open_blocked_by")
 	assert.Empty(t, out.Issue.Title)
 	assert.Empty(t, out.Issue.Body)
 	assert.Empty(t, out.Issue.Author)

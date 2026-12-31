@@ -592,6 +592,10 @@ is `ok`, Kata sets `work.attention` to `needs-human` with the message
 `claim expired without hand-off`; a new claim leaves the attention state and
 message unchanged.
 
+A successful explicit `kata_claim` may also include `open_blocked_by` issue
+references for readable open blockers within scope. These do not prevent a
+claim, and their absence is not a readiness guarantee.
+
 `kata_edit` supports field, owner, priority, relationship, scheduling, and
 generic metadata changes. Keep issue-field or relationship changes separate
 from metadata changes in distinct `kata_edit` calls so one failed request

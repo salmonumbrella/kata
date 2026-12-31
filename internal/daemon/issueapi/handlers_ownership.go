@@ -199,6 +199,9 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if in.Body.TTLSeconds != nil {
 			forwarded, handled, forwardErr := forwardTimedAssignmentClaim(ctx, cfg, in, issue, actor, principal)
 			if handled {
+				if forwardErr == nil && forwarded != nil {
+					addClaimBlockers(ctx, cfg.DB, &forwarded.Body, principal.Enrollment)
+				}
 				return forwarded, forwardErr
 			}
 		}
@@ -268,6 +271,7 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 					if principal.Enrollment {
 						shapeEnrollmentClaimResponse(&out.Body)
 					}
+					addClaimBlockers(ctx, cfg.DB, &out.Body, principal.Enrollment)
 					return out, nil
 				}
 			}
@@ -334,8 +338,18 @@ func registerOwnershipHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if principal.Enrollment {
 			shapeEnrollmentClaimResponse(&out.Body)
 		}
+		addClaimBlockers(ctx, cfg.DB, &out.Body, principal.Enrollment)
 		return out, nil
 	})
+}
+
+// Recompute the advisory projection locally, never trusting a forwarded
+// hub's blocker data. Claim-only enrollments have no authority to read it.
+func addClaimBlockers(ctx context.Context, store db.Storage, body *api.ClaimResponseBody, enrollment bool) {
+	body.OpenBlockedBy = nil
+	if !enrollment {
+		body.OpenBlockedBy = httpd.OpenClaimBlockers(ctx, store, body.Issue)
+	}
 }
 
 // enrollmentAssignmentEventTypes lists the event types whose payloads carry

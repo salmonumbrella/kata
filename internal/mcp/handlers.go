@@ -1016,6 +1016,7 @@ func (h toolHandlers) claim(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 		return nil, MutationOutput{}, err
 	}
 	output.PreviousOwner = response.PreviousOwner
+	output.OpenBlockedBy = response.OpenBlockedBy
 	return result, output, nil
 }
 

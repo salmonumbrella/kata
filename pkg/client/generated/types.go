@@ -809,12 +809,13 @@ func (c ClaimRequestBody) Validate() error {
 }
 
 type ClaimResponseBody struct {
-	Changed       bool    `json:"changed"`
-	Event         *Event  `json:"event,omitempty"`
-	Events        []Event `json:"events" validate:"required"`
-	Issue         Issue   `json:"issue"`
-	PreviousOwner *string `json:"previous_owner,omitempty"`
-	ReplayEvents  []Event `json:"replay_events,omitempty"`
+	Changed       bool       `json:"changed"`
+	Event         *Event     `json:"event,omitempty"`
+	Events        []Event    `json:"events" validate:"required"`
+	Issue         Issue      `json:"issue"`
+	OpenBlockedBy []IssueRef `json:"open_blocked_by,omitempty"`
+	PreviousOwner *string    `json:"previous_owner,omitempty"`
+	ReplayEvents  []Event    `json:"replay_events,omitempty"`
 }
 
 func (c ClaimResponseBody) Validate() error {
@@ -839,6 +840,13 @@ func (c ClaimResponseBody) Validate() error {
 	if v, ok := any(c.Issue).(runtime.Validator); ok {
 		if err := v.Validate(); err != nil {
 			errors = errors.Append("Issue", err)
+		}
+	}
+	for i, item := range c.OpenBlockedBy {
+		if v, ok := any(item).(runtime.Validator); ok {
+			if err := v.Validate(); err != nil {
+				errors = errors.Append(fmt.Sprintf("OpenBlockedBy[%d]", i), err)
+			}
 		}
 	}
 	for i, item := range c.ReplayEvents {

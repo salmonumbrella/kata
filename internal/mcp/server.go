@@ -1289,12 +1289,13 @@ type LinkChangesSummary struct {
 
 // MutationOutput is the common mutation result.
 type MutationOutput struct {
-	Project       ProjectIdentity `json:"project"`
-	Issue         IssueSummary    `json:"issue"`
-	Changed       bool            `json:"changed"`
-	Reused        *bool           `json:"reused,omitempty"`
-	Event         *EventSummary   `json:"event,omitempty"`
-	PreviousOwner *string         `json:"previous_owner,omitempty"`
+	Project       ProjectIdentity      `json:"project"`
+	Issue         IssueSummary         `json:"issue"`
+	Changed       bool                 `json:"changed"`
+	Reused        *bool                `json:"reused,omitempty"`
+	Event         *EventSummary        `json:"event,omitempty"`
+	PreviousOwner *string              `json:"previous_owner,omitempty"`
+	OpenBlockedBy []generated.IssueRef `json:"open_blocked_by,omitempty"`
 }
 
 // BlockingCycleUndo contains arguments for removing the new link.

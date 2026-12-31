@@ -322,6 +322,9 @@ type Storage interface {
 	LinksByIssue(ctx context.Context, issueID int64) ([]Link, error)
 	ParentOf(ctx context.Context, childIssueID int64) (Link, error)
 	RelationshipsByIssues(ctx context.Context, issueIDs []int64) (map[int64]IssueRelationships, error)
+	// OpenBlockers returns active incoming blockers of one open issue in
+	// issue-ID order, restricted to authorized endpoints and issue scope.
+	OpenBlockers(ctx context.Context, issueID int64, scope *APITokenScope) ([]OpenBlocker, error)
 	ParentShortIDsByIssues(ctx context.Context, issueIDs []int64) (map[int64]string, error)
 	// LinkedIssuesByIDs applies IssueByID's filters to a batch, keyed by ID.
 	// Unknown and out-of-scope IDs are omitted.

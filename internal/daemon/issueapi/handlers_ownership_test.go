@@ -21,6 +21,7 @@ import (
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/testenv"
+	"go.kenn.io/kata/internal/testfix"
 )
 
 func TestAssign_HappyPath(t *testing.T) {
@@ -832,4 +833,207 @@ func TestClaim_HonorsTrustedProxyActor(t *testing.T) {
 			assert.Equal(t, tc.wantOwner, *stored.Owner)
 		})
 	}
+}
+
+func TestClaimOpenBlockersRespectIssueScope(t *testing.T) {
+	ctx := t.Context()
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"), testenv.WithRequireTokenIdentity())
+	project, err := env.DB.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	root := testfix.CreateIssue(t, env.DB, project.ID, "Allowed root", nil)
+	blocked := testfix.CreateIssue(t, env.DB, project.ID, "Waiting work", &root)
+	inside := testfix.CreateIssue(t, env.DB, project.ID, "Visible prerequisite", &root)
+	outside := testfix.CreateIssue(t, env.DB, project.ID, "Hidden prerequisite", nil)
+	for _, blocker := range []db.Issue{inside, outside} {
+		_, err = env.DB.CreateLink(ctx, db.CreateLinkParams{
+			FromIssueID: blocker.ID, ToIssueID: blocked.ID, Type: "blocks", Author: "coordinator",
+		})
+		require.NoError(t, err)
+	}
+	_, _, err = env.DB.CreateAPIToken(ctx, db.CreateAPITokenParams{
+		PlaintextToken: "worker-token", Actor: "worker", AdminActor: db.BootstrapActor,
+		Scope: &db.APITokenScope{
+			Kind: db.APITokenScopeIssueSubtree, ProjectUID: project.UID, RootIssueUID: root.UID,
+		}, ExpiresAt: new(time.Now().UTC().Add(time.Hour)),
+	})
+	require.NoError(t, err)
+	resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.IssuePathRef(project.ID, blocked.ShortID, "actions/claim"),
+		map[string]any{"if_unowned": true}, daemontest.Bearer("worker-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	require.NotContains(t, string(raw), outside.UID)
+	require.NotContains(t, string(raw), outside.Title)
+	var result struct {
+		OpenBlockedBy []api.IssueRef `json:"open_blocked_by"`
+		Issue         db.Issue       `json:"issue"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &result))
+	require.Len(t, result.OpenBlockedBy, 1)
+	assert.Equal(t, inside.UID, result.OpenBlockedBy[0].UID)
+	assert.Equal(t, inside.Title, result.OpenBlockedBy[0].Title)
+	require.NotNil(t, result.Issue.Owner)
+	assert.Equal(t, "worker", *result.Issue.Owner)
+}
+
+func TestClaimOpenBlockersRespectProjectAccess(t *testing.T) {
+	ctx := t.Context()
+	env := testenv.New(t, testenv.WithAuthToken("bootstrap-token"),
+		testenv.WithRequireTokenIdentity())
+
+	home, err := env.DB.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	away, err := env.DB.CreateProject(ctx, "other-project")
+	require.NoError(t, err)
+
+	target := testfix.CreateIssue(t, env.DB, home.ID, "Waiting work", nil)
+	first := testfix.CreateIssue(t, env.DB, home.ID, "First prerequisite", nil)
+	second := testfix.CreateIssue(t, env.DB, home.ID, "Second prerequisite", nil)
+	closed := testfix.CreateIssue(t, env.DB, home.ID, "Finished prerequisite", nil)
+	foreign := testfix.CreateIssue(t, env.DB, away.ID, "Restricted prerequisite", nil)
+
+	for _, b := range []db.Issue{first, second, closed, foreign} {
+		_, err = env.DB.CreateLink(ctx, db.CreateLinkParams{
+			FromIssueID: b.ID, ToIssueID: target.ID,
+			Type: "blocks", Author: "coordinator",
+		})
+		require.NoError(t, err)
+	}
+
+	_, _, _, err = env.DB.CloseIssue(ctx, closed.ID, "done",
+		"coordinator", "", nil)
+	require.NoError(t, err)
+
+	_, _, err = env.DB.CreateAPIToken(ctx, db.CreateAPITokenParams{
+		PlaintextToken: "worker-token", Actor: "worker",
+		AdminActor: db.BootstrapActor,
+	})
+	require.NoError(t, err)
+
+	team, _, err := env.DB.CreateTeam(ctx, "other-readers", "admin")
+	require.NoError(t, err)
+	_, err = env.DB.SetTeamMembership(ctx, team.UID, "other-reader", true, "admin")
+	require.NoError(t, err)
+	_, _, err = env.DB.SetProjectAccessPolicy(ctx, db.ProjectAccessPolicy{
+		ProjectUID: away.UID, Visibility: "teams", TeamUIDs: []string{team.UID},
+	}, "admin")
+	require.NoError(t, err)
+
+	claim := func(ifUnowned bool) (api.ClaimResponseBody, string) {
+		t.Helper()
+		resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost,
+			daemontest.IssuePathRef(home.ID, target.ShortID, "actions/claim"),
+			map[string]any{"if_unowned": ifUnowned},
+			daemontest.Bearer("worker-token"))
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+		var body api.ClaimResponseBody
+		require.NoError(t, json.Unmarshal(raw, &body))
+		require.NotNil(t, body.Issue.Owner)
+		require.Equal(t, "worker", *body.Issue.Owner)
+		require.NotContains(t, string(raw), closed.UID)
+		require.NotContains(t, string(raw), closed.Title)
+		return body, string(raw)
+	}
+
+	ref := func(p db.Project, b db.Issue) api.IssueRef {
+		return api.IssueRef{
+			UID: b.UID, ShortID: b.ShortID,
+			QualifiedID: p.Name + "#" + b.ShortID,
+			Title:       b.Title, Status: "open",
+		}
+	}
+
+	body, raw := claim(true)
+	require.True(t, body.Changed)
+	require.Equal(t, []api.IssueRef{
+		ref(home, first), ref(home, second),
+	}, body.OpenBlockedBy)
+	require.NotContains(t, raw, foreign.UID)
+	require.NotContains(t, raw, foreign.Title)
+	require.NotContains(t, raw, away.Name+"#")
+	require.NotContains(t, raw, away.UID)
+
+	_, err = env.DB.SetTeamMembership(ctx, team.UID, "worker", true, "admin")
+	require.NoError(t, err)
+
+	body, _ = claim(false)
+	require.False(t, body.Changed)
+	require.Equal(t, []api.IssueRef{
+		ref(home, first), ref(home, second), ref(away, foreign),
+	}, body.OpenBlockedBy)
+}
+
+type claimBlockerHost struct {
+	denied int64
+	reads  map[int64]int
+}
+
+func (h *claimBlockerHost) Authorize(
+	_ context.Context, req httpd.HostAccessRequest,
+) (httpd.HostAccessDecision, error) {
+	op := req.Operation
+	if op.ID != "showIssue" || op.Method != http.MethodGet ||
+		op.AllProjects || len(op.ProjectIDs) != 1 {
+		return httpd.HostAccessDecision{}, httpd.ErrHostAccessDenied
+	}
+	id := op.ProjectIDs[0]
+	h.reads[id]++
+	if id == h.denied {
+		return httpd.HostAccessDecision{}, httpd.ErrHostAccessDenied
+	}
+	return httpd.HostAccessDecision{}, nil
+}
+
+func TestClaimOpenBlockersHostReadPerProject(t *testing.T) {
+	store := testfix.OpenStore(t)
+	ctx := db.WithIssueScopeTargets(db.WithExposedIssues(t.Context()))
+
+	home, err := store.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	away, err := store.CreateProject(t.Context(), "other-project")
+	require.NoError(t, err)
+	finished, err := store.CreateProject(t.Context(), "finished-project")
+	require.NoError(t, err)
+
+	target := testfix.CreateIssue(t, store, home.ID, "Waiting work", nil)
+	first := testfix.CreateIssue(t, store, home.ID, "First", nil)
+	hidden := testfix.CreateIssue(t, store, away.ID, "Hidden", nil)
+	second := testfix.CreateIssue(t, store, home.ID, "Second", nil)
+	hiddenAgain := testfix.CreateIssue(t, store, away.ID, "Also hidden", nil)
+	closed := testfix.CreateIssue(t, store, finished.ID, "Finished", nil)
+
+	for _, b := range []db.Issue{first, hidden, second, hiddenAgain, closed} {
+		_, err = store.CreateLink(t.Context(), db.CreateLinkParams{
+			FromIssueID: b.ID, ToIssueID: target.ID,
+			Type: "blocks", Author: "coordinator",
+		})
+		require.NoError(t, err)
+	}
+	_, _, _, err = store.CloseIssue(t.Context(), closed.ID, "done",
+		"coordinator", "", nil)
+	require.NoError(t, err)
+
+	host := &claimBlockerHost{
+		denied: away.ID,
+		reads:  make(map[int64]int),
+	}
+	state := &httpd.HostAccessState{
+		Controller: host,
+		Authorized: true,
+		Request: httpd.HostAccessRequest{
+			Operation: httpd.HostOperation{
+				ID: "claimIssue", Method: http.MethodPost,
+				ProjectIDs: []int64{home.ID},
+			},
+		},
+	}
+	ctx = context.WithValue(ctx, httpd.HostAccessStateContextKey{}, state)
+
+	got := httpd.OpenClaimBlockers(ctx, store, target)
+	require.Len(t, got, 2)
+	assert.Equal(t, first.UID, got[0].UID)
+	assert.Equal(t, second.UID, got[1].UID)
+	assert.Equal(t, map[int64]int{home.ID: 1, away.ID: 1}, host.reads)
+	assert.Equal(t, "claimIssue", state.Request.Operation.ID)
+	assert.Equal(t, []int64{home.ID}, state.Request.Operation.ProjectIDs)
+	assert.ElementsMatch(t, []int64{first.ID, second.ID}, db.ExposedIssues(ctx))
+	assert.ElementsMatch(t, []int64{first.ID, second.ID}, db.IssueScopeTargets(ctx))
 }

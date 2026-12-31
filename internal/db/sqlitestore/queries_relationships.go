@@ -192,19 +192,9 @@ func (d *Store) appendActivelyBlockedToRelationships(
 	// live blocker in a non-archived project. DISTINCT collapses multiple
 	// qualifying blockers to one row.
 	placeholders, args := relationshipChunkPlaceholders(chunk)
-	query := `SELECT DISTINCT l.to_issue_id
-	          FROM links l
-	          JOIN issues blocked ON blocked.id = l.to_issue_id
-	          JOIN issues blocker ON blocker.id = l.from_issue_id
-	          JOIN projects bp ON bp.id = blocker.project_id
-	          WHERE l.type = 'blocks'
-	            AND blocked.status = 'open'
-	            AND blocked.deleted_at IS NULL
-	            AND blocker.status = 'open'
-	            AND blocker.deleted_at IS NULL
-	            AND bp.deleted_at IS NULL
-	            AND l.to_issue_id IN (` + placeholders + `)
-	            AND ` + authorizedLinkPredicate(ctx, "l.", &args)
+	query := `SELECT DISTINCT l.to_issue_id` + db.ActiveBlockerLinksSQL + `
+		AND l.to_issue_id IN (` + placeholders + `)
+		AND ` + authorizedLinkPredicate(ctx, "l.", &args)
 	rows, err := d.QueryContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("actively blocked issue ids: %w", err)
@@ -220,6 +210,14 @@ func (d *Store) appendActivelyBlockedToRelationships(
 		out[blockedID] = rel
 	}
 	return rows.Err()
+}
+
+// OpenBlockers reads the active incoming blockers of one issue.
+func (d *Store) OpenBlockers(
+	ctx context.Context, issueID int64, scope *db.APITokenScope,
+) ([]db.OpenBlocker, error) {
+	return db.ReadOpenBlockers(ctx, d, issueID, scope,
+		issueScopeMembersCTE, authorizedLinkPredicate)
 }
 
 // LinkedIssuesByIDs applies IssueByID's filters to a batch, keyed by ID.
