@@ -44,6 +44,7 @@ const (
 	APIVersionReadyPrioritySort         = "0.41.0"
 	APIVersionGlobalListFilters         = "0.9.0"
 	APIVersionDeleteReason              = "0.73.0"
+	APIVersionAssignIfMatch             = "0.75.0"
 	APIVersionCronHistory               = "0.86.0"
 	APIVersionCronAccess                = "0.128.0"
 	APIVersionCronRunStatusFilter       = cron.APIVersionRunStatusFilter

@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # CLI reference
@@ -1848,7 +1848,7 @@ kata label add <ref> <label> [--comment TEXT]
 kata label rm <ref> <label> [--comment TEXT]
 kata labels
 
-kata assign <ref> <owner> [--comment TEXT]
+kata assign <ref> <owner> [--if-match <revision>] [--comment TEXT]
 kata unassign <ref> [--expect-owner <owner>] [--comment TEXT]
 kata claim <ref> [--ttl <duration>] [--force | --if-unowned] [--comment TEXT]
 ```
@@ -1902,6 +1902,14 @@ An actual owner change advances the issue revision, while a repeated permanent
 claim by the same owner does not. Passing `--if-match` on a later metadata write
 also detects a handoff back to the original owner. Renewing, expiring, or
 removing a temporary assignment's expiry also advances the revision.
+
+When handing off work to another actor, read `kata status <ref> --json` or
+`kata show <ref> --json` and pass its issue revision to
+`kata assign <ref> <owner> --if-match <revision>` (accepting `7` or `rev-7`).
+A changed revision returns a conflict without changing the current owner,
+claim expiry, or appending the optional `--comment`. This requires daemon API
+`0.75.0` or newer; the CLI refuses a guarded assignment on an older daemon.
+Omit `--if-match` for an unconditional assignment.
 
 `kata unassign --expect-owner <owner>` clears ownership only when the current
 owner matches the expected value, returning a conflict without changing the

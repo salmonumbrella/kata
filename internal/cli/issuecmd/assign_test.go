@@ -112,3 +112,49 @@ func TestUnassign_BlankExpectOwnerIsValidationError(t *testing.T) {
 		})
 	}
 }
+
+func TestAssignIfMatchHeader(t *testing.T) {
+	for _, revision := range []string{"7", "rev-7"} {
+		t.Run(revision, func(t *testing.T) {
+			d := newOwnershipDaemon(t)
+			d.Output("assign", "abc4", "alice", "--if-match", revision)
+			assert.Equal(t, `"rev-7"`, d.Request(http.MethodPost, assignPath).Header.Get("If-Match"))
+		})
+	}
+}
+
+func TestAssignIfMatchConflictSkipsComment(t *testing.T) {
+	d := newBoundFakeDaemon(t)
+	d.RespondStatus("POST "+assignPath, http.StatusPreconditionFailed, fakeError(http.StatusPreconditionFailed, "revision_conflict", "issue revision is 8"))
+	_, _, err := d.Run("assign", "abc4", "alice", "--if-match", "7", "--comment", "handoff if unchanged")
+	assert.Equal(t, "revision_conflict", clitest.RequireCLIError(t, err, cli.ExitConfirm).Code)
+	assert.Equal(t, `"rev-7"`, d.Request(http.MethodPost, assignPath).Header.Get("If-Match"))
+	assert.Empty(t, d.Requests(http.MethodPost, assignCommentPath))
+}
+
+func TestAssignIfMatchRequiresCompatibleDaemon(t *testing.T) {
+	for _, version := range []string{"0.74.0", "", "invalid"} {
+		t.Run(version, func(t *testing.T) {
+			d := newBoundFakeDaemon(t, withAPIVersion(version))
+			_, _, err := d.Run("assign", "abc4", "alice", "--if-match", "7", "--comment", "handoff if unchanged")
+			assert.Equal(t, "daemon_api_too_old", clitest.RequireCLIError(t, err, cli.ExitValidation).Code)
+			assert.Empty(t, d.Requests(http.MethodPost, assignPath))
+			assert.Empty(t, d.Requests(http.MethodPost, assignCommentPath))
+		})
+	}
+	d := newBoundFakeDaemon(t, withAPIVersion("0.74.0"))
+	d.Respond("POST "+assignPath, fakeMutation(fakeIssue("abc4", "fix login", func(i *api.IssueOut) { i.Owner = new("alice") })))
+	d.Output("assign", "abc4", "alice")
+	assert.Empty(t, d.Request(http.MethodPost, assignPath).Header.Get("If-Match"))
+}
+
+func TestAssignIfMatchInvalid(t *testing.T) {
+	for _, revision := range []string{"", "  ", "not-a-revision", "-1"} {
+		t.Run(revision, func(t *testing.T) {
+			d := clitest.NewFakeDaemon(t)
+			_, _, err := d.Run("assign", "abc4", "alice", "--if-match", revision)
+			assert.Contains(t, clitest.RequireCLIError(t, err, cli.ExitValidation).Message, "--if-match")
+			assert.Empty(t, d.Requests(http.MethodPost, assignPath))
+		})
+	}
+}
