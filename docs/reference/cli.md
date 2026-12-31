@@ -1858,6 +1858,11 @@ someone else already holds it, unless you pass `--force`. To make the assignment
 temporary, pass `--ttl` with a whole number of seconds from one minute through
 24 hours, such as `10m` or `1h30m`.
 
+An explicit claim can succeed while the issue is blocked. Its successful human
+and agent output lists readable open blockers as `Blocked-By:` lines; JSON
+includes optional `open_blocked_by` issue references. This advisory list omits
+blockers outside the caller's readable scope and is not proof of readiness.
+
 If the same actor repeats a temporary claim, Kata renews its expiry. Repeating a
 permanent claim keeps an existing temporary expiry; to create a permanent
 assignment, omit `--ttl` when claiming an unassigned issue. Once a timed

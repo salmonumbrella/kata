@@ -1399,6 +1399,8 @@ type ClaimResponseBody struct {
 	ReplayEvents  []db.Event `json:"replay_events,omitempty"`
 	Changed       bool       `json:"changed"`
 	PreviousOwner *string    `json:"previous_owner,omitempty"`
+	// OpenBlockedBy is advisory read context, not a condition on the claim.
+	OpenBlockedBy []IssueRef `json:"open_blocked_by,omitempty"`
 }
 
 // NextClaimAPIVersion is the first daemon API with atomic ready claims.

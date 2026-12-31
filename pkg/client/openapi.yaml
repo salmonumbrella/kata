@@ -685,6 +685,10 @@ components:
           type: array
         issue:
           $ref: "#/components/schemas/Issue"
+        open_blocked_by:
+          items:
+            $ref: "#/components/schemas/IssueRef"
+          type: array
         previous_owner:
           type: string
         replay_events:

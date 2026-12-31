@@ -459,6 +459,35 @@ func TestClaimReportsAssignmentExpiry(t *testing.T) {
 	require.Equal(t, expiresOn, issue["assignment_expires_on"])
 }
 
+func TestClaimReportsOpenBlocker(t *testing.T) {
+	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		var response map[string]any
+		require.NoError(t, json.Unmarshal(daemonResponse(request), &response))
+		if strings.HasSuffix(request.URL.Path, "/actions/claim") {
+			response["open_blocked_by"] = []map[string]any{{
+				"uid": "01AAAAAAAAAAAAAAAAAAAAAAAA", "short_id": "abc2",
+				"qualified_id": "test-project#abc2", "title": "Publish schema", "status": "open",
+			}}
+		}
+		writeJSON(writer, response)
+	}))
+	t.Cleanup(daemon.Close)
+	client, err := kataclient.NewWithHTTPClient(daemon.URL, daemon.Client())
+	require.NoError(t, err)
+	session := connectTestServerWithClient(t, client)
+	result, err := session.CallTool(t.Context(), &sdkmcp.CallToolParams{
+		Name: "kata_claim", Arguments: map[string]any{"ref": "abc1"},
+	})
+	require.NoError(t, err)
+	require.False(t, result.IsError, "%s", mustJSON(t, result))
+	blockers, ok := result.StructuredContent.(map[string]any)["open_blocked_by"].([]any)
+	require.True(t, ok, "%s", mustJSON(t, result))
+	require.Len(t, blockers, 1)
+	require.Equal(t, "test-project#abc2", blockers[0].(map[string]any)["qualified_id"])
+	require.Equal(t, "Publish schema", blockers[0].(map[string]any)["title"])
+}
+
 func TestClaimForwardsTTLAndIfUnowned(t *testing.T) {
 	type claimBody struct {
 		Actor      string `json:"actor"`

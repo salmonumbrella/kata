@@ -28,7 +28,7 @@ func NewClaimCmd() *cobra.Command {
 the client-selected actor when present. Both kata whoami and kata status <ref>
 show your local actor. Check kata status for the current owner.
 For --ttl, kata status reports the actor the hub assigns when known.
-The claim response gives the final owner.
+The claim response gives the final owner and any readable open blockers.
 Refuses when another actor owns it unless --force.
 --ttl releases the claim after 1m-24h. Renew it before it expires by claiming
 again with --ttl, without --if-unowned.
@@ -141,20 +141,14 @@ func printClaimMutation(cmd *cobra.Command, bs []byte, requestedProject string) 
 				}
 			}
 			if m.PreviousOwner != nil && *m.PreviousOwner != "" {
-				return cli.WriteAgentField(w, "Previous-Owner", cli.AgentValue(*m.PreviousOwner))
+				if err := cli.WriteAgentField(w, "Previous-Owner", cli.AgentValue(*m.PreviousOwner)); err != nil {
+					return err
+				}
 			}
-			return nil
+			return printClaimBlockers(w, m)
 		})
 	}
-	var b struct {
-		Issue struct {
-			ShortID             string  `json:"short_id"`
-			Owner               *string `json:"owner"`
-			AssignmentExpiresOn *string `json:"assignment_expires_on"`
-		} `json:"issue"`
-		Changed       bool    `json:"changed"`
-		PreviousOwner *string `json:"previous_owner,omitempty"`
-	}
+	var b cli.AgentIssueMutation
 	if err := json.Unmarshal(bs, &b); err != nil {
 		return err
 	}
@@ -166,25 +160,33 @@ func printClaimMutation(cmd *cobra.Command, bs []byte, requestedProject string) 
 	if cli.Flags.Quiet {
 		return nil
 	}
-	if !b.Changed {
-		owner := ""
-		if b.Issue.Owner != nil {
-			owner = textsafe.Line(*b.Issue.Owner)
-		}
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s already assigned to %s%s (no-op)\n",
-			b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn))
-		return err
-	}
 	owner := ""
 	if b.Issue.Owner != nil {
 		owner = textsafe.Line(*b.Issue.Owner)
 	}
-	if b.PreviousOwner != nil && *b.PreviousOwner != "" {
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s assigned to %s%s (was: %s)\n",
+	w := cmd.OutOrStdout()
+	switch {
+	case !b.Changed:
+		_, err = fmt.Fprintf(w, "%s already assigned to %s%s (no-op)\n",
+			b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn))
+	case b.PreviousOwner != nil && *b.PreviousOwner != "":
+		_, err = fmt.Fprintf(w, "%s assigned to %s%s (was: %s)\n",
 			b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn), textsafe.Line(*b.PreviousOwner))
+	default:
+		_, err = fmt.Fprintf(w, "%s assigned to %s%s\n",
+			b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn))
+	}
+	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s assigned to %s%s\n",
-		b.Issue.ShortID, owner, cli.AssignmentExpirySuffix(b.Issue.AssignmentExpiresOn))
-	return err
+	return printClaimBlockers(w, b)
+}
+
+func printClaimBlockers(w io.Writer, m cli.AgentIssueMutation) error {
+	for _, blocker := range m.OpenBlockedBy {
+		if err := cli.WriteAgentField(w, "Blocked-By", cli.AgentValue(blocker.QualifiedID)+" "+cli.AgentText(blocker.Title)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

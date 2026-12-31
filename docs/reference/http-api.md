@@ -1137,6 +1137,11 @@ permanent claim preserves any existing expiry. `if_unowned` refuses every live
 assignment, including one held by the same actor, while `force` can replace
 another actor.
 
+A successful explicit claim may include an optional `open_blocked_by` array
+of issue references for readable open blockers. This advisory list does not
+alter claim success and is omitted for claim-only enrollment responses.
+Absence does not guarantee readiness.
+
 The `events` array in the response is ordered. Taking over an expired
 assignment returns `issue.assignment_expired` before the new `issue.assigned`
 event, while the singular `event` field stays the final event for

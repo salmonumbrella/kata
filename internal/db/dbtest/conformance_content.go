@@ -129,6 +129,9 @@ func checkIssueRelationships(t *testing.T, store db.Storage) error {
 		"a blocker in an archived project is still a relationship edge")
 	assert.False(t, subjectRel.ActivelyBlocked,
 		"display policy excludes blockers whose project is archived")
+	active, err := store.OpenBlockers(ctx, subject.ID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, active, "archived blocker project")
 	assert.Equal(t, []int64{peer.ID}, subjectRel.Related)
 	assert.Equal(t, db.ChildCounts{Open: 1, Total: 1}, byID[parent.ID].Children)
 

@@ -370,6 +370,7 @@ var alreadyImplemented = map[string]bool{
 	"MaterializeNext":                      true, // recurrences.go
 	"MergeProjects":                        true, // project_merge.go
 	"MoveIssueProject":                     true, // project_move.go
+	"OpenBlockers":                         true, // relationship_queries.go
 	"OpenChildrenOf":                       true, // relationship_queries.go
 	"ParentOf":                             true, // links.go
 	"ParentShortIDsByIssues":               true, // relationship_queries.go

@@ -128,6 +128,40 @@ func checkRestrictedRelationshipReads(t *testing.T, store db.Storage) error {
 	assert.Equal(t, []int64{f.relatedMixed.ID}, rel[f.relatedPeer.ID].Related, "hidden peer on the from side")
 	assert.Empty(t, rel[f.relatedHiddenOnly.ID].Related)
 
+	blockers, err := store.OpenBlockers(ctx, f.blockedByHidden.ID, nil)
+	require.NoError(t, err)
+	require.Len(t, blockers, 1)
+	assert.Equal(t, f.hiddenBlocker.UID, blockers[0].UID)
+	assert.Equal(t, f.hiddenBlocker.Title, blockers[0].Title)
+	assert.Equal(t, f.hidden.UID, blockers[0].ProjectUID)
+	assert.Equal(t, f.hidden.Name, blockers[0].ProjectName)
+
+	blockers, err = store.OpenBlockers(scoped, f.blockedByHidden.ID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, blockers, "hidden blocker endpoint")
+
+	blockers, err = store.OpenBlockers(scoped, f.hiddenBlocked.ID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, blockers, "hidden target endpoint")
+
+	blockers, err = store.OpenBlockers(scoped, f.blockedByVisible.ID, nil)
+	require.NoError(t, err)
+	require.Len(t, blockers, 1)
+	assert.Equal(t, f.visibleBlocker.UID, blockers[0].UID)
+	assert.Equal(t, f.visibleBlocker.ShortID, blockers[0].ShortID)
+	assert.Equal(t, f.visibleBlocker.Title, blockers[0].Title)
+	assert.Equal(t, f.visible.ID, blockers[0].ProjectID)
+	assert.Equal(t, "open", blockers[0].Status)
+
+	scope := &db.APITokenScope{
+		Kind:         db.APITokenScopeIssueSubtree,
+		ProjectUID:   f.visible.UID,
+		RootIssueUID: f.blockedByVisible.UID,
+	}
+	blockers, err = store.OpenBlockers(scoped, f.blockedByVisible.ID, scope)
+	require.NoError(t, err)
+	assert.Empty(t, blockers, "same-project peer outside the subtree")
+
 	children, err := store.ChildrenOfIssue(scoped, f.visibleParent.ID)
 	if err != nil {
 		return fmt.Errorf("restricted children: %w", err)

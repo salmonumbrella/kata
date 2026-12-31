@@ -1,6 +1,7 @@
 package endtoend
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -105,4 +106,41 @@ func mustGetIssueViaHTTP(t *testing.T, baseURL string, pid int64, ref string) st
 	}
 	resp := clitest.GetJSON[response](t, baseURL+"/api/v1/projects/"+clitest.Itoa(pid)+"/issues/"+ref)
 	return resp.Issue
+}
+
+func TestClaimReportsOpenBlockers(t *testing.T) {
+	env, dir, pid, ref := realdaemon.SetupWorkspaceWithIssue(t, "Regenerate client")
+	blocker := realdaemon.CreateIssue(t, env, pid, "Publish schema")
+	closed := realdaemon.CreateIssue(t, env, pid, "Check previous schema")
+	_, other := realdaemon.InitLocalBoundWorkspace(t, env, "other")
+	cross := "other#" + realdaemon.CreateIssue(t, env, other, "Publish shared API")
+	for _, peer := range []string{blocker, closed, cross} {
+		realdaemon.RunCLI(t, env, dir, "edit", ref, "--blocked-by", peer)
+	}
+	realdaemon.RunCLI(t, env, dir, "close", closed, "--wontfix", "-m", "The previous schema is obsolete and no longer applies to this client regeneration.")
+
+	out := realdaemon.RunCLIAs(t, env, dir, "agent1", "claim", ref, "--if-unowned", "--agent")
+	require.Contains(t, out, "Owner: agent1")
+	require.Contains(t, out, "Blocked-By: kata#"+blocker+" \"Publish schema\"")
+	require.Contains(t, out, "Blocked-By: "+cross+" \"Publish shared API\"")
+	require.NotContains(t, out, "Blocked-By: kata#"+closed)
+
+	out = realdaemon.RunCLIAs(t, env, dir, "agent1", "claim", ref, "--json")
+	var result struct {
+		OpenBlockedBy []struct {
+			QualifiedID string `json:"qualified_id"`
+			Title       string `json:"title"`
+		} `json:"open_blocked_by"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.Len(t, result.OpenBlockedBy, 2)
+	got := map[string]string{}
+	for _, peer := range result.OpenBlockedBy {
+		got[peer.QualifiedID] = peer.Title
+	}
+	assert.Equal(t, map[string]string{"kata#" + blocker: "Publish schema", cross: "Publish shared API"}, got)
+
+	out = realdaemon.RunCLIAs(t, env, dir, "agent1", "claim", ref)
+	require.Contains(t, out, "Blocked-By: kata#"+blocker+" \"Publish schema\"")
+	require.Contains(t, out, "Blocked-By: "+cross+" \"Publish shared API\"")
 }
