@@ -18,16 +18,30 @@ import (
 
 // NewAssignCmd builds the `kata assign` command.
 func NewAssignCmd() *cobra.Command {
+	var ifMatch string
 	cmd := &cobra.Command{
-		Use:     "assign <issue-ref> <owner>",
-		Short:   "set the owner of an issue",
-		Long:    `Set another actor as owner. To take an issue yourself, use kata claim <ref> --ttl 2h.`,
+		Use:   "assign <issue-ref> <owner>",
+		Short: "set the owner of an issue",
+		Long: `Set another actor as owner. To take an issue yourself, use kata claim <ref> --ttl 2h.
+Pass --if-match with a revision from kata status or show to refuse a stale handoff.`,
 		Example: `  kata assign abc4 alice --agent`,
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runAssign(cmd, args[0], args[1], false, nil)
+			if err := cli.ValidateMetaIfMatchFlag(cmd, ifMatch); err != nil {
+				return err
+			}
+			var headers *generated.AssignIssueHeaders
+			if cmd.Flags().Changed("if-match") {
+				etag, err := cli.NormalizeMetaIfMatch(ifMatch)
+				if err != nil {
+					return err
+				}
+				headers = &generated.AssignIssueHeaders{IfMatch: &etag}
+			}
+			return runAssign(cmd, args[0], args[1], false, nil, headers)
 		},
 	}
+	cmd.Flags().StringVar(&ifMatch, "if-match", "", "expected issue revision (N or rev-N)")
 	cli.AddCommentFlag(cmd)
 	return cmd
 }
@@ -53,7 +67,7 @@ func NewUnassignCmd() *cobra.Command {
 				}
 				expected = &trimmed
 			}
-			return runAssign(cmd, args[0], "", true, expected)
+			return runAssign(cmd, args[0], "", true, expected, nil)
 		},
 	}
 	cmd.Flags().StringVar(&expectedOwner, "expect-owner", "", "clear ownership only if it matches this owner")
@@ -61,7 +75,7 @@ func NewUnassignCmd() *cobra.Command {
 	return cmd
 }
 
-func runAssign(cmd *cobra.Command, raw, owner string, unassign bool, expectedOwner *string) error {
+func runAssign(cmd *cobra.Command, raw, owner string, unassign bool, expectedOwner *string, headers *generated.AssignIssueHeaders) error {
 	comment, handle, err := cli.PrepareFollowupComment(cmd)
 	if err != nil {
 		return err
@@ -93,9 +107,15 @@ func runAssign(cmd *cobra.Command, raw, owner string, unassign bool, expectedOwn
 		}
 		bs = response.Body
 	} else {
+		if headers != nil {
+			if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, cli.APIVersionAssignIfMatch, "assign --if-match"); err != nil {
+				return err
+			}
+		}
 		response, callErr := apiClient.AssignIssueWithResponse(ctx, &generated.AssignIssueRequestOptions{
 			PathParams: &generated.AssignIssuePath{ProjectID: pid, Ref: issue.RefForAPI},
 			Body:       &generated.AssignIssueBody{Actor: &actor, Owner: owner},
+			Header:     headers,
 		})
 		if response == nil {
 			return cli.ExternalCLITransportError(response, callErr)
