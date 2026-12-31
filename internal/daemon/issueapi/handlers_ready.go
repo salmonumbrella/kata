@@ -2,6 +2,7 @@ package issueapi
 
 import (
 	"context"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -27,7 +28,11 @@ func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if _, err := httpd.ActiveProjectByID(ctx, cfg.DB, in.ProjectID); err != nil {
 			return nil, err
 		}
+		now := time.Now()
 		filter := db.ReadyIssuesFilter{
+			PreferUnleased:  true,
+			At:              now,
+			Denials:         cfg.ForwardedClaims.ReadyDenials(in.ProjectID, now),
 			PriorityFirst:   in.Sort == "priority",
 			Unowned:         in.Unowned,
 			Owner:           in.Owner,
@@ -60,7 +65,11 @@ func registerReadyHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, api.NewError(400, "validation",
 				"--unowned and --owner are mutually exclusive", "", nil)
 		}
+		now := time.Now()
 		filter := db.ReadyIssuesFilter{
+			PreferUnleased:  true,
+			At:              now,
+			Denials:         cfg.ForwardedClaims.ReadyDenials(0, now),
 			PriorityFirst:   in.Sort == "priority",
 			Unowned:         in.Unowned,
 			Owner:           in.Owner,

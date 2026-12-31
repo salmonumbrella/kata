@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-27
+last_edited: 2026-12-31
 ---
 
 # HTTP API schema
@@ -1057,20 +1057,31 @@ see the [scope guide](../design/issue-scoped-credentials.md).
 
 ## Ready issues
 
-Pass `sort=priority` to sort ready issues by lowest priority number first, with
-unprioritized issues last and ties broken by `updated_at DESC, id DESC`. To
-keep the default ready order, omit `sort` or send an empty value. Any other
-value returns 400.
+Both ready routes return unmarked issues first, then locally known leases,
+then recent definitive refusals in least-recently-refused order. Within each
+group, `sort=priority` puts lower priority numbers first and unset priorities
+last. Ties use `updated_at DESC, id DESC`. Omitting `sort` or sending an empty
+value uses that update order within each group. Other values return 400.
 
 | Route | Parameter | Values |
 | --- | --- | --- |
 | `GET /api/v1/projects/{project_id}/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
 | `GET /api/v1/ready` | `sort` | `priority` or empty; requires API `0.41.0`. |
 
-To fetch the highest-priority due issue, combine `sort=priority` with
-`limit=1`. Parked issues do not count toward the limit. The CLI and MCP `next`
-check the API version first; against older daemons, they fall back to fetching
-the full queue and selecting on the client.
+Use `sort=priority` with `limit=1` to fetch the first due issue under this
+ordering. Parked issues do not count toward the limit. CLI and MCP `next`
+check the API version and select from the full queue on older daemons.
+
+The optional `known_lease` field marks a locally known federation lease or
+recent definitive refusal. A refused issue can also carry a positive
+`lease_refusal_order`. Lower values retry first across project responses
+from the same daemon. Clients can use ordinary ordering when this field is
+absent. The value has no meaning across daemon restarts or different daemons.
+
+Writable spokes connected directly to the root can remember a refusal for
+60 seconds, including on negotiated bridges. Multi-hop spokes do not record
+these refusals. A hint can outlive a release or be absent before the first
+refusal. Neither field establishes ownership or guarantees a claim.
 
 ## Claim the next ready issue
 

@@ -407,10 +407,21 @@ func (h toolHandlers) ready(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 	}, nil
 }
 
+func (i IssueSummary) readyLeaseRank() int64 {
+	return api.ReadyLeaseRank(i.KnownLease, i.LeaseRefusalOrder)
+}
+
 func sortIssueSummaries(issues []IssueSummary) {
 	sort.SliceStable(issues, func(i, j int) bool {
+		if a, b := issues[i].readyLeaseRank(), issues[j].readyLeaseRank(); a != b {
+			return a < b
+		}
 		if !issues[i].updatedAt.Equal(issues[j].updatedAt) {
 			return issues[i].updatedAt.After(issues[j].updatedAt)
+		}
+		// Stable sorting retains the daemon's descending ID tie-break within a project.
+		if issues[i].projectUID == issues[j].projectUID {
+			return false
 		}
 		return issues[i].QualifiedRef < issues[j].QualifiedRef
 	})
@@ -1629,6 +1640,8 @@ func (h toolHandlers) summaryFromIssueOut(project ProjectIdentity, issue generat
 		projectUID = *issue.ProjectUID
 	}
 	return IssueSummary{
+		KnownLease:          issue.KnownLease != nil && *issue.KnownLease,
+		LeaseRefusalOrder:   issue.LeaseRefusalOrder,
 		oversized:           issue.Oversized != nil && *issue.Oversized,
 		projectUID:          projectUID,
 		Author:              authorname.Display(issue.Author),
@@ -1688,14 +1701,16 @@ func summaryFromGlobalIssue(mode ScopeMode, issue generated.ListGlobalIssueOut) 
 
 func summaryFromReadyGlobalIssue(mode ScopeMode, issue generated.ReadyGlobalIssueOut) IssueSummary {
 	return IssueSummary{
-		Author:           authorname.Display(issue.Author),
-		AccountableActor: displayActor(issue.AccountableActor),
-		SourceActor:      displayActor(issue.SourceActor),
-		AuthorityUID:     issue.AuthorityUID,
-		Teammate:         issue.Teammate,
-		Verification:     (*string)(issue.Verification),
-		WebURL:           issue.WebURL,
-		UID:              issue.UID, Ref: outputRef(mode, issue.ShortID, issue.QualifiedID), QualifiedRef: issue.QualifiedID,
+		KnownLease:        issue.KnownLease != nil && *issue.KnownLease,
+		LeaseRefusalOrder: issue.LeaseRefusalOrder,
+		Author:            authorname.Display(issue.Author),
+		AccountableActor:  displayActor(issue.AccountableActor),
+		SourceActor:       displayActor(issue.SourceActor),
+		AuthorityUID:      issue.AuthorityUID,
+		Teammate:          issue.Teammate,
+		Verification:      (*string)(issue.Verification),
+		WebURL:            issue.WebURL,
+		UID:               issue.UID, Ref: outputRef(mode, issue.ShortID, issue.QualifiedID), QualifiedRef: issue.QualifiedID,
 		Title: issue.Title, Status: issue.Status, Owner: issue.Owner,
 		AssignmentExpiresOn: formatOptionalTime(issue.AssignmentExpiresOn), Priority: issue.Priority,
 		Labels: new(nonNilStrings(issue.Labels)), Blocked: issue.Blocked,

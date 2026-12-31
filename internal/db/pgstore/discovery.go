@@ -11,12 +11,37 @@ import (
 	"go.kenn.io/kata/internal/metadata"
 )
 
-const readyPriorityOrderBy = ` ORDER BY COALESCE(i.priority, 5), i.updated_at DESC, i.id DESC`
+func appendKnownReadyLeasePostgres(
+	q *strings.Builder, f db.ReadyIssuesFilter, at time.Time, addArg func(any) string,
+) {
+	if f.KnownLease == nil {
+		return
+	}
+	q.WriteString(" AND ")
+	if !*f.KnownLease {
+		q.WriteString("NOT ")
+	}
+	now := addArg(formatStoredTime(at))
+	cutoff := addArg(formatStoredTime(at.Add(-time.Minute)))
+	q.WriteString(`(EXISTS (
+		SELECT 1 FROM issue_claims c
+		JOIN federation_bindings b ON b.project_id = c.project_id AND b.enabled = 1
+		WHERE c.issue_uid = i.uid AND c.project_id = i.project_id
+		  AND c.released_at IS NULL
+		  AND (c.claim_kind != 'timed' OR c.expires_at IS NULL OR c.expires_at > ` + now + `)
+		  AND (b.role = 'hub' OR (c.updated_at > ` + cutoff + ` AND c.updated_at <= ` + now + `))
+	)`)
+	if len(f.Denials) > 0 {
+		q.WriteString(" OR refused.pos IS NOT NULL")
+	}
+	q.WriteByte(')')
+}
 
 func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {
 	args := []any{projectID}
+	join := filter.ReadyDenialJoin(&args, true)
 	var query strings.Builder
-	query.WriteString(scheduledIssueSelect + `
+	query.WriteString(db.ReadySelect(issueColumns, join, "issues i") + `
  WHERE i.project_id = $1
    AND i.status = 'open'
    AND i.deleted_at IS NULL
@@ -39,6 +64,7 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
 	appendAllowedIssueIDsPostgresBuilder(&query, &args, filter.AllowedIssueIDs)
 	query.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
+	appendKnownReadyLeasePostgres(&query, filter, at, addArg)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)
@@ -55,11 +81,7 @@ func buildReadyIssuesQuery(ctx context.Context, projectID int64, filter db.Ready
           SELECT 1 FROM issue_labels il
            WHERE il.issue_id = i.id AND il.label = ` + addArg(strings.ToLower(label)) + `)`)
 	}
-	if filter.PriorityFirst {
-		query.WriteString(readyPriorityOrderBy)
-	} else {
-		query.WriteString(` ORDER BY i.updated_at DESC, i.id DESC`)
-	}
+	filter.AppendReadyOrder(&query)
 	return query.String(), args
 }
 
@@ -74,7 +96,12 @@ func (s *Store) ReadyIssues(
 	limit int,
 	filter db.ReadyIssuesFilter,
 ) ([]db.Issue, error) {
-	return readyIssues(ctx, s, projectID, limit, filter)
+	if !filter.PreferUnleased {
+		return readyIssues(ctx, s, projectID, limit, filter)
+	}
+	return db.ReadReadySnapshot(ctx, s.BeginTx, sql.LevelRepeatableRead, limit, filter, func(ctx context.Context, tx *sql.Tx, limit int, f db.ReadyIssuesFilter) ([]db.Issue, error) {
+		return readyIssues(ctx, tx, projectID, limit, f)
+	})
 }
 
 func readyIssues(ctx context.Context, q exportQueryer, projectID int64, limit int, filter db.ReadyIssuesFilter) ([]db.Issue, error) {
@@ -84,10 +111,12 @@ func readyIssues(ctx context.Context, q exportQueryer, projectID int64, limit in
 	}
 	query, args := buildReadyIssuesQuery(ctx, projectID, filter, at)
 	return readReadyBatches(ctx, q, query, args, limit, func(rows *sql.Rows) (*db.Issue, error) {
-		issue, recurrenceTimezone, err := scanScheduledIssue(ctx, rows)
+		row := db.ReadyRow{Rows: rows}
+		issue, recurrenceTimezone, err := scanScheduledIssue(ctx, &row)
 		if err != nil {
 			return nil, err
 		}
+		issue.ReadyRefusalOrder = row.RefusalOrder
 		due, err := metadata.ScheduledOnDue(
 			string(issue.Metadata), at, scheduleDefaultTimezone(recurrenceTimezone, filter.DefaultTimezone),
 		)
@@ -101,17 +130,16 @@ func readyIssues(ctx context.Context, q exportQueryer, projectID int64, limit in
 			issue.Owner = nil
 			issue.AssignmentExpiresOn = nil
 		}
+		issue.ReadyKnownLease = filter.KnownLease != nil && *filter.KnownLease
 		return &issue, nil
 	})
 }
 
 func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilter, at time.Time) (string, []any) {
 	args := []any{}
+	join := filter.ReadyDenialJoin(&args, true)
 	var query strings.Builder
-	query.WriteString(`SELECT ` + issueColumns + `, p.name, schedule_recurrence.timezone
-  FROM issues i
-  JOIN projects p ON p.id = i.project_id
-	LEFT JOIN recurrences schedule_recurrence ON schedule_recurrence.id = i.recurrence_id
+	query.WriteString(db.ReadySelect(issueColumns+", p.name", join, "issues i") + `
  WHERE i.status = 'open'
    AND i.deleted_at IS NULL
    AND p.deleted_at IS NULL
@@ -134,6 +162,7 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 	appendAllowedIssueIDsPostgresBuilder(&query, &args, filter.AllowedIssueIDs)
 	query.WriteString(" AND " + authorizedIssuePredicate(ctx, "i.project_id", &args))
 	appendIssueScopePostgres(&query, &args, filter.IssueScope)
+	appendKnownReadyLeasePostgres(&query, filter, at, addArg)
 	query.WriteString(` AND COALESCE((i.metadata::jsonb ->> 'someday')::boolean, false) = false`)
 	if filter.Unowned {
 		query.WriteString(` AND (i.owner IS NULL OR i.assignment_expires_on <= ` + addArg(formatStoredTime(at)) + `)`)
@@ -150,11 +179,7 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
           SELECT 1 FROM issue_labels il
            WHERE il.issue_id = i.id AND il.label = ` + addArg(strings.ToLower(label)) + `)`)
 	}
-	if filter.PriorityFirst {
-		query.WriteString(readyPriorityOrderBy)
-	} else {
-		query.WriteString(` ORDER BY i.updated_at DESC, i.id DESC`)
-	}
+	filter.AppendReadyOrder(&query)
 	return query.String(), args
 }
 
@@ -162,17 +187,26 @@ func buildReadyIssuesGlobalQuery(ctx context.Context, filter db.ReadyIssuesFilte
 // along with the project name needed to render a qualified reference. Filter
 // and parked-item semantics match ReadyIssues.
 func (s *Store) ReadyIssuesGlobal(ctx context.Context, limit int, filter db.ReadyIssuesFilter) ([]db.ReadyGlobalIssue, error) {
+	if !filter.PreferUnleased {
+		return readyIssuesGlobal(ctx, s, limit, filter)
+	}
+	return db.ReadReadySnapshot(ctx, s.BeginTx, sql.LevelRepeatableRead, limit, filter, func(ctx context.Context, tx *sql.Tx, limit int, f db.ReadyIssuesFilter) ([]db.ReadyGlobalIssue, error) {
+		return readyIssuesGlobal(ctx, tx, limit, f)
+	})
+}
+
+func readyIssuesGlobal(ctx context.Context, q exportQueryer, limit int, filter db.ReadyIssuesFilter) ([]db.ReadyGlobalIssue, error) {
 	at := filter.At
 	if at.IsZero() {
 		at = time.Now()
 	}
 	query, args := buildReadyIssuesGlobalQuery(ctx, filter, at)
-	return readReadyBatches(ctx, s, query, args, limit, func(rows *sql.Rows) (*db.ReadyGlobalIssue, error) {
+	return readReadyBatches(ctx, q, query, args, limit, func(rows *sql.Rows) (*db.ReadyGlobalIssue, error) {
 		var issue db.Issue
 		var assignmentExpiresOn, closedAt, deletedAt storedNullTime
 		var projectName string
 		var recurrenceTimezone sql.NullString
-		destinations := append(issueDestinations(&issue, &assignmentExpiresOn, &closedAt, &deletedAt), &projectName, &recurrenceTimezone)
+		destinations := append(issueDestinations(&issue, &assignmentExpiresOn, &closedAt, &deletedAt), &projectName, &recurrenceTimezone, &issue.ReadyRefusalOrder)
 		if err := rows.Scan(destinations...); err != nil {
 			return nil, fmt.Errorf("scan ready global issue: %w", mapSQLError(err, nil))
 		}
@@ -196,6 +230,7 @@ func (s *Store) ReadyIssuesGlobal(ctx context.Context, limit int, filter db.Read
 			issue.Owner = nil
 			issue.AssignmentExpiresOn = nil
 		}
+		issue.ReadyKnownLease = filter.KnownLease != nil && *filter.KnownLease
 		return &db.ReadyGlobalIssue{Issue: issue, ProjectName: projectName}, nil
 	})
 }

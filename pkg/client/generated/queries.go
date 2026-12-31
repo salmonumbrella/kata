@@ -726,7 +726,7 @@ type GetProjectNotificationActorQuery struct {
 }
 
 type ReadyIssuesQuery struct {
-	// Sort priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+	// Sort Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
 	Sort         *ReadyIssuesQuerySort `json:"sort,omitempty"`
 	Limit        *int64                `json:"limit,omitempty"`
 	Unowned      *bool                 `json:"unowned,omitempty"`
@@ -812,7 +812,7 @@ func (s SearchIssuesQuery) Validate() error {
 }
 
 type ReadyIssuesGlobalQuery struct {
-	// Sort priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+	// Sort Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
 	Sort         *ReadyIssuesGlobalQuerySort `json:"sort,omitempty"`
 	Limit        *int64                      `json:"limit,omitempty"`
 	Unowned      *bool                       `json:"unowned,omitempty"`

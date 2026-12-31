@@ -2,6 +2,7 @@ package sqlitestore_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"encoding/json/jsontext"
 	"testing"
@@ -373,4 +374,62 @@ func TestReadyIssuesGlobal_IgnoresBlockerInArchivedProject(t *testing.T) {
 	}
 	assert.True(t, got[blocked.ShortID],
 		"issue blocked only by an archived-project blocker must be ready")
+}
+
+func TestReadyIssuesLeaseReleaseBetweenPartitions(t *testing.T) {
+	ctx := t.Context()
+	writer, path := openTestDBWithPath(t)
+	project := createProject(ctx, t, writer, "hub-project")
+	held, _ := createTesterIssue(ctx, t, writer, project.ID, "held")
+	free, _ := createTesterIssue(ctx, t, writer, project.ID, "free")
+	upsertTestHubFederationBinding(ctx, t, writer, project, true)
+
+	principal := localClaimPrincipal(writer, "worker")
+	now := time.Date(2035, 1, 2, 12, 0, 0, 0, time.UTC)
+	lease, err := writer.AcquireClaim(ctx, db.AcquireClaimParams{
+		ProjectID: project.ID, IssueRef: held.UID,
+		Principal: principal, ClaimKind: "hard", Now: now,
+	})
+	require.NoError(t, err)
+	require.True(t, lease.Granted)
+
+	// The connector clears its callback before invoking it. Rearm it
+	// once so the release commits immediately before the second read.
+	capture := &beforeQueryConnector{
+		path: path, contains: "FROM issue_claims c",
+	}
+	capture.beforeQuery = func() {
+		capture.beforeQuery = func() {
+			released, err := writer.ReleaseClaim(ctx, db.ReleaseClaimParams{
+				ProjectID: project.ID, IssueRef: held.UID,
+				Principal: principal, Reason: "done",
+				Now: now.Add(time.Second),
+			})
+			require.NoError(t, err)
+			require.True(t, released.Granted)
+		}
+	}
+
+	raw := sql.OpenDB(capture)
+	t.Cleanup(func() { require.NoError(t, raw.Close()) })
+	reader := &sqlitestore.Store{DB: raw}
+
+	rows, err := reader.ReadyIssues(ctx, project.ID, 2,
+		db.ReadyIssuesFilter{At: now, PreferUnleased: true})
+	require.NoError(t, err)
+	require.Nil(t, capture.beforeQuery, "release must interleave")
+	require.Len(t, rows, 2)
+	require.Equal(t, free.ID, rows[0].ID)
+	require.False(t, rows[0].ReadyKnownLease)
+	require.Equal(t, held.ID, rows[1].ID)
+	require.True(t, rows[1].ReadyKnownLease)
+
+	// A subsequent snapshot sees the committed release.
+	rows, err = reader.ReadyIssues(ctx, project.ID, 2,
+		db.ReadyIssuesFilter{At: now.Add(2 * time.Second), PreferUnleased: true})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		require.False(t, row.ReadyKnownLease)
+	}
 }

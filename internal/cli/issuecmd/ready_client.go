@@ -8,12 +8,15 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
 type readyIssueForCLI struct {
+	KnownLease          bool           `json:"known_lease,omitempty"`
+	LeaseRefusalOrder   *int64         `json:"lease_refusal_order,omitempty"`
 	Status              string         `json:"status"`
 	AssignmentExpiresOn *string        `json:"assignment_expires_on,omitempty"`
 	Raw                 jsontext.Value `json:"-"`
@@ -181,6 +184,20 @@ func decodeReadyResult(body []byte) (readyResultForCLI, error) {
 	return result, nil
 }
 
+func (i readyIssueForCLI) displayTitle() string {
+	if i.KnownLease {
+		return i.Title + " [lease hint]"
+	}
+	return i.Title
+}
+
+func (i readyIssueForCLI) knownLeaseField() *string {
+	if i.KnownLease {
+		return new("true")
+	}
+	return nil
+}
+
 func selectNextReadyIssue(candidates []readyIssueForCLI) (readyIssueForCLI, bool) {
 	if len(candidates) == 0 {
 		return readyIssueForCLI{}, false
@@ -188,7 +205,13 @@ func selectNextReadyIssue(candidates []readyIssueForCLI) (readyIssueForCLI, bool
 
 	selected := candidates[0]
 	for _, candidate := range candidates[1:] {
+		a := api.ReadyLeaseRank(candidate.KnownLease, candidate.LeaseRefusalOrder)
+		b := api.ReadyLeaseRank(selected.KnownLease, selected.LeaseRefusalOrder)
 		switch {
+		case a < b:
+			selected = candidate
+		case a > b:
+			continue
 		case selected.Priority == nil && candidate.Priority != nil:
 			selected = candidate
 		case selected.Priority != nil && candidate.Priority != nil && *candidate.Priority < *selected.Priority:

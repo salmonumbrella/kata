@@ -690,7 +690,9 @@ type ListAllIssuesRequest struct {
 // payload doesn't carry an empty array per row on label-sparse
 // projects.
 type IssueOut struct {
-	WebURL string `json:"web_url,omitempty" doc:"Browser URL for this issue in the owning daemon."`
+	KnownLease        bool   `json:"known_lease,omitempty,omitzero" doc:"Advisory ready hint for a locally known federation lease or a recent definitive refusal. It can outlive the lease. Absence does not guarantee claim success."`
+	LeaseRefusalOrder int64  `json:"lease_refusal_order,omitempty,omitzero" doc:"Optional advisory retry order for recent refusals on this daemon. Lower values retry first, after other marked issues. This grants no claim authority."`
+	WebURL            string `json:"web_url,omitempty" doc:"Browser URL for this issue in the owning daemon."`
 	db.Issue
 	QualifiedID string          `json:"qualified_id"`
 	Labels      []string        `json:"labels,omitempty"`
@@ -1438,10 +1440,22 @@ func (ClaimNextReadyIssueResponseBody) TransformSchema(registry huma.Registry, s
 	return schema
 }
 
+// ReadyLeaseRank compares advisory discovery partitions across ready responses
+// from one daemon. A missing refusal order preserves ordinary lease ordering.
+func ReadyLeaseRank(known bool, order *int64) int64 {
+	if !known {
+		return -1
+	}
+	if order != nil && *order > 0 {
+		return *order
+	}
+	return 0
+}
+
 // ReadyRequest is GET /api/v1/projects/{id}/ready.
 type ReadyRequest struct {
 	ProjectID     int64    `path:"project_id" required:"true"`
-	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
+	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending."`
 	Limit         int      `query:"limit,omitempty"`
 	Unowned       bool     `query:"unowned,omitempty"`
 	Owner         string   `query:"owner,omitempty"`
@@ -1461,7 +1475,7 @@ type ReadyResponse struct {
 // ReadyGlobalRequest is GET /api/v1/ready (no project_id; spans every
 // non-archived project).
 type ReadyGlobalRequest struct {
-	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order"`
+	Sort          string   `query:"sort,omitempty" enum:"priority," doc:"Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending."`
 	Limit         int      `query:"limit,omitempty"`
 	Unowned       bool     `query:"unowned,omitempty"`
 	Owner         string   `query:"owner,omitempty"`

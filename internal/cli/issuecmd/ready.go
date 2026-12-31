@@ -25,8 +25,10 @@ func NewReadyCmd() *cobra.Command {
 		Short: "list open issues that are ready to work on",
 		Long: `List open issues that nothing open blocks (--blocked-by), that are not
 scheduled for a future date, and not marked someday. Parent links do not
-block. Most recently updated first by default. Use --sort priority to order
-by priority (0 = highest, unset last) before applying --limit.
+block. Issues without lease hints come first. Recent refusals come last,
+oldest refusal first. Within each group, the default is most recently updated
+first. Use --sort priority for priority order (0 = highest, unset last).
+The daemon applies --limit after ordering.
 Use --unowned to see unclaimed work; kata next returns just the top one.
 For stages with human approval, see docs/workflows/gated-workflows.md.`,
 		Example: `  kata ready --unowned --agent
@@ -73,6 +75,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 							// Appended last: agent field order is a
 							// stability contract; new fields go at the end.
 							cli.AgentRowListField("labels", i.Labels),
+							cli.AgentOptionalRowField("known_lease", i.knownLeaseField()),
 						); err != nil {
 							return err
 						}
@@ -87,7 +90,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 					}
 					rows[idx] = cli.IssueRow{
 						ID:       i.ProjectName + "#" + i.ShortID,
-						Title:    i.Title,
+						Title:    i.displayTitle(),
 						Owner:    owner,
 						Priority: i.Priority,
 						Status:   "open",
@@ -123,6 +126,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 						// Appended last: agent field order is a
 						// stability contract; new fields go at the end.
 						cli.AgentRowListField("labels", i.Labels),
+						cli.AgentOptionalRowField("known_lease", i.knownLeaseField()),
 					); err != nil {
 						return err
 					}
@@ -137,7 +141,7 @@ For stages with human approval, see docs/workflows/gated-workflows.md.`,
 				}
 				rows[idx] = cli.IssueRow{
 					ID:       i.ShortID,
-					Title:    i.Title,
+					Title:    i.displayTitle(),
 					Owner:    ownerStr,
 					Priority: i.Priority,
 					Status:   "open",

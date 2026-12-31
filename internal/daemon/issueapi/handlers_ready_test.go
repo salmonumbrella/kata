@@ -2,7 +2,11 @@ package issueapi_test
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,8 +20,9 @@ import (
 // fields the tests assert on.
 type readyResp struct {
 	Issues []struct {
-		ShortID string   `json:"short_id"`
-		Labels  []string `json:"labels"`
+		KnownLease bool     `json:"known_lease"`
+		ShortID    string   `json:"short_id"`
+		Labels     []string `json:"labels"`
 	} `json:"issues"`
 }
 
@@ -76,6 +81,34 @@ func TestReady_PrioritySort(t *testing.T) {
 			assert.Equal(t, best.ShortID, out.Issues[0].ShortID)
 			status, _ := env.Get(t, path+"?sort=newest")
 			assert.Equal(t, 400, status)
+		})
+	}
+}
+
+func TestReady_KnownFederatedLeaseLast(t *testing.T) {
+	env := testenv.New(t)
+	project, _, _ := daemontest.SetupClaimGateProject(t, env, true)
+	urgent, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{
+		ProjectID: project.ID, Title: "urgent leased", Author: "author", Priority: new(int64(0)),
+	})
+	require.NoError(t, err)
+	free, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{
+		ProjectID: project.ID, Title: "free", Author: "author", Priority: new(int64(4)),
+	})
+	require.NoError(t, err)
+	daemontest.AcquireClaimGateIssue(t, env, project, urgent, "other")
+	for _, path := range []string{daemontest.ProjectPath(project.ID) + "/ready", "/api/v1/ready"} {
+		t.Run(path, func(t *testing.T) {
+			var out readyResp
+			daemontest.EnvGetJSON(t, env, path+"?sort=priority&unowned=true&limit=1", &out)
+			require.Len(t, out.Issues, 1)
+			assert.Equal(t, free.ShortID, out.Issues[0].ShortID)
+			assert.False(t, out.Issues[0].KnownLease)
+
+			daemontest.EnvGetJSON(t, env, path+"?sort=priority&unowned=true", &out)
+			require.Len(t, out.Issues, 4)
+			assert.Equal(t, urgent.ShortID, out.Issues[3].ShortID)
+			assert.True(t, out.Issues[3].KnownLease)
 		})
 	}
 }
@@ -214,4 +247,87 @@ func TestReadyGlobal_LimitCapsTotalRows(t *testing.T) {
 
 	out := getReadyGlobal(t, env, "?limit=2")
 	assert.Len(t, out.Issues, 2, "limit caps total rows across projects, not per-project")
+}
+
+func TestReady_DenialWithoutStatusOrAuthorityChange(t *testing.T) {
+	ctx := t.Context()
+	var gets atomic.Int32
+	var definitive atomic.Bool
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			gets.Add(1)
+			<-r.Context().Done()
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		if !definitive.Load() {
+			_, _ = w.Write([]byte(`{"status":409,"error":{"code":"claim_denied","message":"pending","data":{"pending":true}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":409,"error":{"code":"claim_denied","message":"leased"}}`))
+	}))
+	t.Cleanup(hub.Close)
+
+	env := testenv.New(t)
+	p, urgent := daemontest.CreateShowClaimSpokeProject(t, env)
+	_, _, _, err := env.DB.UpdatePriority(ctx, urgent.ID, new(int64(0)), "tester")
+	require.NoError(t, err)
+	free, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{
+		ProjectID: p.ID, Title: "free", Author: "tester", Priority: new(int64(1)),
+	})
+	require.NoError(t, err)
+	daemontest.EnableClaimGateHelperSpoke(t, env.DB, p, hub.URL, 42)
+
+	const query = "?sort=priority&unowned=true&limit=1"
+	first := func(want string) {
+		t.Helper()
+		for _, path := range []string{
+			daemontest.ProjectPath(p.ID) + "/ready", "/api/v1/ready",
+		} {
+			var out readyResp
+			daemontest.EnvGetJSON(t, env, path+query, &out)
+			require.Len(t, out.Issues, 1)
+			require.Equal(t, want, out.Issues[0].ShortID)
+		}
+	}
+	gate := func() {
+		t.Helper()
+		status, err := env.DB.ClaimStatusReadOnly(ctx, p.ID, urgent.UID, time.Now())
+		require.NoError(t, err)
+		require.False(t, status.Held)
+		require.Nil(t, status.Claim)
+		require.NoError(t, env.DB.CheckClaimGate(ctx, db.ClaimGateParams{
+			ProjectID: p.ID, IssueRef: urgent.UID,
+			Principal: daemontest.ClaimGatePrincipal(env, "other"),
+			Now:       time.Now(),
+		}))
+	}
+
+	claim := func() {
+		t.Helper()
+		resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost,
+			daemontest.IssuePathRef(p.ID, urgent.ShortID, "actions/claim"),
+			map[string]any{"actor": "agent", "if_unowned": true, "ttl_seconds": 300}, nil)
+		daemontest.AssertAPIError(t, resp.StatusCode, raw, 409, "claim_denied")
+	}
+	first(urgent.ShortID)
+	gate()
+	claim()
+	first(urgent.ShortID)
+	gate()
+	definitive.Store(true)
+	claim()
+	require.Zero(t, gets.Load())
+
+	first(free.ShortID)
+	out := getReady(t, env, p.ID, "?sort=priority&unowned=true")
+	require.Len(t, out.Issues, 2)
+	require.Equal(t, urgent.ShortID, out.Issues[1].ShortID)
+	require.True(t, out.Issues[1].KnownLease)
+	gate()
+
+	daemontest.SetClaimBindingHubURL(t, env, p.ID, "https://replacement.example")
+	first(urgent.ShortID)
+	require.Zero(t, gets.Load())
 }

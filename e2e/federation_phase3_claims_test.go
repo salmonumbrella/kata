@@ -24,6 +24,78 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 )
 
+func TestFederationDeniedTimedClaimChangesDiscovery(t *testing.T) {
+	fx := setupFederationClaimE2E(t, "denied-discovery")
+	project := fx.hubProject.Name
+	urgent := createIssue(t, fx.hub.HTTP, fmt.Sprintf("%s/api/v1/projects/%d/issues", fx.hub.URL, fx.hubProject.ID),
+		map[string]any{"actor": "agent", "title": "urgent", "priority": 0})
+	a := waitForFederatedIssue(t, fx.spokeA.db, urgent.UID, fx.spokeA.stderr)
+	b := waitForFederatedIssue(t, fx.spokeB.db, urgent.UID, fx.spokeB.stderr)
+	free := waitForFederatedIssue(t, fx.spokeB.db, fx.hubIssue.UID, fx.spokeB.stderr)
+
+	lease := runKataJSON[e2eClaimActionBody](t, fx.bin, fx.spokeA.dirs,
+		"--project", project, "federation", "lease", "acquire", a.ShortID, "--as", "alice")
+	require.True(t, lease.Granted)
+	next := func() string {
+		return runKataOK(t, fx.bin, fx.spokeB.dirs, "--project", project, "next", "--unowned", "--agent").stdout
+	}
+	require.Contains(t, next(), "OK next issue="+b.ShortID+" priority=0 ")
+	denied := runKataWantExit(t, fx.bin, fx.spokeB.dirs, 5,
+		"--json", "--project", project, "claim", b.ShortID, "--if-unowned", "--ttl", "2h", "--as", "bob")
+	require.Contains(t, denied.stderr, `"code":"claim_denied"`)
+	require.Contains(t, next(), "OK next issue="+free.ShortID+" ")
+
+	ready := runKataJSON[struct {
+		Issues []struct {
+			UID               string `json:"uid"`
+			KnownLease        bool   `json:"known_lease"`
+			LeaseRefusalOrder int64  `json:"lease_refusal_order"`
+		} `json:"issues"`
+	}](t, fx.bin, fx.spokeB.dirs, "--project", project, "ready", "--unowned", "--sort", "priority")
+	require.Len(t, ready.Issues, 2)
+	assert.Equal(t, free.UID, ready.Issues[0].UID)
+	assert.False(t, ready.Issues[0].KnownLease)
+	assert.Equal(t, urgent.UID, ready.Issues[1].UID)
+	assert.True(t, ready.Issues[1].KnownLease)
+	assert.Positive(t, ready.Issues[1].LeaseRefusalOrder)
+	assert.Zero(t, ready.Issues[0].LeaseRefusalOrder)
+	otherA := waitForFederatedIssue(t, fx.spokeA.db, free.UID, fx.spokeA.stderr)
+	otherLease := runKataJSON[e2eClaimActionBody](t, fx.bin, fx.spokeA.dirs,
+		"--project", project, "federation", "lease", "acquire", otherA.ShortID, "--as", "alice")
+	require.True(t, otherLease.Granted)
+
+	deny := func(ref string) {
+		t.Helper()
+		out := runKataWantExit(t, fx.bin, fx.spokeB.dirs, 5,
+			"--json", "--project", project, "claim", ref,
+			"--if-unowned", "--ttl", "2h", "--as", "bob")
+		require.Contains(t, out.stderr, `"code":"claim_denied"`)
+	}
+	deny(free.ShortID)
+	require.Contains(t, next(), "OK next issue="+b.ShortID+" ")
+
+	released := runKataJSON[e2eClaimActionBody](t, fx.bin, fx.spokeA.dirs,
+		"--project", project, "federation", "lease", "release", otherA.ShortID, "--as", "alice")
+	require.True(t, released.Granted)
+
+	deny(b.ShortID)
+	require.Contains(t, next(), "OK next issue="+free.ShortID+" ")
+	runKataOK(t, fx.bin, fx.spokeB.dirs,
+		"--project", project, "claim", free.ShortID,
+		"--if-unowned", "--ttl", "2h", "--as", "bob")
+	owned := runKataJSON[struct {
+		Issues []struct {
+			UID               string `json:"uid"`
+			KnownLease        bool   `json:"known_lease"`
+			LeaseRefusalOrder int64  `json:"lease_refusal_order"`
+		} `json:"issues"`
+	}](t, fx.bin, fx.spokeB.dirs, "--project", project, "ready", "--owner", "bob")
+	require.Len(t, owned.Issues, 1)
+	require.Equal(t, free.UID, owned.Issues[0].UID)
+	require.False(t, owned.Issues[0].KnownLease)
+	require.Zero(t, owned.Issues[0].LeaseRefusalOrder)
+}
+
 func TestFederationClaimsTwoSpokeLifecycle(t *testing.T) {
 	ctx := t.Context()
 	fx := setupFederationClaimE2E(t, "phase3-claims-lifecycle")

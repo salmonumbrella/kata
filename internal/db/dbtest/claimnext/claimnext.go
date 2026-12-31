@@ -191,6 +191,37 @@ func Leases(t *testing.T, store db.Storage) error {
 	// Allow a different holder to take the next due row, without even
 	// expiring the assignment on the skipped one.
 	next := createIssue(t, store, project.ID, "next")
+	for _, tc := range []struct {
+		at     time.Time
+		limit  int
+		ids    []int64
+		marked []bool
+	}{
+		{p.Now, 1, []int64{next.ID}, []bool{false}},
+		{p.Now, 2, []int64{next.ID, leased.ID}, []bool{false, true}},
+		{p.Now, 0, []int64{next.ID, leased.ID}, []bool{false, true}},
+		{p.Now.Add(time.Hour), 1, []int64{leased.ID}, []bool{false}},
+	} {
+		filter := db.ReadyIssuesFilter{
+			At: tc.at, PriorityFirst: true, Unowned: true, PreferUnleased: true,
+			AllowedIssueIDs: []int64{leased.ID, next.ID},
+		}
+		local, err := store.ReadyIssues(ctx, project.ID, tc.limit, filter)
+		require.NoError(t, err)
+		global, err := store.ReadyIssuesGlobal(ctx, tc.limit, filter)
+		require.NoError(t, err)
+		if local == nil || global == nil {
+			return fmt.Errorf("expected nonempty project and global ready results at %v with limit %d", tc.at, tc.limit)
+		}
+		require.Len(t, local, len(tc.ids))
+		require.Len(t, global, len(tc.ids))
+		for i, id := range tc.ids {
+			require.Equal(t, id, local[i].ID)
+			require.Equal(t, id, global[i].ID)
+			require.Equal(t, tc.marked[i], local[i].ReadyKnownLease)
+			require.Equal(t, tc.marked[i], global[i].ReadyKnownLease)
+		}
+	}
 	other := p
 	other.Principal.HolderInstanceUID, err = uid.New()
 	require.NoError(t, err)
@@ -212,5 +243,100 @@ func Leases(t *testing.T, store db.Storage) error {
 	result, err = store.ClaimNextReady(ctx, project.ID, other)
 	require.NoError(t, err)
 	require.Equal(t, timed.ID, result.Issue.ID)
+	return nil
+}
+
+func SpokeDiscovery(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	now := nextClaim(store, "tester").Now
+	p, err := store.CreateProject(ctx, "spoke-project")
+	require.NoError(t, err)
+	a := createIssue(t, store, p.ID, "urgent")
+	b := createIssue(t, store, p.ID, "other")
+	_, _, _, err = store.UpdatePriority(ctx, a.ID, new(int64(0)), "tester")
+	require.NoError(t, err)
+	_, _, _, err = store.UpdatePriority(ctx, b.ID, new(int64(1)), "tester")
+	require.NoError(t, err)
+
+	route, err := store.UpsertFederationBinding(ctx, db.FederationBinding{
+		ProjectID: p.ID, Role: db.FederationRoleSpoke,
+		HubURL: "https://hub.example", HubProjectID: 42, HubProjectUID: p.UID,
+		Enabled: true, PushEnabled: true, Actor: "tester",
+	})
+	require.NoError(t, err)
+	for _, issue := range []db.Issue{a, b} {
+		id, err := uid.New()
+		require.NoError(t, err)
+		require.NoError(t, store.UpsertClaimCache(ctx, db.IssueClaim{
+			ClaimUID: id, ProjectID: p.ID, IssueID: issue.ID, IssueUID: issue.UID,
+			Holder: "other", HolderInstanceUID: store.InstanceUID(),
+			ClaimKind: "hard", AcquiredAt: now, UpdatedAt: now, Revision: 1,
+		}))
+	}
+
+	hint := func(issue db.Issue) db.ReadyDenial {
+		return db.ReadyDenial{
+			ProjectID: p.ID, ProjectUID: p.UID, IssueUID: issue.UID,
+			HubURL: route.HubURL, HubProjectID: route.HubProjectID,
+			HubProjectUID: route.HubProjectUID, Actor: route.Actor,
+			CreatedAt: route.CreatedAt, Until: now.Add(2 * time.Minute),
+		}
+	}
+	check := func(at time.Time, denied []db.ReadyDenial, want db.Issue, marked bool) int64 {
+		t.Helper()
+		for i := range denied {
+			denied[i].Order = int64(i + 10)
+		}
+		f := db.ReadyIssuesFilter{
+			At: at, PreferUnleased: true, Unowned: true, PriorityFirst: true,
+			Denials: denied, AllowedIssueIDs: []int64{a.ID, b.ID},
+		}
+		local, err := store.ReadyIssues(ctx, p.ID, 1, f)
+		require.NoError(t, err)
+		global, err := store.ReadyIssuesGlobal(ctx, 1, f)
+		require.NoError(t, err)
+		if local == nil || global == nil {
+			t.Error("expected both ready queries to return an issue")
+			return 0
+		}
+		require.Len(t, local, 1)
+		require.Len(t, global, 1)
+		require.Equal(t, want.ID, local[0].ID)
+		require.Equal(t, want.ID, global[0].ID)
+		require.Equal(t, marked, local[0].ReadyKnownLease)
+		require.Equal(t, marked, global[0].ReadyKnownLease)
+		require.Equal(t, local[0].ReadyRefusalOrder, global[0].ReadyRefusalOrder)
+		return local[0].ReadyRefusalOrder
+	}
+
+	require.Zero(t, check(now, nil, a, true))
+	require.Zero(t, check(now, []db.ReadyDenial{hint(a)}, b, true))
+	require.Equal(t, int64(10), check(now, []db.ReadyDenial{hint(b), hint(a)}, b, true))
+	check(now.Add(time.Minute), nil, a, false)
+	check(now.Add(time.Minute), []db.ReadyDenial{hint(a)}, b, false)
+
+	// Discovery expiry must not weaken the cached write gate.
+	require.ErrorIs(t, store.CheckClaimGate(ctx, db.ClaimGateParams{
+		ProjectID: p.ID, IssueRef: b.UID,
+		Principal: nextClaim(store, "tester").Principal,
+		Now:       now.Add(time.Minute),
+	}), db.ErrClaimDenied)
+
+	require.NoError(t, store.ApplyClaimStatus(ctx, p.ID, b.UID, db.ClaimStatus{
+		HubNow: now.Add(2 * time.Second),
+	}))
+	check(now.Add(3*time.Second), []db.ReadyDenial{hint(a)}, b, false)
+
+	// An observation from a negotiated binding cannot match a plain binding,
+	// even when the issue and every ordinary binding field still match.
+	negotiated := hint(a)
+	negotiated.RelayConfig = `{"binding_uid":"different-binding"}`
+	require.Zero(t, check(now.Add(time.Minute), []db.ReadyDenial{negotiated}, a, false))
+
+	old := hint(a)
+	route.HubURL = "https://replacement.example"
+	_, err = store.UpsertFederationBinding(ctx, route)
+	require.NoError(t, err)
+	check(now.Add(time.Minute), []db.ReadyDenial{old}, a, false)
 	return nil
 }

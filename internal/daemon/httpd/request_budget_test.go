@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/db"
 )
 
 func TestWithRequestBudgetLogsWhenHandlerExceedsClientBudget(t *testing.T) {
@@ -117,4 +118,69 @@ func TestForwardedClaimTrackerLockSerializesAndRespectsContext(t *testing.T) {
 			unlock2()
 		})
 	}
+}
+
+func TestReadyDenialsExpiryAndRetryOrder(t *testing.T) {
+	tracker := newForwardedClaimTracker()
+	tracker.maxEntries = 2
+	now := time.Date(2035, 1, 2, 12, 0, 0, 0, time.UTC)
+	b := db.FederationBinding{
+		ProjectID: 7, Role: db.FederationRoleSpoke,
+		Enabled: true, PushEnabled: true,
+		HubURL: "https://hub.example", HubProjectID: 42,
+		HubProjectUID: "project", Actor: "agent", CreatedAt: now,
+	}
+	record := func(uid string, seconds int) {
+		tracker.RecordDenial(b, db.Issue{
+			ProjectID: 7, ProjectUID: "project", UID: uid,
+		}, "00000000000000000000000003", now.Add(time.Duration(seconds)*time.Second))
+	}
+	ids := func(seconds int) []string {
+		var out []string
+		for _, d := range tracker.ReadyDenials(7, now.Add(time.Duration(seconds)*time.Second)) {
+			out = append(out, d.IssueUID)
+		}
+		return out
+	}
+
+	record("urgent", 0)
+	record("other", 1)
+	require.Equal(t, []string{"urgent", "other"}, ids(1))
+	snapshot := tracker.ReadyDenials(0, now.Add(time.Second))
+	record("urgent", 2)
+	require.Equal(t, []string{"other", "urgent"}, ids(2))
+	require.Equal(t, "urgent", snapshot[0].IssueUID)
+	require.Positive(t, snapshot[0].Order)
+	require.Less(t, snapshot[0].Order, snapshot[1].Order)
+	require.Less(t, snapshot[1].Order, tracker.ReadyDenials(7, now.Add(2*time.Second))[1].Order)
+	require.Empty(t, tracker.ReadyDenials(8, now.Add(2*time.Second)))
+
+	record("third", 3)
+	require.Equal(t, []string{"urgent", "third"}, ids(3))
+	require.Equal(t, []string{"third"}, ids(62))
+	require.Empty(t, ids(63))
+
+	const root = "00000000000000000000000001"
+	const upstream = "00000000000000000000000002"
+	const local = "00000000000000000000000003"
+	b.RelayConfig = &db.RelayBindingConfig{
+		ProtocolVersion: db.RelayProtocolVersion, BindingUID: "00000000000000000000000004",
+		AuthorityUID: root, UpstreamInstanceUID: upstream, HubPath: []string{root, upstream, local},
+		LocalActor: "agent", ResetEpoch: 1,
+	}
+	require.NoError(t, b.RelayConfig.Validate(local))
+	record("indirect", 64)
+	require.Empty(t, ids(64))
+	b.RelayConfig.UpstreamInstanceUID = root
+	b.RelayConfig.HubPath = []string{root, local}
+	b.RelayConfig.UpstreamRevoked = true
+	record("revoked", 65)
+	require.Empty(t, ids(65))
+	b.RelayConfig.UpstreamRevoked = false
+	record("direct", 66)
+	require.Equal(t, []string{"direct"}, ids(66))
+	encoded, err := db.EncodeRelayBindingConfig(b.RelayConfig)
+	require.NoError(t, err)
+	require.NotNil(t, encoded)
+	require.Equal(t, *encoded, tracker.ReadyDenials(7, now.Add(66*time.Second))[0].RelayConfig)
 }

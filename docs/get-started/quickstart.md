@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-23
+last_edited: 2026-12-31
 ---
 
 # Quickstart
@@ -345,8 +345,9 @@ replaces the existing parent. The other relationship flags are repeatable.
 
 ## Find ready work
 
-`kata next` picks the highest-priority open issue that has no open predecessor
-blocking it:
+`kata next` picks an open issue that has no open predecessor blocking it.
+It prefers issues without lease hints, then known leases, then recent refusals
+oldest first; priority applies within those groups:
 
 ```sh
 kata next

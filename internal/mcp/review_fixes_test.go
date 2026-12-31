@@ -2139,3 +2139,123 @@ func TestReadEventStreamRejectsCleanCloseBeforeEvent(t *testing.T) {
 	_, err = readEventStream(ctx, strings.NewReader(""), 7, 10)
 	require.ErrorIs(t, err, context.Canceled, "a cancelled context wins over the stream-ended error")
 }
+
+func TestAllowlistReadyAndNextPreferFreeIssues(t *testing.T) {
+	for _, mode := range []string{"mixed", "leased-only", "within-project", "cross-project"} {
+		t.Run(mode, func(t *testing.T) {
+			leasedOnly := mode != "mixed"
+			refused := mode == "within-project" || mode == "cross-project"
+			const first = "01HAAAAAAAAAAAAAAAAAAAAAAA"
+			const second = "01HBBBBBBBBBBBBBBBBBBBBBBB"
+
+			client := reviewClient(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/health":
+					writeJSON(w, map[string]any{
+						"ok": true, "api_schema_version": "0.41.0",
+					})
+				case "/api/v1/projects":
+					writeJSON(w, map[string]any{"projects": []any{
+						projectJSON(1, first, "spoke-project"),
+						projectJSON(2, second, "hub-project"),
+					}})
+				case "/api/v1/projects/1/ready":
+					issue := issueJSON(1, "spoke-project", "spk1")
+					issue["priority"] = 0
+					issue["known_lease"] = true
+					issue["updated_at"] = "2026-08-12T00:00:00Z"
+					if refused {
+						issue["lease_refusal_order"] = 20
+					}
+					rows := []any{issue}
+					if mode == "within-project" {
+						older := issueJSON(1, "spoke-project", "spk2")
+						older["id"] = 3
+						older["uid"] = "01HCCCCCCCCCCCCCCCCCCCCCCC"
+						older["priority"] = 4
+						older["known_lease"] = true
+						older["lease_refusal_order"] = 10
+						rows = []any{older, issue}
+						if r.URL.Query().Get("limit") == "1" {
+							rows = rows[:1]
+						}
+					}
+					writeJSON(w, map[string]any{"issues": rows})
+				case "/api/v1/projects/2/ready":
+					issue := issueJSON(2, "hub-project", "hub1")
+					issue["project_uid"] = second
+					issue["priority"] = 4
+					if leasedOnly {
+						issue["known_lease"] = true
+					}
+					if mode == "cross-project" {
+						issue["lease_refusal_order"] = 10
+					} else if mode == "within-project" {
+						issue["lease_refusal_order"] = 30
+					}
+					writeJSON(w, map[string]any{"issues": []any{issue}})
+				default:
+					http.NotFound(w, r)
+				}
+			})
+			scope, err := NewAllowlistScope([]ProjectIdentity{
+				{ID: 1, UID: first, Name: "spoke-project"},
+				{ID: 2, UID: second, Name: "hub-project"},
+			})
+			require.NoError(t, err)
+			h := toolHandlers{options: Options{Client: client, Scope: scope}}
+
+			want := "hub-project#hub1"
+			if mode == "leased-only" {
+				want = "spoke-project#spk1"
+			} else if mode == "within-project" {
+				want = "spoke-project#spk2"
+			}
+
+			_, ready, err := h.ready(t.Context(), nil, ReadyInput{Limit: 1})
+			require.NoError(t, err)
+			require.True(t, ready.Truncated)
+			require.Len(t, ready.Issues, 1)
+			require.Equal(t, want, ready.Issues[0].QualifiedRef)
+			require.Equal(t, leasedOnly, ready.Issues[0].KnownLease)
+
+			_, next, err := h.next(t.Context(), nil, NextInput{})
+			require.NoError(t, err)
+			require.NotNil(t, next.Issue)
+			require.Equal(t, want, next.Issue.QualifiedRef)
+			require.Equal(t, leasedOnly, next.Issue.KnownLease)
+			if refused {
+				require.Equal(t, new(int64(10)), ready.Issues[0].LeaseRefusalOrder)
+				require.Equal(t, new(int64(10)), next.Issue.LeaseRefusalOrder)
+			} else {
+				require.Nil(t, next.Issue.LeaseRefusalOrder)
+			}
+		})
+	}
+}
+
+func TestNextGlobalPreservesKnownLeaseFallback(t *testing.T) {
+	client := reviewClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/health":
+			writeJSON(w, map[string]any{
+				"ok": true, "api_schema_version": "0.41.0",
+			})
+		case "/api/v1/ready":
+			issue := globalIssueJSON(1, "01HAAAAAAAAAAAAAAAAAAAAAAA",
+				"spoke-project", "spk1")
+			issue["known_lease"] = true
+			issue["lease_refusal_order"] = 17
+			writeJSON(w, map[string]any{"issues": []any{issue}})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	h := toolHandlers{options: Options{Client: client, Scope: NewAllScope()}}
+	_, next, err := h.next(t.Context(), nil, NextInput{})
+	require.NoError(t, err)
+	require.NotNil(t, next.Issue)
+	require.Equal(t, "spoke-project#spk1", next.Issue.QualifiedRef)
+	require.True(t, next.Issue.KnownLease)
+	require.Equal(t, new(int64(17)), next.Issue.LeaseRefusalOrder)
+}

@@ -5,7 +5,7 @@ import type { ReadyIssuesSort } from './readyIssuesSort.ts'
 
 export type ReadyIssuesParams = {
   /**
-   * priority = priority ascending, unprioritized last, then updated_at descending and id descending; empty preserves ready order
+   * Unmarked issues precede lease hints, with recent refusals last in oldest-first order. Within each group, priority sorts ascending with unset last, then updated_at and id descending. Empty uses updated_at and id descending.
    */
   sort?: ReadyIssuesSort
   limit?: number

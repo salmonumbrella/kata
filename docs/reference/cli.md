@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # CLI reference
@@ -2354,17 +2354,28 @@ non-archived project and composes with the scoped filters (`--unowned`,
 "every unowned ready issue labeled `handoff-to:example-host`" is a single query.
 You cannot combine `--all` with `--project` or `--workspace`.
 
-`kata ready` defaults to most recently updated first. With `--sort priority`,
-the daemon puts P0 first and unset priorities last before applying `--limit`,
-for both a selected project and `--all`. Equal priorities keep the default
-order (last updated first, then descending issue ID). This option requires
-daemon API 0.41.0 or newer; older daemons report that the sort is unsupported.
+Read-only `kata ready` and `kata next` prefer issues without lease hints,
+then issues with locally known federation leases, then recent definitive
+refusals in least-recently-refused order. This ordering applies to a selected
+project and `--all` before the ready limit.
 
-`kata next` picks one issue from the same ready candidates deterministically:
-any explicitly prioritized candidate beats every unprioritized candidate, and
-the lowest numeric priority wins (P0 before P1). Equal priorities keep the ready
-API's order, and if no candidate has a priority, `next` returns the first row in
-that order. This selection does not reorder `kata ready`.
+Within each group, `ready` defaults to most recently updated first, then
+descending issue ID. `ready --sort priority` and `next` put P0 first and
+unset priorities last, with the default order breaking ties. A recent refusal
+can therefore move a P0 behind an issue with no priority. Explicit priority
+sorting requires daemon API 0.41.0 or newer. `next` retains client-side
+priority selection on older daemons.
+
+For `ready` and compact read-only `next`, human output appends `[lease hint]`,
+agent output includes `known_lease=true`, and JSON includes `known_lease`
+when marked. JSON can also include `lease_refusal_order` for recent refusals.
+`next --full` displays `show` details without the discovery marker.
+
+A spoke can initially offer leased work. A refusal hint can outlive a release
+and expires after 60 seconds or a daemon restart. Refusal hints cover writable
+spokes connected directly to the root, including negotiated bridges. A spoke
+behind another relay cannot use this refusal signal. The hints confer no
+claim authority. Use `next --claim` when available.
 
 The scoped `--unowned`, `--owner`, `--label`, and `--no-label` filters work the
 same way for `next` as for `ready`, and `--unowned` and `--owner` are mutually
@@ -3786,8 +3797,7 @@ the current list. `E` expands all parents when any parent is collapsed, then
 collapses all when every parent is already expanded.
 `o` cycles the order of an expanded parent's children: topological (blockers
 before the issues they block, otherwise list order), temporal (list order),
-and priority (P0 first, unprioritized last, then most recently updated, the
-same order `kata next` uses).
+and priority (P0 first, unprioritized last, then most recently updated).
 
 `PgUp` and `PgDn` page by the visible issue-list window. When a page lands on
 the first or final page, the cursor keeps its screen row; pressing the same page

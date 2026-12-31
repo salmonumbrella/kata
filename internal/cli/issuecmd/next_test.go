@@ -40,6 +40,27 @@ func TestNextOutput(t *testing.T) {
 	})
 }
 
+func TestNextLeaseHintAndRefusalOrder(t *testing.T) {
+	older := fakeIssue("aaa1", "older refusal", func(i *api.IssueOut) {
+		i.KnownLease, i.LeaseRefusalOrder, i.Priority = true, 10, new(int64(4))
+	})
+	urgent := nextFixture
+	urgent.KnownLease, urgent.LeaseRefusalOrder = true, 20
+	readyScopes(t, []api.IssueOut{older, urgent}, func(t *testing.T, d *clitest.FakeDaemon, prefix string, args ...string) {
+		assert.Contains(t, d.Output(args...), "older refusal [lease hint]")
+		args = append([]string{"next"}, args[1:]...)
+		assert.Contains(t, d.Output(args...), "older refusal [lease hint]")
+		agent := d.Output(append(args, "--agent")...)
+		assert.Contains(t, agent, "issue="+prefix+"aaa1 ")
+		assert.Contains(t, agent, "known_lease=true")
+		var got struct {
+			Issue api.IssueOut `json:"issue"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(d.Output(append(args, "--json")...)), &got))
+		assert.Equal(t, int64(10), got.Issue.LeaseRefusalOrder)
+	})
+}
+
 func TestNextAgentOutputOmitsAbsentFields(t *testing.T) {
 	d := newBoundFakeDaemon(t)
 	respondReady(d, fakeIssue("aaa1", "plain work"))
@@ -67,7 +88,9 @@ func TestNext_EmptyOutputs(t *testing.T) {
 // --full prints the issue as show does. With --all, the command must look up the
 // project of the selected issue first, because the folder is not bound to it.
 func TestNextFull(t *testing.T) {
-	readyScopes(t, []api.IssueOut{nextFixture}, func(t *testing.T, d *clitest.FakeDaemon, prefix string, args ...string) {
+	marked := nextFixture
+	marked.KnownLease, marked.LeaseRefusalOrder = true, 10
+	readyScopes(t, []api.IssueOut{marked}, func(t *testing.T, d *clitest.FakeDaemon, prefix string, args ...string) {
 		t.Setenv("KATA_TEAMMATE", "")
 		if prefix != "" {
 			respondResolve(d, fakeProjectName)

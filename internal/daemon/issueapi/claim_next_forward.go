@@ -133,6 +133,9 @@ func forwardNextClaim(ctx context.Context, cfg httpd.Config, project db.Project,
 			if err != nil {
 				return nil, nextPending(in.IdempotencyKey)
 			}
+			if held {
+				cfg.ForwardedClaims.ClearDenial(project.ID, local.UID)
+			}
 			return out, nil
 		}
 		if err != nil && !errors.Is(err, db.ErrNotFound) {

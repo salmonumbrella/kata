@@ -394,6 +394,8 @@ type IssueQualifier struct {
 // and 4 = lowest; nil means no priority is set.
 type Issue struct {
 	AttributionView
+	ReadyRefusalOrder   int64      `json:"-"`
+	ReadyKnownLease     bool       `json:"-"` // Transient read-only discovery hint, never persisted.
 	ID                  int64      `json:"id"`
 	UID                 string     `json:"uid"`
 	ProjectID           int64      `json:"project_id"`

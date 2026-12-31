@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # Model Context Protocol server
@@ -573,6 +573,18 @@ releasing and re-acquiring it. Destructive tools keep Kata's exact
 confirmation and revision contracts. `kata_delete` and `kata_purge` confirm
 against `project#short_id` and then address the daemon by the issue's
 immutable UID.
+
+`kata_ready` and `kata_next` prefer unmarked issues, then locally known
+leases, then recent refusals in least-recently-refused order. `kata_next`
+uses priority within each group. Allowlist results merge the optional
+`lease_refusal_order` across projects on the same daemon before selecting
+an issue or applying the limit. Lower values retry first. When peers omit
+the field, ordinary priority and ready ordering remain available.
+
+Marked issues carry `known_lease: true`. A hint can outlive a release or be
+absent before the first refusal. Writable spokes connected directly to the
+root, including negotiated bridges, remember refusals for up to 60 seconds.
+Multi-hop spokes do not record them. These hints confer no claim authority.
 
 Recurrence patch and delete calls require the current positive `revision` and
 send it as `If-Match`. Create calls do not use a revision.
