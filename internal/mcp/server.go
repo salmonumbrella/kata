@@ -17,6 +17,7 @@ import (
 
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/brief"
+	daemonclient "go.kenn.io/kata/internal/client"
 	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
@@ -69,14 +70,16 @@ type Options struct {
 	LoadedSections    *LoadedSections
 	Client            *kataclient.Client
 	LongRunningClient *kataclient.Client
-	Scope             *Scope
-	ProjectID         int64
-	ProjectName       string
-	Teammate          string
-	Actor             string
-	Version           string
-	StorageAdmin      *storageadmin.Admin
-	EnableTokenAdmin  bool
+	// ClaimTimeout bounds a single atomic next-claim request using the scoped long-running client.
+	ClaimTimeout     time.Duration
+	Scope            *Scope
+	ProjectID        int64
+	ProjectName      string
+	Teammate         string
+	Actor            string
+	Version          string
+	StorageAdmin     *storageadmin.Admin
+	EnableTokenAdmin bool
 
 	// ResolveCreateProject resolves the local repository for issue creation.
 	ResolveCreateProject func(context.Context) (int64, error)
@@ -96,6 +99,9 @@ func New(options Options) (*sdkmcp.Server, error) {
 	}
 	if options.LongRunningClient == nil {
 		options.LongRunningClient = options.Client
+	}
+	if options.ClaimTimeout <= 0 {
+		options.ClaimTimeout = daemonclient.DefaultClaimHTTPTimeout
 	}
 	if options.Scope == nil {
 		scope, err := NewBoundScope(ProjectIdentity{ID: options.ProjectID, Name: options.ProjectName})
@@ -307,6 +313,7 @@ func registerIssueMutationTools(server *sdkmcp.Server, handlers toolHandlers) {
 	addContributionTool(server, handlers, "kata.edit", "Edit issue", "Edit issue fields, ownership, priority, and relationship deltas atomically.", mutating, handlers.edit)
 	addContributionTool(server, handlers, "kata.edit_comment", "Edit comment", "Replace one comment body as the startup actor. Use it to correct your own comment.", mutating, handlers.editComment)
 	addContributionTool(server, handlers, "kata.move", "Move issue", "Move an issue and its active descendants to another in-scope project while preserving UIDs and relationships. Pass single to move one issue or dry_run to preview.", mutating, handlers.move)
+	addContributionTool(server, handlers, "kata.next_claim", "Claim next issue", "Atomically select and claim the highest-priority unowned ready issue in one project for the bound actor (enrollment actor on a writable spoke). Requires ttl_seconds and a stable idempotency key unique to this acquisition attempt. Start work only if held is true and the claim identity is yours. Reuse the key only on an uncertain retry. No issue means the queue is empty.", additive, handlers.nextClaim)
 	addContributionTool(server, handlers, "kata.set_deadline", "Set deadline", "Set or clear an issue deadline. Dates and local date-times accept [IANA/Zone]; otherwise Kata uses the issue timezone, daemon timezone, or UTC when resolving it. UTC instants end in Z.", mutating, handlers.setDeadline)
 	addContributionTool(server, handlers, "kata.set_label", "Set label presence", "Ensure that a label is present or absent on an issue.", mutating, handlers.setLabel)
 	addContributionTool(server, handlers, "kata.set_metadata", "Patch metadata", "Patch issue metadata; JSON null removes a key. An optional revision makes the write conditional.", mutating, handlers.setMetadata)
@@ -576,6 +583,9 @@ func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
 	case "kata.claim":
 		setStringBounds("ref", 1, 256)
 		setNumberBounds("ttl_seconds", 60, 86400)
+	case "kata.next_claim":
+		setNumberBounds("ttl_seconds", 60, 86400)
+		setStringBounds("idempotency_key", 1, 256)
 	case "kata.set_label":
 		setStringBounds("ref", 1, 256)
 		setStringBounds("label", 1, 64)

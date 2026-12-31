@@ -78,6 +78,26 @@ func TestClaimNextReadyFederation(t *testing.T) {
 	}
 }
 
+func TestClaimNextReadyFederationContribution(t *testing.T) {
+	target, hub, sp, issue := directNextClaim(t, "")
+	headers := map[string]string{"X-Kata-Teammate": "worker-1"}
+	resp, raw := daemontest.EnvDoRaw(t, target, http.MethodPost, daemontest.ProjectPath(sp.ID)+"/ready/actions/claim", map[string]any{"actor": "local-user", "ttl_seconds": 300}, headers)
+	require.Equal(t, 200, resp.StatusCode, string(raw))
+	var result api.ClaimNextReadyIssueResponseBody
+	require.NoError(t, json.Unmarshal(raw, &result))
+	require.NotNil(t, result.Issue)
+	require.NotNil(t, result.Issue.Owner)
+	require.Equal(t, "tester", *result.Issue.Owner)
+	require.True(t, result.Held)
+	events, err := hub.DB.EventsAfter(t.Context(), db.EventsAfterParams{IssueUID: issue.UID, Types: []string{"issue.assigned"}, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, events, 1)
+	require.Equal(t, "tester", events[0].Actor)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal([]byte(events[0].Payload), &payload))
+	require.Equal(t, "worker-1", payload["attributed_teammate"])
+}
+
 func directNextClaim(t *testing.T, mode string) (*testenv.Env, *testenv.Env, db.Project, db.Issue) {
 	t.Helper()
 	hub, spoke, hp, sp, issue, token := daemontest.CreateClaimForwardingPair(t, "claim,pull,push")

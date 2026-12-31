@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/daemon"
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
@@ -92,9 +95,125 @@ func TestWorkflowToolsArePublished(t *testing.T) {
 	}
 	for _, name := range []string{
 		"kata_audit_closes", "kata_delete", "kata_edit_comment", "kata_graph",
-		"kata_move", "kata_next", "kata_purge", "kata_restore", "kata_wait",
+		"kata_move", "kata_next", "kata_next_claim", "kata_purge", "kata_restore", "kata_wait",
 	} {
 		require.True(t, names[name], name)
+	}
+}
+
+func TestNextClaimRoundTripAgainstDaemon(t *testing.T) {
+	store, err := sqlitestore.Open(t.Context(), filepath.Join(t.TempDir(), "kata_db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	project, err := store.CreateProject(t.Context(), "queue")
+	require.NoError(t, err)
+	daemonServer := daemon.NewServer(httpd.Config{DB: store, StartedAt: time.Now().UTC()})
+	t.Cleanup(func() { require.NoError(t, daemonServer.Close()) })
+	httpServer := httptest.NewServer(daemonServer.Handler())
+	t.Cleanup(httpServer.Close)
+	client, err := kataclient.NewWithHTTPClient(httpServer.URL, httpServer.Client())
+	require.NoError(t, err)
+	scope, err := NewBoundScope(ProjectIdentity{ID: project.ID, UID: project.UID, Name: project.Name})
+	require.NoError(t, err)
+	a := connectTestServerWithOptions(t, Options{Client: client, Scope: scope, Actor: "worker-a", Version: "test-version"})
+	b := connectTestServerWithOptions(t, Options{Client: client, Scope: scope, Actor: "worker-b", Version: "test-version"})
+	issueRef := func(output map[string]any) string {
+		return output["issue"].(map[string]any)["qualified_ref"].(string)
+	}
+	first := issueRef(callWorkflowTool(t, a, "kata_create", map[string]any{"title": "First", "priority": 1, "idempotency_key": "create-first"}))
+	second := issueRef(callWorkflowTool(t, a, "kata_create", map[string]any{"title": "Second", "priority": 2, "idempotency_key": "create-second"}))
+	for _, worker := range []*sdkmcp.ClientSession{a, b} {
+		read := callWorkflowTool(t, worker, "kata_next", map[string]any{"unowned": true})
+		require.Equal(t, first, issueRef(read))
+	}
+	args := func(key string) map[string]any {
+		return map[string]any{"ttl_seconds": 3600, "idempotency_key": key}
+	}
+	for _, field := range []string{"labels", "exclude_labels"} {
+		invalid := args("invalid-" + field)
+		invalid[field] = []string{" "}
+		callToolError(t, a, "kata_next_claim", invalid)
+		read := callWorkflowTool(t, a, "kata_next", map[string]any{"unowned": true})
+		require.Equal(t, first, issueRef(read))
+	}
+	claimedA := callWorkflowTool(t, a, "kata_next_claim", args("acquire-a"))
+	claimedB := callWorkflowTool(t, b, "kata_next_claim", args("acquire-b"))
+	require.Equal(t, first, issueRef(claimedA))
+	require.Equal(t, second, issueRef(claimedB))
+	for _, claimed := range []map[string]any{claimedA, claimedB} {
+		require.Equal(t, true, claimed["changed"])
+		require.Equal(t, true, claimed["held"])
+		require.NotEmpty(t, claimed["issue"].(map[string]any)["assignment_expires_on"])
+	}
+	require.Equal(t, "worker-a", claimedA["issue"].(map[string]any)["owner"])
+	require.Equal(t, "worker-b", claimedB["issue"].(map[string]any)["owner"])
+	replay := callWorkflowTool(t, a, "kata_next_claim", args("acquire-a"))
+	require.Equal(t, first, issueRef(replay))
+	require.Equal(t, false, replay["changed"])
+	require.Equal(t, true, replay["held"])
+	require.Equal(t, claimedA["issue"].(map[string]any)["assignment_expires_on"], replay["issue"].(map[string]any)["assignment_expires_on"])
+	empty := callWorkflowTool(t, a, "kata_next_claim", args("acquire-empty"))
+	require.Nil(t, empty["issue"])
+	require.Equal(t, false, empty["changed"])
+	require.Equal(t, false, empty["held"])
+	callWorkflowTool(t, a, "kata_unassign", map[string]any{"ref": first})
+	released := callWorkflowTool(t, a, "kata_next_claim", args("acquire-a"))
+	require.Equal(t, first, issueRef(released))
+	require.Equal(t, false, released["changed"])
+	require.Equal(t, false, released["held"])
+	callWorkflowTool(t, a, "kata_create", map[string]any{"title": "Excluded priority", "priority": 0, "labels": []string{"batch", "skip"}, "idempotency_key": "create-excluded"})
+	match := issueRef(callWorkflowTool(t, a, "kata_create", map[string]any{"title": "Eligible priority", "priority": 3, "labels": []string{"batch"}, "idempotency_key": "create-matching"}))
+	filtered := args("acquire-filtered")
+	filtered["labels"] = []string{"batch"}
+	filtered["exclude_labels"] = []string{"skip"}
+	selected := callWorkflowTool(t, a, "kata_next_claim", filtered)
+	require.Equal(t, match, issueRef(selected))
+	require.Equal(t, "worker-a", selected["issue"].(map[string]any)["owner"])
+	require.Equal(t, true, selected["held"])
+}
+
+func TestNextClaimRequestBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout time.Duration
+		budget  int64
+	}{{"default", 0, 15000}, {"configured", 25 * time.Second, 25000}} {
+		t.Run(tc.name, func(t *testing.T) {
+			var observed atomic.Int64
+			fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/api/v1/health" {
+					writeJSON(w, map[string]any{"ok": true, "api_schema_version": api.NextClaimAPIVersion})
+					return
+				}
+				if r.URL.Path == "/api/v1/projects" {
+					writeJSON(w, map[string]any{"projects": []any{projectJSON(42, testProjectUID, "spoke-project")}})
+					return
+				}
+				if r.URL.Path == "/api/v1/projects/42/ready/actions/claim" {
+					budget, _ := strconv.ParseInt(r.Header.Get(api.RequestTimeoutHeader), 10, 64)
+					observed.Store(budget)
+					writeJSON(w, map[string]any{"changed": false, "held": false, "issue": nil})
+					return
+				}
+				_, _ = w.Write(daemonResponse(r))
+			}))
+			t.Cleanup(fake.Close)
+			ordinaryHTTP, err := cli.MarkDaemonHTTPClient(fake.URL, &http.Client{Timeout: 5 * time.Second})
+			require.NoError(t, err)
+			longHTTP, err := cli.MarkDaemonHTTPClient(fake.URL, &http.Client{})
+			require.NoError(t, err)
+			ordinary, err := kataclient.NewWithHTTPClient(fake.URL, ordinaryHTTP)
+			require.NoError(t, err)
+			long, err := kataclient.NewWithHTTPClient(fake.URL, longHTTP)
+			require.NoError(t, err)
+			session := connectTestServerWithOptions(t, Options{Client: ordinary, LongRunningClient: long, ClaimTimeout: tc.timeout, Scope: boundTestScope(t), Actor: "worker", Version: "test"})
+			result := callWorkflowTool(t, session, "kata_next_claim", map[string]any{"ttl_seconds": 3600, "idempotency_key": "budget-test"})
+			require.Equal(t, false, result["held"])
+			require.Greater(t, observed.Load(), int64(5000))
+			require.LessOrEqual(t, observed.Load(), tc.budget)
+			require.Greater(t, observed.Load(), tc.budget-1500)
+		})
 	}
 }
 

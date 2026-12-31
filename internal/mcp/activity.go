@@ -40,6 +40,23 @@ type NextOutput struct {
 	Issue *IssueSummary `json:"issue,omitempty"`
 }
 
+// NextClaimInput selects and claims the highest-priority unowned ready issue.
+type NextClaimInput struct {
+	ContributionInput
+	Project        string   `json:"project,omitempty"`
+	TTLSeconds     int64    `json:"ttl_seconds" jsonschema:"Claim lifetime in seconds (60 through 86400)"`
+	IdempotencyKey string   `json:"idempotency_key" jsonschema:"Stable key for one acquisition attempt; reuse only for retries of that attempt"`
+	Labels         []string `json:"labels,omitempty"`
+	ExcludeLabels  []string `json:"exclude_labels,omitempty"`
+}
+
+// NextClaimOutput reports the daemon's acquisition result, including replays.
+type NextClaimOutput struct {
+	Issue   *IssueSummary `json:"issue,omitempty"`
+	Changed bool          `json:"changed"`
+	Held    bool          `json:"held"`
+}
+
 // EditCommentInput identifies a comment and its replacement body.
 type EditCommentInput struct {
 	ContributionInput
@@ -278,6 +295,49 @@ func (h toolHandlers) next(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 		}
 	}
 	return successResult(), NextOutput{Issue: &selected}, nil
+}
+
+func (h toolHandlers) nextClaim(ctx context.Context, _ *sdkmcp.CallToolRequest, input NextClaimInput) (*sdkmcp.CallToolResult, NextClaimOutput, error) {
+	if input.TTLSeconds < 60 || input.TTLSeconds > 86400 {
+		return nil, NextClaimOutput{}, errors.New("ttl_seconds must be between 60 and 86400")
+	}
+	key := strings.TrimSpace(input.IdempotencyKey)
+	if key == "" {
+		return nil, NextClaimOutput{}, errors.New("idempotency_key must not be empty")
+	}
+	project, err := h.options.Scope.Project(ctx, h.options.Client, input.Project, false)
+	if err != nil {
+		return nil, NextClaimOutput{}, err
+	}
+	if err := h.requireDaemonAPI(ctx, api.NextClaimAPIVersion, "kata_next_claim"); err != nil {
+		return nil, NextClaimOutput{}, err
+	}
+	// Match the CLI claim budget while preserving caller cancellation and
+	// using the existing scoped long-running transport.
+	claimCtx, cancel := context.WithTimeout(ctx, h.options.ClaimTimeout)
+	defer cancel()
+	claimCtx = selection.WithTranscriptProject(claimCtx, project.Name)
+	response, err := h.withLongRunningClient().options.Client.ClaimNextReadyIssue(claimCtx, &generated.ClaimNextReadyIssueRequestOptions{
+		PathParams: &generated.ClaimNextReadyIssuePath{ProjectID: project.ID},
+		Body: &generated.ClaimNextReadyIssueBody{
+			Actor: optionalString(h.options.Actor), TTLSeconds: input.TTLSeconds,
+			Labels: input.Labels, ExcludeLabels: input.ExcludeLabels,
+		},
+		Header: &generated.ClaimNextReadyIssueHeaders{IdempotencyKey: &key},
+	})
+	if err != nil {
+		return nil, NextClaimOutput{}, err
+	}
+	output := NextClaimOutput{Changed: response.Changed, Held: response.Held}
+	if response.Issue != nil {
+		project, err = h.currentIssueProject(ctx, project, generated.Issue{ProjectID: response.Issue.ProjectID, ProjectUID: response.Issue.ProjectUID})
+		if err != nil {
+			return nil, NextClaimOutput{}, err
+		}
+		issue := h.summaryFromIssueOut(project, *response.Issue)
+		output.Issue = &issue
+	}
+	return successResult(), output, nil
 }
 
 func (h toolHandlers) allReadyIssues(ctx context.Context, input NextInput) ([]IssueSummary, error) {

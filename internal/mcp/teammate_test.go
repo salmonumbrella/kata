@@ -250,7 +250,7 @@ func TestMCPDisplayContributionPerCall(t *testing.T) {
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/v1/health" {
-			writeJSON(w, map[string]any{"ok": true, "api_schema_version": "0.18.0"})
+			writeJSON(w, map[string]any{"ok": true, "api_schema_version": "0.157.0"})
 			return
 		}
 		if strings.Contains(r.URL.Path, "/cron/runs/") {
@@ -273,6 +273,10 @@ func TestMCPDisplayContributionPerCall(t *testing.T) {
 				map[string]any{"id": 42, "uid": "01ARZ3NDEKTSV4RRFFQ69G5FAA", "name": "spoke-project"},
 				map[string]any{"id": 43, "uid": "01ARZ3NDEKTSV4RRFFQ69G5FAB", "name": "hub-project"},
 			}})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/ready/actions/claim") {
+			writeJSON(w, map[string]any{"changed": false, "held": false})
 			return
 		}
 		if strings.Contains(r.URL.Path, "/bridge") {
@@ -320,6 +324,7 @@ func TestMCPDisplayContributionPerCall(t *testing.T) {
 		{"kata_unassign", nil, 1},
 		{"kata_edit", map[string]any{"title": "Updated"}, 1},
 		{"kata_claim", nil, 1},
+		{"kata_next_claim", map[string]any{"project": "spoke-project", "ttl_seconds": 3600, "idempotency_key": "next-claim-display"}, 1},
 		{"kata_set_label", map[string]any{"label": "ready", "present": true}, 1},
 		{"kata_set_label", map[string]any{"label": "ready", "present": false}, 1},
 		{"kata_checklist", map[string]any{"action": "add", "text": "Read"}, 1},
@@ -351,7 +356,7 @@ func TestMCPDisplayContributionPerCall(t *testing.T) {
 				t.Run(selection.name, func(t *testing.T) {
 					args := map[string]any{"ref": "spoke-project#abc1"}
 					maps.Copy(args, tc.args)
-					if tc.tool == "kata_create" || tc.tool == "kata_cron_run_observe" {
+					if tc.tool == "kata_create" || tc.tool == "kata_cron_run_observe" || tc.tool == "kata_next_claim" {
 						delete(args, "ref")
 					}
 					if selection.value != nil {

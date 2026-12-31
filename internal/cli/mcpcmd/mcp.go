@@ -21,6 +21,7 @@ import (
 	"go.kenn.io/kata/internal/client"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/daemon/httpd"
+	"go.kenn.io/kata/internal/httpurl"
 	mcpserver "go.kenn.io/kata/internal/mcp"
 	"go.kenn.io/kata/internal/projectscope"
 	"go.kenn.io/kata/internal/storageadmin"
@@ -174,6 +175,7 @@ func newMCPServeCmd() *cobra.Command {
 					Client:            apiClient,
 					ObserveToolCall:   observe,
 					LongRunningClient: longRunningAPIClient,
+					ClaimTimeout:      mcpClaimTimeout(resolved),
 					Scope:             scope,
 					ProjectID:         projectID,
 					ProjectName:       projectName,
@@ -230,6 +232,11 @@ func newMCPServeCmd() *cobra.Command {
 	command.Flags().StringVar(&httpTokenFile, "http-token-file", "", "require an inbound bearer read from this owner-only secret file (wins over --http-token-env)")
 	command.Flags().BoolVar(&trustPrivateNetwork, "trust-private-network", false, "trust plaintext MCP HTTP on a non-loopback private network")
 	return command
+}
+
+// mcpClaimTimeout matches the CLI claim request budget, including its remote minimum.
+func mcpClaimTimeout(resolved client.ResolvedDaemon) time.Duration {
+	return httpurl.TimeoutFor(resolved.BaseURL, cli.EnvHTTPTimeout(client.DefaultClaimHTTPTimeout))
 }
 
 func newMCPAPIClients(ctx context.Context, resolved client.ResolvedDaemon, httpClient *http.Client) (*kataclient.Client, *kataclient.Client, error) {

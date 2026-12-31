@@ -90,7 +90,8 @@ func newDaemonMCPIdentityHandler(ctx context.Context, store db.Storage, cfg conf
 		server, err := mcpserver.New(mcpserver.Options{
 			TranscriptConfig: transcriptConfig,
 			Client:           apiClient, LongRunningClient: longRunningClient,
-			Scope: scope, Actor: actor, Version: version.Version,
+			ClaimTimeout: mcpClaimTimeout(resolved),
+			Scope:        scope, Actor: actor, Version: version.Version,
 			StartupSections: cfg.StartupSections,
 			ObserveToolCall: observe, Events: modern, Admission: admission, LoadedSections: loaded,
 		})
