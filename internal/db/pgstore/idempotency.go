@@ -78,10 +78,17 @@ func (s *Store) lookupIssueMutationIdempotency(
 	if err != nil {
 		return nil, err
 	}
-	if event.IssueID == nil {
-		return nil, fmt.Errorf("idempotency match has no issue_id")
+	// Collision detection must also find soft-deleted issues (spec §6).
+	// Replicated receipts may only have a stable UID, not a local row ID.
+	var issue db.Issue
+	switch {
+	case event.IssueID != nil:
+		issue, err = s.IssueByID(ctx, *event.IssueID)
+	case event.IssueUID != nil && *event.IssueUID != "":
+		issue, err = s.IssueByUID(ctx, *event.IssueUID, db.IncludeDeletedYes)
+	default:
+		return nil, fmt.Errorf("idempotency match has no issue identity")
 	}
-	issue, err := s.IssueByID(ctx, *event.IssueID)
 	if err != nil {
 		return nil, fmt.Errorf("read idempotency issue: %w", err)
 	}
@@ -122,7 +129,7 @@ func (s *Store) LookupCommentIdempotency(
 	if err != nil {
 		return nil, err
 	}
-	if event.IssueID == nil || event.IssueUID == nil {
+	if event.IssueUID == nil || *event.IssueUID == "" {
 		return nil, fmt.Errorf("comment idempotency match has no issue identity")
 	}
 	var payload struct {
@@ -132,8 +139,9 @@ func (s *Store) LookupCommentIdempotency(
 	if err := json.Unmarshal([]byte(event.Payload), &payload); err != nil {
 		return nil, fmt.Errorf("decode comment idempotency payload: %w", err)
 	}
+	// Resolve the receiver-local issue row on the same transaction snapshot.
 	comment, err := scanComment(tx.QueryRowContext(ctx,
-		commentSelect+` WHERE issue_id = $1 AND uid = $2`, *event.IssueID, payload.CommentUID))
+		commentSelect+` WHERE issue_id = COALESCE($1, (SELECT id FROM issues WHERE uid = $2)) AND uid = $3`, event.IssueID, *event.IssueUID, payload.CommentUID))
 	if err != nil {
 		return nil, fmt.Errorf("comment idempotency match comment: %w", err)
 	}

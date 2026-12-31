@@ -198,14 +198,17 @@ func (d *Store) lookupIssueMutationIdempotency(
 	if err != nil {
 		return nil, fmt.Errorf("lookup issue mutation idempotency: %w", err)
 	}
-	if evt.IssueID == nil {
-		// Defensive: an issue.created event without an issue_id is malformed.
-		return nil, fmt.Errorf("issue mutation idempotency match has no issue_id")
+	// Collision detection must also find soft-deleted issues (spec §6).
+	// Replicated receipts may only have a stable UID, not a local row ID.
+	var issue db.Issue
+	switch {
+	case evt.IssueID != nil:
+		issue, err = d.IssueByID(ctx, *evt.IssueID)
+	case evt.IssueUID != nil && *evt.IssueUID != "":
+		issue, err = d.IssueByUID(ctx, *evt.IssueUID, db.IncludeDeletedYes)
+	default:
+		return nil, fmt.Errorf("issue mutation idempotency match has no issue identity")
 	}
-	// Carveout (spec §6): idempotency-key collision detection sees the issue
-	// even if it has been soft-deleted, so it can report the right mismatch.
-	// IssueByID returns rows regardless of deleted_at, matching that intent.
-	issue, err := d.IssueByID(ctx, *evt.IssueID)
 	if err != nil {
 		return nil, fmt.Errorf("issue mutation idempotency match issue: %w", err)
 	}
@@ -253,7 +256,7 @@ func (d *Store) LookupCommentIdempotency(
 	if err != nil {
 		return nil, fmt.Errorf("lookup comment idempotency: %w", err)
 	}
-	if evt.IssueID == nil || evt.IssueUID == nil {
+	if evt.IssueUID == nil || *evt.IssueUID == "" {
 		return nil, fmt.Errorf("comment idempotency match has no issue identity")
 	}
 	var payload struct {
@@ -263,9 +266,10 @@ func (d *Store) LookupCommentIdempotency(
 	if err := json.Unmarshal([]byte(evt.Payload), &payload); err != nil {
 		return nil, fmt.Errorf("decode comment idempotency payload: %w", err)
 	}
+	// Resolve the receiver-local issue row on the same transaction snapshot.
 	comment, err := scanComment(tx.QueryRowContext(ctx,
-		`SELECT `+commentColumns+` FROM comments WHERE issue_id = ? AND uid = ?`,
-		*evt.IssueID, payload.CommentUID,
+		`SELECT `+commentColumns+` FROM comments WHERE issue_id = COALESCE(?, (SELECT id FROM issues WHERE uid = ?)) AND uid = ?`,
+		evt.IssueID, *evt.IssueUID, payload.CommentUID,
 	))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("comment idempotency match comment: %w", db.ErrNotFound)
