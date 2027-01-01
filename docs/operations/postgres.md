@@ -1,7 +1,7 @@
 ---
 title: PostgreSQL operations
 description: Operate Kata on PostgreSQL with split migration and runtime roles, backups, upgrades, and health checks.
-last_edited: 2026-12-25
+last_edited: 2026-12-31
 ---
 
 # PostgreSQL operations
@@ -411,6 +411,13 @@ network. Do not use it as a production private-network setup.
 When daemons share a database, upgrade all of them before writing dates with
 saved zones. Older versions cannot read those dates, even when no schema
 migration is needed.
+
+Skip requires an offline upgrade of all writers sharing the database, even
+without federation. This change requires no schema migration. For federated
+projects, [complete the delivery checks](federation.md#before-upgrading-checklist-writers-and-receivers)
+first. Stop all writers and upgrade every one to API `0.161.0` or newer before
+restarting any of them. An older writer can mark a skipped step done while
+retaining its skipped flag.
 
 Until a release explicitly documents an online migration, run every schema
 upgrade offline:

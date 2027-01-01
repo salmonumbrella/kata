@@ -8,6 +8,7 @@
     SelectDropdown,
   } from '@kenn-io/kit-ui'
   import { validISODate } from '../lib/kata/dates'
+  import { metadataNumberError, parseMetadataJSON } from '../lib/kata/checklist'
   import type {
     KataCreateRecurrenceInput,
     KataPatchRecurrenceInput,
@@ -155,7 +156,24 @@
   // the first `$derived` that reads them. We read `mode` (a prop)
   // directly here rather than `baselineRecurrence` (a $state) to
   // avoid Svelte's `state_referenced_locally` warning.
+  // Capture provenance before prefill resets items or stringifies metadata.
+  const prefillNumberError = initialMetadataError()
   applyPrefill()
+
+  function initialMetadataError(): string | null {
+    return metadataNumberError(
+      mode.kind === 'edit' ? mode.recurrence.template_metadata : mode.prefill?.checklist,
+    )
+  }
+
+  function metadataWriteError(metadata: Record<string, unknown> | undefined): string | null {
+    if (metadata === undefined) return null
+    const error = prefillNumberError ?? metadataNumberError(metadata)
+    return error
+      ? `${error} If all numbers fit within the float64 range, use the raw HTTP API or the kata_recurrence_update MCP tool. Both reject values such as 1e400.`
+      : null
+  }
+
   function applyPrefill(): void {
     const initialMode = mode
     if (initialMode.kind === 'edit') {
@@ -170,7 +188,11 @@
     priority = task.priority ?? null
     labelsText = (task.labels ?? []).join(', ')
     if (task.checklist?.length) {
-      const checklist = task.checklist.map((item) => ({ ...item, done: false }))
+      const checklist = task.checklist.map((item) => {
+        const reset = { ...item, done: false }
+        delete reset.skipped
+        return reset
+      })
       metadataText = JSON.stringify({ checklist }, null, 2)
     }
   }
@@ -353,6 +375,8 @@
     }
 
     if (mode.kind === 'create') {
+      submitError = metadataWriteError(template.metadata)
+      if (submitError) return
       try {
         await onCreate(mode.projectID, {
           actor,
@@ -377,7 +401,11 @@
     const patch: KataPatchRecurrenceInput = { actor }
 
     const templateDiff = templateChanges(rec, template)
-    if (templateDiff) patch.template = templateDiff
+    if (templateDiff) {
+      submitError = metadataWriteError(templateDiff.metadata)
+      if (submitError) return
+      patch.template = templateDiff
+    }
 
     if (timezone === 'System default') patch.fallbackTimezone = resolvedTimezone()
     else if (timezone !== rec.timezone) patch.timezone = timezone
@@ -432,7 +460,15 @@
     if (JSON.stringify(candidateLabels) !== JSON.stringify(recLabels)) diff.labels = candidateLabels
     const candidateMeta = JSON.stringify(candidate.metadata ?? {})
     const recMeta = JSON.stringify(rec.template_metadata ?? {})
-    if (candidateMeta !== recMeta) diff.metadata = candidate.metadata ?? {}
+    // A typed decimal can round back to the original value. Keep that edit
+    // visible to the save guard even when the serialized objects compare equal.
+    if (
+      candidateMeta !== recMeta ||
+      (metadataNumberError(candidate.metadata) &&
+        metadataText !== JSON.stringify(rec.template_metadata, null, 2))
+    ) {
+      diff.metadata = candidate.metadata ?? {}
+    }
     return Object.keys(diff).length > 0 ? diff : null
   }
 
@@ -549,7 +585,7 @@
     if (metadataText.trim() !== '') {
       let parsed: unknown
       try {
-        parsed = JSON.parse(metadataText)
+        parsed = parseMetadataJSON(metadataText)
       } catch {
         throw new Error('Metadata must be valid JSON')
       }

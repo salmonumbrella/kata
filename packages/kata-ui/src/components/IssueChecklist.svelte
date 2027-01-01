@@ -7,19 +7,21 @@
 
   let { items }: Props = $props()
 
-  const doneCount = $derived(items.filter((item) => item.done).length)
+  const doneCount = $derived(items.filter((item) => item.done && item.skipped !== true).length)
+  const skippedCount = $derived(items.filter((item) => item.skipped === true).length)
 </script>
 
 {#if items.length > 0}
   <section class="detail-section" aria-labelledby="kata-checklist-heading">
     <h3 id="kata-checklist-heading">
-      Checklist <span class="count">{doneCount}/{items.length}</span>
+      Checklist <span class="count">{items.length - doneCount - skippedCount} open · {doneCount} done · {skippedCount} skipped</span>
     </h3>
     <ul>
-      {#each items as item (item.id)}
-        <li class:done={item.done}>
-          <span class="mark" aria-hidden="true">{item.done ? '✓' : ''}</span>
-          <span>{item.text}</span>
+      {#each items as item (item)}
+        {@const skipped = item.skipped === true}
+        <li class:done={item.done && !skipped}>
+          <span class="mark" aria-hidden="true">{skipped ? '–' : item.done ? '✓' : ''}</span>
+          <span>{item.text}{skipped ? ' (Skipped)' : ''}</span>
         </li>
       {/each}
     </ul>

@@ -411,8 +411,10 @@ func (s *Store) PatchRecurrence(ctx context.Context, input db.PatchRecurrenceIn)
 			addDiff("template_metadata", jsontext.Value(current.TemplateMetadata), *value)
 			next.TemplateMetadata = db.JSONBlob(*value)
 		}
-		if err := crondb.ValidateRecurrenceTemplatePatch(next.TemplateTitle, jsontext.Value(current.TemplateMetadata), input.Update.TemplateMetadata); err != nil {
-			return err
+		if input.Update.TemplateTitle != nil || input.Update.TemplateMetadata != nil {
+			if err := crondb.ValidateRecurrenceTemplatePatch(next.TemplateTitle, jsontext.Value(current.TemplateMetadata), input.Update.TemplateMetadata); err != nil {
+				return err
+			}
 		}
 		if input.Update.Rule != nil || input.Update.DTStart != nil || input.Update.Timezone != nil {
 			if _, err := crondb.ValidateRecurrenceCore(next.RRule, next.DTStart, next.Timezone); err != nil {

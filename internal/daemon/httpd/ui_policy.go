@@ -136,5 +136,6 @@ func EffectiveUIPolicy(ctx context.Context, cfg Config, anyEnabledSpoke bool) UI
 			policy.Capabilities.Writable && state.Embedder != nil && state.VectorIndex != nil &&
 			cfg.EmbeddingUnavailableReason == ""
 	}
+	policy.Capabilities.ChecklistSkip = policy.Capabilities.Writable
 	return policy
 }

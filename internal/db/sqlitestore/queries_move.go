@@ -175,6 +175,10 @@ func (d *Store) moveIssueProjectTx(ctx context.Context, tx *sql.Tx, in db.MoveIs
 		return out, &db.ProjectMergeImportMappingCollisionError{Mappings: mappingCollisions}
 	}
 
+	federated, err := db.CheckMoveChecklist(ctx, tx, in)
+	if err != nil {
+		return out, err
+	}
 	if in.DryRun {
 		issue, err := issueByIDTx(ctx, tx, in.IssueID)
 		if err != nil {
@@ -255,10 +259,6 @@ func (d *Store) moveIssueProjectTx(ctx context.Context, tx *sql.Tx, in db.MoveIs
 	}
 	if len(commentDisplay) > 0 {
 		payloadFields["comment_display_contributions"] = commentDisplay
-	}
-	var federated bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM federation_bindings WHERE project_id=$1)`, in.FromProjectID).Scan(&federated); err != nil {
-		return out, err
 	}
 	if federated {
 		movedIssue, err := issueByIDTx(ctx, tx, in.IssueID)

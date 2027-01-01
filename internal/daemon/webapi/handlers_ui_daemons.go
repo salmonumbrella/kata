@@ -854,6 +854,7 @@ func restrictWebDaemonCapabilities(response *http.Response, policy webDaemonSour
 	}
 	actorPolicy, compatible := webDaemonEffectiveActorPolicy(capabilities.ActorPolicy, policy.actorPolicy)
 	capabilities.Writable = capabilities.Writable && policy.writable && compatible
+	capabilities.ChecklistSkip = capabilities.ChecklistSkip && capabilities.Writable
 	capabilities.Updates = "poll"
 	capabilities.ActorPolicy = actorPolicy
 	// Target credentials stay server-side and may not upgrade the source

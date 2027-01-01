@@ -685,7 +685,7 @@ func (h toolHandlers) readIssue(ctx context.Context, input ShowInput, output *Br
 	}, nil
 }
 
-func (h toolHandlers) create(ctx context.Context, _ *sdkmcp.CallToolRequest, input CreateInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
+func (h toolHandlers) create(ctx context.Context, req *sdkmcp.CallToolRequest, input CreateInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
 	handle, err := teammate.Resolve(input.Teammate, h.options.Teammate)
 	if err != nil {
 		return nil, MutationOutput{}, err
@@ -718,8 +718,14 @@ func (h toolHandlers) create(ctx context.Context, _ *sdkmcp.CallToolRequest, inp
 	if err != nil {
 		return nil, MutationOutput{}, err
 	}
+	if err := decodeMetadataArgument(req, &input.Metadata, "metadata"); err != nil {
+		return nil, MutationOutput{}, err
+	}
 	issueMetadata, err := createMetadata(input)
 	if err != nil {
+		return nil, MutationOutput{}, err
+	}
+	if err := h.requireChecklistSkipAPI(ctx, issueMetadata); err != nil {
 		return nil, MutationOutput{}, err
 	}
 	issueMetadata, err = teammate.Stamp(issueMetadata, handle)
@@ -803,7 +809,7 @@ func duplicateCandidatesError(err error) error {
 	return fmt.Errorf("%w: %s", err, strings.Join(parts, ", "))
 }
 
-func (h toolHandlers) edit(ctx context.Context, _ *sdkmcp.CallToolRequest, input EditInput) (*sdkmcp.CallToolResult, EditOutput, error) {
+func (h toolHandlers) edit(ctx context.Context, req *sdkmcp.CallToolRequest, input EditInput) (*sdkmcp.CallToolResult, EditOutput, error) {
 	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
 	if err != nil {
 		return nil, EditOutput{}, err
@@ -826,6 +832,9 @@ func (h toolHandlers) edit(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 	}
 	delta, linksRequested, err := h.linksDelta(ctx, project, input)
 	if err != nil {
+		return nil, EditOutput{}, err
+	}
+	if err := decodeMetadataArgument(req, &input.Metadata, "metadata"); err != nil {
 		return nil, EditOutput{}, err
 	}
 	metadataPatch, err := editMetadata(input)
@@ -899,6 +908,9 @@ func (h toolHandlers) edit(ctx context.Context, _ *sdkmcp.CallToolRequest, input
 		}
 	}
 	if len(metadataPatch) > 0 {
+		if err := h.requireChecklistSkipAPI(ctx, metadataPatch); err != nil {
+			return nil, EditOutput{}, err
+		}
 		response, patchErr := h.options.Client.PatchIssueMetadata(ctx, &generated.PatchIssueMetadataRequestOptions{
 			PathParams: &generated.PatchIssueMetadataPath{ProjectID: project.ID, Ref: ref},
 			Body:       &generated.PatchIssueMetadataBody{Actor: &h.options.Actor, Patch: metadataPatch},
@@ -1087,12 +1099,15 @@ func (h toolHandlers) setSchedule(ctx context.Context, _ *sdkmcp.CallToolRequest
 	return h.patchMetadata(ctx, project, ref, map[string]any{"scheduled_on": value}, input.Revision)
 }
 
-func (h toolHandlers) setMetadata(ctx context.Context, _ *sdkmcp.CallToolRequest, input SetMetadataInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
+func (h toolHandlers) setMetadata(ctx context.Context, req *sdkmcp.CallToolRequest, input SetMetadataInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
 	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
 	if err != nil {
 		return nil, MutationOutput{}, err
 	}
 	ctx = selection.WithTranscriptProject(ctx, project.Name)
+	if err := decodeMetadataArgument(req, &input.Patch, "patch"); err != nil {
+		return nil, MutationOutput{}, err
+	}
 	if len(input.Patch) == 0 {
 		return nil, MutationOutput{}, errors.New("patch must contain at least one metadata key")
 	}
@@ -1100,6 +1115,9 @@ func (h toolHandlers) setMetadata(ctx context.Context, _ *sdkmcp.CallToolRequest
 		if strings.TrimSpace(key) == "" {
 			return nil, MutationOutput{}, errors.New("metadata keys must not be empty")
 		}
+	}
+	if err := h.requireChecklistSkipAPI(ctx, input.Patch); err != nil {
+		return nil, MutationOutput{}, err
 	}
 	return h.patchMetadata(ctx, project, ref, input.Patch, input.Revision)
 }
@@ -1426,6 +1444,21 @@ func (h toolHandlers) createTarget(ctx context.Context, selector string) (Projec
 		return ProjectIdentity{}, errors.New("multi-project operations require project")
 	}
 	return h.options.Scope.Project(ctx, h.options.Client, selector, false)
+}
+
+func (h toolHandlers) requireChecklistSkipAPI(ctx context.Context, values map[string]any) error {
+	value, ok := values[api.MetadataKeyChecklist]
+	if !ok {
+		return nil
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	if !metadata.ChecklistHasSkip(raw) {
+		return nil
+	}
+	return h.requireDaemonAPI(ctx, api.ChecklistSkipAPIVersion, "checklist skip")
 }
 
 func createMetadata(input CreateInput) (map[string]any, error) {

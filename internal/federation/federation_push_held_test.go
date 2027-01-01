@@ -88,6 +88,46 @@ func (s *pushHeldSpoke) bindThrough(t *testing.T, hubURL string, modify func(*ht
 	s.credential.HubURL = frontURL
 }
 
+func TestSyncFederationPushChecklistSkipAwaitsHubUpgrade(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			ctx := t.Context()
+			hub, projects := newMoveDeliveryHub(t, "hub-project")
+			spoke := newPushHeldSpoke(t, hub, projects[0], backend)
+			var upgraded atomic.Bool
+			spoke.bindThrough(t, hub.URL, func(resp *http.Response) error {
+				if !upgraded.Load() && strings.HasSuffix(resp.Request.URL.Path, "/federation/metadata") {
+					resp.Header.Set(db.EventFeaturesHeader, strings.ReplaceAll(db.SupportedEventFeatures, ","+db.ChecklistSkipEventFeature, ""))
+				}
+				return nil
+			}, func(w http.ResponseWriter, r *http.Request, next http.Handler) { next.ServeHTTP(w, r) })
+			require.NoError(t, spoke.sync(t))
+			before, err := spoke.store.FederationBindingByProject(ctx, spoke.project.ID)
+			require.NoError(t, err)
+			source, _, err := spoke.store.CreateIssue(ctx, db.CreateIssueParams{
+				ProjectID: spoke.project.ID, Title: "Review", Author: "worker",
+				Metadata: map[string]jsontext.Value{"checklist": jsontext.Value(`[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Review","done":false,"skipped":true}]`)},
+			})
+			require.NoError(t, err)
+			err = spoke.sync(t)
+			require.ErrorIs(t, err, errFederationPushAwaitsHubUpgrade)
+			require.ErrorContains(t, err, db.ChecklistSkipEventFeature)
+			after, err := spoke.store.FederationBindingByProject(ctx, spoke.project.ID)
+			require.NoError(t, err)
+			require.Equal(t, before.PushCursorEventID, after.PushCursorEventID)
+			_, err = hub.DB.IssueByUID(ctx, source.UID, db.IncludeDeletedNo)
+			require.ErrorIs(t, err, db.ErrNotFound)
+			_, err = spoke.store.ActiveFederationQuarantine(ctx, spoke.project.ID, db.FederationQuarantineDirectionPush)
+			require.ErrorIs(t, err, db.ErrNotFound)
+			upgraded.Store(true)
+			require.NoError(t, spoke.sync(t))
+			got, err := hub.DB.IssueByUID(ctx, source.UID, db.IncludeDeletedNo)
+			require.NoError(t, err)
+			require.JSONEq(t, string(source.Metadata), string(got.Metadata))
+		})
+	}
+}
+
 func TestSyncFederationPushHeldOlderHubStillPulls(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {

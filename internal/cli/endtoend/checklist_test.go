@@ -3,6 +3,7 @@ package endtoend
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/cli/clitest"
 	"go.kenn.io/kata/internal/cli/realdaemon"
@@ -67,6 +69,29 @@ func TestChecklistActionsAndShow(t *testing.T) {
 	empty := realdaemon.RunCLI(t, env, dir, "--agent", "show", ref)
 	assert.Contains(t, empty, "- key=checklist value=[]")
 	assert.NotContains(t, empty, "Checklist:")
+}
+
+func TestChecklistSkipKeepsPositionAndRevisionGuard(t *testing.T) {
+	env, dir, _, ref := realdaemon.SetupWorkspaceWithIssue(t, "Conditional SOP")
+	const first = checklistItemID
+	const middle = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	const last = "01ARZ3NDEKTSV4RRFFQ69G5FAX"
+	raw := `[{"id":"` + first + `","text":"First","done":true},{"id":"` + middle + `","text":"Conditional","done":false,"extra":{"note":"keep"}},{"id":"` + last + `","text":"Last","done":false}]`
+	realdaemon.RunCLI(t, env, dir, "meta", "set", ref, "checklist", raw, "--json-value")
+	realdaemon.RunCLI(t, env, dir, "checklist", "skip", ref, middle, "--if-match", "rev-2")
+	shown := realdaemon.RunCLI(t, env, dir, "show", ref)
+	assert.Contains(t, shown, "[x] "+first+" First\n[-] "+middle+" Conditional\n[ ] "+last+" Last")
+	assert.Contains(t, shown, "1 open · 1 done · 1 skipped")
+	agent := realdaemon.RunCLI(t, env, dir, "--agent", "show", ref)
+	assert.Contains(t, agent, "done=false text=Conditional skipped=true")
+	assert.Contains(t, agent, "Checklist counts:\n- open=1 done=1 skipped=1")
+	_, _, err := realdaemon.RunCLIWithErr(t, env, dir, "checklist", "undone", ref, middle, "--if-match", "rev-2")
+	assert.Equal(t, "revision_conflict", clitest.RequireCLIError(t, err, cli.ExitConfirm).Code)
+	realdaemon.RunCLI(t, env, dir, "checklist", "rename", ref, last, "Last updated")
+	want := strings.Replace(strings.Replace(raw, `"Conditional","done":false`, `"Conditional","done":false,"skipped":true`, 1), `"text":"Last"`, `"text":"Last updated"`, 1)
+	assert.JSONEq(t, want, realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist"))
+	realdaemon.RunCLI(t, env, dir, "checklist", "undone", ref, middle)
+	assert.JSONEq(t, strings.Replace(raw, `"text":"Last"`, `"text":"Last updated"`, 1), realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist"))
 }
 
 func TestChecklistRejectsAmbiguousItemAndBlankText(t *testing.T) {
@@ -138,4 +163,52 @@ func TestChecklistKeepsSiblingsAndExtraFields(t *testing.T) {
 	realdaemon.RunCLI(t, env, dir, "checklist", "undone", ref, second)
 	want := `[{"id":"` + first + `","text":"First","done":true,"extra":{"n":9007199254740993}},{"id":"` + second + `","text":"Second","done":false}]`
 	assert.Equal(t, want, strings.TrimSpace(realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist")))
+}
+
+func TestLegacyChecklistWriterCannotCompleteSkippedItem(t *testing.T) {
+	env, dir, pid, ref := realdaemon.SetupWorkspaceWithIssue(t, "Legacy checklist editor")
+	const first = checklistItemID
+	const second = "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	initial := `[{"id":"` + first + `","text":"Optional","done":false,"skipped":true},{"id":"` + second + `","text":"Required","done":false}]`
+	realdaemon.RunCLI(t, env, dir, "meta", "set", ref, "checklist", initial, "--json-value")
+	realdaemon.RunCLI(t, env, dir, "comment", ref, "-m", "Independent review evidence")
+	before := fetchMetaIssueViaHTTP(t, env, pid, ref)
+	cursor, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	write := func(raw string, rev int64) (int, string) {
+		t.Helper()
+		body := `{"actor":"legacy","patch":{"checklist":` + raw + `}}`
+		endpoint := fmt.Sprintf("%s/api/v1/projects/%d/issues/%s/metadata", env.URL, pid, ref)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint, strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("If-Match", fmt.Sprintf(`"rev-%d"`, rev))
+		res, err := env.HTTP.Do(req) //nolint:gosec // synthetic local test daemon
+		require.NoError(t, err)
+		defer func() { _ = res.Body.Close() }()
+		data, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		return res.StatusCode, string(data)
+	}
+	// Legacy code preserved unknown skipped member but toggled done on same revision.
+	bad := strings.Replace(initial, `"done":false,"skipped":true`, `"done":true,"skipped":true`, 1)
+	status, body := write(bad, before.Issue.Revision)
+	require.Equal(t, http.StatusBadRequest, status, body)
+	var envelope api.ErrorEnvelope
+	require.NoError(t, json.Unmarshal([]byte(body), &envelope), body)
+	require.Equal(t, "invalid_metadata_value", envelope.Error.Code, body)
+	after := fetchMetaIssueViaHTTP(t, env, pid, ref)
+	require.Equal(t, before.Issue.Revision, after.Issue.Revision)
+	require.JSONEq(t, string(before.Issue.Metadata), string(after.Issue.Metadata))
+	last, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, cursor, last)
+	// Changing an unrelated neighbor should retain the unknown skipped member.
+	neighbor := strings.Replace(initial, `"text":"Required","done":false`, `"text":"Required","done":true`, 1)
+	status, body = write(neighbor, after.Issue.Revision)
+	require.Equal(t, http.StatusOK, status, body)
+	require.JSONEq(t, neighbor, realdaemon.RunCLI(t, env, dir, "meta", "get", ref, "checklist"))
+	notes := realdaemon.FetchIssueViaHTTPWithComments(t, env, pid, ref).Comments
+	require.Len(t, notes, 1)
+	require.Equal(t, "Independent review evidence", notes[0].Body)
 }

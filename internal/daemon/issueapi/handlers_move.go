@@ -12,6 +12,7 @@ import (
 	"go.kenn.io/kata/internal/daemon/claimapi"
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/metadata"
 )
 
 // registerMoveHandlers installs POST /api/v1/projects/{project_id}/issues/{ref}/actions/move.
@@ -127,6 +128,10 @@ func moveIssueAPIError(err error) error {
 }
 
 func moveIssueRuleAPIError(err error) *api.APIError {
+	if errors.Is(err, metadata.ErrInvalidValue) {
+		return api.NewError(409, "invalid_metadata_value",
+			"repair the checklist before moving this issue", "each skipped field must be a boolean and a skipped item cannot be done", nil)
+	}
 	if errors.Is(err, db.ErrIssueMoveDescendantArchived) {
 		return api.NewError(409, "issue_move_descendant_archived",
 			"issue is in an archived project", "restore its project or remove its parent link before moving the subtree", nil)

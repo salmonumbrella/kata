@@ -10,6 +10,7 @@ export interface KataChecklistItem {
   id: string
   text: string
   done: boolean
+  skipped?: boolean | undefined
 }
 
 /** Server-derived creation projection; source labels alone are not proof. */

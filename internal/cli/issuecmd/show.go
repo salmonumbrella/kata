@@ -515,12 +515,18 @@ func printShowHuman(
 		}
 		for _, item := range items {
 			mark := " "
-			if *item.Done {
+			if item.IsSkipped() {
+				mark = "-"
+			} else if *item.Done {
 				mark = "x"
 			}
 			if _, err := fmt.Fprintf(out, "[%s] %s %s\n", mark, item.ID, textsafe.Line(*item.Text)); err != nil {
 				return err
 			}
+		}
+		open, done, skipped := checklistCounts(items)
+		if _, err := fmt.Fprintf(out, "%d open · %d done · %d skipped\n", open, done, skipped); err != nil {
+			return err
 		}
 	}
 	if len(md) > 0 {
@@ -552,6 +558,20 @@ func writeRenderedPrefixedLines(w io.Writer, prefix string, lines []string) erro
 		}
 	}
 	return nil
+}
+
+func checklistCounts(items []metadata.ChecklistItem) (open, done, skipped int) {
+	for _, item := range items {
+		switch {
+		case item.IsSkipped():
+			skipped++
+		case *item.Done:
+			done++
+		default:
+			open++
+		}
+	}
+	return open, done, skipped
 }
 
 // Malformed checklists stay visible as raw metadata.
@@ -887,6 +907,17 @@ func printShowAgent(out io.Writer, b showResponseForCLI, operation string, view 
 			return err
 		}
 		for _, item := range items {
+			if item.IsSkipped() {
+				if err := cli.WriteAgentKVRow(w,
+					cli.AgentRowField("id", item.ID),
+					cli.AgentRowField("done", "false"),
+					cli.AgentRowField("text", *item.Text),
+					cli.AgentRowField("skipped", "true"),
+				); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := cli.WriteAgentKVRow(w,
 				cli.AgentRowField("id", item.ID),
 				cli.AgentRowField("done", strconv.FormatBool(*item.Done)),
@@ -894,6 +925,17 @@ func printShowAgent(out io.Writer, b showResponseForCLI, operation string, view 
 			); err != nil {
 				return err
 			}
+		}
+		open, done, skipped := checklistCounts(items)
+		if _, err := fmt.Fprintln(w, "Checklist counts:"); err != nil {
+			return err
+		}
+		if err := cli.WriteAgentKVRow(w,
+			cli.AgentRowField("open", strconv.Itoa(open)),
+			cli.AgentRowField("done", strconv.Itoa(done)),
+			cli.AgentRowField("skipped", strconv.Itoa(skipped)),
+		); err != nil {
+			return err
 		}
 	}
 	if err := printShowAttachmentEvidence(w, b); err != nil {

@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # CLI reference
@@ -1919,6 +1919,7 @@ kata checklist add <ref> <text>
 kata show <ref>
 kata checklist done <ref> <item-id>
 kata checklist undone <ref> <item-id>
+kata checklist skip <ref> <item-id>
 kata checklist rename <ref> <item-id> <text>
 kata checklist remove <ref> <item-id>
 ```
@@ -1928,18 +1929,30 @@ existing item. If you lose the response, check `kata show <ref>` before
 retrying to avoid adding the same step twice.
 
 With `--json`, each action returns `item_id` and the updated
-`issue.metadata.checklist`. `kata show` prints each step with `[ ]` or `[x]`
+`issue.metadata.checklist`. `kata show` prints each step with `[ ]` (pending), `[x]` (done), or `[-]` (skipped)
 and its full ID, under the issue revision to pass to `--if-match`. If two items
 share an ID, repair the array with `kata meta set --if-match` before editing
 that ID.
+
+Skip keeps a step's ID, text and position without completing it. Use `undone`
+to reopen a skipped step or `done` to complete it. `kata show` lists open,
+done and skipped counts separately. Only open steps remain to do.
+
+Skip requires daemon API `0.161.0` or newer. The CLI checks support before
+sending a skip or setting metadata that contains a skipped step.
 
 Each checklist command reads the current array, keeps unrecognized item
 fields, and writes only `checklist` using the issue revision it read. Add
 `--if-match <rev>` to require a revision you saw earlier. A stale edit fails
 with `revision_conflict` and changes nothing; run `kata show <ref>` and review
 the changes before retrying. On federated projects, checklist edits made on two
-daemons before they sync do not merge item by item. One checklist replaces the
-other.
+upgraded daemons before they sync merge by item ID. Conflicting changes to
+whether a step is done, open or skipped follow event order. Older unmarked
+checklist changes still replace the entire list. Before upgrading a federated
+project, [drain incompatible pending checklist history](../operations/federation.md#before-upgrading-checklist-writers-and-receivers).
+Upgrade all participating daemons before using Skip. If daemons share a PostgreSQL
+database, [upgrade every writer](../operations/postgres.md#upgrade-ceremony)
+before using Skip, even without federation.
 
 ## Issue metadata
 
@@ -2011,7 +2024,7 @@ Starting a recurrence rewrites the issue's `scheduled_on` to the first
 occurrence, so a future date takes the issue out of `ready` until then. The
 command prints the issue's `scheduled_on` and `timezone` along with the rule as
 it now stands. The recurrence template copies the issue's title, body, priority,
-labels, and checklist, with every checklist item unticked, and never its owner or
+labels, and checklist, with every checklist item unticked and unskipped, and never its owner or
 other metadata. Later edits to an issue's checklist don't change the template. To
 change the template's checklist, open the repeating-tasks count in the web UI's
 project header, then **Edit > More options > Metadata**.

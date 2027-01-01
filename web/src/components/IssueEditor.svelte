@@ -45,6 +45,7 @@
     issue,
     selfActor = undefined,
     attachmentsEnabled = false,
+    checklistSkipEnabled = false,
     daemonName = undefined,
     onUploadAttachment,
     docbankMissing,
@@ -887,6 +888,7 @@
 
       <Checklist
         {issue}
+        skipEnabled={checklistSkipEnabled}
         disabled={actionsDisabled}
         {draftResetGeneration}
         {draftFenceGeneration}

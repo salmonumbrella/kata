@@ -390,6 +390,14 @@ func (d *Store) ingestFederationEventsOnce(
 	if err != nil {
 		return db.FederationIngestResult{}, db.FinishTransactionRollback(ctx, err, tx.Rollback())
 	}
+	for _, event := range freshEvents {
+		if _, denied := notEnrolled[event.EventUID]; denied {
+			continue
+		}
+		if err := db.CheckFreshChecklistWrite(ctx, tx, p.EventFeatures, event); err != nil {
+			return db.FederationIngestResult{}, err
+		}
+	}
 	sessionRefused, err := db.RefusedCurrentRunSessionEvents(ctx, tx, p.ProjectID, p.EventFeatures, freshEvents, allowPartial, false)
 	if err != nil {
 		return db.FederationIngestResult{}, err

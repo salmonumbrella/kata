@@ -55,9 +55,23 @@ func (edit ChecklistEdit) Apply(raw jsontext.Value) (jsontext.Value, string, err
 			return nil, "", err
 		}
 		switch edit.action {
-		case "done", "undone":
-			items[index].Done = new(edit.action == "done")
+		case "done", "undone", "skip":
+			item := &items[index]
+			done := edit.action == "done"
+			skipped := edit.action == "skip"
+			if *item.Done == done && item.IsSkipped() == skipped {
+				return raw, id, nil
+			}
+			item.Done = new(done)
+			if skipped {
+				item.Skipped = jsontext.Value(`true`)
+			} else {
+				item.Skipped = nil
+			}
 		case "rename":
+			if *items[index].Text == edit.text {
+				return raw, id, nil
+			}
 			items[index].Text = &edit.text
 		case "remove":
 			items = slices.Delete(items, index, index+1)
@@ -67,6 +81,36 @@ func (edit ChecklistEdit) Apply(raw jsontext.Value) (jsontext.Value, string, err
 	}
 	value, err := json.Marshal(items)
 	return value, id, err
+}
+
+// ChecklistHasSkip inspects direct item members without imposing current
+// write validation on historical event payloads.
+func ChecklistHasSkip(raw jsontext.Value) bool {
+	_, active := ChecklistSkipState(raw)
+	return active
+}
+
+// ChecklistSkipState distinguishes a supplied skipped member from a literal
+// true. Fresh writes validate supplied members. Historical feature detection
+// only needs to know whether any item is actually skipped.
+func ChecklistSkipState(raw jsontext.Value) (supplied, active bool) {
+	var items []jsontext.Value
+	if len(raw) == 0 || json.Unmarshal(raw, &items) != nil {
+		return false, false
+	}
+	for _, rawItem := range items {
+		var item struct {
+			Skipped jsontext.Value `json:"skipped"`
+		}
+		if json.Unmarshal(rawItem, &item) != nil || len(item.Skipped) == 0 {
+			continue
+		}
+		supplied = true
+		if string(item.Skipped) == "true" {
+			return true, true
+		}
+	}
+	return supplied, false
 }
 
 func checklistIndex(items []ChecklistItem, id string) (int, error) {

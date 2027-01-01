@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Chip, Popover } from '@kenn-io/kit-ui'
   import { listRecurrences } from '../lib/api/generated/default/default'
+  import { parseMetadataJSON } from '../lib/kata/checklist'
   import type {
     KataCreateRecurrenceInput,
     KataPatchRecurrenceInput,
@@ -46,7 +47,7 @@
   async function refresh(id: number): Promise<void> {
     const current = ++generation
     try {
-      const result = await listRecurrences({ projectId: id })
+      const result = await listRecurrences({ projectId: id }, { parseJSON: parseMetadataJSON })
       if (result.status !== 200 || !Array.isArray(result.data.recurrences))
         throw new Error('Could not load repeating tasks')
       if (current === generation) {

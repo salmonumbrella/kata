@@ -1253,6 +1253,11 @@ func preflightFederationAdoption(ctx context.Context, store db.Storage, credenti
 		if err != nil {
 			return "", nil, db.FinishTransactionRollback(ctx, err, tx.Rollback())
 		}
+		checklistFeature, err := db.AdoptionChecklistFeature(ctx, tx, project.ID)
+		if err != nil {
+			return "", nil, db.FinishTransactionRollback(ctx, err, tx.Rollback())
+		}
+		required = db.MergeEventFeatures(required, checklistFeature)
 		hasMappings, err := db.HasAdoptionMappings(ctx, tx, project.ID)
 		if err != nil {
 			return "", nil, db.FinishTransactionRollback(ctx, err, tx.Rollback())
@@ -1268,7 +1273,7 @@ func preflightFederationAdoption(ctx context.Context, store db.Storage, credenti
 		}
 		if p.Relay != nil {
 			return "", nil, NewFederationReplicaError(ErrFederationReplicaBindingConflict,
-				"adoption baseline contains sync mappings, session evidence, or argv workflows and cannot be adopted through a relay",
+				"adoption baseline contains sync mappings, close history, session evidence, argv workflows, or skipped checklist steps and cannot be adopted through a relay",
 				"adopt the project through a compatible direct hub")
 		}
 	}

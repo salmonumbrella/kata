@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # Federation
@@ -2945,6 +2945,73 @@ no federation status entry, the command exits with a not-found error. This
 filter applies to human, agent, and JSON output.
 
 ## Compatibility and rolling upgrades
+
+### Before upgrading checklist writers and receivers
+
+Earlier versions allowed `skipped` as an arbitrary checklist extension. A
+pending event containing `"skipped":"false"`, for example, will fail validation
+when first delivered to a daemon with API `0.161.0`. Repairing the current
+checklist leaves the original event unchanged. A rejected direct push enters
+quarantine, and a rejected relay batch can stop synchronization for the project.
+
+If any participant may have written such values, complete these steps **before
+upgrading any receiver**, including an intermediate relay.
+
+1. Keep the old daemons running. Pause application writes, repair affected
+   checklists on the old version and reconnect every writer. Let all original
+   events and their repairs reach the root. Keep writes paused through cutover.
+2. On every push-enabled spoke, including relays, require a successful sync
+   after the last repair. Check each project with the old CLI. This deployment
+   check exits unsuccessfully if the binding is missing, disabled, pending or
+   quarantined.
+
+   ```sh
+   status=$(kata federation status --project spoke-project --json) || exit 1
+   printf '%s\n' "$status" | jq -e '
+     (.statuses | length) == 1 and
+     (.statuses[0] | .role == "spoke" and .enabled == true and
+       .push_enabled == true and .pending_push_count == 0 and
+       .active_quarantine_count == 0 and .last_successful_sync_at != null and
+       .last_error == null and .has_sync_error != true)
+   ' >/dev/null || exit 1
+   ```
+
+3. Relay status counts locally originated work awaiting root receipts. Check
+   forwarded work separately. After synchronization settles, stop the old
+   daemons and take a protected [full owner backup](backup-restore.md#use-jsonl-exports)
+   of each relay with the old binary. For each upstream relay binding, use the
+   project's `hub_project_uid` from status and the complete JSONL file. This
+   check refuses a missing binding or any unacknowledged event for that binding
+   across retained epochs.
+
+   ```sh
+   project_uid=$(printf '%s\n' "$status" | jq -er '.statuses[0].hub_project_uid | select(length > 0)') || exit 1
+   jq -ne --arg uid "$project_uid" '
+     reduce inputs as $r ({binding: null, pending: {}};
+       if $r.kind == "federation_binding" and $r.data.role == "spoke"
+          and $r.data.hub_project_uid == $uid then
+         .binding = $r.data.relay_config.binding_uid
+       elif $r.kind == "federation_relay_outbox" and $r.data.stream == "events"
+          and $r.data.acknowledged != true then
+         .pending[$r.data.binding_uid] = true
+       else . end)
+     | (.binding | type == "string" and length > 0) and .pending[.binding] != true
+   ' full-owner-backup.jsonl >/dev/null || exit 1
+   ```
+
+4. **Stop the upgrade** if a writer is offline, a binding or delivery cannot
+   be accounted for, a backup is incomplete or either check fails. Resume on
+   the old daemons to finish delivery. Never edit the event log, advance a
+   cursor manually or skip a rejected batch to pass this check.
+
+These are operator checks. Daemon startup does not certify the other peers'
+queues. If incompatible events have already reached quarantine, preserve the
+original databases and backups and obtain a compatible recovery plan. Retrying
+unchanged events against the same validator will fail again.
+
+Upgrade every participating writer and receiver before using Skip.
+
+### Ordinary rolling upgrades
 
 For ordinary issue synchronization, upgrade the hub first and let spokes
 upgrade later. You do not need to stop or upgrade every spoke at the same time.

@@ -10265,6 +10265,7 @@ type UICapabilities struct {
 
 	// AuthKind How this request authenticated; matches the instance auth kind. Never contains credentials.
 	AuthKind              *string        `json:"auth_kind,omitempty"`
+	ChecklistSkip         *bool          `json:"checklist_skip,omitempty"`
 	CloseRequiresEvidence *bool          `json:"close_requires_evidence,omitempty"`
 	DaemonSettings        *bool          `json:"daemon_settings,omitempty"`
 	ExpiresAt             *time.Time     `json:"expires_at,omitempty"`

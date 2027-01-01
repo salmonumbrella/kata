@@ -8,6 +8,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/metadata/metadataclient"
 	"go.kenn.io/kata/internal/teammate/selection"
@@ -54,6 +55,11 @@ func (h toolHandlers) checklist(ctx context.Context, _ *sdkmcp.CallToolRequest, 
 	edit, err := metadata.NewChecklistEdit(input.Action, input.ItemID, input.Text)
 	if err != nil {
 		return nil, ChecklistOutput{}, err
+	}
+	if input.Action == "skip" {
+		if err := h.requireDaemonAPI(ctx, api.ChecklistSkipAPIVersion, "checklist skip"); err != nil {
+			return nil, ChecklistOutput{}, err
+		}
 	}
 	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
 	if err != nil {

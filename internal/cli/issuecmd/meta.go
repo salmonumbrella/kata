@@ -370,6 +370,11 @@ func runMetaPatchGuarded(
 			return err
 		}
 	}
+	if raw, ok := patch[api.MetadataKeyChecklist].(jsontext.Value); ok && metadata.ChecklistHasSkip(raw) {
+		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, api.ChecklistSkipAPIVersion, "checklist skip"); err != nil {
+			return err
+		}
+	}
 	options := metadataclient.PatchOptions(pid, ref.RefForAPI, patch, etag)
 
 	if guard != nil {
