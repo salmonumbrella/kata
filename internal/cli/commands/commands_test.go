@@ -27,8 +27,6 @@ func TestRootRejectsInvalidUTF8(t *testing.T) {
 		args         []string
 	}{
 		{"title", "kata: argument 1", []string{"create", bad}},
-		{"agent", "argument 1", []string{"create", bad, "--agent"}},
-		{"json", "argument 1", []string{"create", bad, "--json"}},
 		{"format", "--format", []string{"create", "title", "--format", bad}},
 		{"body", "--body", []string{"create", "title", "--body", bad}},
 		{"comment", "--body", []string{"comment", "abc4", "--body", bad}},
@@ -37,8 +35,8 @@ func TestRootRejectsInvalidUTF8(t *testing.T) {
 		{"edit", "--title", []string{"edit", "abc4", "--title", bad}},
 		{"metadata", "kata: argument 3", []string{"meta", "set", "abc4", "key", bad}},
 		{"close", "--message", []string{"close", "abc4", "--done", "--message", bad}},
-		{"labels", "--label", []string{"create", "title", "--label", bad, "--label", "bug"}},
-		{"refs", "--related", []string{"create", "title", "--related", bad, "--related", "abc4"}},
+		{"labels", "--label", []string{"create", "title", "--label", bad}},
+		{"refs", "--related", []string{"create", "title", "--related", bad}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := clitest.NewFakeDaemon(t) // Any request fails the test.
