@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # Federation
@@ -2972,6 +2972,11 @@ lacks support.
    `kata federation status`. Confirm fresh success times for the enabled sync
    directions and no persistent error. Spokes retry after the hub becomes
    available.
+
+Before saving recurring checklist templates, upgrade the owning hub, spokes, and
+relays. Follow the [offline upgrade and rollback requirements](../reference/cron.md#recurring-child-issues)
+for all writers sharing each database. Retained checklist history still requires
+compatible peers after the current template is removed.
 
 New features have their own requirements. In particular, **projects with cron
 definitions or recurring-child history have additional 0.19.0-to-0.20.0

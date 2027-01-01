@@ -19,7 +19,8 @@ func RequireAdoptionEventFeatures(advertised string, events []CronEvent) error {
 	}
 	needsSessions := RequireEventFeatures(required, CronRunSessionsEventFeature) == nil
 	needsArgv := RequireEventFeatures(required, CronWorkflowArgvEventFeature) == nil
-	if !needsSessions && !needsArgv {
+	needsChecklist := RequireEventFeatures(required, CronRecurringChecklistEventFeature) == nil
+	if !needsSessions && !needsArgv && !needsChecklist {
 		return nil
 	}
 	return RequireEventFeatures(advertised, required)
@@ -34,7 +35,7 @@ func ProjectPendingCronEventFeatures(ctx context.Context, tx *sql.Tx, projectID 
 WHERE e.project_id=$1
   AND e.origin_instance_uid=$2
   AND e.type LIKE 'cron.%'
-  AND (e.type IN ('cron.run.observed','cron.run.snapshot') OR e.type LIKE 'cron.workflow.%')
+  AND (e.type IN ('cron.run.observed','cron.run.snapshot') OR e.type LIKE 'cron.workflow.%' OR e.type LIKE 'cron.job.%')
   AND `+FederationUnresolvedEventSQL("e"), projectID, originInstanceUID)
 	if err != nil {
 		return "", err
@@ -45,6 +46,16 @@ WHERE e.project_id=$1
 		var kind, payload string
 		if err := rows.Scan(&kind, &payload); err != nil {
 			return "", err
+		}
+		if JobDefinitionEvent(kind) {
+			checklist, err := payloadHasRecurringChecklist(kind, payload)
+			if err != nil {
+				return "", err
+			}
+			if checklist {
+				required = MergeEventFeatures(required, CronRecurringChecklistEventFeature)
+			}
+			continue
 		}
 		if WorkflowDefinitionEvent(kind) {
 			argv, err := payloadHasArgvWorkflow(kind, payload)

@@ -301,6 +301,11 @@ func (c *Client) PutCronJob(ctx context.Context, projectID int64, uid string, wr
 	if err != nil {
 		return err
 	}
+	if write.Definition.Native().HasChecklist() {
+		if err := requireAPIVersion(ctx, client, cron.APIVersionRecurringChecklist, "recurring cron checklists require daemon API "+cron.APIVersionRecurringChecklist+" or newer"); err != nil {
+			return err
+		}
+	}
 	raw, err := json.Marshal(write)
 	if err != nil {
 		return err
@@ -310,6 +315,7 @@ func (c *Client) PutCronJob(ctx context.Context, projectID int64, uid string, wr
 		return err
 	}
 	wire, callErr := client.ReplaceCronJobWithResponse(ctx, &generated.ReplaceCronJobRequestOptions{
+		Header:     &generated.ReplaceCronJobHeaders{XKataEventFeatures: new(db.SupportedEventFeatures)},
 		PathParams: &generated.ReplaceCronJobPath{ProjectID: projectID, CronUID: uid},
 		Body:       &body,
 	})

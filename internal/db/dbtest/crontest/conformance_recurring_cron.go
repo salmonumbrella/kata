@@ -17,6 +17,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/db/crondb"
 	"go.kenn.io/kata/internal/db/dbtest"
+	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/notification"
 	"go.kenn.io/kata/internal/uid"
 )
@@ -41,6 +42,7 @@ func checkRecurringMetadataProtection(t *testing.T, s db.Storage) error {
 func checkRecurringCron(t *testing.T, s db.Storage, b dbtest.Backend) error {
 	ctx := t.Context()
 	p, parent, job, progress := dbtest.RecurringFixture(t, s, "all")
+	job = saveRecurringChecklist(t, s, job, []string{"Count", "Reconcile"})
 	in := db.DispatchRecurringCronIn{ProjectID: p.ID, JobUID: job.UID, ExpectedEventUID: job.DefinitionEventUID, Now: progress.Anchor.Add(10 * 24 * time.Hour)}
 	t.Run("LongOutageConcurrentRetry", func(t *testing.T) {
 		other := b.OpenSame(t, s)
@@ -65,6 +67,7 @@ func checkRecurringCron(t *testing.T, s db.Storage, b dbtest.Backend) error {
 		require.NoError(t, e)
 		require.Len(t, children, 121)
 		seen := map[string]bool{}
+		itemIDs := map[string]bool{}
 		for _, child := range children {
 			if child.ID == parent.ID {
 				continue
@@ -80,6 +83,15 @@ func checkRecurringCron(t *testing.T, s db.Storage, b dbtest.Backend) error {
 			seen[key] = true
 			require.Equal(t, parent.Owner, child.Owner)
 			require.Contains(t, m, notification.MetadataKey("worker/child"))
+			items, err := metadata.ParseChecklist(m["checklist"])
+			require.NoError(t, err)
+			require.Len(t, items, 2)
+			for i, text := range []string{"Count", "Reconcile"} {
+				require.Equal(t, text, *items[i].Text)
+				require.False(t, *items[i].Done)
+				require.False(t, itemIDs[items[i].ID])
+				itemIDs[items[i].ID] = true
+			}
 			require.NotContains(t, m, "scheduled_on")
 			links, e := s.LinksByIssue(ctx, child.ID)
 			require.NoError(t, e)
@@ -225,6 +237,9 @@ func checkRecurringBacklogMatchesDelivery(t *testing.T, s db.Storage) error {
 func checkRecurringAtomicRollback(t *testing.T, s db.Storage, b dbtest.Backend) error {
 	p, parent, job, progress := dbtest.RecurringFixture(t, s, "all")
 	ctx := t.Context()
+	job.Definition.Issue.Checklist = []string{"First", "Second"}
+	job, _, e := s.PutCronJob(ctx, db.PutCronJob{ProjectID: p.ID, UID: job.UID, Name: job.Name, Definition: job.Definition, Actor: "operator", ExpectedEventUID: job.DefinitionEventUID})
+	require.NoError(t, e)
 	q := s.(interface {
 		ExecContext(context.Context, string, ...any) (sql.Result, error)
 	})
@@ -253,6 +268,9 @@ func checkRecurringAtomicRollback(t *testing.T, s db.Storage, b dbtest.Backend) 
 	children, e := s.ListIssues(ctx, db.ListIssuesParams{ProjectID: p.ID})
 	require.NoError(t, e)
 	require.Len(t, children, 1)
+	retainedParent, e := s.IssueByID(ctx, parent.ID)
+	require.NoError(t, e)
+	require.JSONEq(t, string(parent.Metadata), string(retainedParent.Metadata))
 	after, e := s.MaxEventID(ctx)
 	require.NoError(t, e)
 	require.Equal(t, before, after)
@@ -263,6 +281,39 @@ func checkRecurringAtomicRollback(t *testing.T, s db.Storage, b dbtest.Backend) 
 	out, e = s.DispatchRecurringCron(ctx, in)
 	require.NoError(t, e)
 	require.Len(t, out.Events, 3)
+	children, e = s.ListIssues(ctx, db.ListIssuesParams{ProjectID: p.ID})
+	require.NoError(t, e)
+	require.Len(t, children, 3)
+	seen := map[string]bool{}
+	for _, child := range children {
+		if child.ID == parent.ID {
+			continue
+		}
+		var values map[string]jsontext.Value
+		require.NoError(t, json.Unmarshal([]byte(child.Metadata), &values))
+		items, e := metadata.ParseChecklist(values["checklist"])
+		require.NoError(t, e)
+		require.Len(t, items, 2)
+		require.Equal(t, "First", *items[0].Text)
+		require.Equal(t, "Second", *items[1].Text)
+		for _, item := range items {
+			require.False(t, *item.Done)
+			require.False(t, seen[item.ID])
+			seen[item.ID] = true
+		}
+	}
+	require.Len(t, seen, 4)
+	before, e = s.MaxEventID(ctx)
+	require.NoError(t, e)
+	out, e = s.DispatchRecurringCron(ctx, in)
+	require.NoError(t, e)
+	require.Empty(t, out.Events)
+	after, e = s.MaxEventID(ctx)
+	require.NoError(t, e)
+	require.Equal(t, before, after)
+	children, e = s.ListIssues(ctx, db.ListIssuesParams{ProjectID: p.ID})
+	require.NoError(t, e)
+	require.Len(t, children, 3)
 	return nil
 }
 
@@ -540,11 +591,21 @@ func checkRecurringOwnerRaceAndFence(t *testing.T, s db.Storage, b dbtest.Backen
 func checkRecurringRecovery(t *testing.T, s db.Storage, b dbtest.Backend) error {
 	ctx := t.Context()
 	p, parent, job, progress := dbtest.RecurringFixture(t, s, "latest")
+	job = saveRecurringChecklist(t, s, job, []string{"Count", "Reconcile"})
 	in := db.DispatchRecurringCronIn{ProjectID: p.ID, JobUID: job.UID, ExpectedEventUID: job.DefinitionEventUID, Now: progress.Anchor.Add(2 * time.Hour)}
 	out, e := s.DispatchRecurringCron(ctx, in)
 	require.NoError(t, e)
 	require.Len(t, out.Events, 2)
 	childUID := *out.Events[0].IssueUID
+	originalChild, e := s.IssueByUID(ctx, childUID, db.IncludeDeletedNo)
+	require.NoError(t, e)
+	originalItems := recurringChecklistItems(t, originalChild)
+	require.Len(t, originalItems, 2)
+	editRecurringChecklist(t, s, originalChild.ID, "done", originalItems[0].ID, "")
+	originalChild, e = s.IssueByID(ctx, originalChild.ID)
+	require.NoError(t, e)
+	completedItems := recurringChecklistItems(t, originalChild)
+	require.True(t, *completedItems[0].Done)
 	// A job tombstone pauses without discarding its existing progress.
 	job, _, e = s.PutCronJob(ctx, db.PutCronJob{ProjectID: p.ID, UID: job.UID, Name: job.Name, Definition: job.Definition, Actor: "operator", ExpectedEventUID: job.DefinitionEventUID, Deleted: true})
 	require.NoError(t, e)
@@ -594,10 +655,25 @@ func checkRecurringRecovery(t *testing.T, s db.Storage, b dbtest.Backend) error 
 	child, e := restored.IssueByUID(ctx, childUID, db.IncludeDeletedNo)
 	require.NoError(t, e)
 	require.Equal(t, merged.ID, child.ProjectID)
+	require.Equal(t, completedItems, recurringChecklistItems(t, child))
+	restoredJob, e := restored.CronJob(ctx, merged.ID, job.UID)
+	require.NoError(t, e)
+	require.Equal(t, []string{"Count", "Reconcile"}, restoredJob.Definition.Issue.Checklist)
 	in.Now = progress.Anchor.Add(4 * time.Hour)
 	out, e = restored.DispatchRecurringCron(ctx, in)
 	require.NoError(t, e)
 	require.Len(t, out.Events, 2)
+	nextChild, e := restored.IssueByUID(ctx, *out.Events[0].IssueUID, db.IncludeDeletedNo)
+	require.NoError(t, e)
+	nextItems := recurringChecklistItems(t, nextChild)
+	require.Len(t, nextItems, 2)
+	for i, item := range nextItems {
+		require.False(t, *item.Done)
+		require.Equal(t, *originalItems[i].Text, *item.Text)
+		for _, previous := range completedItems {
+			require.NotEqual(t, previous.ID, item.ID)
+		}
+	}
 	restoredParent, e := restored.IssueByUID(ctx, parent.UID, db.IncludeDeletedNo)
 	require.NoError(t, e)
 	children, e := restored.ChildrenOfIssue(ctx, restoredParent.ID)

@@ -8,6 +8,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/cron"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
@@ -113,6 +114,15 @@ func (h toolHandlers) cronJobValidate(ctx context.Context, _ *sdkmcp.CallToolReq
 	project, err := h.createTarget(ctx, in.Project)
 	if err != nil {
 		return nil, nil, err
+	}
+	if definition, ok := in.Definition.(map[string]any); ok {
+		if issue, ok := definition["issue"].(map[string]any); ok {
+			if _, present := issue["checklist"]; present {
+				if err := h.requireDaemonAPI(ctx, cron.APIVersionRecurringChecklist, "recurring cron checklists"); err != nil {
+					return nil, nil, err
+				}
+			}
+		}
 	}
 	parentIncompatible := false
 	if strings.TrimSpace(in.ParentRef) != "" {

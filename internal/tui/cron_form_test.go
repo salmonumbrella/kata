@@ -107,6 +107,20 @@ func TestCronFormExecuteDateTriggerCreatesOnTheDaemon(t *testing.T) {
 	require.True(t, f.shown(cfReport))
 }
 
+func TestCronFormRecurringChecklistSurvivesEdit(t *testing.T) {
+	record := nativeRecord()
+	record.Definition.Issue.Checklist = []string{"Count", "Reconcile"}
+	f, err := cronFormFor(record, nil)
+	require.NoError(t, err)
+	f.val[cfTitle] = "Updated report"
+	_, def, err := f.build(cronTestUIDs)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Count", "Reconcile"}, def.Issue.Checklist)
+	def.Issue.Checklist[0] = "Changed draft"
+	require.Equal(t, "Count", record.Definition.Issue.Checklist[0])
+	require.Equal(t, "Count", f.opened.Issue.Checklist[0])
+}
+
 func TestCronFormLocksNativeParentAndAction(t *testing.T) {
 	f, err := cronFormFor(nativeRecord(), nil)
 	require.NoError(t, err)

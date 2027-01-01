@@ -20,7 +20,9 @@ type PurgeProjectHeaders struct {
 }
 
 type CreateCronJobHeaders struct {
-	Authorization *string `json:"Authorization,omitempty"`
+	// XKataEventFeatures Writer event features. Enrollment and advertised-feature writers authoring a checklist, or any writer removing one, require cron_recurring_checklist_v1.
+	XKataEventFeatures *string `json:"X-Kata-Event-Features,omitempty"`
+	Authorization      *string `json:"Authorization,omitempty"`
 }
 
 type ArchiveCronJobHeaders struct {
@@ -28,7 +30,9 @@ type ArchiveCronJobHeaders struct {
 }
 
 type ReplaceCronJobHeaders struct {
-	Authorization *string `json:"Authorization,omitempty"`
+	// XKataEventFeatures Writer event features. Enrollment and advertised-feature writers authoring a checklist, or any writer removing one, require cron_recurring_checklist_v1.
+	XKataEventFeatures *string `json:"X-Kata-Event-Features,omitempty"`
+	Authorization      *string `json:"Authorization,omitempty"`
 }
 
 type PauseCronJobHeaders struct {

@@ -139,6 +139,11 @@ func (o cronImportOptions) importBundle(ctx context.Context, cmd *cobra.Command,
 	if err != nil {
 		return cronCLIValidation(err.Error())
 	}
+	if plan.HasChecklist && !o.dryRun {
+		if err := cli.RequireDaemonAPIVersion(ctx, a.Client, a.BaseURL, cron.APIVersionRecurringChecklist, "recurring cron checklists"); err != nil {
+			return err
+		}
+	}
 	if !o.dryRun {
 		a.Client, err = cli.LongRunningClientForResolved(ctx, a.Resolved)
 		if err != nil {

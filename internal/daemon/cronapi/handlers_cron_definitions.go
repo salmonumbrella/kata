@@ -308,6 +308,7 @@ func registerCronJobHandlers(h huma.API, cfg httpd.Config) {
 			return nil, err
 		}
 		in.Body.Actor = actor
+		ctx = context.WithValue(ctx, db.CronJobWriterFeaturesKey{}, in.EventFeatures)
 		if out, handled, err := forwardCronJob(ctx, cfg, in.ProjectID, "", http.MethodPost, "", &in.Body, nil, enrollment); handled {
 			return out, err
 		}
@@ -319,6 +320,7 @@ func registerCronJobHandlers(h huma.API, cfg httpd.Config) {
 			return nil, err
 		}
 		in.Body.Actor = actor
+		ctx = context.WithValue(ctx, db.CronJobWriterFeaturesKey{}, in.EventFeatures)
 		if out, handled, err := forwardCronJob(ctx, cfg, in.ProjectID, in.UID, http.MethodPut, "", &in.Body, nil, enrollment); handled {
 			return out, err
 		}

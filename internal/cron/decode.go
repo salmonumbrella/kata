@@ -29,9 +29,15 @@ func (f WorkflowDefinition) HasArgvSteps() bool {
 // when written; re-validating them on read would make one row that a later
 // release's rules reject break listing, export and federation for its project.
 func DecodeJob(input []byte) (JobDefinition, error) {
+	return decodeJob(input, DefinitionLimit)
+}
+
+func decodeJob(input []byte, limit int) (JobDefinition, error) {
 	var job JobDefinition
-	err := decode(input, &job, DefinitionLimit)
-	return job, err
+	if err := decode(input, &job, limit); err != nil {
+		return job, err
+	}
+	return job, job.CheckChecklist()
 }
 
 // DecodeWorkflow reads historical documents but refuses unsupported versions

@@ -101,6 +101,11 @@ func normalizeCLICronDefinition(raw jsontext.Value, job bool) (jsontext.Value, e
 }
 
 func (o cronCLIOptions) callValidate(a cli.DaemonAPI, c *kataclient.Client, projectID int64, raw []byte) ([]byte, error) {
+	if o.resource == "job" {
+		if err := requireCronChecklistAPI(a, raw); err != nil {
+			return nil, err
+		}
+	}
 	if err := cli.RequireDaemonAPIVersion(a.Ctx, a.Client, a.BaseURL, cli.APIVersionCronValidate, "cron validation"); err != nil {
 		return nil, err
 	}

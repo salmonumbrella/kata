@@ -91,6 +91,11 @@ func (h toolHandlers) cronImport(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	if err != nil {
 		return nil, cron.BundleImportReport{}, err
 	}
+	if plan.HasChecklist && !in.DryRun {
+		if err := h.requireDaemonAPI(ctx, cron.APIVersionRecurringChecklist, "recurring cron checklists"); err != nil {
+			return nil, cron.BundleImportReport{}, err
+		}
+	}
 	if !in.DryRun {
 		h = h.withLongRunningClient()
 	}

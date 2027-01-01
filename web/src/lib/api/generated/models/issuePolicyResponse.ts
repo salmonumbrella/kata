@@ -4,6 +4,11 @@
 
 export interface IssuePolicyResponse {
   body?: string
+  /**
+   * Ordered step text for native recurring child issues. Each delivery starts unchecked.
+   * @minItems 1
+   */
+  checklist?: string[]
   deadline_offset_seconds?: number
   kind: string
   parent_uid?: string

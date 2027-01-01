@@ -479,6 +479,16 @@ func inputSchemaFor[T any](toolName string) *jsonschema.Schema {
 		setStringBounds("instance", 1, 128)
 	case "kata.connector_fields":
 		setStringBounds("instance", 1, 128)
+	case "kata.cron_job_create", "kata.cron_job_update":
+		// Validate the original array before optional generated fields can
+		// erase explicit null or an empty array during re-encoding.
+		definition := property("definition")
+		if definition != nil {
+			issue := definition.Properties["issue"]
+			if issue != nil && issue.Properties != nil {
+				issue.Properties["checklist"] = &jsonschema.Schema{Type: "array", MinItems: new(1), Items: &jsonschema.Schema{Type: "string"}}
+			}
+		}
 	case "kata.cron_run_observe":
 		restrictCronSessionSchema(schema)
 	case "kata.connector_field_map":

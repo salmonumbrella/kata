@@ -393,6 +393,11 @@ func validateLiveDefinition(deleted bool, validate func() error) error {
 
 // PutJob validates and replaces a job using the expected whole-document revision.
 func (a CronSQL) PutJob(ctx context.Context, in db.PutCronJob) (db.CronJob, []db.Event, error) {
+	if in.Deleted {
+		if err := in.Definition.CheckChecklist(); err != nil {
+			return db.CronJob{}, nil, err
+		}
+	}
 	if err := validateLiveDefinition(in.Deleted, in.Definition.Validate); err != nil {
 		return db.CronJob{}, nil, err
 	}

@@ -1,7 +1,7 @@
 ---
 title: PostgreSQL operations
 description: Operate Kata on PostgreSQL with split migration and runtime roles, backups, upgrades, and health checks.
-last_edited: 2026-12-25
+last_edited: 2026-12-31
 ---
 
 # PostgreSQL operations
@@ -411,6 +411,10 @@ network. Do not use it as a production private-network setup.
 When daemons share a database, upgrade all of them before writing dates with
 saved zones. Older versions cannot read those dates, even when no schema
 migration is needed.
+
+Before saving recurring checklist templates, follow the
+[offline upgrade and rollback requirements](../reference/cron.md#recurring-child-issues)
+for every writer sharing the database, even when no schema migration is needed.
 
 Until a release explicitly documents an online migration, run every schema
 upgrade offline:

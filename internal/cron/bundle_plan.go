@@ -32,10 +32,11 @@ type BundleReview struct {
 
 // ImportPlan contains current-rule-validated definitions in stable write order.
 type ImportPlan struct {
-	Workflows   []PlannedDefinition
-	Jobs        []PlannedDefinition
-	Review      []BundleReview
-	KeepEnabled bool
+	HasChecklist bool
+	Workflows    []PlannedDefinition
+	Jobs         []PlannedDefinition
+	Review       []BundleReview
+	KeepEnabled  bool
 }
 
 // PlanBundle remaps only modeled references and disables jobs unless requested.
@@ -125,6 +126,7 @@ func PlanBundle(b Bundle, target BundleTarget) (ImportPlan, error) {
 		if err != nil {
 			return plan, err
 		}
+		plan.HasChecklist = plan.HasChecklist || job.HasChecklist()
 		sourceWorkflow := job.Action.WorkflowUID
 		if job.Action.WorkflowUID != "" {
 			mapped, ok := workflows[job.Action.WorkflowUID]

@@ -29,6 +29,15 @@ func RequireProjectEventFeatures(ctx context.Context, q interface {
 			return RequireEventFeatures("", CronWorkflowArgvEventFeature)
 		}
 	}
+	if relayLacksFeature(ctx, CronRecurringChecklistEventFeature) {
+		required, err := projectRecurringChecklistRequired(ctx, q, projectUID)
+		if err != nil {
+			return err
+		}
+		if required {
+			return RequireEventFeatures("", CronRecurringChecklistEventFeature)
+		}
+	}
 	return nil
 }
 

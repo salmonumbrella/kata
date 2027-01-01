@@ -1028,6 +1028,23 @@ func (o cronCLIOptions) callCapabilities(a cli.DaemonAPI, c *kataclient.Client, 
 	return cronCapabilitiesCLIResponse(raw, header)
 }
 
+func requireCronChecklistAPI(a cli.DaemonAPI, raw []byte) error {
+	var envelope struct {
+		Definition struct {
+			Issue *struct {
+				Checklist jsontext.Value `json:"checklist"`
+			} `json:"issue"`
+		} `json:"definition"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return nil // Preserve the existing document validation path.
+	}
+	if envelope.Definition.Issue == nil || len(envelope.Definition.Issue.Checklist) == 0 {
+		return nil
+	}
+	return cli.RequireDaemonAPIVersion(a.Ctx, a.Client, a.BaseURL, cron.APIVersionRecurringChecklist, "recurring cron checklists")
+}
+
 func (o cronCLIOptions) callWrite(a cli.DaemonAPI, c *kataclient.Client, projectID int64, raw []byte) ([]byte, error) {
 	if o.resource == "runtime" {
 		var body generated.BeatCronRuntimeBody
@@ -1070,11 +1087,14 @@ func (o cronCLIOptions) callWrite(a cli.DaemonAPI, c *kataclient.Client, project
 		return cli.CronCLIResponse(response.StatusCode, response.Body, err)
 	}
 	if o.resource == "job" && (o.action == "create" || o.action == "update") {
+		if err := requireCronChecklistAPI(a, raw); err != nil {
+			return nil, err
+		}
 		var body generated.PutCronJobBody
 		if err := decodeCronCLIRequest(raw, &body); err != nil {
 			return nil, err
 		}
-		response, err := c.ReplaceCronJobWithResponse(a.Ctx, &generated.ReplaceCronJobRequestOptions{PathParams: &generated.ReplaceCronJobPath{ProjectID: projectID, CronUID: o.identity}, Body: &body})
+		response, err := c.ReplaceCronJobWithResponse(a.Ctx, &generated.ReplaceCronJobRequestOptions{Header: &generated.ReplaceCronJobHeaders{XKataEventFeatures: new(db.SupportedEventFeatures)}, PathParams: &generated.ReplaceCronJobPath{ProjectID: projectID, CronUID: o.identity}, Body: &body})
 		if response == nil {
 			return nil, cli.ExternalCLITransportError(response, err)
 		}
@@ -1181,7 +1201,7 @@ func cronCapabilitiesCLIResponse(raw []byte, header string) ([]byte, error) {
 		return nil, err
 	}
 	body["event_features"] = encoded
-	body["cli_features"] = jsontext.Value(`["` + db.CronRunSummaryV2Feature + `","` + db.CronRunSessionsEventFeature + `"]`)
+	body["cli_features"] = jsontext.Value(`["` + db.CronRunSummaryV2Feature + `","` + db.CronRunSessionsEventFeature + `","` + db.CronRecurringChecklistEventFeature + `"]`)
 	return json.Marshal(body)
 }
 

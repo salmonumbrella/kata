@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,109 @@ import (
 	"go.kenn.io/kata/internal/federation"
 	"go.kenn.io/kata/internal/federationcoord"
 )
+
+func TestCronSpokeChecklistRefusesOldHubBeforePush(t *testing.T) {
+	for _, mode := range []string{"old_hub", "wrong_id", "wrong_uid"} {
+		t.Run(mode, func(t *testing.T) { checkCronSpokeChecklistRefusesBeforePush(t, mode) })
+	}
+}
+func checkCronSpokeChecklistRefusesBeforePush(t *testing.T, mode string) {
+	var pushes, writes atomic.Int32
+	f := daemontest.NewCronForwardFixture(t, func(f *daemontest.CronForwardFixture, cfg *httpd.Config) {
+		cfg.FederationPushPending = func(context.Context, db.FederationBinding, config.FederationCredential) error {
+			pushes.Add(1)
+			return nil
+		}
+		cfg.FederationHubClient = func(context.Context, config.FederationCredential) (*http.Client, error) {
+			return &http.Client{Transport: daemontest.OutcomeTransport(func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodGet {
+					writes.Add(1)
+				}
+				header := http.Header{}
+				features := db.SupportedEventFeatures
+				pid, puid := f.Hp.ID, f.Hp.UID
+				switch mode {
+				case "old_hub":
+					features = strings.Replace(features, db.CronRecurringChecklistEventFeature, "", 1)
+				case "wrong_id":
+					pid++
+				case "wrong_uid":
+					puid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+				}
+				header.Set(db.EventFeaturesHeader, features)
+				body := fmt.Sprintf(`{"native_cron_writes":true,"project_id":%d,"project_uid":%q}`, pid, puid)
+				return &http.Response{Request: r, StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}, nil
+		}
+	})
+	f.Definition.Issue.Checklist = []string{"Count", "Reconcile"}
+	before, err := f.Spoke.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	response, raw := f.Put(t, daemontest.CronHTTPUID(t), "")
+	code := "federation_binding_conflict"
+	if mode == "old_hub" {
+		code = "unsupported_event_features"
+	}
+	daemontest.AssertAPIError(t, response.StatusCode, raw, http.StatusConflict, code)
+	require.Zero(t, pushes.Load())
+	require.Zero(t, writes.Load())
+	after, err := f.Spoke.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+func TestCronSpokeChecklistForwardAndLegacyReplacement(t *testing.T) {
+	f := daemontest.NewCronForwardFixture(t, nil)
+	id := daemontest.CronHTTPUID(t)
+	steps := []string{"Count", "Count", "確認"}
+	f.Definition.Issue.Checklist = steps
+	response, raw := f.Put(t, id, "")
+	require.Equal(t, http.StatusOK, response.StatusCode, string(raw))
+	saved, err := f.Hub.DB.CronJob(t.Context(), f.Hp.ID, id)
+	require.NoError(t, err)
+	require.Equal(t, steps, saved.Definition.Issue.Checklist)
+	f.Definition.Issue.Checklist = nil
+	response, raw = f.Put(t, id, saved.DefinitionEventUID)
+	daemontest.AssertAPIError(t, response.StatusCode, raw, http.StatusConflict, "unsupported_event_features")
+	retained, err := f.Hub.DB.CronJob(t.Context(), f.Hp.ID, id)
+	require.NoError(t, err)
+	require.Equal(t, saved.DefinitionEventUID, retained.DefinitionEventUID)
+	require.Equal(t, steps, retained.Definition.Issue.Checklist)
+}
+
+func TestRecurringChecklistWriterAdvertisement(t *testing.T) {
+	env, project, _, definition := daemontest.NativeCronEnrollmentFixture(t)
+	id := daemontest.CronHTTPUID(t)
+	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs/%s", project.ID, id)
+	definition.Issue.Checklist = []string{"Count"}
+	body := map[string]any{"actor": "tester", "name": "Review", "definition": definition}
+	old := map[string]string{db.EventFeaturesHeader: db.CronEventFeature}
+	current := map[string]string{db.EventFeaturesHeader: db.SupportedEventFeatures}
+	resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPut, path, body, old)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "unsupported_event_features")
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPut, path, body, current)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	job, err := env.DB.CronJob(t.Context(), project.ID, id)
+	require.NoError(t, err)
+	definition.Issue.Checklist = nil
+	body["definition"] = definition
+	body["expected_event_uid"] = daemontest.CronHTTPUID(t)
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPut, path, body, nil)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "cron_conflict")
+	body["expected_event_uid"] = job.DefinitionEventUID
+	before, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPut, path, body, nil)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "unsupported_event_features")
+	after, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	resp, raw = daemontest.EnvDoRaw(t, env, http.MethodPut, path, body, current)
+	require.Equal(t, http.StatusOK, resp.StatusCode, string(raw))
+	job, err = env.DB.CronJob(t.Context(), project.ID, id)
+	require.NoError(t, err)
+	require.Nil(t, job.Definition.Issue.Checklist)
+}
 
 func TestCronSpokeForwardLifecycle(t *testing.T) {
 	f := daemontest.NewCronForwardFixture(t, nil)
@@ -226,7 +330,7 @@ func TestCronSpokeForwardConflictAndUncertainResponse(t *testing.T) {
 						http.Redirect(w, r, "/trap", http.StatusTemporaryRedirect)
 						return
 					}
-					_, _ = w.Write([]byte(`{"native_cron_writes":true}`))
+					_, _ = fmt.Fprintf(w, `{"native_cron_writes":true,"project_id":%d,"project_uid":%q}`, f.Hp.ID, f.Hp.UID)
 					return
 				}
 				if mode == "malformed-success" {

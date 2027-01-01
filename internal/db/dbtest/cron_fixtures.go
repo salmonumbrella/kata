@@ -66,6 +66,24 @@ func RecurringFixture(t *testing.T, s db.Storage, catchup string, trigger ...cro
 	return p, parent, job, progress
 }
 
+// ReplaceRecurringChecklist writes a whole native job replacement and returns
+// its definition event so transport checks can compare the original history.
+func ReplaceRecurringChecklist(t *testing.T, s db.Storage, job db.CronJob, steps []string) (db.CronJob, db.Event) {
+	t.Helper()
+	policy := *job.Definition.Issue
+	policy.Checklist = steps
+	job.Definition.Issue = &policy
+	saved, events, err := s.PutCronJob(t.Context(), db.PutCronJob{
+		ProjectID: job.ProjectID, UID: job.UID, Name: job.Name, Definition: job.Definition,
+		Actor: "operator", ExpectedEventUID: job.DefinitionEventUID,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, events)
+	require.Equal(t, saved.DefinitionEventUID, events[0].UID)
+	require.Equal(t, steps, saved.Definition.Issue.Checklist)
+	return saved, events[0]
+}
+
 // RecurringProbeQuerier is the part of a store's connection that the probe reads.
 type RecurringProbeQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)

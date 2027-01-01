@@ -46,6 +46,10 @@ type CronWorkflow struct {
 	RawDefinition jsontext.Value          `json:"-"`
 }
 
+// CronJobWriterFeaturesKey carries the original HTTP writer's advertisement.
+// Internal typed storage operations have no value for this key.
+type CronJobWriterFeaturesKey struct{}
+
 // PutCronJob replaces a complete definition. Empty UID allocates an
 // identity; every edit, tombstone, or restore requires the winning event UID.
 type PutCronJob struct {

@@ -20,6 +20,9 @@ import (
 // CronEventFeature identifies support for all cron definitions, runs and native delivery state.
 const CronEventFeature = "cron_v1"
 
+// CronRecurringChecklistEventFeature protects native recurring job templates.
+const CronRecurringChecklistEventFeature = cron.RecurringChecklistFeature
+
 // CronRunSessionsEventFeature identifies session-bearing run summaries.
 const CronRunSessionsEventFeature = "cron_run_sessions_v1"
 
@@ -55,7 +58,7 @@ const AdoptionMappingsFeature = "adoption_mappings_v1"
 const AdoptionClosesEventFeature = "adoption_closes_v1"
 
 // SupportedEventFeatures lists event capabilities understood by this daemon.
-const SupportedEventFeatures = CronRunSummaryV2Feature + "," + CronEventFeature + "," + CronRunSessionsEventFeature + "," + CronWorkflowArgvEventFeature + "," + DocbankOriginEventFeature + "," + IssueMoveEventFeature + "," + RepeatedAdoptionEventFeature + "," + IssueDateZoneEventFeature + "," + RelayCrossLinksEventFeature + "," + CronRunSkippedEventFeature + "," + RelayReceiptRevisionFeature + "," + CommentDisplayEventFeature + "," + AdoptionMappingsFeature + "," + AdoptionClosesEventFeature
+const SupportedEventFeatures = CronRunSummaryV2Feature + "," + CronEventFeature + "," + CronRunSessionsEventFeature + "," + CronWorkflowArgvEventFeature + "," + CronRecurringChecklistEventFeature + "," + DocbankOriginEventFeature + "," + IssueMoveEventFeature + "," + RepeatedAdoptionEventFeature + "," + IssueDateZoneEventFeature + "," + RelayCrossLinksEventFeature + "," + CronRunSkippedEventFeature + "," + RelayReceiptRevisionFeature + "," + CommentDisplayEventFeature + "," + AdoptionMappingsFeature + "," + AdoptionClosesEventFeature
 
 // Native cron job projections are immutable and retained as tombstones, so a
 // positive job result remains valid for that project UID's lifetime.
@@ -95,7 +98,8 @@ func PayloadRequiredFeatures(kind, payload string) (string, error) {
 	skipped, skippedErr := payloadCronRunSkippedFeature(kind, payload)
 	sessions, sessionsErr := RunSessionFeature(kind, payload)
 	summary, summaryErr := payloadCronRunSummaryFeature(kind, payload)
-	if err := cmp.Or(argvErr, nativeErr, zoneErr, originErr, skippedErr, sessionsErr, summaryErr); err != nil {
+	checklist, checklistErr := payloadHasRecurringChecklist(kind, payload)
+	if err := cmp.Or(argvErr, checklistErr, nativeErr, zoneErr, originErr, skippedErr, sessionsErr, summaryErr); err != nil {
 		return "", err
 	}
 	if native {
@@ -104,6 +108,9 @@ func PayloadRequiredFeatures(kind, payload string) (string, error) {
 	required := MergeEventFeatures(EventRequiredFeatures(kind), zone, origin, skipped, sessions, summary, commentDisplayFeature(kind, payload))
 	if argv {
 		required = MergeEventFeatures(required, CronWorkflowArgvEventFeature)
+	}
+	if checklist {
+		required = MergeEventFeatures(required, CronRecurringChecklistEventFeature)
 	}
 	return required, nil
 }
@@ -387,6 +394,14 @@ func ProjectRequiredEventFeatures(ctx context.Context, q interface {
 		if argvWorkflow {
 			required = MergeEventFeatures(required, CronWorkflowArgvEventFeature)
 		}
+		// A template can be added or removed after native ownership is cached.
+		checklist, err := projectRecurringChecklistRequired(ctx, q, projectUID)
+		if err != nil {
+			return "", err
+		}
+		if checklist {
+			required = MergeEventFeatures(required, CronRecurringChecklistEventFeature)
+		}
 		if _, cached := nativeProjectFeatureCache.Load(projectUID); cached {
 			return MergeEventFeatures(required, CronEventFeature), nil
 		}
@@ -429,6 +444,12 @@ func ProjectHasNativeStateForAdoption(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, projectUID string) (bool, error) {
 	native, err := nativeProjectionRequired(ctx, q, nativeCronJobsQuery, projectUID)
+	if err != nil || native {
+		return native, err
+	}
+	// A retained native SOP definition may survive independently of its
+	// projection, e.g. after restore. Adoption would discard those events.
+	native, err = projectRetainedRecurringChecklist(ctx, q, projectUID)
 	if err != nil || native {
 		return native, err
 	}
@@ -584,7 +605,7 @@ func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationRea
 			out.Binding = binding
 		}
 		// Skipped runs need no replay scan: they are final and never deleted or moved while the project lives, so the project probe sees every one.
-		if RequireEventFeatures(in.Features, IssueDateZoneEventFeature) != nil || RequireEventFeatures(in.Features, CronRunSessionsEventFeature) != nil || RequireEventFeatures(in.Features, CronWorkflowArgvEventFeature) != nil {
+		if RequireEventFeatures(in.Features, IssueDateZoneEventFeature) != nil || RequireEventFeatures(in.Features, CronRunSessionsEventFeature) != nil || RequireEventFeatures(in.Features, CronWorkflowArgvEventFeature) != nil || RequireEventFeatures(in.Features, CronRecurringChecklistEventFeature) != nil {
 			if err := checkFederationReplayFeatures(in.Features, binding.ReplayHorizonEventID, readEvents); err != nil {
 				return out, err
 			}

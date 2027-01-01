@@ -69,6 +69,51 @@ func (edit ChecklistEdit) Apply(raw jsontext.Value) (jsontext.Value, string, err
 	return value, id, err
 }
 
+// ValidateChecklistTemplate checks text and bounds the materialized array, not
+// just its portable text representation. IDs have the stored ULID width.
+func ValidateChecklistTemplate(steps []string, limit int) error {
+	items := make([]ChecklistItem, 0, len(steps))
+	for _, step := range steps {
+		if strings.ContainsRune(step, 0) {
+			return errors.New("checklist step must not contain NUL")
+		}
+		edit, err := NewChecklistEdit("add", "", step)
+		if err != nil {
+			return err
+		}
+		items = append(items, ChecklistItem{ID: strings.Repeat("0", 26), Text: &edit.text, Done: new(false)})
+	}
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	if len(raw) > limit {
+		return errors.New("materialized checklist exceeds size limit")
+	}
+	return nil
+}
+
+// MaterializeChecklistTemplate constructs a fresh unchecked checklist for one
+// issue. The caller commits the resulting metadata with that issue.
+func MaterializeChecklistTemplate(steps []string) (jsontext.Value, error) {
+	items := make([]ChecklistItem, 0, len(steps))
+	for _, step := range steps {
+		if strings.ContainsRune(step, 0) {
+			return nil, errors.New("checklist step must not contain NUL")
+		}
+		edit, err := NewChecklistEdit("add", "", step)
+		if err != nil {
+			return nil, err
+		}
+		id, err := uid.New()
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, ChecklistItem{ID: id, Text: &edit.text, Done: new(false)})
+	}
+	return json.Marshal(items)
+}
+
 func checklistIndex(items []ChecklistItem, id string) (int, error) {
 	index := -1
 	for i, item := range items {
