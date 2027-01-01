@@ -28,6 +28,19 @@ type FederationPrincipal struct {
 	AllowAdoptionBaseline        bool
 }
 
+// DirectKeyedCreateGrant checks the original authenticated enrollment.
+// A relay, delegated token or adoption grant cannot acquire this authority.
+func (p FederationPrincipal) DirectKeyedCreateGrant(projectID int64) bool {
+	e := p.request.Enrollment
+	return e.ID > 0 && e.ProjectID != nil && *e.ProjectID == projectID &&
+		e.RevokedAt == nil && e.ParentTokenID == nil && e.RelayBindingUID == "" &&
+		e.RelayProtocolVersion == 0 && !e.RelayServeDownstream &&
+		!e.AllowAdoptionSnapshotAuthors && !e.AdoptionBaselineOpen &&
+		e.AdoptionBaselineNextSourceEventID == 0 && e.AdoptionBaselineEndSourceEventID == 0 &&
+		slices.Contains(strings.Split(e.Capabilities, ","), "pull") &&
+		slices.Contains(strings.Split(e.Capabilities, ","), "push")
+}
+
 // FederationAuthorization is a checked federation enrollment, with the fence
 // that rechecks it inside a write transaction.
 type FederationAuthorization struct {

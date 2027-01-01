@@ -1,7 +1,7 @@
 ---
 title: CLI reference
 description: Reference Kata's command-line flags, issue relationships, output modes, and administration workflows.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # CLI reference
@@ -911,6 +911,34 @@ kata create <title> \
   [--lookalike-exclude-label LABEL] \
   [--lookalikes report]
 ```
+
+Use `kata create "Prepare inventory" --via-hub --idempotency-key inventory-1`
+when several direct spokes need to coordinate the same create through an
+[opted-in root](../operations/federation.md#coordinated-keyed-creates).
+The operation accepts a title, body, labels and priority. The actor must match
+the enrollment. Claim the returned issue separately.
+
+An ordinary create uses the selected daemon's receipt history. Two offline
+spokes can create distinct issues with the same key. Coordinated creates share
+the root's seven-day window. A refusal before dispatch leaves the root untouched.
+For `hub_create_not_sent`, check the reason. `unsettled` means that sync
+completion could not be established. `history` means that waiting for sync
+cannot establish eligibility. For `ineligible`, check access, the direct
+binding, the root grant and retained events from other spokes. A replica
+with no local writes can remain ineligible after pulling another spoke's
+ordinary create. A push that starts and finishes in the same recorded
+millisecond can leave a healthy replica `unsettled`. See the
+[eligibility limits](../operations/federation.md#coordinated-keyed-creates).
+
+Human, agent and quiet output use the receiving daemon's resolved project
+name for fresh and reused issues. JSON preserves the originating project's
+name in the replicated event. `KATA_HTTP_TIMEOUT` overrides the default
+25-second request budget for `--via-hub`.
+
+For `hub_create_pending` or `create_outcome_unknown`, inspect the root first.
+Explicitly repeat only the identical request with the same key within the
+original seven-day window. The CLI performs no automatic retry or local
+fallback. Never substitute a fresh key merely because an outcome is uncertain.
 
 If you omit `--priority`, `kata create` uses the optional
 [`create.default_priority` client setting](configuration.md#default-priority-for-issue-creation).

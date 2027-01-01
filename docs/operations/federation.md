@@ -1,7 +1,7 @@
 ---
 title: Federation
 description: Configure and operate trusted Kata hub-and-spoke federation across SQLite or PostgreSQL daemons.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 # Federation
@@ -532,6 +532,50 @@ Token creation accepts `team_uids` alongside `actor`. The token and initial
 membership commit together, and invalid teams leave neither a token nor partial
 membership behind. Team membership changes apply to all credentials for that
 canonical actor.
+
+## Coordinated keyed creates
+
+The root denies coordinated creates by default. At startup, each
+`[[federation.keyed_create]]` entry names one `project_uid` and one positive
+`enrollment_id`. Use the exact project UID and native enrollment ID. Restart
+the root after changing the allowlist. A rotated enrollment needs its own entry.
+There is no runtime grant operation.
+
+Only a direct project-scoped enrollment with pull and push access can qualify.
+The spoke requires completed pull and push records. A push success must be
+strictly later than its start. Sync status records use millisecond precision.
+A fast push can start and finish in the same stored millisecond. That record
+cannot establish completion and leaves the replica `unsettled`, even after a
+successful push. A later normal sync can establish completion if its stored
+success time is strictly later than its start. Repeated equal timestamps can
+keep a healthy replica unsettled indefinitely.
+
+The initial implementation requires zero local-origin federation events and a
+zero push cursor. A completed push, an advanced cursor or an empty pending queue
+cannot prove that every historical event was accepted by the current root.
+Local-origin history, reset boundaries, snapshots and move or purge history can
+therefore exclude healthy replicas indefinitely. Quarantine, adoption and
+outstanding moves also prevent admission. Do not reset or discard history to
+make a replica eligible.
+
+A replica can also remain `ineligible` with zero local writes. For example,
+another spoke creates an issue offline, pushes it to the root and this spoke
+pulls it. The replicated event retains the other spoke's origin. Any retained
+pushable event originating outside the current root prevents final admission.
+Further successful syncs do not remove that history. Waiting for an empty
+queue or repeating the create cannot resolve this exclusion.
+
+These checks establish eligibility at admission time. Concurrent offline writes
+can still occur after the checks. Coordination covers participating requests at
+the root within its existing seven-day window. It provides no global duplicate
+guarantee for ordinary offline creates.
+
+The spoke checks eligibility, asks the root to make one keyed decision and
+waits briefly for an independently running sync to deliver the receipt.
+It does not push, pull, wake a runner, acquire another project's credential or
+create locally. With replication disabled, a committed root create can remain
+pending indefinitely. Check the root before repeating an uncertain request.
+The ordinary claim operation remains separate.
 
 ## Token boundaries
 

@@ -673,7 +673,8 @@ func DialDaemon(ctx context.Context) (DaemonAPI, error) {
 }
 
 // hubForwardHTTPTimeout is the default budget for commands whose daemon
-// request waits on a hub: bridge connect and disconnect, and replica rebind.
+// request waits on a hub, including bridge changes, replica rebind and
+// coordinated issue creation.
 // The daemon's hub client allows up to 20 s per request, enough to move past a
 // silent hub address; this adds response overhead.
 const hubForwardHTTPTimeout = 25 * time.Second

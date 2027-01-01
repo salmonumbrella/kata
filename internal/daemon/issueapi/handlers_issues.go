@@ -169,11 +169,7 @@ func validateIssueTitle(title string) error {
 // carries an event for the CLI to render.
 func registerIssuesHandlers(humaAPI huma.API, cfg httpd.Config) {
 	registerIssuePlanningDateHandlers(humaAPI, cfg)
-	huma.Register(humaAPI, huma.Operation{
-		OperationID: "createIssue",
-		Method:      "POST",
-		Path:        "/api/v1/projects/{project_id}/issues",
-	}, projectapi.WithResolvedProject(cfg, func(ctx context.Context, in *api.CreateIssueRequest) (*api.MutationResponse, error) {
+	create := func(ctx context.Context, in *api.CreateIssueRequest, admit *api.KeyedCreateAuthority) (*api.MutationResponse, error) {
 		actor, err := httpd.AttributedActor(ctx, in.Body.Actor)
 		if err != nil {
 			return nil, err
@@ -243,14 +239,13 @@ func registerIssuesHandlers(humaAPI huma.API, cfg httpd.Config) {
 			return nil, httpd.InternalAPIError(err)
 		}
 		defer func() { _ = releaseIdempotency() }()
-
 		// Idempotency runs before the federated claim gate AND before
 		// look-alike: a retry of an already-successful create must return the
 		// stored reuse envelope, not re-run the claim gate (whose target claim
 		// state may have changed since the first request — a retry would then
 		// fail claim_denied for an issue that already exists). It also wins
 		// over force_new (§3.7).
-		idempotencyFingerprint, reuse, err := tryIdempotencyMatch(ctx, cfg, in, links)
+		idempotencyFingerprint, reuse, err := tryIdempotencyMatch(ctx, cfg, in, links, admit)
 		if err != nil {
 			return nil, err
 		}
@@ -349,7 +344,15 @@ func registerIssuesHandlers(humaAPI huma.API, cfg httpd.Config) {
 		out.Body.Changed = true
 		out.Body.Lookalikes = lookalikes
 		return out, nil
+	}
+	huma.Register(humaAPI, huma.Operation{
+		OperationID: "createIssue",
+		Method:      "POST",
+		Path:        "/api/v1/projects/{project_id}/issues",
+	}, projectapi.WithResolvedProject(cfg, func(ctx context.Context, in *api.CreateIssueRequest) (*api.MutationResponse, error) {
+		return create(ctx, in, nil)
 	}))
+	registerHubCreate(humaAPI, cfg, create)
 
 	huma.Register(humaAPI, huma.Operation{
 		OperationID: "listIssues",
@@ -1797,8 +1800,11 @@ const idempotencyWindow = 7 * 24 * time.Hour
 // for mismatch / soft-deleted cases. When IdempotencyKey is empty, returns
 // ("", nil, nil) so the caller falls through to the look-alike check.
 func tryIdempotencyMatch(ctx context.Context, cfg httpd.Config, in *api.CreateIssueRequest,
-	links []db.InitialLink) (string, *api.MutationResponse, error) {
+	links []db.InitialLink, admit *api.KeyedCreateAuthority) (string, *api.MutationResponse, error) {
 	if in.IdempotencyKey == "" {
+		if admit != nil {
+			return "", nil, rootDenied()
+		}
 		return "", nil, nil
 	}
 	// Compute both fingerprint forms: the new (deduped) form is what we
@@ -1826,13 +1832,36 @@ func tryIdempotencyMatch(ctx context.Context, cfg httpd.Config, in *api.CreateIs
 	// requests still match fingerprints stored before this change.
 	fp := db.Fingerprint(in.Body.Title, in.Body.Body, in.Body.Owner, in.Body.Labels, links, in.Body.Priority, in.Body.Metadata)
 	fpLegacy := db.FingerprintLegacy(in.Body.Title, in.Body.Body, in.Body.Owner, in.Body.Labels, links, in.Body.Priority, in.Body.Metadata)
+	// The caller holds the project/key lock. Admission and the actual
+	// idempotency decision must use exactly the same cutoff.
 	since := time.Now().Add(-idempotencyWindow)
+	var expected string
+	if admit != nil {
+		if admit.ProjectID != in.ProjectID {
+			return "", nil, rootDenied()
+		}
+		var proofErr error
+		expected, proofErr = rootLockedProof(ctx, cfg.DB, *admit, in.IdempotencyKey, since)
+		if proofErr != nil {
+			return "", nil, rootDenied()
+		}
+	}
 	match, err := cfg.DB.LookupIdempotency(ctx, in.ProjectID, in.IdempotencyKey, since)
 	if err != nil {
 		return "", nil, httpd.InternalAPIError(err)
 	}
 	if match == nil {
+		if admit != nil && (expected != "" || admit.PriorEventUID != "") {
+			return "", nil, rootDenied()
+		}
 		return fp, nil, nil
+	}
+	if admit != nil {
+		e := match.Event
+		if expected == "" || e.UID != expected || e.ProjectID != admit.ProjectID || e.ID < admit.Horizon || !validCreateEvent(e, admit.Identity(), match.IssueUID) ||
+			(admit.PriorEventUID != "" && (e.UID != admit.PriorEventUID || e.ContentHash != admit.PriorHash)) {
+			return "", nil, rootDenied()
+		}
 	}
 	matchedIssue, err := cfg.DB.IssueByID(ctx, match.IssueID)
 	if err != nil {
@@ -1879,6 +1908,9 @@ func tryIdempotencyMatch(ctx context.Context, cfg httpd.Config, in *api.CreateIs
 	original, err := httpd.ScopedMutationEvent(ctx, cfg.DB, &origCopy)
 	if err != nil {
 		return "", nil, err
+	}
+	if admit != nil && (original == nil || original.UID != expected || original.ContentHash != match.Event.ContentHash || existing.ProjectID != admit.ProjectID || existing.ProjectUID != admit.ProjectUID || existing.UID != match.IssueUID) {
+		return "", nil, rootDenied()
 	}
 	out := &api.MutationResponse{}
 	out.Body.Issue = existing

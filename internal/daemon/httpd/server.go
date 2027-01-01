@@ -57,6 +57,8 @@ type Config struct {
 	CronRuntimes              *CronRuntimeRegistry
 	FederationSigning         *federationsigning.Verifier
 	FederationSigningRequired bool
+	KeyedCreateGrants         []config.KeyedCreateGrant
+	KeyedCreateClient         func(context.Context, config.FederationCredential) (*http.Client, error)
 	DB                        db.Storage
 	// RootSigning holds private local signing material. Nil leaves an embedded
 	// server without a signing authority; daemon startup loads its owner-only
@@ -423,6 +425,7 @@ func New(cfg Config, register RegisterRoutes) *Server {
 		cfg.FederationCredentials = config.DefaultFederationCredentialStore()
 	}
 	cfg.FederationCatalog = append([]config.CatalogDaemonConfig(nil), cfg.FederationCatalog...)
+	cfg.KeyedCreateGrants = append([]config.KeyedCreateGrant(nil), cfg.KeyedCreateGrants...)
 	cfg.WebDaemons = append([]config.CatalogDaemonConfig(nil), cfg.WebDaemons...)
 	if cfg.UIStore == nil {
 		cfg.UIStore, _ = cfg.DB.(db.UIStore)

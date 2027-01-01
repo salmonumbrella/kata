@@ -71,6 +71,33 @@ type Client struct {
 // HTTPClient returns the transport used for hub requests.
 func (c *Client) HTTPClient() *http.Client { return c.client }
 
+// KeyedCreateHTTPClient uses only the supplied enrollment and its pinned
+// transport policy. It never resolves catalog or daemon authentication.
+func KeyedCreateHTTPClient(ctx context.Context, c config.FederationCredential) (*http.Client, error) {
+	base, err := httpurl.CanonicalHTTPBaseURL(c.HubURL)
+	if err != nil || c.Token == "" {
+		return nil, errors.New("invalid keyed-create target")
+	}
+	auth := clientpkg.TargetAuth{Token: c.Token, AllowInsecure: c.AllowInsecure}
+	if c.Certificate != "" {
+		auth.Transport, err = config.CertificateTransport(base, c.Certificate)
+		if err != nil {
+			return nil, err
+		}
+	}
+	client, err := clientpkg.NewHTTPClientForTarget(ctx, base, auth, clientpkg.Opts{})
+	if err != nil {
+		return nil, err
+	}
+	if c.Signing != nil {
+		if err := federationsigning.ConfigureClient(client, base, c.Token, *c.Signing); err != nil {
+			return nil, err
+		}
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return client, nil
+}
+
 // NewClient builds a bearer-pinned HTTP client for a trusted hub.
 func NewClient(ctx context.Context, baseURL string, token string, opts clientpkg.Opts) (*Client, error) {
 	canonicalBaseURL, err := httpurl.CanonicalHTTPBaseURL(baseURL)

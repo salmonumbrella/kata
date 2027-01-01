@@ -11,6 +11,46 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+// BeginKeyedRead pins all evidence reads to one PostgreSQL snapshot.
+func (s *Store) BeginKeyedRead(ctx context.Context) (*sql.Tx, error) {
+	return s.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+}
+
+// KeyedCreateProjection resolves the event, its currently visible issue and
+// the current binding on the caller's transaction.
+func (s *Store) KeyedCreateProjection(ctx context.Context, tx *sql.Tx, projectID int64, eventUID string) (db.Event, db.Issue, db.FederationBinding, error) {
+	var issue db.Issue
+	var binding db.FederationBinding
+	event, err := scanEvent(tx.QueryRowContext(ctx,
+		eventSelect+` WHERE e.project_id=$1 AND e.uid=$2 AND e.type='issue.created'`, projectID, eventUID))
+	if err != nil {
+		return event, issue, binding, err
+	}
+	if event.IssueUID == nil {
+		return event, issue, binding, db.ErrNotFound
+	}
+	issue, err = eventIssueByUID(ctx, tx, *event.IssueUID)
+	if err != nil {
+		return event, issue, binding, err
+	}
+	binding, err = scanFederationBinding(tx.QueryRowContext(ctx,
+		federationBindingSelect+` WHERE project_id=$1`, projectID))
+	return event, issue, binding, err
+}
+
+// KeyedCreateReceiptSet distinguishes no match, one match and ambiguity.
+// The caller supplies its admission transaction.
+func (s *Store) KeyedCreateReceiptSet(ctx context.Context, tx db.Transaction, projectID int64, key string, since time.Time) (int64, string, error) {
+	var n int64
+	var eventUID string
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(uid),'') FROM (
+ SELECT uid FROM events WHERE project_id=$1 AND type='issue.created'
+ AND left(payload::jsonb ->> 'idempotency_key',256)=left($2::text,256)
+ AND payload::jsonb ->> 'idempotency_key'=$2 AND created_at >= $3 LIMIT 2
+ ) receipts`, projectID, key, formatStoredTime(since)).Scan(&n, &eventUID)
+	return n, eventUID, err
+}
+
 // LookupIdempotency finds the newest recent issue.created event carrying key.
 func (s *Store) LookupIdempotency(
 	ctx context.Context,

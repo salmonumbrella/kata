@@ -3591,6 +3591,42 @@ components:
         - reopen_requests
         - paused
       type: object
+    FederatedCreateBody:
+      additionalProperties: false
+      properties:
+        expected:
+          $ref: "#/components/schemas/KeyedCreateAuthority"
+        issue:
+          $ref: "#/components/schemas/KeyedIssue"
+      required:
+        - expected
+        - issue
+      type: object
+    FederatedCreateReceipt:
+      additionalProperties: true
+      properties:
+        authority:
+          $ref: "#/components/schemas/KeyedCreateIdentity"
+        content_hash:
+          type: string
+        event_uid:
+          type: string
+        fingerprint:
+          type: string
+        issue_uid:
+          type: string
+        reused:
+          type:
+            - boolean
+            - "null"
+      required:
+        - authority
+        - issue_uid
+        - event_uid
+        - content_hash
+        - fingerprint
+        - reused
+      type: object
     FederationBindingOut:
       additionalProperties: true
       properties:
@@ -5620,6 +5656,123 @@ components:
         - last_updated
         - last_unchanged
         - last_comments
+      type: object
+    KeyedCreateAuthority:
+      additionalProperties: false
+      properties:
+        actor:
+          type: string
+        enrollment_id:
+          format: int64
+          type: integer
+        horizon:
+          format: int64
+          type: integer
+        prior_event_uid:
+          type: string
+        prior_hash:
+          type: string
+        project_id:
+          format: int64
+          type: integer
+        project_uid:
+          type: string
+        root_uid:
+          type: string
+        spoke_uid:
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - version
+        - project_id
+        - project_uid
+        - root_uid
+        - spoke_uid
+        - enrollment_id
+        - actor
+        - horizon
+      type: object
+    KeyedCreateAuthorityResponse:
+      additionalProperties: true
+      properties:
+        actor:
+          type: string
+        enrollment_id:
+          format: int64
+          type: integer
+        horizon:
+          format: int64
+          type: integer
+        prior_event_uid:
+          type: string
+        prior_hash:
+          type: string
+        project_id:
+          format: int64
+          type: integer
+        project_uid:
+          type: string
+        root_uid:
+          type: string
+        spoke_uid:
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - version
+        - project_id
+        - project_uid
+        - root_uid
+        - spoke_uid
+        - enrollment_id
+        - actor
+        - horizon
+      type: object
+    KeyedCreateIdentity:
+      additionalProperties: true
+      properties:
+        actor:
+          type: string
+        project_uid:
+          type: string
+        root_uid:
+          type: string
+        spoke_uid:
+          type: string
+        version:
+          format: int64
+          type: integer
+      required:
+        - version
+        - project_uid
+        - root_uid
+        - spoke_uid
+        - actor
+      type: object
+    KeyedIssue:
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+        key:
+          maxLength: 256
+          minLength: 1
+          type: string
+        labels:
+          items:
+            type: string
+          type: array
+        priority:
+          format: int64
+          type: integer
+        title:
+          type: string
+      required:
+        - key
+        - title
       type: object
     LabelCount:
       additionalProperties: true
@@ -10531,6 +10684,16 @@ components:
         - confirmed
         - open_refutations
       type: object
+    ViaHubBody:
+      additionalProperties: false
+      properties:
+        actor:
+          type: string
+        issue:
+          $ref: "#/components/schemas/KeyedIssue"
+      required:
+        - issue
+      type: object
 info:
   title: kata
   version: 0.160.0
@@ -14222,6 +14385,73 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
           description: Error
+  /api/v1/projects/{project_id}/federation/issues:create-keyed:
+    post:
+      operationId: createFederatedIssue
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FederatedCreateBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FederatedCreateReceipt"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/federation/keyed-create:
+    get:
+      operationId: getKeyedCreateAuthority
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: receipt
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KeyedCreateAuthorityResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
   /api/v1/projects/{project_id}/federation/metadata:
     get:
       operationId: getFederationProjectMetadata
@@ -16773,6 +17003,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/IssuePlanningDates"
           description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+          description: Error
+  /api/v1/projects/{project_id}/issues:via-hub:
+    post:
+      operationId: createIssueViaHub
+      parameters:
+        - in: path
+          name: project_id
+          required: true
+          schema:
+            format: int64
+            minimum: 1
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ViaHubBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MutationResponseBody"
+          description: OK
+          headers:
+            X-Kata-Project-Name:
+              schema:
+                description: Canonical project name
+                type: string
         default:
           content:
             application/json:

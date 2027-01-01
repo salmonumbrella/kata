@@ -262,6 +262,15 @@ func (d contextDoer) Do(ctx context.Context, req *http.Request) (*http.Response,
 	if client == nil {
 		client = http.DefaultClient
 	}
+	if generated.IsCoordinatedCreate(ctx, req) {
+		// A redirect cannot establish the outcome of the original create.
+		// Keep the caller's redirect policy for every other operation.
+		singleUse := *client
+		singleUse.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
+		client = &singleUse
+	}
 	return client.Do(req.WithContext(ctx)) //nolint:gosec // request URL is built by the generated client from the caller-selected base URL
 }
 
@@ -316,7 +325,7 @@ type streamingAPIClient struct {
 }
 
 func (c streamingAPIClient) ExecuteRequest(ctx context.Context, req *http.Request, _ string) (*runtime.Response, error) {
-	resp, err := c.client.Do(req.WithContext(ctx)) //nolint:gosec // G704: generated stream route uses the caller-selected daemon and its configured transport.
+	resp, err := (contextDoer{client: c.client}).Do(ctx, req)
 	if err != nil {
 		return nil, err
 	}

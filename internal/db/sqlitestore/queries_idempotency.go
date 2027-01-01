@@ -131,6 +131,44 @@ func (d *Store) LookupIdempotency(ctx context.Context, projectID int64, key stri
 	return d.LookupIssueMutationIdempotency(ctx, projectID, "issue.created", key, since)
 }
 
+// BeginKeyedRead pins all evidence reads to one SQLite reader transaction.
+func (d *Store) BeginKeyedRead(ctx context.Context) (*sql.Tx, error) {
+	return d.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+}
+
+// KeyedCreateProjection resolves the event, its currently visible issue and
+// the current binding on the caller's transaction.
+func (d *Store) KeyedCreateProjection(ctx context.Context, tx *sql.Tx, projectID int64, eventUID string) (db.Event, db.Issue, db.FederationBinding, error) {
+	var issue db.Issue
+	var binding db.FederationBinding
+	event, err := scanEvent(tx.QueryRowContext(ctx,
+		eventSelect+` WHERE e.project_id=? AND e.uid=? AND e.type='issue.created'`, projectID, eventUID))
+	if err != nil {
+		return event, issue, binding, err
+	}
+	if event.IssueUID == nil {
+		return event, issue, binding, db.ErrNotFound
+	}
+	issue, err = eventIssueByUID(ctx, tx, *event.IssueUID)
+	if err != nil {
+		return event, issue, binding, err
+	}
+	binding, err = federationBindingByProject(ctx, tx, projectID)
+	return event, issue, binding, err
+}
+
+// KeyedCreateReceiptSet distinguishes no match, one match and ambiguity.
+// The caller supplies its admission transaction.
+func (d *Store) KeyedCreateReceiptSet(ctx context.Context, tx db.Transaction, projectID int64, key string, since time.Time) (int64, string, error) {
+	var n int64
+	var eventUID string
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MIN(uid),'') FROM (
+ SELECT uid FROM events WHERE project_id=$1 AND type='issue.created'
+ AND json_extract(payload,'$.idempotency_key')=$2 AND created_at >= $3 LIMIT 2
+ ) receipts`, projectID, key, since.UTC().Format(sqliteTimeFormat)).Scan(&n, &eventUID)
+	return n, eventUID, err
+}
+
 // LookupIssueMutationIdempotency finds the newest recent issue event of the
 // requested type carrying key. It accepts only the event types that
 // db.IdempotentMutationTypeLiteral lists.

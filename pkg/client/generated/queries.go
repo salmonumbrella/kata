@@ -497,6 +497,10 @@ type WatchFederationProjectEventsQuery struct {
 	Wait *int64 `json:"wait,omitempty"`
 }
 
+type GetKeyedCreateAuthorityQuery struct {
+	Receipt *string `json:"receipt,omitempty"`
+}
+
 type OfferRelayDeliveriesQuery struct {
 	Stream         *OfferRelayDeliveriesQueryStream `json:"stream,omitempty"`
 	Limit          *int64                           `json:"limit,omitempty" validate:"omitempty,gte=1,lte=1024"`

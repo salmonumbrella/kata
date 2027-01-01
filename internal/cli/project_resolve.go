@@ -275,6 +275,16 @@ func shouldPrintCloseReminder(verb string, changed bool) bool {
 // subjectProject is the resolved requested project. The issue and foreign peers
 // render qualified when their current project differs from that context.
 func PrintMutationWithApplied(cmd *cobra.Command, bs []byte, applied *MutationChanges, subjectProject string) error {
+	return printMutationWithApplied(cmd, bs, applied, subjectProject, false)
+}
+
+// PrintHubCreate renders a coordinated create using the receiver's resolved
+// project name. Replicated events retain the originating project's name.
+func PrintHubCreate(cmd *cobra.Command, bs []byte, localProject string) error {
+	return printMutationWithApplied(cmd, bs, nil, localProject, true)
+}
+
+func printMutationWithApplied(cmd *cobra.Command, bs []byte, applied *MutationChanges, subjectProject string, useLocalProject bool) error {
 	mode := CurrentOutputMode()
 	var b struct {
 		AgentIssueMutation
@@ -294,11 +304,15 @@ func PrintMutationWithApplied(cmd *cobra.Command, bs []byte, applied *MutationCh
 		_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 		return err
 	}
-	displayRef, err := MutationIssueRefForOutput(cmd, bs, subjectProject)
-	if err != nil {
-		return err
+	if useLocalProject {
+		b.Issue.ShortID = CurrentIssueOutputRef(subjectProject, b.Issue.ShortID)
+	} else {
+		displayRef, err := MutationIssueRefForOutput(cmd, bs, subjectProject)
+		if err != nil {
+			return err
+		}
+		b.Issue.ShortID = displayRef
 	}
-	b.Issue.ShortID = displayRef
 	var names []string
 	showOwner := verb == "reopen"
 	if verb == "edit" && b.Changed {

@@ -38,7 +38,10 @@ func NewCreateCmd() *cobra.Command {
 		Use:   "create <title>",
 		Short: "create an issue (search first; use --idempotency-key)",
 		Long: `Create an issue in the bound project (or --project). Search first.
---idempotency-key makes retries safe for seven days: the same key returns
+--idempotency-key protects retries at one authority for seven days.
+Offline creates on separate spokes can still produce separate issues.
+Use --via-hub with an opted-in root to coordinate identical keyed creates.
+At the same authority the same key returns
 the original issue; the same key with different fields fails with conflict (exit 5). Use a
 key that is stable for this piece of work, such as "<task>-<date>".
 A title and body that look like an open or closed issue may be refused with
@@ -57,7 +60,7 @@ stays unset.
 		Args: cobra.ExactArgs(1),
 	}
 	var idempotencyKey string
-	var forceNew, boilerplateBody, someday bool
+	var forceNew, boilerplateBody, someday, viaHub bool
 	var lookalikeExcludeLabels []string
 	var lookalikes string
 	cmd.Flags().StringVar(&src.Body, "body", "", "issue body")
@@ -81,6 +84,7 @@ stays unset.
 	cmd.Flags().StringArrayVar(&meta, "meta", nil,
 		"initial metadata key=value (repeatable; value stored as a JSON string)")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "send Idempotency-Key header for safe retry")
+	cmd.Flags().BoolVar(&viaHub, "via-hub", false, "coordinate a keyed create through an opted-in direct hub and wait briefly for ordinary replication")
 	cmd.Flags().BoolVar(&someday, "someday", false, "park the new issue with no date, out of ready and next")
 	cmd.Flags().BoolVar(&forceNew, "force-new", false, "bypass look-alike soft-block (idempotency still wins)")
 	cmd.Flags().BoolVar(&boilerplateBody, "boilerplate-body", false, "the body is fixed client text: compare titles only when checking for look-alikes")
@@ -138,6 +142,16 @@ stays unset.
 		if err != nil {
 			return err
 		}
+		if viaHub {
+			if strings.TrimSpace(idempotencyKey) == "" || handle != "" || cmd.Flags().Changed("teammate") {
+				return cli.ExternalCLIValidation("--via-hub requires a nonblank --idempotency-key and no teammate override")
+			}
+			for _, name := range []string{"owner", "parent", "blocks", "blocked-by", "related", "meta", "someday", "force-new", "boilerplate-body", "lookalike-exclude-label", "lookalikes"} {
+				if cmd.Flags().Changed(name) {
+					return cli.ExternalCLIValidation("--via-hub does not support --" + name)
+				}
+			}
+		}
 		initialMetadata, err := teammate.Stamp(metaMap, handle)
 		if err != nil {
 			return &cli.Error{Message: err.Error(), Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
@@ -150,7 +164,11 @@ stays unset.
 		if err != nil {
 			return err
 		}
-		a, err := cli.DialDaemon(ctx)
+		dial := cli.DialDaemon
+		if viaHub {
+			dial = cli.DialDaemonForHub
+		}
+		a, err := dial(ctx)
 		if err != nil {
 			return err
 		}
@@ -164,6 +182,12 @@ stays unset.
 		body, err := cli.ResolveBody(src, cmd.InOrStdin())
 		if err != nil {
 			return err
+		}
+		if viaHub {
+			actor, _ := cli.ResolveActor(ctx, cli.Flags.As, nil)
+			return sendHubCreate(cmd, a, start, api.ViaHubBody{
+				Actor: actor, Issue: api.KeyedIssue{Key: idempotencyKey, Title: title, Body: body, Labels: labels, Priority: initialPriority},
+			})
 		}
 		withLinks := len(parentRefSlice)+len(blocks)+len(blockedBy)+len(related) > 0
 		project, err := cli.PrepareProjectMutation(cmd, a, start, withLinks)

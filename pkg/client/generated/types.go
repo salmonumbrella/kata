@@ -3910,6 +3910,63 @@ func (e ExternalRootRunOut) Validate() error {
 	return errors
 }
 
+type FederatedCreateBody struct {
+	Expected KeyedCreateAuthority `json:"expected"`
+	Issue    KeyedIssue           `json:"issue"`
+}
+
+func (f FederatedCreateBody) Validate() error {
+	var errors runtime.ValidationErrors
+	if v, ok := any(f.Expected).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Expected", err)
+		}
+	}
+	if v, ok := any(f.Issue).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Issue", err)
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type FederatedCreateReceipt struct {
+	Authority   KeyedCreateIdentity `json:"authority"`
+	ContentHash string              `json:"content_hash" validate:"required"`
+	EventUID    string              `json:"event_uid" validate:"required"`
+	Fingerprint string              `json:"fingerprint" validate:"required"`
+	IssueUID    string              `json:"issue_uid" validate:"required"`
+	Reused      bool                `json:"reused"`
+}
+
+func (f FederatedCreateReceipt) Validate() error {
+	var errors runtime.ValidationErrors
+	if v, ok := any(f.Authority).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Authority", err)
+		}
+	}
+	if err := typesValidator.Var(f.ContentHash, "required"); err != nil {
+		errors = errors.Append("ContentHash", err)
+	}
+	if err := typesValidator.Var(f.EventUID, "required"); err != nil {
+		errors = errors.Append("EventUID", err)
+	}
+	if err := typesValidator.Var(f.Fingerprint, "required"); err != nil {
+		errors = errors.Append("Fingerprint", err)
+	}
+	if err := typesValidator.Var(f.IssueUID, "required"); err != nil {
+		errors = errors.Append("IssueUID", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
 type FederationBindingOut struct {
 	Actor                *string    `json:"actor,omitempty"`
 	CreatedAt            time.Time  `json:"created_at" validate:"required"`
@@ -5739,6 +5796,64 @@ func (i IssueSyncStatusOut) Validate() error {
 		return nil
 	}
 	return errors
+}
+
+type KeyedCreateAuthority struct {
+	Actor         string  `json:"actor" validate:"required"`
+	EnrollmentID  int64   `json:"enrollment_id"`
+	Horizon       int64   `json:"horizon"`
+	PriorEventUID *string `json:"prior_event_uid,omitempty"`
+	PriorHash     *string `json:"prior_hash,omitempty"`
+	ProjectID     int64   `json:"project_id"`
+	ProjectUID    string  `json:"project_uid" validate:"required"`
+	RootUID       string  `json:"root_uid" validate:"required"`
+	SpokeUID      string  `json:"spoke_uid" validate:"required"`
+	Version       int64   `json:"version"`
+}
+
+func (k KeyedCreateAuthority) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(k))
+}
+
+type KeyedCreateAuthorityResponse struct {
+	Actor         string  `json:"actor" validate:"required"`
+	EnrollmentID  int64   `json:"enrollment_id"`
+	Horizon       int64   `json:"horizon"`
+	PriorEventUID *string `json:"prior_event_uid,omitempty"`
+	PriorHash     *string `json:"prior_hash,omitempty"`
+	ProjectID     int64   `json:"project_id"`
+	ProjectUID    string  `json:"project_uid" validate:"required"`
+	RootUID       string  `json:"root_uid" validate:"required"`
+	SpokeUID      string  `json:"spoke_uid" validate:"required"`
+	Version       int64   `json:"version"`
+}
+
+func (k KeyedCreateAuthorityResponse) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(k))
+}
+
+type KeyedCreateIdentity struct {
+	Actor      string `json:"actor" validate:"required"`
+	ProjectUID string `json:"project_uid" validate:"required"`
+	RootUID    string `json:"root_uid" validate:"required"`
+	SpokeUID   string `json:"spoke_uid" validate:"required"`
+	Version    int64  `json:"version"`
+}
+
+func (k KeyedCreateIdentity) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(k))
+}
+
+type KeyedIssue struct {
+	Body     *string  `json:"body,omitempty"`
+	Key      string   `json:"key" validate:"required,max=256,min=1"`
+	Labels   []string `json:"labels,omitempty"`
+	Priority *int64   `json:"priority,omitempty"`
+	Title    string   `json:"title" validate:"required"`
+}
+
+func (k KeyedIssue) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(k))
 }
 
 type LabelCount struct {
@@ -11034,6 +11149,24 @@ func (v Verification) Validate() error {
 			if err := v.Validate(); err != nil {
 				errors = errors.Append(fmt.Sprintf("OpenRefutations[%d]", i), err)
 			}
+		}
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
+}
+
+type ViaHubBody struct {
+	Actor *string    `json:"actor,omitempty"`
+	Issue KeyedIssue `json:"issue"`
+}
+
+func (v ViaHubBody) Validate() error {
+	var errors runtime.ValidationErrors
+	if v, ok := any(v.Issue).(runtime.Validator); ok {
+		if err := v.Validate(); err != nil {
+			errors = errors.Append("Issue", err)
 		}
 	}
 	if len(errors) == 0 {

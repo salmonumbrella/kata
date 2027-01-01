@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-27
+last_edited: 2026-12-31
 ---
 
 # HTTP API schema
@@ -1071,6 +1071,52 @@ To fetch the highest-priority due issue, combine `sort=priority` with
 `limit=1`. Parked issues do not count toward the limit. The CLI and MCP `next`
 check the API version first; against older daemons, they fall back to fetching
 the full queue and selecting on the client.
+
+## Create through a direct hub
+
+`POST /api/v1/projects/{project_id}/issues:via-hub` requires ordinary project
+write authority and a numeric local project ID. The JSON body contains `actor`
+and an `issue` object with `key`, `title`, optional `body`, `labels` and `priority`.
+The daemon checks its direct binding, outbound credential and local history.
+It never starts replication for this request.
+
+The enrollment-authenticated `GET /api/v1/projects/{project_id}/federation/keyed-create`
+checks root eligibility without refreshing a baseline. The independent
+`POST /api/v1/projects/{project_id}/federation/issues:create-keyed` checks the
+enrollment again. Its body binds the complete expected routing authority and
+keyed issue. The root checks the project, enrollment and replay coordinates
+before mutation. Its acknowledgment carries portable project, root, spoke,
+issue and event UIDs, the bound actor, version, fingerprint, event content hash
+and reuse decision. Numeric routing coordinates remain in the probe and
+expected request authority.
+The idempotency key is covered by native request signing when enabled.
+
+The Go client in `pkg/client` disables automatic redirects for both
+coordinated POST operations, including their `WithResponse` variants and
+clients returned by `WithResponseLimit`. A redirect returns an error. Check
+the original authority before explicitly repeating an uncertain request.
+
+The generated request wrapper clears `GetBody` after request editors run.
+This prevents the standard Go HTTP client from replaying a nonempty POST
+body on a 307 or 308 redirect. Direct users of `pkg/client/generated` supply
+their own HTTP policy and must disable redirects themselves. Custom API
+clients, transports and retry middleware can independently resend requests.
+Use a transport that respects single-use request bodies and performs no
+independent retries for these operations.
+
+The spoke returns a 200 mutation envelope only after one local read snapshot
+establishes a unique matching project receipt, the exact acknowledged event and
+its current visible issue. It rechecks current authority before releasing success
+or pending identifiers. A required prior receipt cannot become a fresh create
+when its window expires. Eligibility is admission-time evidence and does not
+exclude concurrent offline writes.
+
+A
+`hub_create_not_sent` refusal means no root create was dispatched. A
+`create_outcome_unknown` response means the request may have committed.
+`hub_create_pending` includes the confirmed portable issue and event UIDs.
+For either uncertain outcome, inspect the root and retry explicitly with the
+same key and fields within the original seven-day window.
 
 ## Claim the next ready issue
 

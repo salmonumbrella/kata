@@ -459,6 +459,14 @@ type WatchFederationProjectEventsResponse = FederationWatchEventsBody
 
 type WatchFederationProjectEventsErrorResponse = ErrorEnvelope
 
+type CreateFederatedIssueResponse = FederatedCreateReceipt
+
+type CreateFederatedIssueErrorResponse = ErrorEnvelope
+
+type GetKeyedCreateAuthorityResponse = KeyedCreateAuthorityResponse
+
+type GetKeyedCreateAuthorityErrorResponse = ErrorEnvelope
+
 type GetFederationProjectMetadataResponse = ProjectFederationBody
 
 type GetFederationProjectMetadataErrorResponse = ErrorEnvelope
@@ -696,6 +704,10 @@ type NotifyIssueErrorResponse = ErrorEnvelope
 type IssuePlanningDatesResponse = IssuePlanningDates
 
 type IssuePlanningDatesErrorResponse = ErrorEnvelope
+
+type CreateIssueViaHubResponse = MutationResponseBody
+
+type CreateIssueViaHubErrorResponse = ErrorEnvelope
 
 type ListLabelsResponse = LabelsListResponseBody
 
@@ -1734,6 +1746,22 @@ type WatchFederationProjectEventsResp struct {
 	JSONDefault  *WatchFederationProjectEventsErrorResponse
 }
 
+type CreateFederatedIssueResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *CreateFederatedIssueResponse
+	JSONDefault  *CreateFederatedIssueErrorResponse
+}
+
+type GetKeyedCreateAuthorityResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *GetKeyedCreateAuthorityResponse
+	JSONDefault  *GetKeyedCreateAuthorityErrorResponse
+}
+
 type GetFederationProjectMetadataResp200Headers struct {
 	XKataEventFeatures         string `header:"X-Kata-Event-Features"`
 	XKataRequiredEventFeatures string `header:"X-Kata-Required-Event-Features"`
@@ -2318,6 +2346,19 @@ type IssuePlanningDatesResp struct {
 	StatusCode   int
 	JSON200      *IssuePlanningDatesResponse
 	JSONDefault  *IssuePlanningDatesErrorResponse
+}
+
+type CreateIssueViaHubResp200Headers struct {
+	XKataProjectName string `header:"X-Kata-Project-Name"`
+}
+
+type CreateIssueViaHubResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *CreateIssueViaHubResponse
+	Headers200   *CreateIssueViaHubResp200Headers
+	JSONDefault  *CreateIssueViaHubErrorResponse
 }
 
 type ListLabelsResp struct {

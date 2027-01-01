@@ -25,6 +25,26 @@ import (
 	"go.kenn.io/kata/internal/config"
 )
 
+func TestHubCreateCLIRefusesUnsupportedInputs(t *testing.T) {
+	for _, flags := range [][]string{{}, {"--idempotency-key", " "}, {"--idempotency-key", "k", "--owner", "someone"}, {"--idempotency-key", "k", "--meta", "x=y"}, {"--idempotency-key", "k", "--force-new"}} {
+		d := newBoundFakeDaemon(t)
+		_, _, err := d.Run(append([]string{"create", "Prepare inventory", "--via-hub"}, flags...)...)
+		require.Error(t, err)
+		require.Empty(t, d.Requests("POST", fakeProjectPath+"/issues"))
+		require.Empty(t, d.Requests("POST", fakeProjectPath+"/issues:via-hub"))
+	}
+}
+
+func TestHubCreateCLINoFallback(t *testing.T) {
+	d := newBoundFakeDaemon(t)
+	path := fakeProjectPath + "/issues:via-hub"
+	d.RespondStatus("POST "+path, 404, fakeError(404, "not_found", "unsupported operation"))
+	_, _, err := d.Run("--as", "tester", "create", "Prepare inventory", "--via-hub", "--idempotency-key", "inventory-1")
+	require.Error(t, err)
+	require.Len(t, d.Requests("POST", path), 1)
+	require.Empty(t, d.Requests("POST", fakeProjectPath+"/issues"))
+}
+
 func TestCreateRequestError(t *testing.T) {
 	timeoutErr := &url.Error{
 		Op:  http.MethodPost,
