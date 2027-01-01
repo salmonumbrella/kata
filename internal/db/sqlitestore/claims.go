@@ -1214,6 +1214,8 @@ func (d *Store) releaseClaimTx(
 }
 
 type claimWorkMutationInput struct {
+	ClosesIssue                bool
+	Imported                   bool
 	ProjectID                  int64
 	ProjectName                string
 	IssueID                    int64
@@ -1274,6 +1276,7 @@ func (d *Store) annotateFederationIngestClaimWorkTx(
 			return nil, err
 		}
 		auditEvents, err := d.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
+			ClosesIssue:                db.EventClosesIssue(ev.Type, ev.Payload) && (ev.Type == "issue.closed" || target.Status != "closed"),
 			ProjectID:                  target.ProjectID,
 			ProjectName:                target.ProjectName,
 			IssueID:                    target.IssueID,
@@ -1368,7 +1371,7 @@ func (d *Store) annotateClaimWorkMutationTx(
 	if holderActor == "" {
 		holderActor = in.Actor
 	}
-	if !claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
+	if !in.Imported && !claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
 		offendingOrigin := in.OffendingOriginInstanceUID
 		if offendingOrigin == "" {
 			offendingOrigin = in.HolderInstanceUID
@@ -1384,7 +1387,7 @@ func (d *Store) annotateClaimWorkMutationTx(
 		}
 		events = append(events, evt)
 	}
-	if in.EventType == "issue.closed" {
+	if in.ClosesIssue {
 		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
 			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
@@ -1445,6 +1448,7 @@ func enabledHubFederationBindingTx(ctx context.Context, tx claimStore, projectID
 }
 
 type federationClaimAuditTarget struct {
+	Status      string
 	IssueID     int64
 	ProjectID   int64
 	ProjectName string
@@ -1466,12 +1470,12 @@ func issueForClaimAuditInGroupTx(
 	var target federationClaimAuditTarget
 	//nolint:gosec // IN values use generated ? placeholders with separately bound integer IDs.
 	err := tx.QueryRowContext(ctx, `
-		SELECT i.id, i.project_id, p.name
+		SELECT i.id, i.project_id, p.name, i.status
 		  FROM issues i
 		  JOIN projects p ON p.id = i.project_id
 		 WHERE i.uid = ?
 		   AND i.project_id IN (`+placeholders+`)`, args...).
-		Scan(&target.IssueID, &target.ProjectID, &target.ProjectName)
+		Scan(&target.IssueID, &target.ProjectID, &target.ProjectName, &target.Status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return federationClaimAuditTarget{}, db.ErrNotFound
 	}

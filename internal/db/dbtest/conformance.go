@@ -751,6 +751,11 @@ var storageScenarios = []Scenario{
 		runWithBackend: checkExternalRootLocalPublishFrontier,
 	},
 	{
+		name:    "provider close releases claim",
+		methods: []string{"AcquireClaim", "CheckClaimGate", "ImportBatch"},
+		run:     checkProviderCloseReleasesClaim,
+	},
+	{
 		name: "claim lease lifecycle",
 		methods: []string{
 			"AcquireClaim", "ClaimStatus", "ClaimStatusReadOnly", "CloseIssueWithEvents", "CountLiveClaims",

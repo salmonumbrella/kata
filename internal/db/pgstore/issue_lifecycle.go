@@ -493,7 +493,8 @@ func (s *Store) closeIssueWithEvents(
 
 		events, changed = []db.Event{created}, true
 		auditEvents, err := s.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
-			Project: project, Issue: current, EventType: "issue.closed", Actor: p.Actor,
+			ClosesIssue: true,
+			Project:     project, Issue: current, EventType: "issue.closed", Actor: p.Actor,
 			HolderInstanceUID: s.InstanceUID(), OffendingEventUID: created.UID,
 		})
 		if err != nil {

@@ -93,12 +93,15 @@ func checkProviderClosedRecurrence(t *testing.T, store db.Storage) error {
 				require.NoError(t, err)
 				observe("open", "")
 			}
+			_, err = store.EnableProjectFederation(ctx, project.ID, "user-a")
+			require.NoError(t, err)
+			leaseTask(t, store, issue, db.ClaimPrincipal{HolderInstanceUID: MustUID(t), Holder: "alice"})
 			events := observe("closed", "done")
 			types := make([]string, 0, len(events))
 			for _, event := range events {
 				types = append(types, event.Type)
 			}
-			require.Equal(t, []string{"issue.updated", "issue.created", "recurrence.materialized"}, types)
+			require.Equal(t, []string{"issue.updated", "claim.released", "issue.created", "recurrence.materialized"}, types)
 			want := []string{"2026-10-12", "2026-10-19"}
 			require.ElementsMatch(t, want, occurrences())
 

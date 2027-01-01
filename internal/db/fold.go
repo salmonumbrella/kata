@@ -877,6 +877,18 @@ func issueUpdatedAt(e FoldEvent, payload map[string]jsontext.Value) string {
 	return e.CreatedAt
 }
 
+// EventClosesIssue includes imports that carry the status in the payload.
+func EventClosesIssue(eventType string, payload jsontext.Value) bool {
+	switch eventType {
+	case "issue.closed":
+		return true
+	case "issue.updated", RepeatedImportEventType:
+		status, _ := StringValue(PayloadMap(payload)["status"])
+		return status == "closed"
+	}
+	return false
+}
+
 // PayloadMap decodes the event payload bytes into a map of raw JSON fields.
 // It returns an empty map on empty input or parse failures; the fold/replay
 // paths treat missing fields the same as nil entries.

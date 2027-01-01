@@ -120,8 +120,18 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 		return false, nil, err
 	}
 	events := []db.Event{event}
+	if p.Status == "closed" {
+		audit, err := s.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
+			ProjectID: project.ID, ProjectName: project.Name, IssueID: issue.ID, IssueUID: issue.UID,
+			EventType: event.Type, Actor: event.Actor, OffendingEventUID: event.UID, ClosesIssue: true, Imported: true,
+		})
+		if err != nil {
+			return false, nil, err
+		}
+		events = append(events, audit...)
+	}
 	if reason == "done" {
-		generated, err := s.advanceRecurrenceTx(ctx, tx, issue, actorParams.Actor, event.ID)
+		generated, err := s.advanceRecurrenceTx(ctx, tx, issue, actorParams.Actor, events[len(events)-1].ID)
 		if err != nil {
 			return false, nil, err
 		}
