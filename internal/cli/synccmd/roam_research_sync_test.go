@@ -53,7 +53,7 @@ func TestRoamResearchSyncCommands(t *testing.T) {
 	require.Contains(t, realdaemon.RunCLI(t, env, dir, "sync", "roam-research", "enable", "--graph", "notes", "--transport", "mcp", "--endpoint", endpoint, "--status-sync", "outbound", "--interval", "2m"), "Roam Research sync enabled")
 	linked := realdaemon.RunCLI(t, env, dir, "sync", "roam-research", "link", "ab12", "ab_C-d")
 	require.Contains(t, linked, "ab_C-d")
-	require.Contains(t, linked, "next close or reopen")
+	assert.Contains(t, linked, "linking queues no initial update")
 	require.Contains(t, realdaemon.RunCLI(t, env, dir, "--agent", "sync", "roam-research", "link", "ab12", "ab_C-d"), "initial_sync=false")
 	status := realdaemon.RunCLI(t, env, dir, "sync", "roam-research", "status")
 	for _, field := range []string{"Roam graph: notes", "Transport: mcp", "Endpoint: " + endpoint, "Status sync: outbound", "block missing"} {
@@ -63,8 +63,19 @@ func TestRoamResearchSyncCommands(t *testing.T) {
 	require.Contains(t, realdaemon.RunCLI(t, env, dir, "sync", "roam-research", "once"), "Roam graph: notes")
 	require.Contains(t, realdaemon.RunCLI(t, env, dir, "--json", "sync", "roam-research", "unlink", "ab12"), `"unlinked"`)
 	require.Contains(t, realdaemon.RunCLI(t, env, dir, "sync", "roam-research", "disable"), "Roam Research sync disabled")
-	for _, args := range [][]string{{"enable", "--status-sync", "two-way"}, {"enable", "--transport", "cloud"}, {"link", "ab12", "../uid"}} {
+	for _, args := range [][]string{{"enable", "--status-sync", "two-way"}, {"enable", "--transport", "cloud"}} {
 		_, _, err := realdaemon.RunCLIWithErr(t, env, dir, append([]string{"sync", "roam-research"}, args...)...)
 		require.Error(t, err, "%v", args)
 	}
+}
+
+func TestRoamResearchInvalidBlockUID(t *testing.T) {
+	env, dir := notionCLIHTTP(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "link", path.Base(r.URL.Path))
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"validation","message":"provide a bare Roam block UID (daemon)"}}`))
+	})
+	_, stderr, err := realdaemon.RunCLIWithErr(t, env, dir, "sync", "roam-research", "link", "ab12", "../uid")
+	require.Error(t, err)
+	require.Contains(t, stderr, "provide a bare Roam block UID (daemon)")
 }

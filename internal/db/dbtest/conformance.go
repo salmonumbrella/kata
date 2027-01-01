@@ -106,6 +106,7 @@ var storageScenarios = []Scenario{
 	{name: "IssuePublishReplayAuthority", runWithBackend: checkIssuePublishReplayAuthority},
 
 	{name: "IssuePublishMappedDuringPending", runWithBackend: checkIssuePublishMappedDuringPending},
+	{name: "IssuePublishRoamLink", run: checkIssuePublishRoamLink},
 	{name: "IssuePublishOwnership", runWithBackend: checkIssuePublishOwnership},
 
 	{name: "IssuePublishConfigRecovery", runWithBackend: checkIssuePublishConfigRecovery},

@@ -11,14 +11,15 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+func roamBinding(projectID int64) db.UpsertIssueSyncBindingParams {
+	return db.UpsertIssueSyncBindingParams{ProjectID: projectID, Provider: "roam-research", SourceKey: "roam-research:notes", RemoteID: "notes", DisplayName: "Notes", Config: []byte(`{"status_sync":"outbound"}`), IntervalSeconds: 60}
+}
+
 func checkIssueStatusLink(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	f, err := CreateIssueFixture(ctx, store, "example-project", "Existing issue", "worker", nil)
 	require.NoError(t, err)
-	b, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
-		ProjectID: f.Project.ID, Provider: "roam-research", SourceKey: "roam-research:notes", RemoteID: "notes",
-		DisplayName: "Notes", Config: []byte(`{"status_sync":"outbound"}`), IntervalSeconds: 60,
-	})
+	b, err := store.UpsertIssueSyncBinding(ctx, roamBinding(f.Project.ID))
 	require.NoError(t, err)
 	links := store.(db.IssueStatusLinkStore)
 	now := time.Now().UTC().Truncate(time.Millisecond)
@@ -118,16 +119,19 @@ func checkIssueStatusLinkOwnership(t *testing.T, store db.Storage) error {
 		t.Run(stage, func(t *testing.T) {
 			f, err := CreateIssueFixture(ctx, store, "project-"+stage, "Existing issue", "worker", nil)
 			require.NoError(t, err)
-			p := db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "roam-research", SourceKey: "roam-research:notes", RemoteID: "notes", DisplayName: "Notes", Config: []byte(`{"status_sync":"outbound"}`), IntervalSeconds: 60}
+			p := roamBinding(f.Project.ID)
 			if stage == "legacy" {
-				// An import made before this source was reserved must not grant write access.
+				// Simulate an import made before this source was reserved.
 				sqlStore := store.(interface {
 					ExecContext(context.Context, string, ...any) (sql.Result, error)
 				})
 				_, err = sqlStore.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,project_id,issue_id) VALUES($1,'block','issue',$2,$3)`, p.SourceKey, p.ProjectID, f.Issue.ID)
 				require.NoError(t, err)
 				_, err = store.UpsertIssueSyncBinding(ctx, p)
-				require.ErrorIs(t, err, db.ErrImportValidation)
+				require.NoError(t, err)
+				m, _, err := store.(db.IssueStatusLinkStore).UnlinkIssueStatus(ctx, db.IssueStatusLinkParams{ProjectID: f.Project.ID, ProjectUID: f.Project.UID, IssueID: f.Issue.ID, IssueUID: f.Issue.UID, Actor: "worker", StaleBefore: now.Add(-time.Hour)})
+				require.NoError(t, err)
+				require.Equal(t, "block", m.ExternalID)
 				return
 			}
 			if stage == "move" {

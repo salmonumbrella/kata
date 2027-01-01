@@ -102,6 +102,7 @@ var Scenarios = []dbtest.Scenario{
 	dbtest.Check("federation adoption project access", checkAdoptionPreservesProjectAccessPolicy, "AdoptProjectIntoFederation", "CreateProject", "CreateTeam", "ProjectAccessPolicy", "ProjectAccessRevision", "SetProjectAccessPolicy"),
 	dbtest.CheckWithBackend("federation enrollment project export", checkProjectScopedRelayEnrollmentExportRoundTrip, "CreateAPIToken", "CreateProject", "CreateRelayEnrollment", "ExportFederationEnrollments", "ImportReplay", "PinRootAuthority", "UpsertFederationBinding"),
 	dbtest.CheckWithBackend("adoption conflicting mappings", withAdoptionHelpers(adoption.ConflictingMappings), "ImportBatch", "IngestFederationEvents"),
+	dbtest.CheckWithBackend("adoption Roam link", checkAdoptRoamLink),
 	dbtest.CheckWithBackend("adoption sync mappings", withAdoptionHelpers(adoption.SyncMappings), "AdoptProjectIntoFederation", "IngestFederationEvents", "ImportBatch"),
 	dbtest.CheckWithBackend("federation adoption moved close", withAdoptionHelpers(adoption.MovedClose), "MoveIssueProject", "EffectiveCloseMessages"),
 	dbtest.CheckWithBackend("federation adoption synced close", checkAdoptionSyncedClose, "LeaveFederationReplica", "InsertRemoteEvents"),

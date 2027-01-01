@@ -148,7 +148,7 @@ func moveIssueRuleAPIError(err error) *api.APIError {
 	syncErr, synced := errors.AsType[*db.IssueMoveSyncError](err)
 	if errors.Is(err, db.ErrIssueStatusLinkRequired) || (synced && strings.HasPrefix(syncErr.SourceKey, "roam-research:")) {
 		return api.NewError(409, "issue_move_status_linked",
-			"issue is linked to a Roam block", "run kata sync roam-research unlink <issue-ref> before moving", nil)
+			"issue is linked to a Roam block", "if this project has no Roam binding, enable sync for the linked graph first. Run kata sync roam-research unlink <issue-ref> before moving", nil)
 	}
 	if synced {
 		return api.NewError(409, "issue_move_sync_conflict",

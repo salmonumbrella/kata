@@ -880,3 +880,15 @@ func TestMoveIssue_RoamLinkConflict(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveIssue_UnboundRoamLink(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("tok"))
+	source, target, issue := daemontest.SeedMovePair(t, env)
+	_, err := env.DB.ExecContext(t.Context(), `INSERT INTO import_mappings(source,external_id,object_type,project_id,issue_id) VALUES('roam-research:notes','block','issue',?,?)`, source.ID, issue.ID)
+	require.NoError(t, err)
+	body := fmt.Sprintf(`{"actor":"tester","to_project_uid":%q}`, target.UID)
+	resp := daemontest.DoPostWithIfMatch(t, env, moveURL(env, source.ID, issue.ShortID), body, fmt.Sprintf(`"rev-%d"`, issue.Revision))
+	envelope := daemontest.AssertAPIError(t, resp.StatusCode, daemontest.ReadClose(t, resp), http.StatusConflict, "issue_move_status_linked")
+	assert.Contains(t, envelope.Error.Hint, "enable")
+	assert.Contains(t, envelope.Error.Hint, "kata sync roam-research unlink")
+}

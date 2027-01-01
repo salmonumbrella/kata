@@ -1,21 +1,25 @@
 ---
 title: Roam Research sync
 description: Link a Kata issue to a Roam Research block and send close and reopen changes through Desktop or its local MCP server.
-last_edited: 2026-12-21
+last_edited: 2027-01-01
 ---
 
 # Roam Research sync
 
-Close a linked issue in Kata and the daemon changes the leading `{{[[TODO]]}}`
-on its Roam block to `{{[[DONE]]}}`. Every close reason marks the block DONE,
-including `wontfix` and `duplicate`. Reopen the issue to reverse the change.
-The shorter `{{TODO}}` and `{{DONE}}` forms keep their spelling too.
+Only closes and reopens made in Kata reach Roam. This includes changes
+received through federation. Close a linked issue for any reason and the
+daemon changes the block's leading `{{[[TODO]]}}` to `{{[[DONE]]}}`.
+Reopen the issue to reverse the change. The shorter `{{TODO}}` and
+`{{DONE}}` forms keep their spelling too.
+
+Status changes from imports or other sync providers do not reach Roam.
+If the block and issue disagree, tick or untick the block by hand.
 
 Sync is outbound only. Kata reads individual blocks to verify writes. It never
 scans the graph, creates a block, imports content, or changes an issue because
 someone ticked a block in Roam. Both the CLI and daemon need a build with
-Roam Research sync (HTTP API schema 0.161.0 or later). Use the standalone
-daemon. Embedded hosts running `kata.Run` cannot configure this integration.
+Roam Research sync. Use the standalone daemon. Embedded hosts running
+`kata.Run` cannot configure this integration.
 
 ## Configure the daemon
 
@@ -32,7 +36,8 @@ Each project can sync with Roam alongside other providers. A daemon can target o
 
 ### Desktop on the same host
 
-Use the Local API. Set `KATA_ROAM_RESEARCH_TOKEN` to the Desktop Local API
+The Local API transport does not support offline graphs.
+Set `KATA_ROAM_RESEARCH_TOKEN` to the Desktop Local API
 token. These are the default transport, endpoint and token
 environment variable. Only `graph` is required. If Desktop uses a different
 port, specify it here. Kata does not read Desktop's local configuration file.
@@ -77,13 +82,18 @@ kata sync roam-research status
 kata sync roam-research once
 ```
 
-Pass the block UID without the surrounding `((` and `))`. Linking is local
-and works when Desktop is closed. It leaves both sides unchanged until the
-next explicit close or reopen. Repeating the same link is safe. To change
-the block or move the issue to another project, unlink the issue first.
-Only `link` can create a Roam mapping. The `roam-research:` source prefix is
-reserved. A project with existing imports under the same source cannot
-enable Roam sync over them.
+Pass the block UID without the surrounding `((` and `))`. You can link a
+block while Desktop is closed. Linking queues no initial update. Repeating
+the same link keeps any pending change.
+
+To change the block or move the issue, unlink it first. The
+`roam-research:` prefix is reserved for block links. If an old import
+used this prefix and the project has no Roam binding, enable sync for
+the graph named after the prefix. Then run
+`kata sync roam-research unlink <issue-ref>`.
+
+Deleting an issue keeps its block link. To reuse the block, restore the
+issue, unlink it, then delete it again.
 
 The daemon checks pending changes every minute by default. Use
 `enable --interval 2m` to change the interval, or `once` to try now.

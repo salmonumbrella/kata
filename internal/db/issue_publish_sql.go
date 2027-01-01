@@ -131,7 +131,9 @@ func (a IssuePublicationSQL) owner(ctx context.Context, tx *sql.Tx, projectID, i
 	}
 	var id sql.NullInt64
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT MIN(id), COUNT(*) FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND object_type='issue'`, projectID, issueID).Scan(&id, &count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(id), COUNT(*) FROM import_mappings
+ WHERE project_id=$1 AND issue_id=$2 AND object_type='issue'
+ AND substr(source,1,length('roam-research:')) <> 'roam-research:'`, projectID, issueID).Scan(&id, &count); err != nil {
 		return nil, err
 	}
 	if count == 0 {
@@ -581,6 +583,10 @@ func (a IssuePublicationSQL) EnsureMappingAllowed(ctx context.Context, tx Transa
 	if err := rejectManualLinkSource(params.Source); err != nil {
 		return err
 	}
+	return a.checkPendingMapping(ctx, tx, params)
+}
+
+func (a IssuePublicationSQL) checkPendingMapping(ctx context.Context, tx Transaction, params ImportMappingParams) error {
 	p, err := a.Pending(ctx, tx, params.ProjectID, true)
 	if err != nil || p == nil {
 		return err
@@ -724,8 +730,12 @@ func (a IssuePublicationSQL) ensureMoveAllowed(ctx context.Context, tx *sql.Tx, 
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
+	check := a.EnsureMappingAllowed
+	if hubAccepted {
+		check = a.checkPendingMapping
+	}
 	for _, m := range mappings {
-		if err := a.EnsureMappingAllowed(ctx, tx, m); err != nil {
+		if err := check(ctx, tx, m); err != nil {
 			return err
 		}
 	}

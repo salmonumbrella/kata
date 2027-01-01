@@ -10241,7 +10241,7 @@ components:
       type: object
 info:
   title: kata
-  version: 0.161.0
+  version: 0.160.0
 openapi: 3.0.3
 paths:
   /api/v1/audit/closes:

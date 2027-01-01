@@ -13,8 +13,6 @@ import (
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
-const apiVersionRoamResearchSync = "0.161.0"
-
 func newRoamResearchSyncCmd() *cobra.Command {
 	const provider = roamsync.Provider
 	cmd := &cobra.Command{
@@ -64,9 +62,6 @@ func newRoamResearchEnableCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if err := cli.RequireDaemonAPIVersion(a.Ctx, a.Client, a.BaseURL, apiVersionRoamResearchSync, "Roam Research sync"); err != nil {
-			return err
-		}
 		client, err := kataclient.NewWithHTTPClient(a.BaseURL, a.Client)
 		if err != nil {
 			return err
@@ -91,20 +86,12 @@ func newRoamResearchLinkCmd(unlink bool) *cobra.Command {
 		cmd.Args = cobra.ExactArgs(1)
 	}
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		if !unlink {
-			if err := roamsync.ValidateUID(args[1]); err != nil {
-				return &cli.Error{Message: err.Error(), Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
-			}
-		}
 		ctx, base, pid, ref, err := cli.ResolveIssueRefForCommand(cmd, args[0])
 		if err != nil {
 			return err
 		}
 		hc, err := cli.HTTPClientFor(ctx, base)
 		if err != nil {
-			return err
-		}
-		if err := cli.RequireDaemonAPIVersion(ctx, hc, base, apiVersionRoamResearchSync, "Roam Research sync"); err != nil {
 			return err
 		}
 		client, err := kataclient.NewWithHTTPClient(base, hc)
@@ -141,7 +128,7 @@ func newRoamResearchLinkCmd(unlink bool) *cobra.Command {
 		}
 		var hint string
 		if !unlink {
-			hint = " (block unchanged until the next close or reopen)"
+			hint = " (linking queues no initial update)"
 			if cli.CurrentOutputMode() == cli.OutputAgent {
 				hint = " initial_sync=false"
 			}

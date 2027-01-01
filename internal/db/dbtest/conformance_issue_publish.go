@@ -638,3 +638,42 @@ func checkIssuePublishUnrelatedFederatedEdit(t *testing.T, store db.Storage, _ B
 	require.Equal(t, pending.AttemptUID, saved.AttemptUID)
 	return nil
 }
+
+func checkIssuePublishRoamLink(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	pub := store.(db.IssuePublicationStore)
+	for _, stage := range []string{"before", "pending", "after"} {
+		t.Run(stage, func(t *testing.T) {
+			f, err := CreateIssueFixture(ctx, store, "project-"+stage, "Existing issue", "worker", nil)
+			require.NoError(t, err)
+			_, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:example-source", RemoteID: "example-repo", DisplayName: "Example repository", Config: []byte(`{}`), IntervalSeconds: 60})
+			require.NoError(t, err)
+			b, err := store.UpsertIssueSyncBinding(ctx, roamBinding(f.Project.ID))
+			require.NoError(t, err)
+			link := func(at string) {
+				if stage == at {
+					_, err := CreateStatusMapping(ctx, store, f, b, "block")
+					require.NoError(t, err)
+				}
+			}
+			now := time.Now().UTC().Truncate(time.Millisecond)
+			params := db.IssuePublicationClaimParams{ProjectID: f.Project.ID, IssueID: f.Issue.ID, Provider: "github", Now: now, StaleBefore: now.Add(-time.Hour)}
+			link("before")
+			claim, err := pub.ClaimIssuePublication(ctx, params)
+			require.NoError(t, err)
+			pending, err := pub.BeginIssuePublication(ctx, claim.Guard, publicationAttempt)
+			require.NoError(t, err)
+			link("pending")
+			remote := db.IssuePublicationRemote{ExternalID: "issue-id:456", Status: "open", Version: now}
+			m, _, err := pub.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: claim.Guard, AttemptUID: pending.AttemptUID, Remote: remote, Actor: "worker"})
+			require.NoError(t, err)
+			require.NoError(t, pub.ReleaseIssuePublication(ctx, claim.Guard))
+			link("after")
+			again, err := pub.ClaimIssuePublication(ctx, params)
+			require.NoError(t, err)
+			require.NotNil(t, again.Mapping)
+			require.Equal(t, m.ID, again.Mapping.ID)
+		})
+	}
+	return nil
+}
