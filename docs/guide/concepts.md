@@ -58,10 +58,10 @@ Legacy numeric refs such as `#12` and `12` no longer resolve.
 Inside a workspace bound to one project, the bare short ID is usually enough.
 Use a qualified short ID to tell teammates which project you mean.
 
-When two computers join the same project with `kata federation join` and
-both have synced, a short ID refers to the hub's issue on both computers.
-If your issue and the hub's issue both used `abc4` before joining, yours
-gets a longer short ID. Using `abc4` now selects the hub's issue.
+When you sync directly with a hub, the hub's issue keeps `abc4` if yours
+also used it. Yours gets a longer ID without notice, whether the clash
+arose before joining or between syncs. An ID you purged stays reserved
+on your computer, so the hub's issue keeps its longer local ID there.
 
 Share the full ULID before both computers have synced, when sharing through
 a project relay, and in permanent records such as commit messages.

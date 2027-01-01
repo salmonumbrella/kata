@@ -1,7 +1,9 @@
 package federationtest
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -21,7 +23,16 @@ func checkHubShortIDs(t *testing.T, store db.Storage) error {
 		return issue
 	}
 	first := create("01ARZ3NDEKTSV4RRFFQ69F2SJ1")
+	binding := db.FederationBinding{ProjectID: project.ID, HubProjectUID: project.UID, CreatedAt: time.Now(), ReplayHorizonEventID: 1, PullCursorEventID: 5}
+	interrupt := func() error { return context.Canceled }
+	require.NoError(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt))
 	second := create("01ARZ3NDEKTSV4RRFFQ68F2SJ1")
+	// No extended ID existed on the first check. Only another binding
+	// needs to check again, and an interrupted replay must be retried.
+	require.NoError(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt))
+	binding.CreatedAt = binding.CreatedAt.Add(time.Second)
+	require.ErrorIs(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt), context.Canceled)
+	require.ErrorIs(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt), context.Canceled)
 	require.Equal(t, "2sj1", first.ShortID)
 	require.Equal(t, "f2sj1", second.ShortID)
 
@@ -49,6 +60,10 @@ func checkHubShortIDs(t *testing.T, store db.Storage) error {
 	apply(ids, 0)
 	require.Error(t, store.ApplyHubShortIDs(ctx, project.ID, map[string]string{first.UID: "abcd"}))
 	check(first, "2sj1")
+	check(second, "f2sj1")
+	_, err = store.PurgeIssue(ctx, first.ID, "tester", nil)
+	require.NoError(t, err)
+	apply(map[string]string{second.UID: "2sj1"}, 0)
 	check(second, "f2sj1")
 	return nil
 }

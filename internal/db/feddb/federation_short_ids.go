@@ -12,6 +12,31 @@ import (
 	"go.kenn.io/kata/internal/shortid"
 )
 
+// ReconcileHubShortIDHistory checks an older binding once. Fresh joins and
+// rejoins already read from the replay horizon.
+func ReconcileHubShortIDHistory(ctx context.Context, q db.Transaction, b db.FederationBinding, replay func() error) error {
+	key := fmt.Sprintf("%s%d", db.FederationShortIDsPrefix, b.ProjectID)
+	value := fmt.Sprintf("%s/%d", b.HubProjectUID, b.CreatedAt.UnixNano())
+	var done bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM meta WHERE key=$1 AND value=$2)`, key, value).Scan(&done); err != nil || done {
+		return err
+	}
+	if b.PullCursorEventID >= b.ReplayHorizonEventID {
+		var extended bool
+		if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issues WHERE project_id=$1 AND length(short_id)>$2)`,
+			b.ProjectID, shortid.MinLength).Scan(&extended); err != nil {
+			return err
+		}
+		if extended {
+			if err := replay(); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := q.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
+}
+
 // ApplyHubShortIDs rechecks project membership and assignments inside the
 // materialization transaction. A displaced issue may arrive on a later page.
 func ApplyHubShortIDs(ctx context.Context, tx *sql.Tx, projectID int64, ids map[string]string,
@@ -28,7 +53,8 @@ func ApplyHubShortIDs(ctx context.Context, tx *sql.Tx, projectID int64, ids map[
 		var holder sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT other.uid FROM issues i
  LEFT JOIN issues other ON other.project_id=i.project_id AND other.short_id=$1
- WHERE i.project_id=$2 AND i.uid=$3 AND i.short_id<>$1`, id, projectID, uid).Scan(&holder)
+ WHERE i.project_id=$2 AND i.uid=$3 AND i.short_id<>$1
+ AND NOT EXISTS (SELECT 1 FROM purge_log WHERE project_id=i.project_id AND short_id=$1)`, id, projectID, uid).Scan(&holder)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

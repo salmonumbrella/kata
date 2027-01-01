@@ -17,9 +17,12 @@ const FederationRetainedProjectPrefix = "federation_retained_project."
 // FederationLeaveFencePrefix records a prepared replica leave.
 const FederationLeaveFencePrefix = "federation_leave_fence."
 
+const FederationShortIDsPrefix = "hub_short_ids:"
+
 // IsFederationLocalMetaKey identifies federation state tied to this instance.
 func IsFederationLocalMetaKey(key string) bool {
-	return strings.HasPrefix(key, FederationSpokeNamePrefix) ||
+	return strings.HasPrefix(key, FederationShortIDsPrefix) ||
+		strings.HasPrefix(key, FederationSpokeNamePrefix) ||
 		strings.HasPrefix(key, FederationHeldCursorPrefix) ||
 		strings.HasPrefix(key, FederationAcknowledgedEventPrefix) ||
 		strings.HasPrefix(key, DisplacedRelayReceiptPrefix) ||

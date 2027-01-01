@@ -1327,7 +1327,30 @@ func pullDirectSpoke(
 	if completedAt.Before(pullStartedAt) {
 		completedAt = pullStartedAt
 	}
-	return store.RecordFederationSyncPullSuccess(ctx, binding.ProjectID, completedAt)
+	if err := store.RecordFederationSyncPullSuccess(ctx, binding.ProjectID, completedAt); err != nil {
+		return err
+	}
+	// Only revisit IDs through the old cursor. The ordinary pull has already
+	// committed and delivered its page, even if this catch-up needs a retry.
+	return store.ReconcileHubShortIDHistory(ctx, binding, func() error {
+		for after := max(binding.ReplayHorizonEventID-1, 0); after < binding.PullCursorEventID; {
+			page, err := client.PollProjectEvents(ctx, hubProjectID, after, federationPollLimit)
+			if err != nil {
+				return err
+			}
+			if page.ResetRequired || page.NextAfterID <= after {
+				return ErrFederationResetRequired
+			}
+			if err := validateFederationRunnerLease(ctx, validateLease); err != nil {
+				return err
+			}
+			if err := reconcileHubShortIDs(ctx, store, binding, page.Events); err != nil {
+				return err
+			}
+			after = page.NextAfterID
+		}
+		return nil
+	})
 }
 
 func startFederationPull(ctx context.Context, store db.Storage, projectID int64) (bool, time.Time, error) {
@@ -2369,7 +2392,7 @@ func reconcileHubShortIDs(ctx context.Context, store db.Storage, binding db.Fede
 	if len(ids) == 0 {
 		return nil
 	}
-	local, err := store.IssuesByUIDs(ctx, slices.Collect(maps.Keys(ids)), db.IncludeDeletedYes)
+	local, err := store.IssueQualifiersByUIDs(ctx, slices.Collect(maps.Keys(ids)))
 	if err != nil {
 		return err
 	}

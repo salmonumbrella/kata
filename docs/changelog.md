@@ -9,9 +9,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
-- After `kata federation join --adopt-existing` and sync, a shared short ID
-  selects the same issue as on the hub. If a local issue used that ID, it
-  gets a longer one. See [Issue identity](guide/concepts.md#issue-identity).
+- Direct sync now resolves short ID clashes in favor of the hub, including
+  for projects you joined before upgrading. Local issues get longer IDs
+  when needed. See [Issue identity](guide/concepts.md#issue-identity).
 - Keep using the Docbank vault you approved. `kata docbank setup` now saves the
   vault's folder as `home` in `[docbank]`. Before, a daemon that started without
   `DOCBANK_HOME` could share files from `~/.docbank` instead. If you already use

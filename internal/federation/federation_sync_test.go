@@ -11,6 +11,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -2562,9 +2564,20 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	original := create(hub, project, "01ARZ3NDEKTSV4RRFFQ69A2SJ1")
 	adopted := create(spoke, local, "01ARZ3NDEKTSV4RRFFQ69F2SJ1")
 	enrollment := matrixCreateEnrollment(t, hub, spoke, project, "adopt-token")
+	target, err := url.Parse(hub.URL)
+	require.NoError(t, err)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	var polls atomic.Int32
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("after_id") {
+			polls.Add(1)
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(front.Close)
 	pair := &matrixFederationProject{hub: project, local: local,
-		credential: matrixCredential(hub.URL, project.ID, enrollment.Token)}
-	matrixAdoptProject(t, hub.DB, spoke.DB, hub.URL, pair)
+		credential: matrixCredential(front.URL, project.ID, enrollment.Token)}
+	matrixAdoptProject(t, hub.DB, spoke.DB, front.URL, pair)
 	credentials := newMoveCredentialStore()
 	matrixSyncProject(t, spoke.DB, pair, credentials)
 
@@ -2587,6 +2600,25 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	before := check()
 	matrixSyncProject(t, spoke.DB, pair, credentials)
 	require.Equal(t, before, check())
+	require.EqualValues(t, 2, polls.Load())
+
+	// Restore the pre-upgrade projection while retaining the completed pull.
+	_, err = spoke.DB.ExecContext(ctx, `DELETE FROM meta WHERE key LIKE 'hub_short_ids:%'`)
+	require.NoError(t, err)
+	require.NoError(t, spoke.DB.ApplyHubShortIDs(ctx, local.ID, map[string]string{
+		original.UID: "a2sj1", adopted.UID: "2sj1",
+	}))
+	binding, err := spoke.DB.FederationBindingByProject(ctx, local.ID)
+	require.NoError(t, err)
+	matrixSyncProject(t, spoke.DB, pair, credentials)
+	repaired := check()
+	require.EqualValues(t, 4, polls.Load())
+	matrixSyncProject(t, spoke.DB, pair, credentials)
+	require.EqualValues(t, 5, polls.Load())
+	require.Equal(t, repaired, check())
+	after, err := spoke.DB.FederationBindingByProject(ctx, local.ID)
+	require.NoError(t, err)
+	require.Equal(t, binding.PullCursorEventID, after.PullCursorEventID)
 }
 
 func TestSyncFederationOncePushesAdoptedIssueSnapshotsAndLinks(t *testing.T) {

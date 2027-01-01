@@ -13,7 +13,7 @@ import (
 
 // Scenarios are the checks that every backend must pass.
 var Scenarios = []dbtest.Scenario{
-	dbtest.Check("hub short IDs", checkHubShortIDs, "ApplyHubShortIDs", "CreateProject", "CreateIssue", "IssueByUID"),
+	dbtest.Check("hub short IDs", checkHubShortIDs, "ApplyHubShortIDs", "ReconcileHubShortIDHistory", "CreateProject", "CreateIssue", "IssueByUID", "PurgeIssue"),
 	dbtest.CheckWithBackend("federated parked move recovery", checkFederatedParkedMoveRecovery, "IsFederationRetainedProject", "MaxEventID", "LeaveFederationReplica", "FederationBindingByProject", "CreateComment", "PendingFederationPushEvents", "PendingFederationPushStats", "ResetFederatedProjectIfNoPendingPush", "AdvanceFederationPushCursor", "ResetFederatedProject", "EventsByUIDs", "CommentsByIssue", "ProjectByUID", "ProjectAccessPolicy", "RestoreProject", "CreateIssue", "CreateProject", "CreateProjectWithUID", "EnableProjectFederation", "InsertRemoteEvents", "CreateLinkAndEvent", "MaterializeFederatedProject", "MoveIssueProject", "UpsertFederationBinding", "IssueByUID"),
 	dbtest.CheckWithBackend("remote event batch insert", checkRemoteEventBatchInsert, "InsertRemoteEvents", "AdoptProjectIntoFederation", "MaterializeFederatedProject"),
 	dbtest.Check("federation push disable waits for local work", checkFederationPushDisableWaitsForLocalWork, "CreateProject", "CreateIssue", "UpsertFederationBinding", "DisableFederationPushWhenSettled", "MaxLocalOriginEventID", "AdvanceFederationPushCursor", "UpsertClaimCache", "ApplyClaimStatus", "EnqueuePendingClaim", "RejectPendingClaim", "FederationBindingByProject", "IssueByID"),

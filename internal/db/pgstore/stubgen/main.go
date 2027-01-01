@@ -162,6 +162,7 @@ var alreadyImplemented = map[string]bool{
 	"AdvanceFederationPullCursor":          true, // federation_control.go
 	"AdvanceFederationPushCursor":          true, // federation_control.go
 	"ApplyHubShortIDs":                     true, // federation_control.go
+	"ReconcileHubShortIDHistory":           true, // federation_control.go
 	"AcknowledgeFederationPush":            true, // federation_control.go
 	"AcknowledgeFederationPushEvents":      true, // federation_control.go
 	"IsFederationEventAcknowledged":        true, // federation_control.go

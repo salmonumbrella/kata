@@ -179,6 +179,18 @@ func federationPushEventTypeCondition(column string) string {
 	return column + " IN (" + db.FederationPushEventTypesSQL() + ")"
 }
 
+func (d *Store) ReconcileHubShortIDHistory(ctx context.Context, binding db.FederationBinding, replay func() error) error {
+	return feddb.ReconcileHubShortIDHistory(ctx, d, binding, replay)
+}
+
+func (d *Store) insertFederationProjectReset(ctx context.Context, tx *sql.Tx, project db.Project) (int64, error) {
+	event, err := d.insertEventTx(ctx, tx, eventInsert{
+		ProjectID: project.ID, ProjectUID: project.UID, ProjectName: project.Name,
+		Type: db.ProjectScopeResetEventType, Actor: "system", Payload: "{}", SkipRelay: true,
+	})
+	return event.ID, err
+}
+
 // ApplyHubShortIDs adopts the hub's issue labels after a direct pull.
 func (d *Store) ApplyHubShortIDs(ctx context.Context, projectID int64, ids map[string]string) error {
 	ctx = withOwnershipFence(ctx)
@@ -187,11 +199,7 @@ func (d *Store) ApplyHubShortIDs(ctx context.Context, projectID int64, ids map[s
 			return feddb.ApplyHubShortIDs(ctx, tx, projectID, ids, func(issue db.FoldIssue) (string, error) {
 				return resolveFederatedIssueShortID(ctx, tx, projectID, issue.UID, issue.ShortID, nil)
 			}, func(project db.Project) (int64, error) {
-				event, err := d.insertEventTx(ctx, tx, eventInsert{
-					ProjectID: project.ID, ProjectUID: project.UID, ProjectName: project.Name,
-					Type: db.ProjectScopeResetEventType, Actor: "system", Payload: "{}", SkipRelay: true,
-				})
-				return event.ID, err
+				return d.insertFederationProjectReset(ctx, tx, project)
 			})
 		})
 	})
@@ -234,16 +242,14 @@ func (d *Store) AcknowledgeFederationPush(ctx context.Context, projectID, nextCu
 			if err := tx.QueryRowContext(ctx, `SELECT uid, name FROM projects WHERE id=?`, projectID).Scan(&projectUID, &projectName); err != nil {
 				return fmt.Errorf("read project for federation push acknowledgement: %w", err)
 			}
-			reset, err := d.insertEventTx(ctx, tx, eventInsert{
-				ProjectID: projectID, ProjectUID: projectUID, ProjectName: projectName,
-				Type: db.ProjectScopeResetEventType, Actor: "system", Payload: "{}", SkipRelay: true,
-			})
+			project := db.Project{ID: projectID, UID: projectUID, Name: projectName}
+			cursor, err := d.insertFederationProjectReset(ctx, tx, project)
 			if err != nil {
 				return err
 			}
 			// Open stream clients learn of the reset from the caller after commit,
 			// and from the stored cursor on their next heartbeat.
-			if err := feddb.RecordFederationProjectUIReset(ctx, tx, db.Project{ID: projectID, UID: projectUID, Name: projectName}, reset.ID); err != nil {
+			if err := feddb.RecordFederationProjectUIReset(ctx, tx, project, cursor); err != nil {
 				return err
 			}
 			if ack.FullScope || len(ack.IssueUIDs) == 0 {
