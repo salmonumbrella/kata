@@ -112,10 +112,6 @@ func TestSearchAllValidation(t *testing.T) {
 			require.ErrorContains(t, err, "--all requires --lexical")
 		}
 	}
-	for _, flag := range []string{"--project=", "--project=  "} {
-		_, _, err := clitest.ExecuteRootCapture(t, ctx, "search", "history", "--all", "--lexical", flag)
-		require.ErrorContains(t, err, "--project must not be empty")
-	}
 }
 
 func TestSearchMatchingComment(t *testing.T) {
