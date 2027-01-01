@@ -9,6 +9,53 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCloseHintsForUnsavedMessage(t *testing.T) {
+	_, _, session, project, _, _, issue := mcpFixedScopeFixture(t)
+	args := map[string]any{
+		"ref": project.Name + "#" + issue.ShortID, "reason": "done",
+		"message":  "Completed the requested work and verified the result.",
+		"evidence": []any{map[string]any{"type": "test", "command": "go test ./example"}},
+	}
+	closeIssue := func() map[string]any {
+		t.Helper()
+		return callWorkflowTool(t, session, "kata_close", args)
+	}
+
+	args["dry_run"] = true
+	require.NotContains(t, closeIssue(), "hints")
+	delete(args, "dry_run")
+	args["idempotency_key"] = "close-request-1"
+	first := closeIssue()
+	require.Equal(t, true, first["changed"])
+	require.NotContains(t, first, "hints")
+	retry := closeIssue()
+	require.Equal(t, true, retry["reused"])
+	require.NotContains(t, retry, "hints")
+
+	delete(args, "idempotency_key")
+	args["message"] = "Found another detail while reviewing the completed work with the team."
+	args["dry_run"] = true
+	require.NotContains(t, closeIssue(), "hints")
+	delete(args, "dry_run")
+	second := closeIssue()
+	require.Equal(t, false, second["changed"])
+	require.Len(t, second["hints"], 1)
+	hint := second["hints"].([]any)[0].(map[string]any)
+	require.Equal(t, "already_closed", hint["code"])
+	require.Contains(t, hint["message"], "message and evidence")
+	require.Contains(t, hint["message"], "were not saved")
+	require.Contains(t, hint["message"], "kata_comment")
+	require.Contains(t, hint["message"], "earlier close")
+
+	args["reason"] = "wontfix"
+	args["evidence"] = []any{}
+	messageOnly := closeIssue()
+	require.Len(t, messageOnly["hints"], 1)
+	message := messageOnly["hints"].([]any)[0].(map[string]any)["message"]
+	require.Contains(t, message, "was not saved")
+	require.NotContains(t, message, "evidence")
+}
+
 func TestCloseForwardsRetryGuardsAndReturnsOriginalReceipt(t *testing.T) {
 	var idempotencyKey, ifMatch, retryProtocol string
 	client := reviewClient(t, func(writer http.ResponseWriter, request *http.Request) {

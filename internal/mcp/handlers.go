@@ -1181,7 +1181,21 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 	if err != nil {
 		return nil, MutationOutput{}, err
 	}
-	return h.mutationResult(ctx, project, response.Issue, response.Changed, response.Reused, event)
+	result, output, err := h.mutationResult(ctx, project, response.Issue, response.Changed, response.Reused, event)
+	if err != nil {
+		return nil, MutationOutput{}, err
+	}
+	if !response.Changed && (response.Reused == nil || !*response.Reused) && !input.DryRun {
+		lost := "the message from this call was not saved"
+		if len(evidence) > 0 {
+			lost = "the message and evidence from this call were not saved"
+		}
+		output.Hints = []searchhint.Hint{{
+			Code:    "already_closed",
+			Message: "The issue was already closed, so " + lost + ". Unless an earlier close saved the message, add it with kata_comment.",
+		}}
+	}
+	return result, output, nil
 }
 
 // closeMutationProject keeps replayed close receipts inside the immutable MCP
