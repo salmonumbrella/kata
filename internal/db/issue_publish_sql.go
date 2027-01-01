@@ -373,6 +373,10 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 		if err != nil {
 			return err
 		}
+		mode, err := IssueStatusMode(b.Config)
+		if err != nil {
+			return err
+		}
 		if !found {
 			// A retry may read edits made since creation. Compare the first import
 			// against the text we sent while we can still recover it.
@@ -381,9 +385,11 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 				snapshot.Title, snapshot.Body = &issue.Title, &issue.Body
 				remote.SourceSnapshot = &snapshot
 			}
-			// The object was created open, so its close is a change to import.
+			// Import a close made during publication or before adoption after a
+			// restore. For adoption without a pending publication, two-way sync
+			// already applies the close in its separate status pass.
 			// Observation-only providers leave the status unobserved below.
-			if p != nil && !remote.ObservationOnly && remote.Status == "closed" && issue.Status == "open" {
+			if (p != nil || mode != "two-way") && !remote.ObservationOnly && remote.Status == "closed" && issue.Status == "open" {
 				snapshot := SourceSnapshot{}
 				if remote.SourceSnapshot != nil {
 					snapshot = *remote.SourceSnapshot
@@ -401,10 +407,6 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 		}
 		if mapping.IssueID == nil || *mapping.IssueID != g.IssueID {
 			return fmt.Errorf("%w: remote object already maps to another issue", ErrImportValidation)
-		}
-		mode, err := IssueStatusMode(b.Config)
-		if err != nil {
-			return err
 		}
 		var observedAt, rawStatus, pendingEvent any
 		if !remote.Version.IsZero() {

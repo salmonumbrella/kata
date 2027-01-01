@@ -9,6 +9,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- After a restore, the next one-way sync now closes issues you adopted with
+  `--adopt` if they were already closed in the other app. Previously, `kata ready`
+  kept offering that finished work.
 - Keep using the Docbank vault you approved. `kata docbank setup` now saves the
   vault's folder as `home` in `[docbank]`. Before, a daemon that started without
   `DOCBANK_HOME` could share files from `~/.docbank` instead. If you already use
