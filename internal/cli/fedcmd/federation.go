@@ -1408,8 +1408,8 @@ func printFederationLeave(cmd *cobra.Command, bs []byte) error {
 	}
 	if body.Archived {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(),
-			"left federation and archived %s (restore with `kata projects restore id:%d`)\n",
-			textsafe.Line(body.Project.Name), body.Project.ID)
+			"left federation and archived %s (restore with `kata projects restore id:%d%s`)\n",
+			textsafe.Line(body.Project.Name), body.Project.ID, cli.DaemonScopeFlags())
 		return err
 	}
 	if !body.Detached {
@@ -1560,7 +1560,7 @@ var fetchFederationJoinMetadata = func(ctx context.Context, bundle federationJoi
 	cli.ConfigureBusy(client.HTTPClient(), cli.EnvHTTPTimeout(cli.BusyRetryBudget), false)
 	metadata, err := client.ProjectFederation(ctx, bundle.HubProjectID)
 	if status, ok := errors.AsType[*hubclient.HubStatusError](err); ok && status.StatusCode == http.StatusTooManyRequests {
-		return api.ProjectFederationBody{}, cli.HubAPI(ctx, bundle.HubURL, client.HTTPClient()).APIErrFromBody(status.StatusCode, []byte(status.Body))
+		return api.ProjectFederationBody{}, cli.APIErrFromBody(status.StatusCode, []byte(status.Body))
 	}
 	return metadata, err
 }
@@ -2565,7 +2565,7 @@ func formatRootSigningKeyStatus(status api.FederationProjectStatus) string {
 	if status.RootSigningKey != "unavailable" {
 		return textsafe.Line(status.RootSigningKey)
 	}
-	return fmt.Sprintf("unavailable; restore federation-root.key and restart the daemon, or run kata federation root-key repin --project id:%d", status.ProjectID)
+	return fmt.Sprintf("unavailable; restore federation-root.key and restart the daemon, or run kata federation root-key repin --project id:%d%s", status.ProjectID, cli.DaemonScopeFlags())
 }
 
 // federationRelayCapacityLines reports how close a root hub project is to the

@@ -70,7 +70,9 @@ Suggested commands, including those in daemon errors and the `kata restore`
 that undoes a delete, name the daemon selected by `--daemon` or a config file.
 You can then run them from another folder. They pass `--daemon <name>`, or
 `--workspace <folder>` when that folder's `.kata.local.toml` gives only a URL.
-A command meant for a separate federation hub omits the spoke's flags.
+Commands you run on the daemon host, such as `kata docbank setup` and
+`kata doctor`, omit those flags. Commands for a separate federation hub
+also omit the spoke's flags.
 
 `--all` does not accept `--workspace`, so in that case run a suggested `--all`
 command from the same folder. Suggested commands do not repeat `KATA_SERVER`,

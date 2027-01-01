@@ -334,7 +334,7 @@ func (a DaemonAPI) APIErrFromBody(status int, bs []byte) *Error {
 			ExitCode:   mapStatusToExit(status, ""),
 		}
 	}
-	if !a.hub && env.Error.Code != "docbank_hub_not_configured" {
+	if !a.hub {
 		env.Error.Hint = scopeDaemonCommands(env.Error.Hint)
 		env.Error.Message = scopeDaemonCommands(env.Error.Message)
 	}

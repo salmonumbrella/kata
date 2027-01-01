@@ -1400,7 +1400,7 @@ func upsertProject(ctx context.Context, store db.Storage, name, actor string) (d
 			return db.Project{}, nil, false, err
 		}
 		return db.Project{}, nil, false, api.NewError(409, "project_archived",
-			"project with this name was archived via `kata projects remove`",
+			"a project with this name is archived",
 			fmt.Sprintf("run `kata projects restore id:%d` or pick a different name", archived.ID),
 			map[string]any{"name": name, "deleted_at": archived.DeletedAt})
 	}

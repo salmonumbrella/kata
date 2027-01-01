@@ -103,11 +103,11 @@ func DaemonScopeFlags() string {
 	return flags
 }
 
-// Daemon errors embed commands in prose. Match command introductions, not
-// arbitrary mentions of kata (including project names and command arguments).
+// Match likely commands in daemon prose by their introduction and
+// either a quoted command or a known verb.
 var daemonCommand = regexp.MustCompile(
 	`(?:^|\b(?:[Rr]un|[Cc]heck|with|retry|or) |: |[(\x60])` +
-		`(?:'kata [^'\n]+'|"kata [^"\n]+"|kata (?:bridge|comment|create|cron|docbank|doctor|edit|federation|init|projects|purge|restore|schedule|show|status|sync)\b)`,
+		`(?:'kata [^'\n]+'|"kata [^"\n]+"|kata (?:bridge|comment|create|cron|docbank attachments|edit|federation|init|projects|purge|restore|schedule|show|status|sync)\b)`,
 )
 
 func scopeDaemonCommands(text string) string {

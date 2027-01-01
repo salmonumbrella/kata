@@ -331,20 +331,13 @@ func runMoveBatchJobs(a cli.DaemonAPI, halt *atomic.Bool, count int, job func(in
 	wg.Wait()
 }
 
-func (r *moveBatchResult) refuse(code string, err error) {
-	r.Result, r.Code, r.Message, r.Hint = "refused", code, err.Error(), ""
-	if failure, ok := errors.AsType[*cli.Error](err); ok {
-		r.Hint = failure.Hint
-	}
-}
-
 func resolveMoveBatchOne(a cli.DaemonAPI, client *kataclient.Client, projects []cli.ProjectRef, bareProject string, bareErr error, row moveBatchRow, result *moveBatchResult, halt *atomic.Bool) *moveBatchPrepared {
 	if a.Ctx.Err() != nil {
 		return nil
 	}
 	refuse := func(code string, err error) {
 		if a.Ctx.Err() == nil {
-			result.refuse(code, err)
+			result.Result, result.Code, result.Message, result.Hint = "refused", code, err.Error(), ""
 		}
 	}
 	parsed, err := shortid.Parse(row.Ref)
@@ -428,7 +421,7 @@ func moveBatchOne(a cli.DaemonAPI, client *kataclient.Client, prepared *moveBatc
 	}
 	if response.StatusCode >= 400 {
 		if err := cli.ExternalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
-			result.refuse("move_refused", err)
+			result.Result, result.Code, result.Message, result.Hint = "refused", "move_refused", err.Error(), ""
 			return
 		}
 	}

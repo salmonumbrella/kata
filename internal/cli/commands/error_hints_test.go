@@ -218,6 +218,15 @@ func TestErrorHintsDaemonCommands(t *testing.T) {
 
 	got = cli.APIErrFromBody(http.StatusServiceUnavailable, []byte(`{"error":{"code":"docbank_hub_not_configured","hint":"run kata docbank setup on the root hub"}}`))
 	assert.Equal(t, "run kata docbank setup on the root hub", got.Hint)
+
+	for _, hint := range []string{
+		"run `kata docbank setup` on the Kata server",
+		"Run kata doctor on the daemon host",
+	} {
+		body, err := json.Marshal(map[string]any{"error": map[string]string{"hint": hint}})
+		require.NoError(t, err)
+		assert.Equal(t, hint, cli.APIErrFromBody(http.StatusServiceUnavailable, body).Hint)
+	}
 }
 
 func TestErrorHintsQuotedScope(t *testing.T) {

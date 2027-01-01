@@ -3855,9 +3855,21 @@ func TestFederationEnableCLIWaitsPastDefaultHTTPTimeout(t *testing.T) {
 	assert.Contains(t, out, "hub-project")
 }
 
+func TestFederationLeaveRestoreDaemon(t *testing.T) {
+	clitest.ResetFlags(t)
+	cli.Flags.Daemon = "team"
+	cmd := federationLeaveCmd()
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	require.NoError(t, printFederationLeave(cmd, []byte(`{"archived":true,"project":{"id":42,"name":"example"}}`)))
+	assert.Contains(t, buf.String(), "`kata projects restore id:42 --daemon team`")
+}
+
 func TestRootKeyRepinUsesProjectID(t *testing.T) {
+	clitest.ResetFlags(t)
+	cli.Flags.Daemon = "team"
 	status := api.FederationProjectStatus{ProjectID: 42, ProjectName: "review notes", RootSigningKey: "unavailable"}
-	require.Contains(t, formatRootSigningKeyStatus(status), `kata federation root-key repin --project id:42`)
+	require.Contains(t, formatRootSigningKeyStatus(status), `kata federation root-key repin --project id:42 --daemon team`)
 }
 
 func TestHubProjectHint(t *testing.T) {
