@@ -1,0 +1,207 @@
+package importtest
+
+import (
+	"encoding/json/v2"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/githubsync"
+	"go.kenn.io/kata/internal/gitlabsync"
+	"go.kenn.io/kata/internal/linearsync"
+	"go.kenn.io/kata/internal/notionsync"
+	"go.kenn.io/kata/internal/planesync"
+	"go.kenn.io/kata/internal/tickticksync"
+	"go.kenn.io/kata/internal/todoistsync"
+)
+
+func checkImportRecurrence(t *testing.T, store db.Storage) error {
+	const title, body = "Weekly report", "Details"
+	for _, provider := range []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick"} {
+		t.Run(provider, func(t *testing.T) {
+			ctx := t.Context()
+			project, err := store.CreateProject(ctx, "repeat-"+provider)
+			require.NoError(t, err)
+			wantTitle, wantBody := title, body
+			if provider == "todoist" {
+				wantTitle = "[Todoist] " + title
+			}
+			batch := repeatBatch(t, provider, wantTitle, body)
+			if provider == "ticktick" {
+				wantTitle, wantBody = batch.Items[0].Title, batch.Items[0].Body
+			}
+			batch.ProjectID = project.ID
+			_, _, err = store.ImportBatch(ctx, batch)
+			require.NoError(t, err)
+			mapping, err := store.ImportMappingBySource(ctx, project.ID, batch.Source, "issue", batch.Items[0].ExternalID)
+			require.NoError(t, err)
+			require.NotNil(t, mapping.IssueID)
+			checkNextText(t, store, *mapping.IssueID, wantTitle, wantBody)
+		})
+	}
+	for _, tc := range []struct {
+		name, provider, title, body string
+		sync                        bool
+	}{
+		{"native", "", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
+		{"published", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
+		{"synced-github", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", true},
+		{"synced-gitlab", "gitlab", "[GitLab #1] Weekly report", "Details\n---\nImported from GitLab: https://example.org/issues/1", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			project, err := store.CreateProject(ctx, "repeat-"+tc.name)
+			require.NoError(t, err)
+			issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Author: "user-a", Title: tc.title, Body: tc.body})
+			require.NoError(t, err)
+			if tc.provider != "" {
+				batch := repeatBatch(t, tc.provider, tc.title, tc.body)
+				batch.ProjectID = project.ID
+				publishRepeatIssue(t, store, issue, tc.provider, batch)
+				if tc.sync {
+					_, _, err = store.ImportBatch(ctx, batch)
+					require.NoError(t, err)
+					mapping, err := store.ImportMappingBySource(ctx, project.ID, batch.Source, "issue", batch.Items[0].ExternalID)
+					require.NoError(t, err)
+					require.NotNil(t, mapping.SourceSnapshot)
+					require.Equal(t, &tc.title, mapping.SourceSnapshot.Title)
+				}
+			}
+			checkNextText(t, store, issue.ID, tc.title, tc.body)
+		})
+	}
+	t.Run("legacy", func(t *testing.T) {
+		ctx := t.Context()
+		project, err := store.CreateProject(ctx, "repeat-legacy")
+		require.NoError(t, err)
+		const typedTitle = "[GitHub urgent] Weekly report"
+		const typedBody = "Details\n---\nImported from GitHub: see below"
+		batch := repeatBatch(t, "github", typedTitle, typedBody)
+		batch.ProjectID, batch.SourceOwnsContent = project.ID, false
+		batch.Items[0].Body += "\nMore details"
+		_, _, err = store.ImportBatch(ctx, batch)
+		require.NoError(t, err)
+		mapping, err := store.ImportMappingBySource(ctx, project.ID, batch.Source, "issue", batch.Items[0].ExternalID)
+		require.NoError(t, err)
+		require.Nil(t, mapping.SourceSnapshot)
+		require.NotNil(t, mapping.IssueID)
+		checkNextText(t, store, *mapping.IssueID, typedTitle, typedBody+"\nMore details")
+	})
+	return nil
+}
+
+func publishRepeatIssue(t *testing.T, store db.Storage, issue db.Issue, provider string, batch db.ImportBatchParams) {
+	t.Helper()
+	ctx := t.Context()
+	_, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
+		ProjectID: issue.ProjectID, Provider: provider, SourceKey: batch.Source, RemoteID: "example",
+		DisplayName: "Example", Config: []byte("{}"), IntervalSeconds: 60,
+	})
+	require.NoError(t, err)
+	p := store.(db.IssuePublicationStore)
+	now := time.Now().UTC()
+	claim, err := p.ClaimIssuePublication(ctx, db.IssuePublicationClaimParams{
+		ProjectID: issue.ProjectID, IssueID: issue.ID, Provider: provider, Now: now, StaleBefore: now.Add(-time.Hour),
+	})
+	require.NoError(t, err)
+	pending, err := p.BeginIssuePublication(ctx, claim.Guard, "01ARZ3NDEKTSV4RRFFQ69G5FAV")
+	require.NoError(t, err)
+	item := batch.Items[0]
+	remote := db.IssuePublicationRemote{ExternalID: item.ExternalID, URL: "https://example.org/issues/1", Status: "open", Version: item.UpdatedAt, SourceUpdatedAt: &item.UpdatedAt}
+	require.NoError(t, p.RecordIssuePublicationCreated(ctx, claim.Guard, pending.AttemptUID, remote))
+	_, _, err = p.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: claim.Guard, AttemptUID: pending.AttemptUID, Remote: remote, Actor: "user-a"})
+	require.NoError(t, err)
+	require.NoError(t, p.ReleaseIssuePublication(ctx, claim.Guard))
+}
+
+func checkNextText(t *testing.T, store db.Storage, id int64, title, body string) {
+	t.Helper()
+	ctx := t.Context()
+	issue, err := store.IssueByID(ctx, id)
+	require.NoError(t, err)
+	created, err := store.CreateRecurrenceForIssue(ctx, db.CreateRecurrenceForIssueIn{
+		IssueID: id, IfMatchRev: &issue.Revision,
+		Recurrence: db.CreateRecurrenceIn{
+			ProjectID: issue.ProjectID, Actor: "user-a", Rule: "FREQ=WEEKLY", DTStart: "2026-10-12", Timezone: "UTC",
+			Template: db.RecurrenceTemplate{Title: issue.Title, Body: issue.Body},
+		},
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, created.Events)
+	require.Equal(t, "recurrence.created", created.Events[0].Type)
+	var payload struct {
+		Title string `json:"template_title"`
+		Body  string `json:"template_body"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(created.Events[0].Payload), &payload))
+	require.Equal(t, title, payload.Title)
+	require.Equal(t, body, payload.Body)
+	_, _, _, err = store.CloseIssue(ctx, id, "done", "user-a", "Finished the report", nil)
+	require.NoError(t, err)
+	original, err := store.IssueByID(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, issue.Title, original.Title)
+	require.Equal(t, issue.Body, original.Body)
+	next, err := store.ListIssues(ctx, db.ListIssuesParams{ProjectID: issue.ProjectID, Status: "open"})
+	require.NoError(t, err)
+	require.Len(t, next, 1)
+	require.Equal(t, []string{title, body}, []string{next[0].Title, next[0].Body})
+}
+
+func repeatBatch(t *testing.T, provider, title, body string) db.ImportBatchParams {
+	t.Helper()
+	const (
+		scope = "11111111-1111-4111-8111-111111111111"
+		team  = "22222222-2222-4222-8222-222222222222"
+		id    = "33333333-3333-4333-8333-333333333333"
+		state = "44444444-4444-4444-8444-444444444444"
+		link  = "https://example.org/issues/1"
+	)
+	at := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	var batch db.ImportBatchParams
+	var err error
+	switch provider {
+	case "github":
+		batch = githubsync.BuildImportBatch("github:example", []githubsync.Issue{{
+			ID: 1, Number: 1, Title: title, Body: body, State: "open", HTMLURL: link, CreatedAt: &at, UpdatedAt: &at,
+		}}, nil, at)
+	case "gitlab":
+		batch = gitlabsync.BuildImportBatch("gitlab:example", gitlabsync.Config{}, []gitlabsync.Issue{{
+			ID: 1, IID: 1, Title: title, Description: &body, State: "opened", WebURL: link, CreatedAt: &at, UpdatedAt: &at,
+		}}, nil, gitlabsync.ParentData{}, at)
+	case "linear":
+		c := linearsync.Config{WorkspaceID: scope, TeamID: team}
+		batch, err = linearsync.BuildImportBatch(c.SourceKey(), c, linearsync.Scope{WorkspaceID: scope, TeamID: team},
+			[]linearsync.State{{ID: state, Type: "started"}}, []linearsync.Issue{{
+				ID: id, TeamID: team, StateID: state, Identifier: "EX-1", Title: title, Description: body,
+				URL: "https://linear.app/example/issue/EX-1", CreatedAt: at, UpdatedAt: at,
+			}})
+	case "plane":
+		c := planesync.Config{APIOrigin: "https://api.plane.so", WebOrigin: "https://app.plane.so", Workspace: "example", ProjectID: scope}
+		batch, err = planesync.BuildImportBatch(c.SourceKey(), c, planesync.Project{ID: scope, Identifier: "EX"},
+			[]planesync.State{{ID: state, Group: "started"}}, []planesync.WorkItem{{
+				ID: id, ProjectID: scope, StateID: state, SequenceID: 1, Name: title, DescriptionHTML: body, CreatedAt: at, UpdatedAt: at,
+			}})
+	case "notion":
+		c := notionsync.Config{DataSourceID: scope, DatabaseID: team, TitlePropertyID: "title", StatusPropertyID: "status", AssigneePropertyID: "people", DoneStatusIDs: []string{"done"}}
+		batch, err = notionsync.BuildImportBatch("notion:"+scope, c, []notionsync.PageContent{{
+			Page:  notionsync.Page{ID: id, DataSourceID: scope, URL: "https://www.notion.so/example-page", CreatedAt: at, UpdatedAt: at},
+			Title: title, Markdown: body,
+		}})
+	case "todoist":
+		c := todoistsync.Config{APIOrigin: "https://api.todoist.com", AccountID: "123", ProjectID: "456"}
+		batch, err = todoistsync.BuildImportBatch(c, []todoistsync.Task{{
+			ID: "789", Content: title, Description: body, Priority: 1, AddedAt: at, UpdatedAt: at,
+		}})
+	case "ticktick":
+		c := tickticksync.Config{ProjectID: "project-1"}
+		batch, _, err = tickticksync.BuildImportBatch(c, tickticksync.ProjectData{
+			Project: tickticksync.Project{ID: c.ProjectID, Kind: "TASK"},
+			Tasks:   []tickticksync.Task{{ID: "task-1", ProjectID: c.ProjectID, Title: title, Content: body, Status: new(0)}},
+		}, tickticksync.Checkpoint{}, at)
+	}
+	require.NoError(t, err)
+	require.Len(t, batch.Items, 1)
+	return batch
+}

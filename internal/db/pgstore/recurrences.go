@@ -179,6 +179,10 @@ func (s *Store) CreateRecurrenceForIssue(
 			return fmt.Errorf("%w: issue is already part of a recurrence", db.ErrInvalidRecurrence)
 		}
 
+		template, err := crondb.WithoutSyncText(ctx, tx, issue.ID, create.Template)
+		if err != nil {
+			return err
+		}
 		var recurrenceID int64
 		err = tx.QueryRowContext(ctx, `INSERT INTO recurrences(
   uid, project_id, rrule, dtstart, timezone, template_title, template_body,
@@ -186,7 +190,7 @@ func (s *Store) CreateRecurrenceForIssue(
   next_occurrence_key, author
 ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
 			recurrenceUID, create.ProjectID, create.Rule, create.DTStart, create.Timezone,
-			create.Template.Title, create.Template.Body, create.Template.Owner, create.Template.Priority,
+			template.Title, template.Body, template.Owner, template.Priority,
 			string(labelsJSON), string(metadataJSON), firstOccurrence, create.Actor,
 		).Scan(&recurrenceID)
 		if err != nil {
@@ -206,9 +210,9 @@ func (s *Store) CreateRecurrenceForIssue(
 			NextOccurrenceKey *string        `json:"next_occurrence_key"`
 		}{
 			RecurrenceUID: recurrenceUID, RRule: create.Rule, DTStart: create.DTStart,
-			Timezone: create.Timezone, TemplateTitle: create.Template.Title,
-			TemplateBody: create.Template.Body, TemplateOwner: create.Template.Owner,
-			TemplatePriority: create.Template.Priority, TemplateLabels: labels,
+			Timezone: create.Timezone, TemplateTitle: template.Title,
+			TemplateBody: template.Body, TemplateOwner: template.Owner,
+			TemplatePriority: template.Priority, TemplateLabels: labels,
 			TemplateMetadata: metadataJSON, NextOccurrenceKey: firstOccurrence,
 		})
 		if err != nil {

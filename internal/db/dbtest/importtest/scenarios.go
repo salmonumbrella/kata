@@ -7,6 +7,7 @@ import "go.kenn.io/kata/internal/db/dbtest"
 
 // Scenarios are the checks that every backend must pass.
 var Scenarios = []dbtest.Scenario{
+	dbtest.Check("external import recurrence", checkImportRecurrence, "CreateProject", "CreateIssue", "UpsertIssueSyncBinding", "ImportBatch", "ImportMappingBySource", "IssueByID", "CreateRecurrenceForIssue", "CloseIssue", "ListIssues"),
 	dbtest.CheckWithBackend("argv compatibility stored reads", checkArgvCompatStoredReads, "CreateProject", "PutCronWorkflow", "CronWorkflow", "CronWorkflowMetadata", "ListCronWorkflows", "ListCronWorkflowCatalog", "PutCronJob", "ObserveCronRun"),
 	dbtest.CheckWithBackend("argv retained materialization", checkArgvCompatRetainedMaterialization, "CreateProject"),
 	dbtest.Check("argv pull null workflow shape", checkArgvCompatPullNullShape, "CreateProject", "EnableProjectFederation", "PutCronWorkflow", "ReadFederation"),

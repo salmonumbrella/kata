@@ -1,9 +1,12 @@
 package crondb
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -11,6 +14,85 @@ import (
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/recurrence"
 )
+
+type syncText struct {
+	prefix, footer *regexp.Regexp
+}
+
+func syncPatterns(name, number string) syncText {
+	return syncText{
+		prefix: regexp.MustCompile(`^\[` + name + number + `\] `),
+		footer: regexp.MustCompile(`(?m)^---\r?\nImported from ` + name + `: https?://[^[:space:]]+\r?$`),
+	}
+}
+
+var recurrenceSyncText = map[string]syncText{
+	"github":  syncPatterns("GitHub", ` #[0-9]+`),
+	"gitlab":  syncPatterns("GitLab", ` #[0-9]+`),
+	"linear":  syncPatterns("Linear", ` [A-Za-z0-9_-]+-[0-9]+`),
+	"plane":   syncPatterns("Plane", ` [A-Za-z0-9_-]+-[0-9]+`),
+	"notion":  syncPatterns("Notion", ""),
+	"todoist": syncPatterns("Todoist", ""),
+}
+
+// WithoutSyncText removes the source issue's presentation from a new repeat.
+// Older imports have no snapshot until the next sync.
+func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db.RecurrenceTemplate) (db.RecurrenceTemplate, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT source, source_snapshot,
+		EXISTS (SELECT 1 FROM events WHERE issue_id = $1 AND type = $2)
+		FROM import_mappings WHERE issue_id = $1 AND object_type = 'issue'`, issueID, db.IssuePublishedEventType)
+	if err != nil {
+		return template, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var source string
+		var snapshot *db.SourceSnapshot
+		var published bool
+		if err := rows.Scan(&source, &snapshot, &published); err != nil {
+			return template, err
+		}
+		provider, _, _ := strings.Cut(source, ":")
+		patterns, ok := recurrenceSyncText[provider]
+		if !ok || (published && (snapshot == nil || snapshot.Title == nil)) {
+			continue
+		}
+		if snapshot == nil || snapshot.Title == nil || *snapshot.Title == "" || !strings.HasPrefix(template.Title, *snapshot.Title) {
+			title := patterns.prefix.ReplaceAllString(template.Title, "")
+			if strings.TrimSpace(title) != "" {
+				template.Title = title
+			}
+		}
+		var original string
+		if snapshot != nil && snapshot.Body != nil {
+			original = *snapshot.Body
+			// A GitHub import snapshots the rendered body. Publication alone
+			// can seed the native text without an imported title or footer.
+			if provider == "github" && snapshot.ImportedTitle != nil {
+				original = patterns.withoutFooter(original, "")
+			}
+		}
+		template.Body = patterns.withoutFooter(template.Body, original)
+	}
+	return template, rows.Err()
+}
+
+func (p syncText) withoutFooter(body, original string) string {
+	matches := p.footer.FindAllStringIndex(body, -1)
+	if len(matches) == 0 {
+		return body
+	}
+	last := matches[len(matches)-1]
+	if strings.Contains("\n"+original+"\n", "\n"+body[last[0]:last[1]]+"\n") {
+		return body
+	}
+	before := strings.TrimRight(body[:last[0]], "\r\n")
+	after := body[last[1]:]
+	if before == "" {
+		return strings.TrimPrefix(after, "\n")
+	}
+	return before + after
+}
 
 // ValidateRecurrenceCore validates a rule, start date, and timezone together
 // and returns the first occurrence used to initialize the recurrence cursor.
