@@ -1170,6 +1170,13 @@ func TestAgentInstructionsLeavesUnmanagedSkillYAML(t *testing.T) {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: fixture under TempDir.
 	require.NoError(t, err)
 	require.Equal(t, "name: kata\ntitle: Hand written\n", string(data))
+
+	utf16 := []byte("\xff\xfen\x00a\x00m\x00e\x00:\x00 \x00x\x00\n\x00")
+	require.NoError(t, os.WriteFile(path, utf16, 0o600))
+	runInstructions(t, "install", "muse", "--home", home, "--actor", "example-agent")
+	data, err = os.ReadFile(path) //nolint:gosec // G304: fixture under TempDir.
+	require.NoError(t, err)
+	require.Equal(t, utf16, data)
 }
 
 // On a case-insensitive file system, another spelling of workspace/skills is
