@@ -43,9 +43,15 @@ func TestMetadataNumbersOverMCP(t *testing.T) {
 	for _, key := range []string{"created", "edited", "patched"} {
 		assert.Equal(t, number.String(), string(stored[key]), key)
 	}
+	_, err = env.DB.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
+		IssueID: saved.ID, Actor: "example-agent", Patch: map[string]jsontext.Value{"overflow": jsontext.Value("1e400")},
+	})
+	require.NoError(t, err)
 	scope := object{"project": project.Name}
 	events := callAdministrationTool(t, session, "kata_events", scope)["events"].([]any)
-	diff := events[len(events)-1].(object)["payload"].(object)["diff"].(object)
+	require.GreaterOrEqual(t, len(events), 2)
+	assert.NotContains(t, events[len(events)-1].(object), "payload")
+	diff := events[len(events)-2].(object)["payload"].(object)["diff"].(object)
 	assert.Equal(t, number, diff["patched"].(object)["to"])
 
 	other, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "External", Author: "example-agent", Metadata: map[string]jsontext.Value{"order_id": jsontext.Value(number)}})

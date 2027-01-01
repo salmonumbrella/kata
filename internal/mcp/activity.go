@@ -1159,7 +1159,9 @@ func streamEvent(event generated.EventEnvelope) StreamEvent {
 	}
 	if len(event.Payload) > 0 {
 		var payload any
-		if json.Unmarshal(event.Payload, &payload, jsonutil.PreserveNumberLiterals()) == nil {
+		// MCP validates output numbers as float64. Omit incompatible payloads before preserving exact literals.
+		if json.Unmarshal(event.Payload, new(any)) == nil &&
+			json.Unmarshal(event.Payload, &payload, jsonutil.PreserveNumberLiterals()) == nil {
 			output.Payload = payload
 		}
 	}
