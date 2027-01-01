@@ -27,67 +27,104 @@ func syncPatterns(name, number string) syncText {
 }
 
 var recurrenceSyncText = map[string]syncText{
-	"github":  syncPatterns("GitHub", ` #[0-9]+`),
-	"gitlab":  syncPatterns("GitLab", ` #[0-9]+`),
-	"linear":  syncPatterns("Linear", ` [A-Za-z0-9_-]+-[0-9]+`),
-	"plane":   syncPatterns("Plane", ` [A-Za-z0-9_-]+-[0-9]+`),
-	"notion":  syncPatterns("Notion", ""),
-	"todoist": syncPatterns("Todoist", ""),
+	"github":   syncPatterns("GitHub", ` #[0-9]+`),
+	"gitlab":   syncPatterns("GitLab", ` #[0-9]+`),
+	"linear":   syncPatterns("Linear", ` [A-Za-z0-9_-]+-[0-9]+`),
+	"plane":    syncPatterns("Plane", ` .+?-[0-9]+`),
+	"notion":   syncPatterns("Notion", ""),
+	"todoist":  syncPatterns("Todoist", ""),
+	"ticktick": syncPatterns("TickTick", ""),
+	"twenty":   syncPatterns("Twenty", ` [0-9a-f]{8}`),
 }
 
-// WithoutSyncText removes the source issue's presentation from a new repeat.
-// Older imports have no snapshot until the next sync.
+// WithoutSyncText removes only presentation copied from the issue into the repeat.
 func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db.RecurrenceTemplate) (db.RecurrenceTemplate, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT source, source_snapshot,
-		EXISTS (SELECT 1 FROM events WHERE issue_id = $1 AND type = $2)
-		FROM import_mappings WHERE issue_id = $1 AND object_type = 'issue'`, issueID, db.IssuePublishedEventType)
+	rows, err := tx.QueryContext(ctx, `SELECT m.source, m.source_snapshot, i.title, i.body,
+		(SELECT payload FROM events WHERE issue_id = $1 AND type = $2 ORDER BY id DESC LIMIT 1)
+		FROM import_mappings m JOIN issues i ON i.id = m.issue_id
+		WHERE m.issue_id = $1 AND m.object_type = 'issue'`, issueID, db.IssuePublishedEventType)
 	if err != nil {
 		return template, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var source string
+		var source, title, body string
 		var snapshot *db.SourceSnapshot
-		var published bool
-		if err := rows.Scan(&source, &snapshot, &published); err != nil {
+		var published *string
+		if err := rows.Scan(&source, &snapshot, &title, &body, &published); err != nil {
 			return template, err
 		}
 		provider, _, _ := strings.Cut(source, ":")
-		patterns, ok := recurrenceSyncText[provider]
-		if !ok || (published && (snapshot == nil || snapshot.Title == nil)) {
+		p, ok := recurrenceSyncText[provider]
+		if !ok {
 			continue
 		}
-		if snapshot == nil || snapshot.Title == nil || *snapshot.Title == "" || !strings.HasPrefix(template.Title, *snapshot.Title) {
-			title := patterns.prefix.ReplaceAllString(template.Title, "")
-			if strings.TrimSpace(title) != "" {
-				template.Title = title
+		if snapshot == nil {
+			snapshot = &db.SourceSnapshot{}
+		}
+		prefix, footer := p.prefix.FindString(title), p.lastFooter(body)
+		if published != nil {
+			if snapshot.ImportedTitle == nil {
+				continue
+			}
+			var event struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal([]byte(*published), &event); err != nil {
+				return template, err
+			}
+			if !strings.HasPrefix(*snapshot.ImportedTitle, prefix) {
+				prefix = ""
+			}
+			if !strings.HasSuffix(strings.TrimSuffix(footer, "\r"), ": "+event.URL) {
+				footer = ""
 			}
 		}
-		var original string
-		if snapshot != nil && snapshot.Body != nil {
-			original = *snapshot.Body
-			// A GitHub import snapshots the rendered body. Publication alone
-			// can seed the native text without an imported title or footer.
-			if provider == "github" && snapshot.ImportedTitle != nil {
-				original = patterns.withoutFooter(original, "")
+		original := p.originalText(provider, snapshot)
+		if original.Title == "" || !strings.HasPrefix(template.Title, original.Title) {
+			if plain := strings.TrimPrefix(template.Title, prefix); strings.TrimSpace(plain) != "" {
+				template.Title = plain
 			}
 		}
-		template.Body = patterns.withoutFooter(template.Body, original)
+		template.Body = withoutFooter(template.Body, footer, original.Body)
 	}
 	return template, rows.Err()
 }
 
-func (p syncText) withoutFooter(body, original string) string {
-	matches := p.footer.FindAllStringIndex(body, -1)
+// GitHub and TickTick snapshot the rendered body, including older GitHub
+// snapshots without ImportedTitle. TickTick also snapshots the rendered title.
+func (p syncText) originalText(provider string, snapshot *db.SourceSnapshot) db.RecurrenceTemplate {
+	var original db.RecurrenceTemplate
+	if snapshot.Title != nil && provider != "ticktick" {
+		original.Title = *snapshot.Title
+	}
+	if snapshot.Body != nil {
+		original.Body = *snapshot.Body
+		if provider == "github" || provider == "ticktick" {
+			original.Body = strings.TrimSuffix(original.Body, p.lastFooter(original.Body))
+		}
+	}
+	return original
+}
+
+func (p syncText) lastFooter(body string) string {
+	matches := p.footer.FindAllString(body, -1)
 	if len(matches) == 0 {
+		return ""
+	}
+	return matches[len(matches)-1]
+}
+
+func withoutFooter(body, footer, original string) string {
+	if footer == "" || strings.Contains("\n"+original+"\n", "\n"+footer+"\n") {
 		return body
 	}
-	last := matches[len(matches)-1]
-	if strings.Contains("\n"+original+"\n", "\n"+body[last[0]:last[1]]+"\n") {
+	start := strings.LastIndex("\n"+body+"\n", "\n"+footer+"\n")
+	if start < 0 {
 		return body
 	}
-	before := strings.TrimRight(body[:last[0]], "\r\n")
-	after := body[last[1]:]
+	before := strings.TrimRight(body[:start], "\r\n")
+	after := body[start+len(footer):]
 	if before == "" {
 		return strings.TrimPrefix(after, "\n")
 	}

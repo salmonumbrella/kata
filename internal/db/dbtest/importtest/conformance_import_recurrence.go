@@ -14,30 +14,46 @@ import (
 	"go.kenn.io/kata/internal/planesync"
 	"go.kenn.io/kata/internal/tickticksync"
 	"go.kenn.io/kata/internal/todoistsync"
+	"go.kenn.io/kata/internal/twentysync"
 )
 
 func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	const title, body = "Weekly report", "Details"
-	for _, provider := range []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick"} {
-		t.Run(provider, func(t *testing.T) {
+	const customTitle = "[GitHub #9] Reference"
+	const customBody = "Details\n---\nImported from GitHub: https://example.org/issues/10"
+	for _, name := range []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "twenty", "custom", "old-snapshot"} {
+		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
-			project, err := store.CreateProject(ctx, "repeat-"+provider)
+			project, err := store.CreateProject(ctx, "repeat-"+name)
 			require.NoError(t, err)
-			wantTitle, wantBody := title, body
-			if provider == "todoist" {
+			provider, wantTitle := name, title
+			switch name {
+			case "custom", "old-snapshot":
+				provider = "github"
+			case "todoist":
 				wantTitle = "[Todoist] " + title
 			}
 			batch := repeatBatch(t, provider, wantTitle, body)
-			if provider == "ticktick" {
-				wantTitle, wantBody = batch.Items[0].Title, batch.Items[0].Body
-			}
 			batch.ProjectID = project.ID
 			_, _, err = store.ImportBatch(ctx, batch)
 			require.NoError(t, err)
-			mapping, err := store.ImportMappingBySource(ctx, project.ID, batch.Source, "issue", batch.Items[0].ExternalID)
+			m, err := store.ImportMappingBySource(ctx, project.ID, batch.Source, "issue", batch.Items[0].ExternalID)
 			require.NoError(t, err)
-			require.NotNil(t, mapping.IssueID)
-			checkNextText(t, store, *mapping.IssueID, wantTitle, wantBody)
+			require.NotNil(t, m.IssueID)
+			if name == "custom" {
+				checkTemplate(t, store, *m.IssueID, db.RecurrenceTemplate{Title: customTitle, Body: customBody}, customTitle, customBody)
+				return
+			}
+			if name == "old-snapshot" {
+				require.NotNil(t, m.SourceSnapshot)
+				m.SourceSnapshot.ImportedTitle = nil
+				_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{
+					ProjectID: project.ID, Source: m.Source, ObjectType: m.ObjectType, ExternalID: m.ExternalID,
+					IssueID: m.IssueID, SourceSnapshot: m.SourceSnapshot, SourceUpdatedAt: m.SourceUpdatedAt,
+				})
+				require.NoError(t, err)
+			}
+			checkNextText(t, store, *m.IssueID, wantTitle, body)
 		})
 	}
 	for _, tc := range []struct {
@@ -48,6 +64,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 		{"published", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
 		{"synced-github", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", true},
 		{"synced-gitlab", "gitlab", "[GitLab #1] Weekly report", "Details\n---\nImported from GitLab: https://example.org/issues/1", true},
+		{"published-edit", "github", title, body, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -67,6 +84,12 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 					require.NotNil(t, mapping.SourceSnapshot)
 					require.Equal(t, &tc.title, mapping.SourceSnapshot.Title)
 				}
+			}
+			if tc.name == "published-edit" {
+				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: issue.ID, Actor: "user-a", Title: new(customTitle), Body: new(customBody)})
+				require.NoError(t, err)
+				checkNextText(t, store, issue.ID, customTitle, customBody)
+				return
 			}
 			checkNextText(t, store, issue.ID, tc.title, tc.body)
 		})
@@ -117,14 +140,22 @@ func publishRepeatIssue(t *testing.T, store db.Storage, issue db.Issue, provider
 
 func checkNextText(t *testing.T, store db.Storage, id int64, title, body string) {
 	t.Helper()
+	checkTemplate(t, store, id, db.RecurrenceTemplate{}, title, body)
+}
+
+func checkTemplate(t *testing.T, store db.Storage, id int64, template db.RecurrenceTemplate, title, body string) {
+	t.Helper()
 	ctx := t.Context()
 	issue, err := store.IssueByID(ctx, id)
 	require.NoError(t, err)
+	if template.Title == "" {
+		template = db.RecurrenceTemplate{Title: issue.Title, Body: issue.Body}
+	}
 	created, err := store.CreateRecurrenceForIssue(ctx, db.CreateRecurrenceForIssueIn{
 		IssueID: id, IfMatchRev: &issue.Revision,
 		Recurrence: db.CreateRecurrenceIn{
 			ProjectID: issue.ProjectID, Actor: "user-a", Rule: "FREQ=WEEKLY", DTStart: "2026-10-12", Timezone: "UTC",
-			Template: db.RecurrenceTemplate{Title: issue.Title, Body: issue.Body},
+			Template: template,
 		},
 	})
 	require.NoError(t, err)
@@ -135,8 +166,7 @@ func checkNextText(t *testing.T, store db.Storage, id int64, title, body string)
 		Body  string `json:"template_body"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(created.Events[0].Payload), &payload))
-	require.Equal(t, title, payload.Title)
-	require.Equal(t, body, payload.Body)
+	require.Equal(t, []string{title, body}, []string{payload.Title, payload.Body})
 	_, _, _, err = store.CloseIssue(ctx, id, "done", "user-a", "Finished the report", nil)
 	require.NoError(t, err)
 	original, err := store.IssueByID(ctx, id)
@@ -179,7 +209,7 @@ func repeatBatch(t *testing.T, provider, title, body string) db.ImportBatchParam
 			}})
 	case "plane":
 		c := planesync.Config{APIOrigin: "https://api.plane.so", WebOrigin: "https://app.plane.so", Workspace: "example", ProjectID: scope}
-		batch, err = planesync.BuildImportBatch(c.SourceKey(), c, planesync.Project{ID: scope, Identifier: "EX"},
+		batch, err = planesync.BuildImportBatch(c.SourceKey(), c, planesync.Project{ID: scope, Identifier: "ÉQUIPE"},
 			[]planesync.State{{ID: state, Group: "started"}}, []planesync.WorkItem{{
 				ID: id, ProjectID: scope, StateID: state, SequenceID: 1, Name: title, DescriptionHTML: body, CreatedAt: at, UpdatedAt: at,
 			}})
@@ -200,6 +230,10 @@ func repeatBatch(t *testing.T, provider, title, body string) db.ImportBatchParam
 			Project: tickticksync.Project{ID: c.ProjectID, Kind: "TASK"},
 			Tasks:   []tickticksync.Task{{ID: "task-1", ProjectID: c.ProjectID, Title: title, Content: body, Status: new(0)}},
 		}, tickticksync.Checkpoint{}, at)
+	case "twenty":
+		c := twentysync.Config{APIOrigin: "https://twenty.example", WebOrigin: "https://ui.example", WorkspaceID: scope}
+		batch, err = twentysync.BuildImportBatch(c.SourceKey(), c, twentysync.Schema{StatusOptions: []string{"TODO", "IN_PROGRESS", "DONE"}},
+			[]twentysync.Task{{ID: id, Title: title, Markdown: body, Status: new("TODO"), CreatedAt: at, UpdatedAt: at}})
 	}
 	require.NoError(t, err)
 	require.Len(t, batch.Items, 1)
