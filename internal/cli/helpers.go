@@ -183,7 +183,7 @@ func ResolveActor(ctx context.Context, flag string, gitUser gitUserFn) (string, 
 	if gitUser == nil {
 		gitUser = readGitUserName
 	}
-	if name, _ := gitUser(ctx); name != "" {
+	if name, _ := gitUser(ctx); name != "" && utf8.ValidString(name) {
 		return name, "git"
 	}
 	return "anonymous", "fallback"

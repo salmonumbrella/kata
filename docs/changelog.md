@@ -237,8 +237,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
   list of strings. `kata brief` and the MCP `kata_brief` tool used to fail; they
   now leave out that list and show a warning naming the key. See
   [Reading lists](reference/metadata.md#reading-lists).
-- Find out which argument, flag value, file, or piped input isn't UTF-8
-  before anything is saved. Kata used to save such text unreadable.
+- Kata flags invalid UTF-8 in arguments, flag values, `KATA_AUTHOR`, files,
+  and piped input before saving anything.
   See [Edit](reference/cli.md#edit).
 - Keep creating, commenting on, and completing tasks in the browser while
   Kata reloads the current list during a sync.

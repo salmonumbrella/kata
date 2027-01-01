@@ -95,13 +95,13 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 			}
 			cmd.SetContext(ctx)
 			ErrorCommandName = CommandLeaf(cmd)
-			mode, err := resolveOutputModeForCommand(cmd)
-			if err != nil {
-				return err
-			}
+			mode, modeErr := resolveOutputModeForCommand(cmd)
 			Flags.Mode = mode
 			if err := validateArguments(cmd, args); err != nil {
 				return err
+			}
+			if modeErr != nil {
+				return modeErr
 			}
 			RunEEntered = true
 			// Freeze defaults and errors for identity consumers, but reject an
@@ -170,6 +170,9 @@ func validateArguments(cmd *cobra.Command, args []string) error {
 			err = invalidUTF8("--" + f.Name)
 		}
 	})
+	if err == nil && Flags.As == "" && !utf8.ValidString(os.Getenv("KATA_AUTHOR")) {
+		return invalidUTF8("KATA_AUTHOR")
+	}
 	return err
 }
 

@@ -184,6 +184,13 @@ func TestResolveActor_Precedence(t *testing.T) {
 		assert.Equal(t, "git-user", got)
 		assert.Equal(t, "git", src)
 	})
+	t.Run("fallback when git name is not UTF-8", func(t *testing.T) {
+		t.Setenv("KATA_AUTHOR", "")
+		t.Setenv("USER", "")
+		got, src := cli.ResolveActor(t.Context(), "", func(context.Context) (string, error) { return "caf\xe9", nil })
+		assert.Equal(t, "anonymous", got)
+		assert.Equal(t, "fallback", src)
+	})
 	t.Run("fallback when nothing else", func(t *testing.T) {
 		t.Setenv("KATA_AUTHOR", "")
 		t.Setenv("USER", "")
