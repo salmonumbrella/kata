@@ -2544,6 +2544,51 @@ func TestFederationPushOfflineReconnect(t *testing.T) {
 	assert.Equal(t, "offline second", comments[0])
 }
 
+func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
+	ctx := t.Context()
+	hub, spoke := testenv.New(t), testenv.New(t)
+	project := createFederatedHubForPush(t, hub)
+	local, err := spoke.DB.CreateProject(ctx, "shared")
+	require.NoError(t, err)
+	create := func(env *testenv.Env, p db.Project, uid string) db.Issue {
+		t.Helper()
+		issue, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{
+			ProjectID: p.ID, UID: uid, Title: p.Name, Author: "tester",
+		})
+		require.NoError(t, err)
+		require.Equal(t, "2sj1", issue.ShortID)
+		return issue
+	}
+	original := create(hub, project, "01ARZ3NDEKTSV4RRFFQ69A2SJ1")
+	adopted := create(spoke, local, "01ARZ3NDEKTSV4RRFFQ69F2SJ1")
+	enrollment := matrixCreateEnrollment(t, hub, spoke, project, "adopt-token")
+	pair := &matrixFederationProject{hub: project, local: local,
+		credential: matrixCredential(hub.URL, project.ID, enrollment.Token)}
+	matrixAdoptProject(t, hub.DB, spoke.DB, hub.URL, pair)
+	credentials := newMoveCredentialStore()
+	matrixSyncProject(t, spoke.DB, pair, credentials)
+
+	check := func() []int64 {
+		t.Helper()
+		var revisions []int64
+		for _, side := range []struct {
+			env *testenv.Env
+			id  int64
+		}{{hub, project.ID}, {spoke, local.ID}} {
+			for _, want := range []struct{ ref, uid string }{{"2sj1", original.UID}, {"f2sj1", adopted.UID}} {
+				issue, err := side.env.DB.IssueByShortID(ctx, side.id, want.ref, db.IncludeDeletedYes)
+				require.NoError(t, err)
+				require.Equal(t, want.uid, issue.UID, want.ref)
+				revisions = append(revisions, issue.Revision)
+			}
+		}
+		return revisions
+	}
+	before := check()
+	matrixSyncProject(t, spoke.DB, pair, credentials)
+	require.Equal(t, before, check())
+}
+
 func TestSyncFederationOncePushesAdoptedIssueSnapshotsAndLinks(t *testing.T) {
 	ctx := t.Context()
 	hub := testenv.New(t)

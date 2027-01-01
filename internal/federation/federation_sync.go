@@ -1267,12 +1267,15 @@ func pullDirectSpoke(
 			if err := federationFailpoint("during_spoke_pull_apply_before_materialize"); err != nil {
 				return err
 			}
-			applyCtx, resets := db.WithFederationMoveResetCapture(ctx)
-			applyCtx = db.WithFederationPulledEventUIDs(applyCtx, applyUIDs)
+			resetCtx, resets := db.WithFederationMoveResetCapture(ctx)
+			applyCtx := db.WithFederationPulledEventUIDs(resetCtx, applyUIDs)
 			// Unadvanced remote duplicates remain candidates: their
 			// insertion may have committed before an interrupted materialization.
 			// Ordinary reconciled local issue echoes already have their projection.
 			if err := db.MaterializeFederatedEvents(applyCtx, store, binding.ProjectID, materializeUIDs); err != nil {
+				return err
+			}
+			if err := reconcileHubShortIDs(resetCtx, store, binding, body.Events); err != nil {
 				return err
 			}
 			if onPulledEvents != nil {
@@ -2353,6 +2356,31 @@ func recordFederationPushQuarantine(
 		CreatedAt:    time.Now().UTC(),
 	})
 	return err
+}
+
+// Even a local echo can carry a different short ID after the hub resolves a collision.
+func reconcileHubShortIDs(ctx context.Context, store db.Storage, binding db.FederationBinding, events []api.EventEnvelope) error {
+	ids := make(map[string]string)
+	for _, ev := range events {
+		if ev.ProjectUID == binding.HubProjectUID && ev.IssueUID != nil && ev.IssueShortID != nil {
+			ids[*ev.IssueUID] = *ev.IssueShortID
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	local, err := store.IssuesByUIDs(ctx, slices.Collect(maps.Keys(ids)), db.IncludeDeletedYes)
+	if err != nil {
+		return err
+	}
+	maps.DeleteFunc(ids, func(uid, id string) bool {
+		issue, ok := local[uid]
+		return !ok || issue.ProjectID != binding.ProjectID || issue.ShortID == id
+	})
+	if len(ids) == 0 {
+		return nil
+	}
+	return store.ApplyHubShortIDs(ctx, binding.ProjectID, ids)
 }
 
 func remoteEventFromEnvelope(ev api.EventEnvelope) db.RemoteEvent {

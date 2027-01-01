@@ -282,6 +282,29 @@ func (s *Store) AdvanceFederationPullCursor(ctx context.Context, projectID, next
 	return s.updateFederationCursor(ctx, projectID, nextCursor, false)
 }
 
+// ApplyHubShortIDs adopts the hub's issue labels after a direct pull.
+func (s *Store) ApplyHubShortIDs(ctx context.Context, projectID int64, ids map[string]string) error {
+	runCtx := withProjectAccessFence(ctx, true)
+	var resets *db.FederationMoveResetCapture
+	err := s.withSerializableTx(runCtx, func(tx *sql.Tx) error {
+		var applyCtx context.Context
+		applyCtx, resets = db.WithFederationMoveResetCapture(runCtx)
+		return feddb.ApplyHubShortIDs(applyCtx, tx, projectID, ids, func(issue db.FoldIssue) (string, error) {
+			return resolveFederatedIssueShortID(applyCtx, tx, projectID, issue, federatedIssueRow{}, false)
+		}, func(project db.Project) (int64, error) {
+			event, err := s.insertEventTx(applyCtx, tx, eventInsert{
+				ProjectID: project.ID, ProjectUID: project.UID, ProjectName: project.Name,
+				Type: db.ProjectScopeResetEventType, Actor: "system", Payload: "{}", SkipRelay: true,
+			})
+			return event.ID, err
+		})
+	})
+	if err == nil {
+		feddb.CommitFederationMoveResets(ctx, resets.Resets)
+	}
+	return err
+}
+
 // AcknowledgeFederationPush advances the push cursor. When the hub named
 // adoption snapshots it did not store, the same transaction deletes them and
 // reconciles their issues, so an interruption leaves either the whole batch to

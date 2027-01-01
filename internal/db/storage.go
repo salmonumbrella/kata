@@ -565,6 +565,8 @@ type Storage interface {
 	FederationKeptIssue(ctx context.Context, projectID int64, issueUID string) (bool, error)
 	PendingFederationPushStats(ctx context.Context, projectID int64, originInstanceUID string, afterID int64) (int64, int64, error)
 	AdvanceFederationPushCursor(ctx context.Context, projectID, nextCursor int64) error
+	// ApplyHubShortIDs reconciles a direct replica's issue labels with the hub.
+	ApplyHubShortIDs(ctx context.Context, projectID int64, ids map[string]string) error
 	// AcknowledgeFederationPush advances the push cursor. It also deletes this
 	// home's own adoption snapshots that the hub acknowledged without storing
 	// and rebuilds the project from the remaining history, all in one

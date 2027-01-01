@@ -179,6 +179,24 @@ func federationPushEventTypeCondition(column string) string {
 	return column + " IN (" + db.FederationPushEventTypesSQL() + ")"
 }
 
+// ApplyHubShortIDs adopts the hub's issue labels after a direct pull.
+func (d *Store) ApplyHubShortIDs(ctx context.Context, projectID int64, ids map[string]string) error {
+	ctx = withOwnershipFence(ctx)
+	return d.RetryTransient(ctx, func() error {
+		return d.withFederationMaterialization(ctx, func(ctx context.Context, tx *sql.Tx) error {
+			return feddb.ApplyHubShortIDs(ctx, tx, projectID, ids, func(issue db.FoldIssue) (string, error) {
+				return resolveFederatedIssueShortID(ctx, tx, projectID, issue.UID, issue.ShortID, nil)
+			}, func(project db.Project) (int64, error) {
+				event, err := d.insertEventTx(ctx, tx, eventInsert{
+					ProjectID: project.ID, ProjectUID: project.UID, ProjectName: project.Name,
+					Type: db.ProjectScopeResetEventType, Actor: "system", Payload: "{}", SkipRelay: true,
+				})
+				return event.ID, err
+			})
+		})
+	})
+}
+
 // AcknowledgeFederationPush advances the push cursor. When the hub named
 // adoption snapshots it did not store, the same transaction deletes them and
 // reconciles their issues, so an interruption leaves either the whole batch to
