@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
@@ -209,6 +210,9 @@ func (s OutputSelection) Resolve(importLegacy, contractAllowed bool) (OutputMode
 	// selection is read in: a value that names no mode at all is reported
 	// before modes that merely disagree.
 	if badFormat != "" {
+		if !utf8.ValidString(badFormat) {
+			return fallback, invalidUTF8("--format")
+		}
 		return fallback, &Error{
 			Message:  "unsupported output format " + strconv.Quote(badFormat) + " (want " + wanted + ")",
 			Kind:     KindUsage,

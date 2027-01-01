@@ -12,8 +12,10 @@ import (
 
 	"os"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/teammate/selection"
 	"go.kenn.io/kata/internal/textsafe"
@@ -85,7 +87,7 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 			}
 			return cmd.Help()
 		},
-		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			ctx := selection.WithTranscriptPolicy(cmd.Context(), nil)
 			path := cmd.CommandPath()
 			if path != "kata tui" && path != "kata daemon" && !strings.HasPrefix(path, "kata daemon ") && path != "kata mcp" && !strings.HasPrefix(path, "kata mcp ") {
@@ -99,6 +101,9 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 				return err
 			}
 			Flags.Mode = mode
+			if err := validateArguments(cmd, args); err != nil {
+				return err
+			}
 			// Freeze defaults and errors for identity consumers, but reject an
 			// invalid explicitly supplied flag as CLI validation before transport.
 			if _, err := ResolveTeammate(cmd); err != nil && cmd.Flags().Changed("teammate") {
@@ -153,6 +158,38 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 	return cmd
 }
 
+func validateArguments(cmd *cobra.Command, args []string) error {
+	for i, arg := range args {
+		if !utf8.ValidString(arg) {
+			return invalidUTF8(fmt.Sprintf("%s argument %d", cmd.CommandPath(), i+1))
+		}
+	}
+	var err error
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if err != nil {
+			return
+		}
+		var values []string
+		switch v := f.Value.(type) {
+		case pflag.SliceValue:
+			values = v.GetSlice()
+		case *RefSliceValue:
+			values = *v.target
+		default:
+			if v.Type() == "string" {
+				values = []string{v.String()}
+			}
+		}
+		for _, value := range values {
+			if !utf8.ValidString(value) {
+				err = invalidUTF8("--" + f.Name)
+				return
+			}
+		}
+	})
+	return err
+}
+
 // ExecuteRootCmd runs cmd with args and returns the process exit code. It
 // writes a failure to stderr.
 func ExecuteRootCmd(ctx context.Context, cmd *cobra.Command, args []string, stderr io.Writer) int {
@@ -189,7 +226,8 @@ func EmitRootError(w io.Writer, cmd *cobra.Command, args []string, err error, ru
 	default:
 		EmitErrorForMode(w, err, mode, runEReached)
 	}
-	if mode == OutputHuman && runEReached && modeErr == nil {
+	// Invalid input must not contact the daemon, even to report the error.
+	if mode == OutputHuman && runEReached && modeErr == nil && !errors.Is(err, errInvalidUTF8) {
 		action, _ := PreParse(cmd, args)
 		kind := map[string]string{"kata create": "issue_created", "kata close": "issue_closed"}[action.CommandPath()]
 		if kind != "" {

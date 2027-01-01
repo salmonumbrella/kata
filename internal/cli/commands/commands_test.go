@@ -20,6 +20,36 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 )
 
+func TestRootRejectsInvalidUTF8(t *testing.T) {
+	const bad = "caf\xe9"
+	for _, tc := range []struct {
+		name, source string
+		args         []string
+	}{
+		{"title", "kata create argument 1", []string{"create", bad}},
+		{"body", "--body", []string{"create", "title", "--body", bad}},
+		{"comment", "--body", []string{"comment", "abc4", "--body", bad}},
+		{"owner", "kata assign argument 2", []string{"assign", "abc4", bad}},
+		{"author", "--as", []string{"--as", bad, "create", "title"}},
+		{"edit", "--title", []string{"edit", "abc4", "--title", bad}},
+		{"metadata", "kata meta set argument 3", []string{"meta", "set", "abc4", "key", bad}},
+		{"close", "--message", []string{"close", "abc4", "--done", "--message", bad}},
+		{"labels", "--label", []string{"create", "title", "--label", bad, "--label", "bug"}},
+		{"refs", "--related", []string{"create", "title", "--related", bad, "--related", "abc4"}},
+		{"format", "--format", []string{"create", "title", "--format", bad, "--format", "json"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := clitest.NewFakeDaemon(t) // Any request fails the test.
+			var stderr bytes.Buffer
+			args := append([]string{"--project", "example-project"}, tc.args...)
+			code := cli.ExecuteRootCmd(d.Context(), clitest.NewRootCmd(), args, &stderr)
+			assert.Equal(t, cli.ExitValidation, code)
+			assert.Contains(t, stderr.String(), tc.source+" is not valid UTF-8; convert it to UTF-8 and try again")
+			assert.NotContains(t, stderr.String(), "caf")
+		})
+	}
+}
+
 func TestRoot_HelpListsUniversalFlags(t *testing.T) {
 	out := string(clitest.ExecuteRoot(t, clitest.NewRootCmd(), "--help"))
 	assert.Contains(t, out, "--format")
