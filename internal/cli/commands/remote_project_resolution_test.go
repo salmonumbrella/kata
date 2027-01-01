@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -25,6 +26,14 @@ func missingWorkspaceError(path string) *cli.Error {
 		Message: fmt.Sprintf("workspace path %q does not exist", path),
 		Kind:    cli.KindValidation, ExitCode: cli.ExitValidation,
 	}
+}
+
+func unboundProjectError(named bool) *cli.Error {
+	want := clitest.UnboundRemoteProjectError()
+	if named {
+		want.Hint = strings.Replace(want.Hint, "kata init", "kata --daemon example-remote init", 1)
+	}
+	return want
 }
 
 func TestRemoteProjectResolutionWithoutBinding(t *testing.T) {
@@ -57,7 +66,7 @@ func TestRemoteProjectResolutionWithoutBinding(t *testing.T) {
 									_, stderr, err := clitest.ExecuteRootCapture(t, t.Context(), args...)
 									requests := recorder.Take()
 									assert.Empty(t, requests, "client paths must never reach the remote project API")
-									want := clitest.UnboundRemoteProjectError()
+									want := unboundProjectError(source != "environment")
 									if missing {
 										want = missingWorkspaceError(filepath.Join(workspace, "missing-client-directory"))
 									}
@@ -188,7 +197,7 @@ func TestRemoteMCPProjectResolutionWithoutBinding(t *testing.T) {
 					continue
 				}
 				args := append([]string{"mcp", "serve", "--json"}, selection...)
-				want := clitest.UnboundRemoteProjectError()
+				want := unboundProjectError(source == "named")
 				if missing {
 					path := filepath.Join(workspace, "missing")
 					args = append(args, "--workspace", path)

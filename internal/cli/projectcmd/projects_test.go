@@ -364,9 +364,10 @@ func TestProjects_RestoreArchivedProjectByName(t *testing.T) {
 	_, _, err = env.DB.RemoveProject(ctx, db.RemoveProjectParams{ProjectID: p.ID, Actor: "tester"})
 	require.NoError(t, err)
 
-	out := realdaemon.RequireCmdOutput(t, env, "projects", "restore", "retry-import")
+	workspace := t.TempDir()
+	out := realdaemon.RequireCmdOutput(t, env, "--workspace", workspace, "projects", "restore", "retry-import")
 	assert.Contains(t, out, "restored project #"+clitest.Itoa(p.ID)+" (retry-import)")
-	assert.Contains(t, out, "run 'kata init' in the workspace to reattach an alias")
+	assert.Contains(t, out, "run `kata init --workspace "+cli.ShellQuote(workspace)+"` in the workspace to reattach an alias")
 
 	got, err := env.DB.ProjectByName(ctx, "retry-import")
 	require.NoError(t, err)

@@ -128,19 +128,19 @@ func (s *Store) createIssueTx(ctx context.Context, tx *sql.Tx, params db.CreateI
 			return err
 		}
 		for _, link := range links {
-			var targetID int64
+			var targetID, targetProjectID int64
 			var targetUID, targetShortID, targetProjectUID, targetProjectName string
 			var targetProjectArchived bool
 			// Sharing the project row lock serializes against RemoveProject's
 			// FOR UPDATE, so an archival cannot commit between this check and
 			// the link insert. The target issue row is already locked FOR UPDATE above.
 			err := tx.QueryRowContext(ctx,
-				`SELECT i.id, i.uid, i.short_id, p.uid, p.name, p.deleted_at IS NOT NULL
+				`SELECT i.id, i.uid, i.short_id, p.id, p.uid, p.name, p.deleted_at IS NOT NULL
 				   FROM issues i
 				   JOIN projects p ON p.id = i.project_id
 				  WHERE i.id = $1 AND i.deleted_at IS NULL
 				  FOR SHARE OF p`, link.ToNumber,
-			).Scan(&targetID, &targetUID, &targetShortID, &targetProjectUID, &targetProjectName, &targetProjectArchived)
+			).Scan(&targetID, &targetUID, &targetShortID, &targetProjectID, &targetProjectUID, &targetProjectName, &targetProjectArchived)
 			if errors.Is(err, sql.ErrNoRows) {
 				return db.ErrInitialLinkTargetNotFound
 			}
@@ -154,7 +154,7 @@ func (s *Store) createIssueTx(ctx context.Context, tx *sql.Tx, params db.CreateI
 				return err
 			}
 			if targetProjectArchived {
-				return &db.LinkTargetArchivedError{Number: targetID, ShortID: targetShortID, Project: targetProjectName}
+				return &db.LinkTargetArchivedError{Number: targetID, ShortID: targetShortID, ProjectID: targetProjectID, Project: targetProjectName}
 			}
 			if targetID == issueID {
 				return db.ErrSelfLink

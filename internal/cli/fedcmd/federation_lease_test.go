@@ -314,7 +314,7 @@ func TestClaimSteal_JSONPartialSuccessIncludesReleasedClaim(t *testing.T) {
 	assert.Equal(t, "alice", body["released_holder"])
 	claimErr, ok := body["claim_error"].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "run kata federation lease acquire abcd", claimErr["hint"])
+	assert.Equal(t, "run kata --workspace "+cli.ShellQuote(dir)+" federation lease acquire abcd", claimErr["hint"])
 	released, ok := body["released"].(map[string]any)
 	require.True(t, ok)
 	releasedClaim, ok := released["claim"].(map[string]any)

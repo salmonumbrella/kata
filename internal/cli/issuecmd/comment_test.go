@@ -35,11 +35,13 @@ func TestComment_RelationshipFlagSuggestsEditCommentComposition(t *testing.T) {
 	clitest.ResetFlags(t)
 
 	_, stderr, err := clitest.ExecuteRootCapture(t, t.Context(),
-		"comment", "abc4", "--blocks", "d4ex")
+		"--daemon", "team", "--project", "Site relaunch", "comment", "abc4", "--blocks", "Other site#d4ex")
 
 	require.Error(t, err)
 	assert.Contains(t, stderr, "kata comment does not support --blocks")
-	assert.Contains(t, stderr, `kata edit abc4 --blocks d4ex --comment "..."`)
+	assert.Contains(t, stderr, printedCommand(
+		"kata edit --blocks 'Other site#d4ex' --comment ... --daemon team --project 'Site relaunch' -- abc4",
+		"& 'kata' 'edit' '--blocks' 'Other site#d4ex' '--comment' '...' '--daemon' 'team' '--project' 'Site relaunch' '--' 'abc4'"))
 }
 
 const fakeCommentUID = "01HZNQ7VFPK1XGD8R5MABCD4CM"

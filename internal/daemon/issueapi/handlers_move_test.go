@@ -559,7 +559,7 @@ func TestEditIssue_ArchivedPeerRules(t *testing.T) {
 	assert.Equal(t, "link_target_archived", env409.Error.Code)
 	assert.Contains(t, env409.Error.Message, tgt.Name)
 	// Remedy belongs in the hint field, not the message.
-	assert.Equal(t, "unarchive the project to add links", env409.Error.Hint)
+	assert.Equal(t, fmt.Sprintf("run `kata projects restore id:%d` to add links", tgt.ID), env409.Error.Hint)
 
 	// 4. Removing the existing link to the archived peer still resolves.
 	body = fmt.Sprintf(`{"actor":"tester","links_delta":{"remove_related":[%q]}}`, peer.UID)
@@ -837,6 +837,7 @@ func TestMoveIssue_ArchivedDescendantConflict(t *testing.T) {
 			Error struct {
 				Code    string `json:"code"`
 				Message string `json:"message"`
+				Hint    string `json:"hint"`
 				Data    struct {
 					Descendant db.IssueMoveDescendant `json:"descendant"`
 				} `json:"data"`
@@ -845,6 +846,8 @@ func TestMoveIssue_ArchivedDescendantConflict(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &envelope))
 		assert.Equal(t, "issue_move_descendant_archived", envelope.Error.Code)
 		assert.Contains(t, envelope.Error.Message, "archived#"+child.ShortID)
+		assert.Contains(t, envelope.Error.Hint, fmt.Sprintf("kata projects restore id:%d", archived.ID))
+		assert.Contains(t, envelope.Error.Hint, "--single")
 		assert.Equal(t, db.IssueMoveDescendant{UID: child.UID, ShortID: child.ShortID, ProjectUID: archived.UID, ProjectName: archived.Name}, envelope.Error.Data.Descendant)
 	}
 }

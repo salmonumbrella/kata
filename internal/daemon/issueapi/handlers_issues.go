@@ -27,6 +27,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/pagination"
+	"go.kenn.io/kata/internal/shellquote"
 	"go.kenn.io/kata/internal/similarity"
 	"go.kenn.io/kata/internal/uid"
 )
@@ -1864,13 +1865,14 @@ func tryIdempotencyMatch(ctx context.Context, cfg httpd.Config, in *api.CreateIs
 		if err != nil {
 			return "", nil, httpd.InternalAPIError(err)
 		}
+		qualifiedID := httpd.QualifiedID(existingProject.Name, existing.ShortID)
 		return "", nil, api.NewError(409, "idempotency_deleted",
 			"idempotency key matched a soft-deleted issue",
-			"run `kata restore "+existing.ShortID+"` or use a fresh key",
+			"run `kata restore -- "+shellquote.Quote(qualifiedID)+"` or use a fresh key",
 			map[string]any{
 				"uid":          existing.UID,
 				"short_id":     existing.ShortID,
-				"qualified_id": httpd.QualifiedID(existingProject.Name, existing.ShortID),
+				"qualified_id": qualifiedID,
 			})
 	}
 	// Copy the Event off the *IdempotencyMatch struct so OriginalEvent has a

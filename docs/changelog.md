@@ -9,6 +9,16 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Commands suggested in daemon errors or after leaving a federation keep
+  the selected daemon or workspace. In `kata federation status`, the root-key
+  repin advice names the selected daemon or workspace. Stored sync errors
+  appear as recorded. Commands to run on the daemon host stay local.
+  See [CLI flags](reference/cli.md).
+- When an archived project blocks a link or a subtree move, Kata gives the
+  exact `kata projects restore` command. The move hint also explains how to
+  move only the selected issue with `--single`.
+- The undo command printed by `kata delete` now quotes issue references when
+  the project name contains spaces or shell punctuation.
 - Keep using the Docbank vault you approved. `kata docbank setup` now saves the
   vault's folder as `home` in `[docbank]`. Before, a daemon that started without
   `DOCBANK_HOME` could share files from `~/.docbank` instead. If you already use

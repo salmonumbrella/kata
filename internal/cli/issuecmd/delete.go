@@ -179,7 +179,7 @@ func printDestructive(cmd *cobra.Command, ref, verb string, bs []byte) error {
 			if err := cli.WriteAgentField(out, "Deleted", "true"); err != nil {
 				return err
 			}
-			return cli.WriteAgentField(out, "Undo", "kata restore "+shellQuoteArg(ref)+cli.DaemonScopeFlags()+" --agent")
+			return cli.WriteAgentField(out, "Undo", "kata restore"+cli.DaemonScopeFlags()+" --agent -- "+shellQuoteArg(ref))
 		}
 		if verb == "purge" {
 			var b struct {
@@ -209,7 +209,7 @@ func printDestructive(cmd *cobra.Command, ref, verb string, bs []byte) error {
 	switch verb {
 	case "delete":
 		_, err := fmt.Fprintf(cmd.OutOrStdout(),
-			"%s deleted (use `kata restore %s%s` to undo)\n", ref, ref, cli.DaemonScopeFlags())
+			"%s deleted (use `kata restore%s -- %s` to undo)\n", ref, cli.DaemonScopeFlags(), shellQuoteArg(ref))
 		return err
 	case "purge":
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s purged (irreversible)\n", ref)

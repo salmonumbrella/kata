@@ -675,12 +675,13 @@ func insertLinkRowTx(ctx context.Context, tx *sql.Tx, fromID, toID int64, linkTy
 // the check against RemoveProject.
 func requireAddableLinkTargetTx(ctx context.Context, tx *sql.Tx, targetID int64) error {
 	var shortID, projectName string
+	var projectID int64
 	var archived bool
 	err := tx.QueryRowContext(ctx, `
-		SELECT i.short_id, p.name, p.deleted_at IS NOT NULL
+		SELECT i.short_id, p.id, p.name, p.deleted_at IS NOT NULL
 		  FROM issues i
 		  JOIN projects p ON p.id = i.project_id
-		 WHERE i.id = ?`, targetID).Scan(&shortID, &projectName, &archived)
+		 WHERE i.id = ?`, targetID).Scan(&shortID, &projectID, &projectName, &archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &db.LinkTargetNotFoundError{Number: targetID}
 	}
@@ -688,7 +689,7 @@ func requireAddableLinkTargetTx(ctx context.Context, tx *sql.Tx, targetID int64)
 		return fmt.Errorf("check link target project: %w", err)
 	}
 	if archived {
-		return &db.LinkTargetArchivedError{Number: targetID, ShortID: shortID, Project: projectName}
+		return &db.LinkTargetArchivedError{Number: targetID, ShortID: shortID, ProjectID: projectID, Project: projectName}
 	}
 	return nil
 }

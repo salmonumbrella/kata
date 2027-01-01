@@ -35,6 +35,11 @@ func ExternalCLITransportError[T any](resp *T, callErr error) error {
 // ExternalCLIResponseError returns the error in a daemon response, or nil when
 // the response is a success.
 func ExternalCLIResponseError(status int, body []byte, callErr error) error {
+	return DaemonAPI{}.ResponseError(status, body, callErr)
+}
+
+// ResponseError keeps the selected daemon's flags out of direct hub responses.
+func (a DaemonAPI) ResponseError(status int, body []byte, callErr error) error {
 	if status >= http.StatusBadRequest {
 		var envelope struct {
 			Error struct {
@@ -43,7 +48,7 @@ func ExternalCLIResponseError(status int, body []byte, callErr error) error {
 			} `json:"error"`
 		}
 		if err := json.Unmarshal(body, &envelope); err == nil && envelope.Error.Code != "" && envelope.Error.Message != "" {
-			return APIErrFromBody(status, body)
+			return a.APIErrFromBody(status, body)
 		}
 		message := fmt.Sprintf("daemon request failed (HTTP %d)", status)
 		if statusText := http.StatusText(status); statusText != "" {
@@ -307,6 +312,11 @@ func ResolveStartPath(workspace string) (string, error) {
 // the appropriate exit code. Falls back to a raw-body error when the envelope
 // can't be decoded so the caller still has debugging context.
 func APIErrFromBody(status int, bs []byte) *Error {
+	return DaemonAPI{}.APIErrFromBody(status, bs)
+}
+
+// APIErrFromBody decodes a response from this endpoint.
+func (a DaemonAPI) APIErrFromBody(status int, bs []byte) *Error {
 	var env struct {
 		Error struct {
 			Hint    string         `json:"hint,omitempty"`
@@ -323,6 +333,10 @@ func APIErrFromBody(status int, bs []byte) *Error {
 			Kind:       KindForStatus(status),
 			ExitCode:   mapStatusToExit(status, ""),
 		}
+	}
+	if !a.hub {
+		env.Error.Hint = scopeDaemonCommands(env.Error.Hint)
+		env.Error.Message = scopeDaemonCommands(env.Error.Message)
 	}
 	kind := KindForStatus(status)
 	switch env.Error.Code {

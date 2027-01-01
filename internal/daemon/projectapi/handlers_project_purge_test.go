@@ -67,7 +67,7 @@ func TestPurgeProjectHandler_PurgesArchived(t *testing.T) {
 			map[string]string{"X-Kata-Confirm": "PURGE review notes"},
 			map[string]any{"actor": "tester"})
 		envelope := daemontest.AssertAPIError(t, resp.Status, resp.Body, 409, "project_not_archived")
-		require.Contains(t, envelope.Error.Hint, fmt.Sprintf("`kata projects remove id:%d`", pid))
+		require.Contains(t, envelope.Error.Hint, fmt.Sprintf("`kata projects remove id:%d --force`", pid))
 	})
 
 	t.Run("missing confirm header returns 412", func(t *testing.T) {

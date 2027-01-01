@@ -662,8 +662,8 @@ func projectsRestoreCmd() *cobra.Command {
 				return err
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(),
-				"restored project #%d (%s); run 'kata init' in the workspace to reattach an alias\n",
-				b.Project.ID, textsafe.Line(b.Project.Name))
+				"restored project #%d (%s); run `kata init%s` in the workspace to reattach an alias\n",
+				b.Project.ID, textsafe.Line(b.Project.Name), cli.DaemonScopeFlags())
 			return err
 		},
 	}

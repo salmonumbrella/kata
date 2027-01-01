@@ -186,7 +186,7 @@ func RequireLinkTargetAddable(ctx context.Context, store db.Storage, subjectProj
 	}
 	if project.DeletedAt != nil {
 		return LinkTargetArchivedError(&db.LinkTargetArchivedError{
-			Number: target.ID, ShortID: target.ShortID, Project: project.Name,
+			Number: target.ID, ShortID: target.ShortID, ProjectID: project.ID, Project: project.Name,
 		})
 	}
 	return nil
@@ -199,7 +199,7 @@ func LinkTargetArchivedError(target *db.LinkTargetArchivedError) error {
 	return api.NewError(409, "link_target_archived",
 		fmt.Sprintf("link target %s is in archived project %q",
 			QualifiedID(target.Project, target.ShortID), target.Project),
-		"unarchive the project to add links", nil)
+		fmt.Sprintf("run `kata projects restore id:%d` to add links", target.ProjectID), nil)
 }
 
 // validateInitialLinkType rejects an initial link whose type the DB layer

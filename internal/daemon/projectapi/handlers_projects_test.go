@@ -1497,6 +1497,7 @@ func TestRemoveProject_ArchivedNameRefusesReinit(t *testing.T) {
 	resp2, bs2 := daemontest.PostJSON(t, h.Ts.(*httptest.Server), "/api/v1/projects", map[string]any{"actor": "user-a", "start_path": h.Dir})
 	assert.Equal(t, http.StatusConflict, resp2.StatusCode, string(bs2))
 	assert.Contains(t, string(bs2), "project_archived")
+	assert.Contains(t, string(bs2), "a project with this name is archived")
 }
 
 // TestListProjects_WithStatsIncludesAggregates pins the new wire

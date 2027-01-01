@@ -21,7 +21,7 @@ func (e *IssueMoveSyncError) Error() string {
 }
 
 // ErrIssueMoveDescendantArchived refuses a subtree whose descendant lives in an
-// archived project. Restore the project or detach the descendant first.
+// archived project. Restore the project or move only the root.
 var ErrIssueMoveDescendantArchived = errors.New("descendant is in an archived project")
 
 // IssueMoveDescendant identifies the descendant that refused a subtree move.
@@ -36,6 +36,7 @@ type IssueMoveDescendant struct {
 // subtree. It unwraps to that rule's error.
 type IssueMoveDescendantError struct {
 	Descendant IssueMoveDescendant
+	ProjectID  int64
 	Err        error
 }
 
@@ -56,7 +57,7 @@ func (item IssueMoveTreeItem) Refusal(err error) error {
 	if err == nil || item.Descendant == nil {
 		return err
 	}
-	return &IssueMoveDescendantError{Descendant: *item.Descendant, Err: err}
+	return &IssueMoveDescendantError{Descendant: *item.Descendant, ProjectID: item.In.FromProjectID, Err: err}
 }
 
 // ErrIssueMoveTreeChanged reports membership changes since external validation.
@@ -93,7 +94,7 @@ func IssueMoveTreeInputs(ctx context.Context, tx *sql.Tx, in MoveIssueProjectIn)
 	}
 	defer func() { _ = rows.Close() }()
 	var items []IssueMoveTreeItem
-	var archived []IssueMoveDescendant
+	var archived error
 	for rows.Next() {
 		item := in
 		var descendant IssueMoveDescendant
@@ -109,10 +110,11 @@ func IssueMoveTreeInputs(ctx context.Context, tx *sql.Tx, in MoveIssueProjectIn)
 		if item.FromProjectID == in.ToProjectID {
 			continue
 		}
-		if projectArchived {
-			archived = append(archived, descendant)
+		child := IssueMoveTreeItem{In: item, Descendant: &descendant}
+		if projectArchived && archived == nil {
+			archived = child.Refusal(ErrIssueMoveDescendantArchived)
 		}
-		items = append(items, IssueMoveTreeItem{In: item, Descendant: &descendant})
+		items = append(items, child)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -133,8 +135,8 @@ func IssueMoveTreeInputs(ctx context.Context, tx *sql.Tx, in MoveIssueProjectIn)
 		}
 	}
 	// Report archived projects only after the caller may see every source project.
-	if len(archived) > 0 {
-		return nil, &IssueMoveDescendantError{Descendant: archived[0], Err: ErrIssueMoveDescendantArchived}
+	if archived != nil {
+		return nil, archived
 	}
 	if err := validateIssueMoveTreeMappings(ctx, tx, items, in.ToProjectID); err != nil {
 		return nil, err

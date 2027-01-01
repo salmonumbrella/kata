@@ -112,9 +112,9 @@ func moveIssueHandler(cfg httpd.Config) func(context.Context, *api.MoveIssueRequ
 // moveIssueAPIError maps a refused move. A descendant's refusal keeps its rule's
 // error code and names that descendant so the caller can resolve it.
 func moveIssueAPIError(err error) error {
-	apiErr := moveIssueRuleAPIError(err)
-	descendant, ok := errors.AsType[*db.IssueMoveDescendantError](err)
-	if !ok || apiErr.Status >= 500 {
+	descendant, _ := errors.AsType[*db.IssueMoveDescendantError](err)
+	apiErr := moveIssueRuleAPIError(err, descendant)
+	if descendant == nil || apiErr.Status >= 500 {
 		return apiErr
 	}
 	ref := descendant.Descendant.ProjectName + "#" + descendant.Descendant.ShortID
@@ -126,10 +126,11 @@ func moveIssueAPIError(err error) error {
 	return api.NewError(apiErr.Status, apiErr.Code, "descendant "+ref+": "+apiErr.Message, apiErr.Hint, data)
 }
 
-func moveIssueRuleAPIError(err error) *api.APIError {
-	if errors.Is(err, db.ErrIssueMoveDescendantArchived) {
+func moveIssueRuleAPIError(err error, child *db.IssueMoveDescendantError) *api.APIError {
+	if child != nil && errors.Is(child, db.ErrIssueMoveDescendantArchived) {
 		return api.NewError(409, "issue_move_descendant_archived",
-			"issue is in an archived project", "restore its project or remove its parent link before moving the subtree", nil)
+			"issue is in an archived project",
+			fmt.Sprintf("run `kata projects restore id:%d` before moving the subtree, or use --single to move only the selected issue", child.ProjectID), nil)
 	}
 	if conflict, ok := errors.AsType[*db.RevisionConflictError](err); ok {
 		return api.NewError(412, "revision_conflict",

@@ -23,13 +23,17 @@ const InitOfferPrompt = "No Kata project here. Run kata init now? [y/N] "
 // initFixes reports whether running kata init in this folder clears err.
 func initFixes(err error) bool {
 	ce, ok := errors.AsType[*Error](err)
-	return ok && ce.Code == "project_not_initialized" && strings.Contains(ce.Hint, "kata init") &&
+	return ok && ce.Code == "project_not_initialized" && suggestsCommand(ce.Hint, "init") &&
 		!restoreHint(ce) && !strings.HasSuffix(ce.Message, " points at an archived project")
 }
 
 func restoreHint(err error) bool {
 	ce, ok := errors.AsType[*Error](err)
-	return ok && strings.Contains(ce.Hint, "kata projects restore")
+	return ok && suggestsCommand(ce.Hint, "projects restore")
+}
+
+func suggestsCommand(hint, command string) bool {
+	return strings.Contains(hint, "kata "+command) || strings.Contains(hint, "kata"+DaemonScopeFlags()+" "+command)
 }
 
 // PersonAtTerminal reports whether a person can answer a question: human

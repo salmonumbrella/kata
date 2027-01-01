@@ -399,9 +399,10 @@ func (e *LinkTargetNotFoundError) Unwrap() error { return ErrNotFound }
 // this catches an archival that commits between that preflight and the
 // insert. ShortID and Project name the target for the API message.
 type LinkTargetArchivedError struct {
-	Number  int64
-	ShortID string
-	Project string
+	ProjectID int64
+	Number    int64
+	ShortID   string
+	Project   string
 }
 
 func (e *LinkTargetArchivedError) Error() string {
