@@ -411,6 +411,80 @@ func TestNarrowedCutoffKeepsImportedChildrenInParentRescans(t *testing.T) {
 	assert.Len(t, h.fake.requestsTo(http.MethodGet, "/api/v4/projects/4242/issues/1/notes"), notesBefore, "excluded issues fetch no notes")
 }
 
+func (h *runnerHarness) runWithChangeBeforePageTwo(change func()) issuesync.RunResult {
+	h.t.Helper()
+	var changed atomic.Bool
+	h.fake.hold = func(m, p string, r *http.Request) {
+		if m == http.MethodGet && p == "/api/v4/projects/4242/issues" && r.URL.Query().Get("page") == "2" && changed.CompareAndSwap(false, true) {
+			change()
+		}
+	}
+	result, err := h.run()
+	h.fake.hold = nil
+	require.NoError(h.t, err)
+	require.True(h.t, changed.Load())
+	return result
+}
+
+func TestFirstImportIncludesEveryIssueDespiteEditBetweenPages(t *testing.T) {
+	h := newRunnerHarness(t, true, "")
+	h.seed()
+	result := h.runWithChangeBeforePageTwo(func() {
+		h.fake.update(1, func(i *Issue) { i.Title = "Edited parent"; i.UpdatedAt = new(h.now) })
+	})
+	assert.Equal(t, 5, result.Import.Created)
+	assert.Equal(t, 5, h.count())
+}
+
+func TestIncrementalSyncKeepsClosesAndReopensDespiteEditBetweenPages(t *testing.T) {
+	h := newRunnerHarness(t, false, "")
+	h.fake.pageSize = 100
+	for iid := 1; iid <= 103; iid++ {
+		state := "opened"
+		if iid%2 == 0 {
+			state = "closed"
+		}
+		h.fake.addIssue(iid, "Original", state, h.now.Add(time.Duration(iid)*time.Second))
+	}
+	_, err := h.run()
+	require.NoError(t, err)
+
+	// Only issues 2 through 103 qualify at the start of the incremental run.
+	for iid := 2; iid <= 103; iid++ {
+		h.fake.update(iid, func(i *Issue) {
+			i.UpdatedAt = new(h.now.Add(time.Duration(iid) * time.Second))
+			if i.State == "closed" {
+				i.State, i.ClosedAt = "opened", nil
+			} else {
+				i.State, i.ClosedAt = "closed", i.UpdatedAt
+			}
+		})
+	}
+	h.runWithChangeBeforePageTwo(func() {
+		h.fake.update(2, func(i *Issue) { i.Title = "Edited on page one"; i.UpdatedAt = new(h.now) })
+		// Issue 1 enters the window behind the offset already read.
+		h.fake.update(1, func(i *Issue) { i.Title = "Newly changed"; i.UpdatedAt = new(h.now) })
+	})
+	for iid := 2; iid <= 103; iid++ {
+		want := "closed"
+		if iid%2 == 0 {
+			want = "open"
+		}
+		assert.Equal(t, want, h.issue(iid).Status, "issue %d", iid)
+	}
+	assert.Equal(t, "Original", h.issue(1).Title)
+	_, err = h.run()
+	require.NoError(t, err)
+	assert.Equal(t, "Newly changed", h.issue(1).Title)
+}
+
+// Deleting issue 2 after page one moves issue 3 behind the next offset.
+func (h *runnerHarness) deleteSecondIssue() {
+	h.fake.mu.Lock()
+	defer h.fake.mu.Unlock()
+	h.fake.issues = append(h.fake.issues[:1], h.fake.issues[2:]...)
+}
+
 func TestIssueMissedByPageShiftImportsCompleteNotesOnRescan(t *testing.T) {
 	h := newRunnerHarness(t, true, "")
 	h.seed()
@@ -419,22 +493,11 @@ func TestIssueMissedByPageShiftImportsCompleteNotesOnRescan(t *testing.T) {
 		{ID: 82, Body: "second note on the missed issue", CreatedAt: new(h.now.Add(-time.Hour + time.Second))},
 	}
 	h.fake.update(3, func(i *Issue) { i.UserNotesCount = 2 })
-	// Offset pagination by updated_at: issue 1 updates after page 1, so page 2
-	// starts one row later and issue 3 is never listed in this run.
-	var shifted atomic.Bool
-	h.fake.hold = func(m, p string, r *http.Request) {
-		if m == http.MethodGet && p == "/api/v4/projects/4242/issues" && r.URL.Query().Get("page") == "2" && shifted.CompareAndSwap(false, true) {
-			h.fake.update(1, func(i *Issue) { i.UpdatedAt = new(h.now) })
-		}
-	}
-	result, err := h.run()
-	require.NoError(t, err)
-	require.True(t, shifted.Load())
+	result := h.runWithChangeBeforePageTwo(h.deleteSecondIssue)
 	assert.Equal(t, 4, result.Import.Created, "the page shift hid one issue")
-	h.fake.hold = nil
 
 	h.now = h.now.Add(ParentRescanInterval)
-	result, err = h.run()
+	result, err := h.run()
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.Import.Created)
 	comments, err := h.store.CommentsByIssue(t.Context(), h.issue(3).ID)
@@ -456,23 +519,13 @@ func TestImportedIssueMissedByPageShiftImportsNewCommentOnRescan(t *testing.T) {
 	_, err := h.run()
 	require.NoError(t, err)
 
-	// Between polls issues 5 and 4 change, then issue 3 gains a comment.
-	h.fake.update(5, func(i *Issue) { i.Title = "Quiet, retitled"; i.UpdatedAt = new(h.now.Add(time.Minute)) })
-	h.fake.update(4, func(i *Issue) { i.Title = "Epic child, retitled"; i.UpdatedAt = new(h.now.Add(2 * time.Minute)) })
+	// Between polls issues 1 and 2 change, then issue 3 gains a comment.
+	h.fake.update(1, func(i *Issue) { i.Title = "Parent, retitled"; i.UpdatedAt = new(h.now.Add(time.Minute)) })
+	h.fake.update(2, func(i *Issue) { i.Title = "Child, retitled"; i.UpdatedAt = new(h.now.Add(2 * time.Minute)) })
 	commentedAt := h.now.Add(3 * time.Minute)
 	h.fake.notes[3] = []Note{{ID: 91, Body: "new comment on an imported issue", CreatedAt: new(commentedAt)}}
 	h.fake.update(3, func(i *Issue) { i.UserNotesCount = 1; i.UpdatedAt = new(commentedAt) })
-	// Issue 5 updates after page 1, so page 2 skips issue 3.
-	var shifted atomic.Bool
-	h.fake.hold = func(m, p string, r *http.Request) {
-		if m == http.MethodGet && p == "/api/v4/projects/4242/issues" && r.URL.Query().Get("page") == "2" && shifted.CompareAndSwap(false, true) {
-			h.fake.update(5, func(i *Issue) { i.UpdatedAt = new(h.now) })
-		}
-	}
-	_, err = h.run()
-	require.NoError(t, err)
-	require.True(t, shifted.Load())
-	h.fake.hold = nil
+	h.runWithChangeBeforePageTwo(h.deleteSecondIssue)
 	comments, err := h.store.CommentsByIssue(t.Context(), h.issue(3).ID)
 	require.NoError(t, err)
 	require.Empty(t, comments, "the page shift hid the commented issue")
