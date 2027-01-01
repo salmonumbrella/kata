@@ -1441,8 +1441,8 @@ Link flags (`--parent`, `--blocks`, `--blocked-by`, `--related`, and their
 print every peer as `project#short_id`. The one-line change summary from `kata edit`
 does so only for cross-project peers; same-project peers stay bare. The summary from `kata create`
 echoes link refs as you supplied them; for example, a ULID input echoes the
-ULID. Adding a link to an archived project fails with a hint to unarchive the
-project first. The `--remove-*` flags work against archived or soft-deleted
+ULID. New links to archived projects fail with a hint to run `kata projects restore`
+first. The `--remove-*` flags work against archived or soft-deleted
 peers.
 
 If a new `--blocks` or `--blocked-by` link completes a cycle of open issues
@@ -1509,8 +1509,9 @@ you stop the repeat, so create a new issue in the other project instead. To move
 the parent of such an issue, remove the parent link first. If any descendant
 fails a rule, the whole move fails and the error names that descendant. A
 descendant in an archived project fails the move with
-`issue_move_descendant_archived`; restore its project or remove its parent link
-first. A preview validates the current state, and a later move checks it again.
+`issue_move_descendant_archived`. Restore its project or use `--single` to move
+only the selected issue.
+A preview validates the current state, and a later move checks it again.
 Issues synced with an external service can't move, even while that sync is
 disabled.
 Because a preview is a move request, it requires the same write authority as a

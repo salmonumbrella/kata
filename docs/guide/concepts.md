@@ -82,8 +82,8 @@ Relationships are normalized links between issues in the same daemon database,
 and links can span projects. Relationship flags accept `short_id` (same
 project), `project#short_id`, or a full ULID. The CLI forwards foreign refs to
 the daemon, which resolves them in the named project. Kata rejects any new link
-whose target is in an archived project, so unarchive the project before adding
-links to it. For a cross-project link, if either project syncs to a hub, both
+to an archived project. Run `kata projects restore` before adding links to it.
+For a cross-project link, if either project syncs to a hub, both
 must sync to the same hub.
 
 | Relationship | Cardinality | Meaning |

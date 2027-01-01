@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -284,15 +285,21 @@ func (f commentRelationshipFlags) err(cmd *cobra.Command, issueRef string) error
 		if !cmd.Flags().Changed(rel.flag) {
 			continue
 		}
-		target := shellQuoteArg(rel.value)
-		if strings.TrimSpace(rel.value) == "" {
+		target := rel.value
+		if strings.TrimSpace(target) == "" {
 			target = "<target-ref>"
 		}
+		commands, err := cli.RetryCommandArgs(cmd, "edit",
+			[]string{"--" + rel.flag, target, "--comment", "..."}, nil, []string{issueRef})
+		if err != nil {
+			return err
+		}
+		command := commands.POSIX
+		if runtime.GOOS == "windows" {
+			command = commands.PowerShell
+		}
 		return &cli.Error{
-			Message: fmt.Sprintf(
-				"kata comment does not support --%s; use `kata edit %s --%s %s --comment \"...\"%s`",
-				rel.flag, shellQuoteArg(issueRef), rel.flag, target, cli.DaemonScopeFlags(),
-			),
+			Message:  fmt.Sprintf("kata comment does not support --%s; use `%s`", rel.flag, command),
 			Kind:     cli.KindUsage,
 			ExitCode: cli.ExitUsage,
 		}
