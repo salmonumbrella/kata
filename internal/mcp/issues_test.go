@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,75 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 	kataclient "go.kenn.io/kata/pkg/client"
 )
+
+func TestMetadataNumbersOverMCP(t *testing.T) {
+	type object = map[string]any
+	const number = json.Number("9007199254740993")
+	ctx := t.Context()
+	env := testenv.New(t)
+	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
+	require.NoError(t, err)
+	project, err := env.DB.CreateProject(ctx, "spoke-project")
+	require.NoError(t, err)
+	session := connectTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
+
+	initial, patched, order := object{"created": number}, object{"patched": number}, object{"order_id": number}
+	issue := callAdministrationTool(t, session, "kata_create", object{"project": project.Name, "title": "Weekly review", "idempotency_key": "weekly", "metadata": initial})["issue"].(object)
+	ref := issue["ref"]
+	callAdministrationTool(t, session, "kata_edit", object{"ref": ref, "metadata": object{"edited": number}})
+	callAdministrationTool(t, session, "kata_set_metadata", object{"ref": ref, "patch": patched})
+	saved, err := env.DB.IssueByUID(ctx, issue["uid"].(string), db.IncludeDeletedNo)
+	require.NoError(t, err)
+	var stored map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(saved.Metadata), &stored))
+	for _, key := range []string{"created", "edited", "patched"} {
+		assert.Equal(t, number.String(), string(stored[key]), key)
+	}
+	_, err = env.DB.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
+		IssueID: saved.ID, Actor: "example-agent", Patch: map[string]jsontext.Value{"overflow": jsontext.Value("1e400")},
+	})
+	require.NoError(t, err)
+	scope := object{"project": project.Name}
+	events := callAdministrationTool(t, session, "kata_events", scope)["events"].([]any)
+	require.GreaterOrEqual(t, len(events), 2)
+	assert.NotContains(t, events[len(events)-1].(object), "payload")
+	diff := events[len(events)-2].(object)["payload"].(object)["diff"].(object)
+	assert.Equal(t, number, diff["patched"].(object)["to"])
+
+	other, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "External", Author: "example-agent", Metadata: map[string]jsontext.Value{"order_id": jsontext.Value(number)}})
+	require.NoError(t, err)
+	for _, name := range []string{"kata_show", "kata_brief"} {
+		shown := callAdministrationTool(t, session, name, object{"ref": project.Name + "#" + other.ShortID})["issue"].(object)
+		assert.Equal(t, order, shown["metadata"], name)
+	}
+
+	rec := callAdministrationTool(t, session, "kata_recurrence_update", object{
+		"project": project.Name, "action": "create", "initial_issue_ref": ref, "dtstart": "2026-09-01", "rrule": "FREQ=WEEKLY", "timezone": "UTC",
+		"template": object{"title": "Weekly review", "metadata": initial},
+	})["recurrence"].(object)
+	r, err := env.DB.GetRecurrenceByUID(ctx, rec["uid"].(string))
+	require.NoError(t, err)
+	assert.Equal(t, db.JSONBlob(mustJSON(t, initial)), r.TemplateMetadata)
+	assert.Equal(t, initial, rec["template_metadata"])
+	rec = callAdministrationTool(t, session, "kata_recurrence_update", object{
+		"project": project.Name, "action": "patch", "uid": r.UID, "revision": rec["revision"],
+		"template_patch": object{"metadata": patched},
+	})["recurrence"].(object)
+	assert.Equal(t, patched, rec["template_metadata"])
+	r, err = env.DB.GetRecurrenceByUID(ctx, r.UID)
+	require.NoError(t, err)
+	assert.Equal(t, db.JSONBlob(mustJSON(t, patched)), r.TemplateMetadata)
+	raw := jsontext.Value(other.Metadata)
+	_, err = env.DB.PatchRecurrence(ctx, db.PatchRecurrenceIn{RecurrenceID: r.ID, IfMatchRev: r.Revision, Actor: "example-agent", Update: db.RecurrenceUpdate{TemplateMetadata: &raw}})
+	require.NoError(t, err)
+	listed := callAdministrationTool(t, session, "kata_recurrences", scope)["recurrences"].([]any)[0].(object)
+	assert.Equal(t, order, listed["template_metadata"])
+
+	updated := callAdministrationTool(t, session, "kata_project_update", object{"project": project.Name, "action": "metadata", "metadata": order})
+	assert.Equal(t, order, updated["project"].(object)["metadata"])
+	assert.Equal(t, order, callAdministrationTool(t, session, "kata_project_show", scope)["project"].(object)["metadata"])
+	assert.Equal(t, order, callAdministrationTool(t, session, "kata_projects", scope)["projects"].([]any)[0].(object)["metadata"])
+}
 
 func TestMultiProjectListWithoutProjectReturnsBothProjects(t *testing.T) {
 	session, _ := connectMultiProjectServer(t, nil)
