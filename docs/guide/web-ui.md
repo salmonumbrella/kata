@@ -1,7 +1,7 @@
 ---
 title: Web UI
 description: Browse and manage Kata projects and issues in the daemon-served browser application.
-last_edited: 2026-12-30
+last_edited: 2027-01-01
 ---
 
 # Web UI
@@ -335,9 +335,16 @@ these choices.
 Select an issue to open its detail panel, then select its title or a property to
 edit it. While editing the title or description, press **Esc** to close the
 editor and keep your text as a draft, which returns when you open the editor
-again; choose **Discard** to throw the draft away. The description and comments
-render Markdown, and parent, child, and linked issue references open the
-referenced issue. The panel also supports:
+again; choose **Discard** to throw the draft away. If you reopen a title draft
+and click elsewhere without changing it, Kata saves nothing and keeps the draft.
+To save it, press **Enter**, or change the text and then click elsewhere. The
+description never saves when you click elsewhere; choose **Save** or press
+**Cmd/Ctrl+Enter**. A label you cancel with **Esc** works like a title draft,
+but it has no **Discard** button and is lost when you open another issue or
+reload the page.
+
+The description and comments render Markdown, and parent, child, and linked
+issue references open the referenced issue. The panel also supports:
 
 - starting or renewing a temporary assignment from the **Assignment** control;
   the owner row shows its expiry;
