@@ -29,7 +29,7 @@ func TestDelete_AgentUndoUsesQualifiedRef(t *testing.T) {
 	assert.NotContains(t, out, "Undo: kata restore abc4 --agent")
 }
 
-func TestDelete_AgentUndoQuotesQualifiedRefForShell(t *testing.T) {
+func TestDelete_UndoQuotesQualifiedRefForShell(t *testing.T) {
 	clitest.ResetFlags(t)
 	cli.Flags.Mode = cli.OutputAgent
 	var buf bytes.Buffer
@@ -42,6 +42,12 @@ func TestDelete_AgentUndoQuotesQualifiedRefForShell(t *testing.T) {
 	out := buf.String()
 	assert.Contains(t, out, "Undo: kata restore 'Kata Tracker#abc4' --agent")
 	assert.NotContains(t, out, "Undo: kata restore Kata Tracker#abc4 --agent")
+
+	buf.Reset()
+	cli.Flags.Mode = cli.OutputHuman
+	cli.Flags.Daemon = "team"
+	require.NoError(t, printDestructive(cmd, "Kata Tracker#abc4", "delete", body))
+	assert.Contains(t, buf.String(), "use `kata restore 'Kata Tracker#abc4' --daemon team` to undo")
 }
 
 var deletePath = fakeIssuePath("abc4", "/actions/delete")

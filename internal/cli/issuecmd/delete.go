@@ -209,7 +209,7 @@ func printDestructive(cmd *cobra.Command, ref, verb string, bs []byte) error {
 	switch verb {
 	case "delete":
 		_, err := fmt.Fprintf(cmd.OutOrStdout(),
-			"%s deleted (use `kata restore %s%s` to undo)\n", ref, ref, cli.DaemonScopeFlags())
+			"%s deleted (use `kata restore %s%s` to undo)\n", ref, shellQuoteArg(ref), cli.DaemonScopeFlags())
 		return err
 	case "purge":
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s purged (irreversible)\n", ref)
