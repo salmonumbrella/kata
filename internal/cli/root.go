@@ -94,7 +94,6 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 				ctx = selection.WithTranscriptPolicy(ctx, lazyEventTranscriptPolicy(config.ReadCloseTranscriptConfig))
 			}
 			cmd.SetContext(ctx)
-			RunEEntered = true
 			ErrorCommandName = CommandLeaf(cmd)
 			mode, err := resolveOutputModeForCommand(cmd)
 			if err != nil {
@@ -104,6 +103,7 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 			if err := validateArguments(cmd, args); err != nil {
 				return err
 			}
+			RunEEntered = true
 			// Freeze defaults and errors for identity consumers, but reject an
 			// invalid explicitly supplied flag as CLI validation before transport.
 			if _, err := ResolveTeammate(cmd); err != nil && cmd.Flags().Changed("teammate") {
@@ -161,30 +161,13 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 func validateArguments(cmd *cobra.Command, args []string) error {
 	for i, arg := range args {
 		if !utf8.ValidString(arg) {
-			return invalidUTF8(fmt.Sprintf("%s argument %d", cmd.CommandPath(), i+1))
+			return invalidUTF8(fmt.Sprintf("argument %d", i+1))
 		}
 	}
 	var err error
 	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if err != nil {
-			return
-		}
-		var values []string
-		switch v := f.Value.(type) {
-		case pflag.SliceValue:
-			values = v.GetSlice()
-		case *RefSliceValue:
-			values = *v.target
-		default:
-			if v.Type() == "string" {
-				values = []string{v.String()}
-			}
-		}
-		for _, value := range values {
-			if !utf8.ValidString(value) {
-				err = invalidUTF8("--" + f.Name)
-				return
-			}
+		if err == nil && !utf8.ValidString(f.Value.String()) {
+			err = invalidUTF8("--" + f.Name)
 		}
 	})
 	return err
@@ -226,8 +209,7 @@ func EmitRootError(w io.Writer, cmd *cobra.Command, args []string, err error, ru
 	default:
 		EmitErrorForMode(w, err, mode, runEReached)
 	}
-	// Invalid input must not contact the daemon, even to report the error.
-	if mode == OutputHuman && runEReached && modeErr == nil && !errors.Is(err, errInvalidUTF8) {
+	if mode == OutputHuman && runEReached && modeErr == nil {
 		action, _ := PreParse(cmd, args)
 		kind := map[string]string{"kata create": "issue_created", "kata close": "issue_closed"}[action.CommandPath()]
 		if kind != "" {
@@ -418,13 +400,9 @@ func translateFlagError(cmd *cobra.Command, err error) error {
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }
 
 // ExitCodeFor maps a non-Error ExecuteContext error to a CLI exit code
-// based on whether RunE was reached. PersistentPreRunE flips RunEEntered to
-// true before any subcommand's RunE runs, so a false value means cobra
-// rejected the invocation during arg/flag parsing.
+// based on whether argument parsing and validation succeeded.
 func ExitCodeFor(_ error, runEReached bool) int {
 	if !runEReached {
-		// Cobra failed before PersistentPreRunE — unknown command, missing
-		// positional arg (cobra.ExactArgs / NoArgs), or bad flag value.
 		return ExitUsage
 	}
 	// RunE entered and returned a plain error — operational failure (daemon

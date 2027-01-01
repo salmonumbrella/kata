@@ -144,14 +144,11 @@ func ResolveBody(b BodySources, stdin io.Reader) (string, error) {
 	}
 }
 
-var errInvalidUTF8 = errors.New("invalid UTF-8")
-
 func invalidUTF8(source string) *Error {
 	return &Error{
 		Message:  fmt.Sprintf("%s is not valid UTF-8; convert it to UTF-8 and try again", source),
 		Kind:     KindValidation,
 		ExitCode: ExitValidation,
-		Cause:    errInvalidUTF8,
 	}
 }
 

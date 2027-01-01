@@ -237,8 +237,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
   list of strings. `kata brief` and the MCP `kata_brief` tool used to fail; they
   now leave out that list and show a warning naming the key. See
   [Reading lists](reference/metadata.md#reading-lists).
-- Kata rejects invalid UTF-8 in arguments, flag values, `--body-file`, and
-  `--body-stdin` before saving anything. See [Edit](reference/cli.md#edit).
+- Find out which argument, flag value, file, or piped input isn't UTF-8
+  before anything is saved. Kata used to save such text unreadable.
+  See [Edit](reference/cli.md#edit).
 - Keep creating, commenting on, and completing tasks in the browser while
   Kata reloads the current list during a sync.
 - Trust "No open blockers remain." in your inbox. When a blocker is added or
