@@ -125,6 +125,7 @@
   let discardTitleButton: HTMLButtonElement | null = $state(null)
   let bodyTextarea: HTMLTextAreaElement | null = $state(null)
   let cancelingTitle = $state(false)
+  let titleCancelled = $state(false)
   // Unsaved text from an editor the user closed, until they open it again.
   let dismissedTitle = $state.raw<TitleDraft | undefined>()
   let dismissedBody = $state.raw<BodyDraft | undefined>()
@@ -213,6 +214,7 @@
       bodyStart: titleBodyStart,
       revision: titleRevision,
       conflict: titleConflict,
+      cancelled: titleCancelled,
     }
   }
 
@@ -224,6 +226,7 @@
     titleBodyStart = draft.bodyStart
     titleRevision = draft.revision
     titleConflict = draft.conflict
+    titleCancelled = Boolean(draft.dismissed || draft.cancelled)
     editingTitle = true
     void tick().then(() => checkTitleConflict(uid))
   }
@@ -473,6 +476,7 @@
     titleBodyStart = issue.issue.body
     titleRevision = issue.issue.content_revision
     titleConflict = false
+    titleCancelled = false
     editingTitle = true
     queueMicrotask(() => {
       titleInput?.focus()
@@ -495,6 +499,7 @@
     const mutationUID = issue.issue.uid
     const resetGeneration = draftResetGeneration
     const sent = titleDraft
+    titleCancelled = false
     savingTitle = true
     try {
       const result = await onEditIssue(mutationUID, {
@@ -542,6 +547,11 @@
   function dismissTitle(): void {
     const draft = titleDraft.trim() ? titleSnapshot(issue.issue.uid) : undefined
     closeTitle(draft && { ...draft, dismissed: true })
+  }
+
+  function leaveTitle(): void {
+    if (titleCancelled) dismissTitle()
+    else void commitTitle()
   }
 
   function startEditingBody(): void {
@@ -679,11 +689,12 @@
                 bind:this={titleInput}
                 bind:value={titleDraft}
                 disabled={savingTitle || actionsDisabled}
+                oninput={() => (titleCancelled = false)}
                 onkeydown={handleTitleKeydown}
                 onblur={(event) => {
                   const discarding =
                     event.relatedTarget !== null && event.relatedTarget === discardTitleButton
-                  if (!titleConflict && !discarding) void commitTitle()
+                  if (!titleConflict && !discarding) leaveTitle()
                 }}
                 {@attach (input: HTMLInputElement) => escapeLayer(dismissTitle, input)}
               />

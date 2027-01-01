@@ -908,6 +908,76 @@ describe('IssueDetail drafts kept while away', () => {
     expect(onEditIssue).not.toHaveBeenCalled()
   })
 
+  describe('a title cancelled with Escape', () => {
+    const input = () => screen.queryByRole<HTMLInputElement>('textbox', { name: 'Edit title' })
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    async function cancel() {
+      await open()
+      await fireEvent.input(input()!, { target: { value: 'half an idea' } })
+      await fireEvent.keyDown(input()!, { key: 'Escape' })
+    }
+
+    it.each([
+      'reopening',
+      'a reload',
+      'a reload while reopened',
+      'visiting another task while reopened',
+    ])('is not saved when the field is left after %s', async (how) => {
+      const onEditIssue = vi.fn(async () => true)
+      const props = () => ({ issue: taskA(), drafts: new TaskDrafts(), onEditIssue })
+      let view = renderDetail(props())
+      await cancel()
+      if (how.endsWith('while reopened')) await open()
+      if (how.startsWith('a reload')) {
+        view.unmount()
+        view = renderDetail(props())
+      } else if (how.startsWith('visiting')) {
+        await view.rerender({ issue: taskB() })
+        await view.rerender({ issue: taskA() })
+      }
+      if (!input()) await open()
+      await settle()
+      expect(input()?.value).toBe('half an idea')
+      await fireEvent.blur(input()!)
+
+      expect(onEditIssue).not.toHaveBeenCalled()
+      expect(input()).toBeNull()
+      await open()
+      expect(input()?.value).toBe('half an idea')
+    })
+
+    it.each(['pressing Enter', 'changing it and leaving'])('is saved after %s', async (how) => {
+      const onEditIssue = vi.fn(async () => true)
+      renderDetail({ issue: taskA(), drafts: new TaskDrafts(), onEditIssue })
+      await cancel()
+      await open()
+      if (how === 'pressing Enter') {
+        await fireEvent.keyDown(input()!, { key: 'Enter' })
+      } else {
+        await fireEvent.input(input()!, { target: { value: 'a whole idea' } })
+        await fireEvent.blur(input()!)
+      }
+
+      expect(onEditIssue).toHaveBeenCalledExactlyOnceWith('issue-1', {
+        title: how === 'pressing Enter' ? 'half an idea' : 'a whole idea',
+        expected_content_revision: 1,
+      })
+    })
+  })
+
+  it('saves a typed title when the user clicks elsewhere', async () => {
+    const onEditIssue = vi.fn(async () => true)
+    renderDetail({ issue: taskA(), drafts: new TaskDrafts(), onEditIssue })
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit title' }))
+    const title = screen.getByRole('textbox', { name: 'Edit title' })
+    await fireEvent.input(title, { target: { value: 'New title' } })
+    await fireEvent.blur(title)
+    expect(onEditIssue).toHaveBeenCalledExactlyOnceWith('issue-1', {
+      title: 'New title',
+      expected_content_revision: 1,
+    })
+  })
+
   it('keeps a description closed with Cancel', async () => {
     renderDetail({ issue: taskA(), drafts: new TaskDrafts() })
     await typeBody('Typed text')

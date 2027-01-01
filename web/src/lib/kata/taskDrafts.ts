@@ -33,6 +33,8 @@ export interface TitleDraft {
   conflict: boolean
   // The user closed the editor, so it waits for them to open it again.
   dismissed?: boolean | undefined
+  // The user closed the editor and has not typed since, so leaving it saves nothing.
+  cancelled?: boolean | undefined
 }
 
 export interface NoteDraft {
