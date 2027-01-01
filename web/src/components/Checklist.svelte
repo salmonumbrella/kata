@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Checkbox, Disclosure, InlineRename, isComposingKey, IconButton } from '@kenn-io/kit-ui'
+  import { SvelteSet } from 'svelte/reactivity'
   import DetailSection from './DetailSection.svelte'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import PencilIcon from '@lucide/svelte/icons/pencil'
@@ -7,10 +8,12 @@
 
   import type { KataTaskChecklistItem, KataTaskDetail } from '../lib/kata/types'
   import { createULID } from '../lib/ulid'
+  import { checklistNumberError } from '../lib/kata/checklist'
 
   interface Props {
     issue: KataTaskDetail
     disabled?: boolean
+    skipEnabled?: boolean
     draftResetGeneration?: number
     draftFenceGeneration?: number
     onPatchMetadata: (uid: string, patch: Record<string, unknown>) => boolean | Promise<boolean>
@@ -18,7 +21,8 @@
 
   let {
     issue,
-    disabled = false,
+    disabled: readOnly = false,
+    skipEnabled = false,
     draftResetGeneration = 0,
     draftFenceGeneration = 0,
     onPatchMetadata,
@@ -35,8 +39,26 @@
   let pendingDraftResetUID = $state<string | null>(null)
   let pendingDraftResetGeneration = $state<number | null>(null)
 
-  const doneItems = $derived(checklistItems().filter((item) => item.done))
-  const openItems = $derived(checklistItems().filter((item) => !item.done))
+  const doneItems = $derived(checklistItems().filter((item) => item.done && item.skipped !== true))
+  const visibleItems = $derived(
+    checklistItems().filter((item) => !item.done || item.skipped === true),
+  )
+  const skippedCount = $derived(checklistItems().filter((item) => item.skipped === true).length)
+  const numberError = $derived(checklistNumberError(checklistItems()))
+  const disabled = $derived(readOnly || numberError !== null)
+  const duplicateIDs = $derived.by(() => {
+    const seen = new SvelteSet<string>()
+    const duplicates = new SvelteSet<string>()
+    for (const item of checklistItems()) {
+      if (seen.has(item.id)) duplicates.add(item.id)
+      seen.add(item.id)
+    }
+    return duplicates
+  })
+
+  $effect(() => {
+    if (renamingID !== null && duplicateIDs.has(renamingID)) renamingID = null
+  })
 
   $effect(() => {
     const uid = issue.issue.uid
@@ -106,7 +128,28 @@
     const uid = issue.issue.uid
     await guarded(() =>
       onPatchMetadata(uid, {
-        checklist: checklistItems().map((item) => (item.id === id ? { ...item, done } : item)),
+        checklist: checklistItems().map((item) => {
+          if (item.id !== id) return item
+          const updated = { ...item, done }
+          delete updated.skipped
+          return updated
+        }),
+      }),
+    )
+  }
+
+  async function setChecklistSkipped(id: string, skipped: boolean): Promise<void> {
+    if (!skipEnabled || duplicateIDs.has(id)) return
+    const uid = issue.issue.uid
+    await guarded(() =>
+      onPatchMetadata(uid, {
+        checklist: checklistItems().map((item) => {
+          if (item.id !== id) return item
+          const updated = { ...item, done: false }
+          if (skipped) updated.skipped = true
+          else delete updated.skipped
+          return updated
+        }),
       }),
     )
   }
@@ -120,7 +163,7 @@
 
   // The issue view reports a failure, so the field gets no message.
   async function renameChecklistItem(id: string, text: string): Promise<false | void> {
-    if (!text) return false
+    if (!text || duplicateIDs.has(id)) return false
     const uid = issue.issue.uid
     const changed = await guarded(() =>
       onPatchMetadata(uid, {
@@ -162,8 +205,14 @@
 </script>
 
 {#snippet checklistRow(item: KataTaskChecklistItem)}
-  <div class="checklist-row" class:done={item.done} id={`checklist-${item.id}`}>
-    {#if renamingID === item.id}
+  {@const skipped = item.skipped === true}
+  {@const ambiguous = duplicateIDs.has(item.id)}
+  <div
+    class="checklist-row"
+    class:done={item.done && !skipped}
+    id={ambiguous ? undefined : `checklist-${item.id}`}
+  >
+    {#if renamingID === item.id && !ambiguous}
       <InlineRename
         name={item.text}
         ariaLabel="Rename checklist item"
@@ -173,18 +222,32 @@
         returnFocus={() => renameButton(item.id)}
       />
     {:else}
-      <Checkbox
-        class="checklist-item"
-        checked={item.done}
-        disabled={disabled || checklistPending}
-        label={item.text}
-        onchange={(done) => void toggleChecklistItem(item.id, done)}
-      />
+      {#if skipped}
+        <span class="checklist-item">{item.text} (Skipped)</span>
+      {:else}
+        <Checkbox
+          class="checklist-item"
+          checked={item.done}
+          disabled={disabled || checklistPending || ambiguous}
+          label={item.text}
+          onchange={(done) => void toggleChecklistItem(item.id, done)}
+        />
+      {/if}
+      {#if skipEnabled}
+        <button
+          type="button"
+          class="add-checklist-button"
+          aria-label={skipped ? `Reopen ${item.text}` : `Skip ${item.text}`}
+          disabled={disabled || checklistPending || ambiguous}
+          onclick={() => void setChecklistSkipped(item.id, !skipped)}
+          >{skipped ? 'Reopen' : 'Skip'}</button
+        >
+      {/if}
       <IconButton
         size="sm"
         class="row-remove row-rename"
         ariaLabel={`Rename ${item.text}`}
-        disabled={disabled || checklistPending}
+        disabled={disabled || checklistPending || ambiguous}
         onclick={() => {
           renamingID = item.id
         }}><PencilIcon size={13} aria-hidden="true" /></IconButton
@@ -195,7 +258,7 @@
       tone="danger"
       class="row-remove"
       ariaLabel={`Remove ${item.text}`}
-      disabled={disabled || checklistPending}
+      disabled={disabled || checklistPending || ambiguous}
       onclick={() => void removeChecklistItem(item.id)}
       ><XIcon size={13} strokeWidth={1.9} /></IconButton
     >
@@ -204,7 +267,7 @@
 <DetailSection
   title="Checklist"
   count={checklistItems().length > 0
-    ? `${doneItems.length} of ${checklistItems().length} done`
+    ? `${visibleItems.length - skippedCount} open · ${doneItems.length} done · ${skippedCount} skipped`
     : undefined}
   hideBody={checklistItems().length === 0 && !addingItem}
 >
@@ -221,8 +284,14 @@
       >
     {/if}
   {/snippet}
-  {#if openItems.length}<div class="checklist-items">
-      {#each openItems as item (item.id)}{@render checklistRow(item)}{/each}
+  {#if numberError}<p role="alert">{numberError}</p>{/if}
+  {#if duplicateIDs.size > 0}
+    <p role="alert">Items with duplicate IDs cannot be edited individually.</p>
+  {/if}
+  {#if visibleItems.length}<div class="checklist-items">
+      {#each visibleItems as item, index (duplicateIDs.has(item.id) ? index : item.id)}{@render checklistRow(
+          item,
+        )}{/each}
     </div>{/if}
   {#if addingItem}<div class="checklist-add">
       <PlusIcon size={14} aria-hidden="true" />
@@ -254,7 +323,9 @@
   {#if doneItems.length}
     <Disclosure variant="plain" title={`${doneItems.length} done`}>
       <div class="checklist-items">
-        {#each doneItems as item (item.id)}{@render checklistRow(item)}{/each}
+        {#each doneItems as item, index (duplicateIDs.has(item.id) ? index : item.id)}{@render checklistRow(
+            item,
+          )}{/each}
       </div>
     </Disclosure>
   {/if}

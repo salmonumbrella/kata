@@ -202,6 +202,11 @@ func (d *Store) AcceptRelayDeliveries(ctx context.Context, bindingUID string, ba
 					sourceInserted := false
 					if errors.Is(err, db.ErrNotFound) {
 						if grant.ID > 0 {
+							if supported, peer := db.RelayPeerSupport(ctx); peer {
+								if err := db.CheckFreshChecklistWrite(ctx, tx, supported, source); err != nil {
+									return err
+								}
+							}
 							if err := crondb.RequireFederationCronGrant(ctx, tx, projectID, projectUID, grant.Actor, source); err != nil {
 								return err
 							}

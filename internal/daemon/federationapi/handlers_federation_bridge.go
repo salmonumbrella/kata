@@ -161,6 +161,7 @@ func registerRelayHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if cfg.RootSigning != nil {
 			ctx = db.WithRootAttribution(ctx, cfg.RootSigning.Signer(), principal.Actor)
 		}
+		ctx = db.WithRelayPeerEventFeatures(ctx, in.EventFeatures)
 		result, err := cfg.DB.AcceptRelayDeliveries(ctx, principal.RelayBindingUID, in.Body)
 		if err != nil {
 			return nil, relayTransportError(err)

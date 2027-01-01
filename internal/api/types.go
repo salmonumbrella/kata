@@ -1751,6 +1751,10 @@ type ImportResponse struct {
 	Body db.ImportBatchResult
 }
 
+// ChecklistSkipAPIVersion is the first daemon API that understands skipped
+// checklist items and their federation merge semantics.
+const ChecklistSkipAPIVersion = "0.161.0"
+
 // AuditClosesFiltersAPIVersion is the first daemon API that filters closes by issue and session.
 const AuditClosesFiltersAPIVersion = "0.158.0"
 

@@ -68,7 +68,7 @@ func TestScheduleRepeatResetsChecklistOnNextTask(t *testing.T) {
 	env, dir, pid := realdaemon.SetupCLIWorkspace(t)
 	items := []map[string]any{
 		{"id": "01HZNQ7VFPK1XGD8R5MABCD4EX", "text": "Build", "done": true},
-		{"id": "01HZNQ7VFPK1XGD8R5MABCD4EY", "text": "Publish", "done": false},
+		{"id": "01HZNQ7VFPK1XGD8R5MABCD4EY", "text": "Publish", "done": false, "skipped": true},
 	}
 	created := clitest.PostJSON[metaIssueResponse](t, env.URL+"/api/v1/projects/"+clitest.Itoa(pid)+"/issues", map[string]any{
 		"actor": "tester", "title": "Weekly release",
@@ -76,6 +76,23 @@ func TestScheduleRepeatResetsChecklistOnNextTask(t *testing.T) {
 	})
 	first := created.Issue.ShortID
 	realdaemon.RunCLI(t, env, dir, "schedule", first, "2027-01-04", "--repeat", "FREQ=WEEKLY", "--timezone", "UTC")
+	assertResetTemplate := func(rule string) {
+		t.Helper()
+		recs, err := env.DB.ListRecurrencesByProject(t.Context(), pid)
+		require.NoError(t, err)
+		require.Len(t, recs, 1)
+		require.Equal(t, rule, recs[0].RRule)
+		var saved map[string]any
+		require.NoError(t, json.Unmarshal([]byte(recs[0].TemplateMetadata), &saved))
+		require.Equal(t, []any{
+			map[string]any{"id": items[0]["id"], "text": "Build", "done": false},
+			map[string]any{"id": items[1]["id"], "text": "Publish", "done": false},
+		}, saved["checklist"])
+	}
+	assertResetTemplate("FREQ=WEEKLY")
+	// Updating the RRULE must not reintroduce the current occurrence's skip state.
+	realdaemon.RunCLI(t, env, dir, "schedule", first, "2027-01-11", "--repeat", "FREQ=WEEKLY;INTERVAL=2", "--timezone", "UTC")
+	assertResetTemplate("FREQ=WEEKLY;INTERVAL=2")
 	realdaemon.RunCLI(t, env, dir, "close", first, "--done", "-m", "Published the weekly release and recorded the outcome.", "--reviewed", "docs/release.md")
 
 	recs, err := env.DB.ListRecurrencesByProject(t.Context(), pid)
@@ -93,6 +110,7 @@ func TestScheduleRepeatResetsChecklistOnNextTask(t *testing.T) {
 	}
 	assert.Equal(t, []any{items[0], items[1]}, metadata(first)["checklist"])
 	items[0]["done"] = false
+	delete(items[1], "skipped")
 	got := metadata(next.ShortID)
 	assert.Equal(t, []any{items[0], items[1]}, got["checklist"])
 	assert.NotContains(t, got, "custom")

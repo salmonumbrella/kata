@@ -63,6 +63,29 @@ const detail: KataIssueDetailModel = {
 afterEach(cleanup)
 
 describe('IssueDetail', () => {
+  it('does not display historical string values as skipped', () => {
+    // Deliberately exercise malformed historical wire metadata.
+    const checklist = JSON.parse(
+      '[{"id":"first","text":"Review","done":false,"skipped":"false"},{"id":"last","text":"Publish","done":true,"skipped":"true"}]',
+    ) as KataIssueDetailModel['issue']['checklist']
+    render(IssueDetail, { props: { detail: { ...detail, issue: { ...detail.issue, checklist } } } })
+    expect(screen.getByText('1 open · 1 done · 0 skipped')).toBeTruthy()
+    expect(screen.getByText('Review')).toBeTruthy()
+    expect(screen.getByText('Publish')).toBeTruthy()
+    expect(screen.queryByText(/\(Skipped\)/)).toBeNull()
+  })
+
+  it('shows separate applicable and skipped checklist counts', () => {
+    const checklist = [
+      { id: 'first', text: 'Prepare', done: true },
+      { id: 'middle', text: 'Review', done: false, skipped: true },
+      { id: 'last', text: 'Publish', done: false },
+    ]
+    render(IssueDetail, { props: { detail: { ...detail, issue: { ...detail.issue, checklist } } } })
+    expect(screen.getByText('1 open · 1 done · 1 skipped')).toBeTruthy()
+    expect(screen.getByText('Review (Skipped)')).toBeTruthy()
+  })
+
   it.each(['verified', 'pending', 'legacy'])(
     'renders %s creation status for issues and comments',
     (verification) => {

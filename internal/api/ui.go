@@ -13,6 +13,7 @@ const UISnapshotContractVersion = "3"
 
 // UICapabilities describes the browser behavior authorized for this request.
 type UICapabilities struct {
+	ChecklistSkip         bool           `json:"checklist_skip,omitempty,omitzero"`
 	Attachments           bool           `json:"attachments,omitempty,omitzero"`
 	AccessAdmin           bool           `json:"access_admin,omitempty,omitzero"`
 	DaemonSettings        bool           `json:"daemon_settings,omitempty,omitzero"`

@@ -944,11 +944,16 @@ claim, or close evidence.
 | Action | Additional arguments |
 | --- | --- |
 | `add` | `text` |
-| `done`, `undone`, `remove` | `item_id` |
+| `done`, `undone`, `skip`, `remove` | `item_id` |
 | `rename` | `item_id` and `text` |
 
 The result includes `item_id`. Each `add` generates a new ID. If you lose the
 response, check `issue.metadata.checklist` in `kata_show` before adding again.
+
+`skip` retains the step with `done: false` and `skipped: true`. Use `undone`
+to restore it to pending or `done` to complete it. Skip requires daemon API
+`0.161.0` or newer. The same requirement applies when supplying skipped items
+through `kata_create`, `kata_edit` or `kata_set_metadata`.
 
 Each action keeps unrecognized item fields and sends the issue revision it
 read; a stale edit fails with `revision_conflict` and changes nothing. To check

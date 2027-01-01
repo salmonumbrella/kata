@@ -2,6 +2,7 @@ package federationapi_test
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -24,8 +25,47 @@ var adoptionPreflightCases = []struct {
 	{"cron_run_sessions_v1", func(t *testing.T, store db.Storage, project db.Project) {
 		daemontest.AdoptionRun(t, store, project, true)
 	}},
+	{db.ChecklistSkipEventFeature, func(t *testing.T, store db.Storage, project db.Project) {
+		_, _, err := store.CreateIssue(t.Context(), db.CreateIssueParams{
+			ProjectID: project.ID, Title: "Review", Author: "worker",
+			Metadata: map[string]jsontext.Value{"checklist": jsontext.Value(`[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Review","done":false,"skipped":true}]`)},
+		})
+		require.NoError(t, err)
+	}},
 	{db.AdoptionMappingsFeature, setupMappedAdoption},
 	{db.AdoptionClosesEventFeature, setupClosedAdoption},
+}
+
+func TestAdoptionPreflightRefusesMalformedLegacySkip(t *testing.T) {
+	ctx := t.Context()
+	store := daemontest.OpenReplicaServiceStore(t)
+	project, err := store.CreateProjectWithUID(ctx, "spoke-project", daemontest.ReplicaLocalProjectUID)
+	require.NoError(t, err)
+	issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Review", Author: "worker"})
+	require.NoError(t, err)
+	const legacy = `{"checklist":[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Review","done":false,"skipped":"false"}]}`
+	_, err = store.ExecContext(ctx, `UPDATE issues SET metadata=$1 WHERE id=$2`, legacy, issue.ID)
+	require.NoError(t, err)
+	history, err := store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: project.ID, Limit: 100})
+	require.NoError(t, err)
+	params := daemontest.AdoptionParams(project, "https://daemon.example")
+	params.HubClientFactory = func(context.Context, config.FederationCredential) (*http.Client, error) {
+		t.Fatal("malformed local checklist reached the hub")
+		return nil, nil
+	}
+	credentials := daemontest.NewReplicaCredentialStore()
+	_, err = replica.EnsureFederationReplica(ctx, store, credentials, nil, params)
+	require.ErrorIs(t, err, db.ErrFederationIngestValidation)
+	require.Zero(t, credentials.RekeyCalls)
+	require.Zero(t, credentials.StoreCalls)
+	current, err := store.ProjectByID(ctx, project.ID)
+	require.NoError(t, err)
+	require.Equal(t, project.UID, current.UID)
+	_, err = store.FederationBindingByProject(ctx, project.ID)
+	require.ErrorIs(t, err, db.ErrNotFound)
+	after, err := store.EventsAfter(ctx, db.EventsAfterParams{ProjectID: project.ID, Limit: 100})
+	require.NoError(t, err)
+	require.Equal(t, history, after)
 }
 
 func TestAdoptionPreflightBeforeRekeyRefusesUnsupportedHub(t *testing.T) {

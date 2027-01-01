@@ -105,6 +105,67 @@ func TestValidateChecklist(t *testing.T) {
 	assert.Error(t, Validate(IssueRegistry, "checklist", missingText))
 }
 
+func TestChecklistSkipPresenceAndNoOp(t *testing.T) {
+	const item = `{"id":"` + goodULID1 + `","text":"Review","done":false`
+	for _, tc := range []struct {
+		suffix string
+		valid  bool
+	}{
+		{``, true},
+		{`,"skipped":false`, true},
+		{`,"skipped":true`, true},
+		{`,"skipped":null`, false},
+		{`,"skipped":"true"`, false},
+		{`,"skipped":1`, false},
+	} {
+		raw := jsontext.Value("[" + item + tc.suffix + "}]")
+		err := Validate(IssueRegistry, "checklist", raw)
+		if tc.valid {
+			require.NoError(t, err, tc.suffix)
+		} else {
+			require.ErrorIs(t, err, ErrInvalidValue, tc.suffix)
+		}
+	}
+	raw := jsontext.Value(`[
+		{"id":"` + goodULID1 + `","text":"Review","done":false,"skipped":false},
+		{"id":"` + goodULID2 + `","text":"Publish","done":false,"skipped":true,"extra":{"n":9007199254740993}}
+	]`)
+	for _, tc := range []struct{ action, id, text string }{
+		{"undone", goodULID1, ""},
+		{"skip", goodULID2, ""},
+		{"rename", goodULID2, "Publish"},
+	} {
+		edit, err := NewChecklistEdit(tc.action, tc.id, tc.text)
+		require.NoError(t, err)
+		got, id, err := edit.Apply(raw)
+		require.NoError(t, err)
+		require.Equal(t, tc.id, id)
+		require.Equal(t, string(raw), string(got))
+	}
+	edit, err := NewChecklistEdit("rename", goodULID2, "Release")
+	require.NoError(t, err)
+	got, _, err := edit.Apply(raw)
+	require.NoError(t, err)
+	require.Contains(t, string(got), `"skipped":false`)
+	require.Contains(t, string(got), `"n":9007199254740993`)
+	edit, err = NewChecklistEdit("done", goodULID2, "")
+	require.NoError(t, err)
+	got, _, err = edit.Apply(got)
+	require.NoError(t, err)
+	items, err := ParseChecklist(got)
+	require.NoError(t, err)
+	require.True(t, *items[1].Done)
+	require.False(t, items[1].IsSkipped())
+	require.Equal(t, "Release", *items[1].Text)
+}
+
+func TestValidateChecklistSkip(t *testing.T) {
+	const skipped = `[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Optional","done":false,"skipped":true}]`
+	assert.NoError(t, Validate(IssueRegistry, "checklist", jsontext.Value(skipped)))
+	assert.Error(t, Validate(IssueRegistry, "checklist", jsontext.Value(`[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Optional","done":true,"skipped":true}]`)))
+	assert.Error(t, Validate(IssueRegistry, "checklist", jsontext.Value(`[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Optional","done":false,"skipped":"yes"}]`)))
+}
+
 func TestValidateChecklist_MissingDoneRejected(t *testing.T) {
 	// Item has id and text but no "done" field — must be rejected.
 	noDone := jsontext.Value(fmt.Sprintf(`[{"id":%q,"text":"x"}]`, goodULID1))

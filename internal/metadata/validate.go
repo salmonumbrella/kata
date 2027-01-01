@@ -140,10 +140,16 @@ func validateString(raw jsontext.Value) error {
 // ChecklistItem is one entry in a TypeChecklist array. ParseChecklist
 // requires both pointers, distinguishing missing fields from "" and false.
 type ChecklistItem struct {
-	ID    string         `json:"id"`
-	Text  *string        `json:"text"`
-	Done  *bool          `json:"done"`
-	Extra jsontext.Value `json:",embed"`
+	ID      string         `json:"id"`
+	Text    *string        `json:"text"`
+	Done    *bool          `json:"done"`
+	Skipped jsontext.Value `json:"skipped,omitzero"`
+	Extra   jsontext.Value `json:",embed"`
+}
+
+// IsSkipped reports whether the step is intentionally inapplicable.
+func (item ChecklistItem) IsSkipped() bool {
+	return string(item.Skipped) == "true"
 }
 
 // ParseChecklist validates the reserved array and retains unrecognized item fields.
@@ -162,6 +168,15 @@ func ParseChecklist(raw jsontext.Value) ([]ChecklistItem, error) {
 		}
 		if it.Done == nil {
 			return nil, fmt.Errorf("%w: item[%d].done required", ErrInvalidValue, i)
+		}
+		switch string(it.Skipped) {
+		case "", "false":
+		case "true":
+			if *it.Done {
+				return nil, fmt.Errorf("%w: item[%d] cannot be both done and skipped", ErrInvalidValue, i)
+			}
+		default:
+			return nil, fmt.Errorf("%w: item[%d].skipped must be a boolean", ErrInvalidValue, i)
 		}
 	}
 	return items, nil

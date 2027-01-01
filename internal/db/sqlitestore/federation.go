@@ -3860,6 +3860,13 @@ func (d *Store) adoptProjectIntoFederation(
 		return db.AdoptProjectIntoFederationResult{}, err
 	}
 
+	checklistFeature, err := db.AdoptionChecklistFeature(ctx, tx, project.ID)
+	if err != nil {
+		return db.AdoptProjectIntoFederationResult{}, err
+	}
+	if err := db.RequireEventFeatures(p.HubEventFeatures, checklistFeature); err != nil {
+		return db.AdoptProjectIntoFederationResult{}, err
+	}
 	mappings, err := feddb.AdoptionMappings(ctx, tx, project.ID, p.HubEventFeatures)
 	if err != nil {
 		return db.AdoptProjectIntoFederationResult{}, err

@@ -538,6 +538,7 @@ jobs:
             TestSyncFederationPushHeldOlderHubStillPulls|\
             TestSyncFederationPushHeldQuarantineStillPulls|\
             TestSyncFederationPushHeldSchemaRefusalAfterHubUpgrade|\
+            TestSyncFederationPushChecklistSkipAwaitsHubUpgrade|\
             TestSyncFederationPushSkippedRunAwaitsHubUpgrade|\
             TestSyncFederationUnrelatedEditsPushPastUnenrolledIssue)$"
           KATA_REQUIRE_DOCS_SCREENSHOT_TOOLS: "1"

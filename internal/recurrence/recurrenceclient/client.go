@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/jsonutil"
 	"go.kenn.io/kata/internal/textsafe"
 	"go.kenn.io/kata/pkg/client/generated"
 )
@@ -127,7 +128,7 @@ func TemplateFromShow(showBody []byte) (Template, error) {
 			Label string `json:"label"`
 		} `json:"labels"`
 	}
-	if err := json.Unmarshal(showBody, &shown); err != nil {
+	if err := json.Unmarshal(showBody, &shown, jsonutil.PreserveNumberLiterals()); err != nil {
 		return Template{}, err
 	}
 	labels := make([]string, 0, len(shown.Labels))
@@ -139,6 +140,7 @@ func TemplateFromShow(showBody []byte) (Template, error) {
 	checklist := shown.Issue.Metadata.Checklist
 	for _, item := range checklist {
 		item["done"] = false
+		delete(item, "skipped")
 	}
 	return Template{Checklist: checklist, Title: shown.Issue.Title, Body: shown.Issue.Body, Priority: shown.Issue.Priority, Labels: labels}, nil
 }

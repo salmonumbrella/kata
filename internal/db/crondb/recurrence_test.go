@@ -35,6 +35,24 @@ func TestComposeRecurrenceIssueMetadataStampsScheduleTimezone(t *testing.T) {
 	}`, string(value))
 }
 
+func TestComposeRecurrenceChecklistLifecycle(t *testing.T) {
+	const original = `[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Done","done":true},{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAW","text":"Optional","done":false,"skipped":true,"extra":"keep"},{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAX","text":"Pending","done":false,"skipped":false}]`
+	const reset = `[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Done","done":false},{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAW","text":"Optional","done":false,"extra":"keep"},{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAX","text":"Pending","done":false,"skipped":false}]`
+	const fixture = `{"checklist":` + original + `,"other":"keep"}`
+	want := func(items string) string {
+		return `{"scheduled_on":"2026-11-23","timezone":"UTC","other":"keep","checklist":` + items + `}`
+	}
+	raw := jsontext.Value(fixture)
+	value, err := ComposeRecurrenceIssueMetadata(raw, "2026-11-23", "UTC")
+	require.NoError(t, err)
+	assert.JSONEq(t, want(reset), string(value))
+	assert.JSONEq(t, fixture, string(raw))
+	value, err = ComposeExistingRecurrenceIssueMetadata(raw, "2026-11-23", "UTC")
+	require.NoError(t, err)
+	assert.JSONEq(t, want(original), string(value))
+	assert.Equal(t, fixture, string(raw))
+}
+
 func TestComposeRecurrenceIssueMetadataDefensivelyRejectsInvalidReservedValue(t *testing.T) {
 	_, err := ComposeRecurrenceIssueMetadata(
 		jsontext.Value(`{"deadline_on":"not-a-date"}`),

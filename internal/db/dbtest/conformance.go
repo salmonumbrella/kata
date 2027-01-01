@@ -658,6 +658,11 @@ var storageScenarios = []Scenario{
 		run:     checkLegacyAttentionRecurrence,
 	},
 	{
+		name:    "legacy checklist recurrence",
+		methods: []string{"CreateProject", "CreateIssue", "CreateRecurrence", "CreateRecurrenceForIssue", "PatchRecurrence", "CloseIssueWithEvents", "GetRecurrenceByID", "IssueByID", "IssueByUID"},
+		run:     checkLegacyChecklistRecurrence,
+	},
+	{
 		name:    "reclosing an earlier occurrence",
 		methods: []string{"CreateProject", "CreateIssue", "CreateRecurrenceForIssue", "CloseIssueWithEvents", "ReopenIssue", "PatchRecurrence", "GetRecurrenceByID", "ListRecurrencesByProject", "IssueByUID", "ListIssues"},
 		run:     checkReclosingEarlierOccurrence,

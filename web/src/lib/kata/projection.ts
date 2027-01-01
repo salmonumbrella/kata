@@ -2,6 +2,7 @@ import type { UIIssue, UILink } from '../api/generated'
 import type { KataCreationAttributionWire } from '@kenn-io/kata-ui'
 import type { UISnapshot } from '../state/snapshot'
 import { graphDistanceByUID } from '../graph/distance'
+import { copyNumberLoss } from './checklist'
 import type {
   KataLinkPeer,
   KataProjectSummary,
@@ -614,6 +615,7 @@ function immutableCopy<T>(value: T): Immutable<T> {
     for (let index = 0; index < items.length; index++) {
       copy[index] = immutableCopy(items[index])
     }
+    copyNumberLoss(value, copy)
     return Object.freeze(copy) as Immutable<T>
   }
   if (typeof value === 'object' && value !== null) {
@@ -632,6 +634,7 @@ function immutableCopy<T>(value: T): Immutable<T> {
         copy[key] = copied
       }
     }
+    copyNumberLoss(value, copy)
     return Object.freeze(copy) as Immutable<T>
   }
   return value as Immutable<T>

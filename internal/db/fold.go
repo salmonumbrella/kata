@@ -996,7 +996,7 @@ func mergeChecklist(current, from, to jsontext.Value) jsontext.Value {
 				insertions[id] = pending
 				pending = nil
 			}
-			live[id] = applyMetadataValueDiff(live[id], before[id], after[id])
+			live[id] = mergeChecklistItem(live[id], before[id], after[id])
 		}
 	}
 	if len(live) == 0 && (len(current) == 0 || len(to) == 0 || string(to) == "null") {
@@ -1023,6 +1023,50 @@ func mergeChecklist(current, from, to jsontext.Value) jsontext.Value {
 		return to
 	}
 	return out
+}
+
+// Checklist completion and applicability are one lifecycle state; independent
+// field edits could otherwise produce an impossible done+skipped combination.
+func mergeChecklistItem(current, from, to jsontext.Value) jsontext.Value {
+	if !metadataObjectMergeable(current, from, to) {
+		return canonicalJSON(to)
+	}
+	live := parseRawObject(current)
+	before := parseRawObject(from)
+	after := parseRawObject(to)
+	isLegacyExtension := func(raw jsontext.Value) bool {
+		switch string(raw) {
+		case "", "false", "true":
+			return false
+		default:
+			return true
+		}
+	}
+	incoming := string(after["skipped"])
+	if isLegacyExtension(after["skipped"]) {
+		// Older writers merged non-boolean extensions by field. A later
+		// repair can depend on this write winning over a concurrent value.
+		return mustMarshalRawObject(mergeMetadataObject(live, before, after))
+	}
+	wasSkipped := string(before["skipped"]) == "true"
+	nowSkipped := incoming == "true"
+	if !JSONRawEqual(before["done"], after["done"]) || wasSkipped != nowSkipped {
+		// A lifecycle edit replaces the pair in event order.
+		for _, key := range []string{"done", "skipped"} {
+			delete(live, key)
+			delete(before, key)
+		}
+	} else if (len(before["skipped"]) == 0 && string(after["skipped"]) == "false") ||
+		(string(before["skipped"]) == "false" && len(after["skipped"]) == 0) ||
+		(string(live["skipped"]) != string(before["skipped"]) &&
+			!(isLegacyExtension(live["skipped"]) && isLegacyExtension(before["skipped"]))) {
+		// Only false and absence are interchangeable. Historical deletion or
+		// repair may remove a competing opaque extension in event order.
+		// Preserve a concurrent genuine lifecycle change that replaced it.
+		delete(before, "skipped")
+		delete(after, "skipped")
+	}
+	return mustMarshalRawObject(mergeMetadataObject(live, before, after))
 }
 
 func applyMetadataValueDiff(current, from, to jsontext.Value) jsontext.Value {

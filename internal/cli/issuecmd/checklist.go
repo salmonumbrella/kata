@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/cli"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/metadata/metadataclient"
@@ -28,7 +29,8 @@ revision it read. On conflict, review the issue before trying again.`,
 	for _, spec := range []struct{ use, short string }{
 		{"add <ref> <text>", "add a checklist item with a new ID"},
 		{"done <ref> <item-id>", "mark a checklist item done"},
-		{"undone <ref> <item-id>", "mark a checklist item incomplete"},
+		{"undone <ref> <item-id>", "mark a checklist item incomplete (including a skipped item)"},
+		{"skip <ref> <item-id>", "mark a checklist item not applicable without completing it"},
 		{"rename <ref> <item-id> <text>", "change checklist item text"},
 		{"remove <ref> <item-id>", "remove a checklist item"},
 	} {
@@ -74,6 +76,11 @@ func runChecklist(cmd *cobra.Command, rawRef string, edit metadata.ChecklistEdit
 	client, err := cli.HTTPClientFor(ctx, baseURL)
 	if err != nil {
 		return err
+	}
+	if cmd.Name() == "skip" {
+		if err := cli.RequireDaemonAPIVersion(ctx, client, baseURL, api.ChecklistSkipAPIVersion, "checklist skip"); err != nil {
+			return err
+		}
 	}
 	issue, err := fetchIssueMetadata(ctx, client, baseURL, pid, ref.RefForAPI)
 	if err != nil {

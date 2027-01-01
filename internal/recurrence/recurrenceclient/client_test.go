@@ -1,6 +1,7 @@
 package recurrenceclient
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,31 @@ import (
 	"github.com/stretchr/testify/require"
 	kataclient "go.kenn.io/kata/pkg/client"
 )
+
+func TestTemplateFromShowPreservesChecklistNumbers(t *testing.T) {
+	const shown = `{"issue":{"title":"Weekly review","metadata":{"checklist":[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Review","done":false,"skipped":true,"extra":{"n":9007199254740993}}]}},"labels":[]}`
+	tpl, err := TemplateFromShow([]byte(shown))
+	require.NoError(t, err)
+	require.Len(t, tpl.Checklist, 1)
+	require.Equal(t, false, tpl.Checklist[0]["done"])
+	require.NotContains(t, tpl.Checklist[0], "skipped")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/projects/42/recurrences", r.URL.Path)
+		body, readErr := io.ReadAll(r.Body)
+		assert.NoError(t, readErr)
+		assert.Contains(t, string(body), `"n":9007199254740993`)
+		assert.NotContains(t, string(body), `"skipped"`)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"recurrence":{}}`))
+	}))
+	t.Cleanup(server.Close)
+	client, err := kataclient.NewWithHTTPClient(server.URL, server.Client())
+	require.NoError(t, err)
+	terms := Terms{Rule: "FREQ=WEEKLY", Start: "2026-09-01", Zone: "UTC", Actor: "worker"}
+	require.NoError(t, Start(t.Context(), client.Client, 42, "abc1", tpl, terms, nil))
+}
 
 func TestDaemonZoneHealth(t *testing.T) {
 	for _, tc := range []struct {

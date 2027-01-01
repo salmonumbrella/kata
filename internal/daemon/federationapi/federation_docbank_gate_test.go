@@ -25,8 +25,9 @@ const gateAttachment = `{"origin":"01ARZ3NDEKTSV4RRFFQ69G5FAV","docbank_version"
 // Origin-bearing data must stop at every transport, including retained offers
 // and cached checkpoints, while legacy references still work without headers.
 func TestDocbankOriginTransportFence(t *testing.T) {
-	for _, marked := range []bool{false, true} {
-		t.Run(map[bool]string{false: "legacy", true: "origin"}[marked], func(t *testing.T) {
+	for _, mode := range []string{"legacy", "origin", "checklist"} {
+		t.Run(mode, func(t *testing.T) {
+			marked := mode == "origin"
 			store := daemontest.OpenReplicaServiceStore(t)
 			f := daemontest.NewProjectAccessFixture(t, store)
 			ctx := t.Context()
@@ -51,6 +52,41 @@ func TestDocbankOriginTransportFence(t *testing.T) {
 			headers := daemontest.Bearer(grant.Token)
 			aware := daemontest.Bearer(grant.Token)
 			aware[db.EventFeaturesHeader] = db.SupportedEventFeatures
+			if mode == "checklist" {
+				const skipped = `[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Review","done":false,"skipped":true}]`
+				const pending = `[{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV","text":"Review","done":false}]`
+				for _, raw := range []string{skipped, pending} {
+					_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: f.Issue.ID, Actor: "member", Patch: map[string]jsontext.Value{"checklist": jsontext.Value(raw)}})
+					require.NoError(t, err)
+				}
+				old := strings.ReplaceAll(db.SupportedEventFeatures, ","+db.ChecklistSkipEventFeature, "")
+				headers[db.EventFeaturesHeader] = old
+				directHeaders[db.EventFeaturesHeader] = old
+				base := daemontest.ProjectPath(f.Private.ID) + "/federation"
+				get := func(path string, h map[string]string, want int) {
+					t.Helper()
+					status, _, raw := f.Request(t, http.MethodGet, base+path, "", nil, h)
+					require.Equal(t, want, status, string(raw))
+				}
+				get("/metadata", directHeaders, http.StatusConflict)
+				get("/events?after_id=0&limit=1024", directHeaders, http.StatusConflict)
+				progress := func() [2]int64 {
+					t.Helper()
+					var result [2]int64
+					require.NoError(t, store.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM federation_relay_outbox WHERE binding_uid=? AND stream='events' AND emitted=1), COALESCE((SELECT MAX(emitted_through) FROM federation_relay_cursors WHERE binding_uid=? AND stream='events'),0)`, grant.Enrollment.RelayBindingUID, grant.Enrollment.RelayBindingUID).Scan(&result[0], &result[1]))
+					return result
+				}
+				before := progress()
+				for range 2 {
+					get("/relay?stream=events&limit=1024", headers, http.StatusConflict)
+					require.Equal(t, before, progress())
+				}
+				get("/relay?stream=events&limit=1024", aware, http.StatusOK)
+				get("/relay/reset", headers, http.StatusConflict)
+				get("/relay/reset", aware, http.StatusOK)
+				get("/relay/reset", headers, http.StatusConflict)
+				return
+			}
 			ref := gateAttachment
 			if !marked {
 				ref = strings.ReplaceAll(ref, `"origin":"01ARZ3NDEKTSV4RRFFQ69G5FAV",`, "")

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
+import { parseMetadataJSON } from '../kata/checklist'
 import { parseRoute } from '../router'
 import {
   createUISnapshotRequest,
@@ -798,7 +799,7 @@ describe('createUISnapshotRequest', () => {
         time_zone: 'America/New_York',
         closed_limit: 60,
       },
-      { signal, headers: { 'If-None-Match': '"previous"' } },
+      { signal, parseJSON: parseMetadataJSON, headers: { 'If-None-Match': '"previous"' } },
     )
     expect(response).toEqual({
       status: 200,

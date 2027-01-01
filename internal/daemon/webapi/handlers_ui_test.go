@@ -354,14 +354,17 @@ func TestUISnapshotCapabilities(t *testing.T) {
 		Origin       string `json:"origin"`
 		OriginStable bool   `json:"origin_stable"`
 		Capabilities struct {
-			Writable bool   `json:"writable"`
-			Updates  string `json:"updates"`
+			Writable      bool   `json:"writable"`
+			ChecklistSkip bool   `json:"checklist_skip"`
+			Updates       string `json:"updates"`
 		} `json:"capabilities"`
 	}
 	require.NoError(t, json.Unmarshal(writableBody, &first))
 	require.NoError(t, json.Unmarshal(readonlyBody, &second))
 	require.True(t, first.Capabilities.Writable)
 	require.False(t, second.Capabilities.Writable)
+	require.True(t, first.Capabilities.ChecklistSkip)
+	require.False(t, second.Capabilities.ChecklistSkip)
 	require.Equal(t, "sse", first.Capabilities.Updates)
 	require.Equal(t, "https://daemon.example", first.Origin)
 	require.True(t, first.OriginStable)

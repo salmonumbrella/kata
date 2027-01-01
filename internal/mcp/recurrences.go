@@ -2,6 +2,8 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
@@ -9,6 +11,7 @@ import (
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"go.kenn.io/kata/internal/jsonutil"
 	"go.kenn.io/kata/pkg/client/generated"
 )
 
@@ -84,7 +87,48 @@ func (h toolHandlers) recurrences(ctx context.Context, _ *sdkmcp.CallToolRequest
 	return successResult(), RecurrencesOutput{Project: project, Recurrences: response.Recurrences}, nil
 }
 
-func (h toolHandlers) recurrenceUpdate(ctx context.Context, _ *sdkmcp.CallToolRequest, input RecurrenceUpdateInput) (*sdkmcp.CallToolResult, RecurrenceUpdateOutput, error) {
+// The SDK's typed map has already converted numbers to float64. Decode only
+// the supplied metadata from the original arguments, retaining SDK validation
+// and the typed values of every other field.
+func (h toolHandlers) prepareRecurrenceMetadata(ctx context.Context, req *sdkmcp.CallToolRequest, field string, dst *map[string]any) error {
+	if dst == nil || *dst == nil {
+		return nil
+	}
+	if err := decodeMetadataArgument(req, dst, field, "metadata"); err != nil {
+		return err
+	}
+	return h.requireChecklistSkipAPI(ctx, *dst)
+}
+
+// Decode only the supplied metadata object. The SDK has already validated
+// the request, but its map[string]any representation rounds JSON numbers.
+func decodeMetadataArgument(req *sdkmcp.CallToolRequest, dst *map[string]any, path ...string) error {
+	if dst == nil || *dst == nil {
+		return nil
+	}
+	if req == nil || req.Params == nil || len(req.Params.Arguments) == 0 {
+		return errors.New("original metadata arguments are unavailable")
+	}
+	raw := jsontext.Value(req.Params.Arguments)
+	for _, key := range path {
+		var fields map[string]jsontext.Value
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return fmt.Errorf("decode metadata arguments: %w", err)
+		}
+		raw = fields[key]
+	}
+	var values map[string]any
+	if err := json.Unmarshal(raw, &values, jsonutil.PreserveNumberLiterals()); err != nil {
+		return fmt.Errorf("decode %s: %w", strings.Join(path, "."), err)
+	}
+	if values == nil {
+		return fmt.Errorf("original %s is unavailable", strings.Join(path, "."))
+	}
+	*dst = values
+	return nil
+}
+
+func (h toolHandlers) recurrenceUpdate(ctx context.Context, req *sdkmcp.CallToolRequest, input RecurrenceUpdateInput) (*sdkmcp.CallToolResult, RecurrenceUpdateOutput, error) {
 	project, err := h.options.Scope.Project(ctx, h.options.Client, input.Project, false)
 	if err != nil {
 		return nil, RecurrenceUpdateOutput{}, err
@@ -97,6 +141,9 @@ func (h toolHandlers) recurrenceUpdate(ctx context.Context, _ *sdkmcp.CallToolRe
 		initialIssueRef := optionalString(input.InitialIssueRef)
 		if initialIssueRef == nil {
 			return nil, RecurrenceUpdateOutput{}, errors.New("a repeating task needs a first issue. Create it with the same fields and pass its ref as initial_issue_ref")
+		}
+		if err := h.prepareRecurrenceMetadata(ctx, req, "template", &input.Template.Metadata); err != nil {
+			return nil, RecurrenceUpdateOutput{}, err
 		}
 		response, createErr := h.options.Client.CreateRecurrence(ctx, &generated.CreateRecurrenceRequestOptions{
 			PathParams: &generated.CreateRecurrencePath{ProjectID: project.ID},
@@ -112,6 +159,11 @@ func (h toolHandlers) recurrenceUpdate(ctx context.Context, _ *sdkmcp.CallToolRe
 			return nil, RecurrenceUpdateOutput{}, errors.New("patch requires uid and a positive revision")
 		}
 		etag := `"rev-` + strconv.FormatInt(*input.Revision, 10) + `"`
+		if input.TemplatePatch != nil && input.TemplatePatch.Metadata != nil {
+			if err := h.prepareRecurrenceMetadata(ctx, req, "template_patch", input.TemplatePatch.Metadata); err != nil {
+				return nil, RecurrenceUpdateOutput{}, err
+			}
+		}
 		headers := &generated.PatchRecurrenceHeaders{IfMatch: &etag}
 		body := &generated.PatchRecurrenceBody{Actor: &h.options.Actor, Dtstart: optionalString(input.DTStart), Rrule: optionalString(input.RRule), Timezone: optionalString(input.Timezone), Template: input.TemplatePatch}
 		response, patchErr := h.options.Client.PatchRecurrence(ctx, &generated.PatchRecurrenceRequestOptions{PathParams: &generated.PatchRecurrencePath{ProjectID: project.ID, RecurrenceUID: uid}, Body: body, Header: headers})

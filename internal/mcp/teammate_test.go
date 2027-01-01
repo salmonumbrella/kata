@@ -226,7 +226,10 @@ func TestMCPTeammateStartupFallbackAndMetadata(t *testing.T) {
 	}
 	metadata := map[string]any{"context": "keep"}
 	h := toolHandlers{options: Options{Client: client, Scope: mustBoundTeammateScope(t), Actor: "coordinator", Teammate: "default-1"}}
-	_, _, err = h.create(t.Context(), nil, CreateInput{Title: "Copied", IdempotencyKey: "copy", Metadata: metadata})
+	req := &sdkmcp.CallToolRequest{Params: &sdkmcp.CallToolParamsRaw{
+		Arguments: json.RawMessage(`{"title":"Copied","idempotency_key":"copy","metadata":{"context":"keep"}}`),
+	}}
+	_, _, err = h.create(t.Context(), req, CreateInput{Title: "Copied", IdempotencyKey: "copy", Metadata: metadata})
 	require.NoError(t, err)
 	require.Equal(t, map[string]any{"context": "keep"}, metadata)
 }

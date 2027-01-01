@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte'
 import { afterEach, describe, expect, test, vi } from 'vitest'
+import { parseMetadataJSON } from '../lib/kata/checklist'
 import RecurrenceEditor from './RecurrenceEditor.svelte'
 import RecurrenceEditorDialog from './RecurrenceEditorDialog.svelte'
 import RecurrenceDeleteDialog from './RecurrenceDeleteDialog.svelte'
@@ -9,6 +10,8 @@ import type {
   KataCreateRecurrenceInput,
   KataPatchRecurrenceInput,
   KataRecurrence,
+  KataTaskChecklistItem,
+  KataTaskMetadata,
 } from '../lib/kata/types'
 
 type CreateRecurrence = (projectID: number, input: KataCreateRecurrenceInput) => Promise<void>
@@ -602,6 +605,127 @@ describe('RecurrenceEditor (via dialog) — submit create', () => {
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByText('template_title is required')).toBeTruthy()
   })
+
+  test.each(['9007199254740993', '1e400', '1.0000000000000000001', '1e-400'])(
+    'refuses lossy checklist creation for %s',
+    async (n) => {
+      const checklist = parseMetadataJSON(
+        `[{"id":"first","text":"Review","done":false,"skipped":true,"extra":{"n":${n}}}]`,
+      ) as KataTaskChecklistItem[]
+      const onCreate = vi.fn<CreateRecurrence>()
+      const onClose = vi.fn()
+      render(RecurrenceEditorDialog, {
+        props: {
+          open: true,
+          mode: { ...createMode, prefill: { title: 'Weekly review', checklist } },
+          actor: 'user-a',
+          onClose,
+          onCreate,
+          onPatch: vi.fn(),
+        },
+      })
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(onCreate).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert').textContent).toContain('safely preserve')
+    },
+  )
+
+  test.each(['9007199254740993', '1e400', '1.0000000000000000001', '1e-400', '1.2500', '125e-2'])(
+    'guards checklist %s but allows a title',
+    async (n) => {
+      const metadata = parseMetadataJSON(
+        `{"checklist":[{"id":"first","text":"Review","done":false,"extra":{"n":${n}}}]}`,
+      ) as KataTaskMetadata
+      const recurrence = { ...sample, template_metadata: metadata }
+      const onPatch = vi.fn<PatchRecurrence>().mockResolvedValue(undefined)
+      const onClose = vi.fn()
+      render(RecurrenceEditorDialog, {
+        props: {
+          open: true,
+          mode: { ...editMode, recurrence },
+          actor: 'user-a',
+          onClose,
+          onCreate: vi.fn(),
+          onPatch,
+        },
+      })
+      const field = screen.getByLabelText<HTMLTextAreaElement>(/Metadata/i)
+      const original = field.value
+      await fireEvent.input(field, { target: { value: original.replace('Review', 'Read') } })
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(onPatch).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      const warning = screen.getByRole('alert').textContent
+      expect(warning).toContain('safely preserve')
+      expect(warning).toContain('If all numbers fit within the float64 range, use the raw HTTP API')
+      expect(warning).toContain('Both reject values such as 1e400')
+      expect(warning).toContain('kata_recurrence_update')
+      expect(warning).not.toContain('CLI')
+      await fireEvent.input(field, { target: { value: original } })
+      await fireEvent.input(screen.getByLabelText(/Title/i), { target: { value: 'New title' } })
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(onPatch).toHaveBeenCalledOnce()
+      expect(onPatch.mock.calls[0]![1].template).toEqual({ title: 'New title' })
+    },
+  )
+
+  test.each(['9007199254740993', '1.0000000000000000001', '1e-400'])(
+    'protects a sibling number %s while allowing a rule-only patch',
+    async (n) => {
+      const metadata = parseMetadataJSON(
+        `{"external_id":${n},"checklist":[{"id":"first","text":"Review","done":false}]}`,
+      ) as KataTaskMetadata
+      const recurrence = { ...sample, template_metadata: metadata }
+      const onPatch = vi.fn<PatchRecurrence>().mockResolvedValue(undefined)
+      render(RecurrenceEditorDialog, {
+        props: {
+          open: true,
+          mode: { ...editMode, recurrence },
+          actor: 'user-a',
+          onClose: vi.fn(),
+          onCreate: vi.fn(),
+          onPatch,
+        },
+      })
+      const field = screen.getByLabelText<HTMLTextAreaElement>(/Metadata/i)
+      const original = field.value
+      await fireEvent.input(field, { target: { value: original.replace('Review', 'Read') } })
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(onPatch).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert').textContent).toContain('safely preserve')
+      await fireEvent.input(field, { target: { value: original } })
+      await chooseDropdown('Frequency', 'day')
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(onPatch).toHaveBeenCalledOnce()
+      expect(onPatch.mock.calls[0]![1].rrule).toContain('FREQ=DAILY')
+      expect(onPatch.mock.calls[0]![1].template).toBeUndefined()
+    },
+  )
+
+  test.each(['1.0000000000000000001', '1e-400'])(
+    'refuses a newly typed lossy metadata number %s',
+    async (n) => {
+      const onCreate = vi.fn<CreateRecurrence>()
+      render(RecurrenceEditorDialog, {
+        props: {
+          open: true,
+          mode: createMode,
+          actor: 'user-a',
+          onClose: vi.fn(),
+          onCreate,
+          onPatch: vi.fn(),
+        },
+      })
+      await fireEvent.input(screen.getByLabelText(/Title/i), { target: { value: 'Review' } })
+      await fireEvent.input(screen.getByLabelText(/Metadata/i), {
+        target: { value: `{"extra":{"n":${n}}}` },
+      })
+      await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      expect(onCreate).not.toHaveBeenCalled()
+      expect(screen.getByRole('alert').textContent).toContain('safely preserve')
+    },
+  )
 
   test('metadata that is not a JSON object is refused before onCreate', async () => {
     const onCreate = vi.fn<CreateRecurrence>()

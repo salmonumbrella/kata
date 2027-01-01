@@ -2,6 +2,7 @@ import type { UISnapshotResponseBody } from '../api/generated'
 import { readUISnapshot, type ReadUISnapshotParams } from '../api/generated'
 import { AuthenticationRequiredError, isAuthenticationRequiredError } from '../auth/session'
 import { assertValidIssueScopedCapabilities } from '../auth/scopedAuthority'
+import { parseMetadataJSON } from '../kata/checklist'
 import { defaultDoneLimit, logbookPageSize } from '../kata/doneLimits'
 import type { KataRoute } from '../router'
 
@@ -517,6 +518,7 @@ export function createUISnapshotRequest(
     if (intent.limit) params.limit = intent.limit
     const response = await request(params, {
       signal: options.signal,
+      parseJSON: parseMetadataJSON,
       ...(options.retry ? { retry: true } : {}),
       ...(options.etag ? { headers: { 'If-None-Match': options.etag } } : {}),
     })

@@ -1069,10 +1069,25 @@
     return accepted
   }
 
+  function requireChecklistTemplateSupport(metadata: Record<string, unknown> | undefined): void {
+    const items = metadata?.checklist
+    if (
+      authority?.snapshot?.capabilities.checklist_skip !== true &&
+      Array.isArray(items) &&
+      items.some(
+        (item: unknown) =>
+          typeof item === 'object' && item !== null && 'skipped' in item && item.skipped === true,
+      )
+    ) {
+      throw new Error('Upgrade the selected daemon to use skipped checklist steps.')
+    }
+  }
+
   async function createRecurrence(
     projectID: number,
     input: KataCreateRecurrenceInput,
   ): Promise<void> {
+    requireChecklistTemplateSupport(input.template.metadata)
     const issue = selectedIssue()
     const issueZone =
       issue?.project_id === projectID && issue.short_id === input.initialIssueRef
@@ -1104,6 +1119,7 @@
     input: KataPatchRecurrenceInput,
     etag: string,
   ): Promise<void> {
+    requireChecklistTemplateSupport(input.template?.metadata)
     const body: PatchRecurrenceRequestBody = {}
     if (input.rrule !== undefined) body.rrule = input.rrule
     if (input.dtstart !== undefined) body.dtstart = input.dtstart

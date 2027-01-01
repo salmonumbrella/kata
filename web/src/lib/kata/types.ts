@@ -13,6 +13,7 @@ export interface KataTaskChecklistItem {
   id: string
   text: string
   done: boolean
+  skipped?: boolean | undefined
 }
 
 export interface KataTaskMetadata {

@@ -55,7 +55,7 @@ const AdoptionMappingsFeature = "adoption_mappings_v1"
 const AdoptionClosesEventFeature = "adoption_closes_v1"
 
 // SupportedEventFeatures lists event capabilities understood by this daemon.
-const SupportedEventFeatures = CronRunSummaryV2Feature + "," + CronEventFeature + "," + CronRunSessionsEventFeature + "," + CronWorkflowArgvEventFeature + "," + DocbankOriginEventFeature + "," + IssueMoveEventFeature + "," + RepeatedAdoptionEventFeature + "," + IssueDateZoneEventFeature + "," + RelayCrossLinksEventFeature + "," + CronRunSkippedEventFeature + "," + RelayReceiptRevisionFeature + "," + CommentDisplayEventFeature + "," + AdoptionMappingsFeature + "," + AdoptionClosesEventFeature
+const SupportedEventFeatures = CronRunSummaryV2Feature + "," + CronEventFeature + "," + CronRunSessionsEventFeature + "," + CronWorkflowArgvEventFeature + "," + DocbankOriginEventFeature + "," + IssueMoveEventFeature + "," + RepeatedAdoptionEventFeature + "," + IssueDateZoneEventFeature + "," + RelayCrossLinksEventFeature + "," + CronRunSkippedEventFeature + "," + RelayReceiptRevisionFeature + "," + CommentDisplayEventFeature + "," + AdoptionMappingsFeature + "," + AdoptionClosesEventFeature + "," + ChecklistSkipEventFeature
 
 // Native cron job projections are immutable and retained as tombstones, so a
 // positive job result remains valid for that project UID's lifetime.
@@ -101,7 +101,8 @@ func PayloadRequiredFeatures(kind, payload string) (string, error) {
 	if native {
 		zone = MergeEventFeatures(zone, CronEventFeature)
 	}
-	required := MergeEventFeatures(EventRequiredFeatures(kind), zone, origin, skipped, sessions, summary, commentDisplayFeature(kind, payload))
+	required := MergeEventFeatures(EventRequiredFeatures(kind), zone, origin, skipped, sessions, summary,
+		commentDisplayFeature(kind, payload), payloadChecklistSkipFeature(kind, payload))
 	if argv {
 		required = MergeEventFeatures(required, CronWorkflowArgvEventFeature)
 	}
@@ -549,9 +550,14 @@ func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationRea
 	if err = RequireEventFeatures(in.Features, out.RequiredFeatures); err != nil {
 		return out, err
 	}
-	if in.IssueUID != "" {
+	ownsIssue := func(uid string) (bool, error) {
 		var owned bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issues WHERE uid=$1 AND project_id=$2)`, in.IssueUID, project.ID).Scan(&owned); err != nil {
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issues WHERE uid=$1 AND project_id=$2)`, uid, project.ID).Scan(&owned)
+		return owned, err
+	}
+	if in.IssueUID != "" {
+		owned, err := ownsIssue(in.IssueUID)
+		if err != nil {
 			return out, err
 		}
 		if !owned {
@@ -584,8 +590,11 @@ func ReadFederationTransaction(ctx context.Context, tx *sql.Tx, in FederationRea
 			out.Binding = binding
 		}
 		// Skipped runs need no replay scan: they are final and never deleted or moved while the project lives, so the project probe sees every one.
-		if RequireEventFeatures(in.Features, IssueDateZoneEventFeature) != nil || RequireEventFeatures(in.Features, CronRunSessionsEventFeature) != nil || RequireEventFeatures(in.Features, CronWorkflowArgvEventFeature) != nil {
-			if err := checkFederationReplayFeatures(in.Features, binding.ReplayHorizonEventID, readEvents); err != nil {
+		if RequireEventFeatures(in.Features, IssueDateZoneEventFeature) != nil ||
+			RequireEventFeatures(in.Features, CronRunSessionsEventFeature) != nil ||
+			RequireEventFeatures(in.Features, CronWorkflowArgvEventFeature) != nil ||
+			RequireEventFeatures(in.Features, ChecklistSkipEventFeature) != nil {
+			if err := checkFederationReplayFeatures(in.Features, binding.ReplayHorizonEventID, readEvents, ownsIssue); err != nil {
 				return out, err
 			}
 		}
@@ -665,7 +674,7 @@ func RelayEventFeaturePrefix(ctx context.Context, backend interface {
 }
 
 // A move in the replay can trigger a backfill from before the replay horizon.
-func checkFederationReplayFeatures(features string, horizon int64, readEvents func(int64, int) ([]Event, error)) error {
+func checkFederationReplayFeatures(features string, horizon int64, readEvents func(int64, int) ([]Event, error), ownsIssue func(string) (bool, error)) error {
 	const limit = 1000
 	moved := map[string]bool{}
 	for cursor := horizon - 1; ; {
@@ -684,6 +693,20 @@ func checkFederationReplayFeatures(features string, horizon int64, readEvents fu
 		}
 		if len(page) < limit {
 			break
+		}
+	}
+	if horizon <= 1 {
+		return nil
+	}
+	// The ordinary replay above includes outbound moves. Only the current
+	// owner can serve an independent history read for the moved subject.
+	for uid := range moved {
+		owned, err := ownsIssue(uid)
+		if err != nil {
+			return err
+		}
+		if !owned {
+			delete(moved, uid)
 		}
 	}
 	for cursor := int64(0); len(moved) > 0; {

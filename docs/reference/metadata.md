@@ -72,7 +72,7 @@ values of the wrong shape. Everything else is stored verbatim.
 | `scheduled_on` | Issue | Date, local date-time, or UTC timestamp |
 | `deadline_on` | Issue | Date, local date-time, or UTC timestamp |
 | `someday` | Issue | Boolean |
-| `checklist` | Issue | Array of steps with a ULID `id`, string `text`, and boolean `done`. Edit individual steps with [`kata checklist`](cli.md#issue-checklists) or [`kata_checklist`](mcp.md#issue-checklists). |
+| `checklist` | Issue | Array of steps with a ULID `id`, string `text`, boolean `done`, and optional boolean `skipped`. A skipped step has `skipped: true` and `done: false`. Omitted `skipped` and `skipped: false` both mean applicable. Edit individual steps with [`kata checklist`](cli.md#issue-checklists) or [`kata_checklist`](mcp.md#issue-checklists). |
 | `timezone` | Issue | IANA timezone name |
 | `notify_on_unblock` | Issue | Boolean |
 | `work.attention` | Issue | `ok`, `needs-human`, or `stuck` |

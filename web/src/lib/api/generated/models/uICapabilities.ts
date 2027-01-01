@@ -12,6 +12,7 @@ export interface UICapabilities {
   attachments?: boolean
   /** How this request authenticated; matches the instance auth kind. Never contains credentials. */
   auth_kind?: string
+  checklist_skip?: boolean
   close_requires_evidence?: boolean
   daemon_settings?: boolean
   expires_at?: string

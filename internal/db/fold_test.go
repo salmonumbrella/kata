@@ -526,6 +526,106 @@ func TestFoldClockTieBreakers(t *testing.T) {
 	assert.Greater(t, CompareClock(base, FoldClock{HLCPhysicalMS: 9, HLCCounter: 99, OriginInstanceUID: "z", EventUID: "z"}), 0)
 }
 
+func TestFold_ChecklistSkipRepresentationAndReplay(t *testing.T) {
+	const pending = `{"id":"a","text":"Review","done":false,"skipped":false,"x":{"a":1}}`
+	const skipped = `{"id":"a","text":"Review","done":false,"skipped":true,"x":{"a":2}}`
+	const renamed = `{"id":"a","text":"Read","done":false,"x":{"a":1,"b":3}}`
+	create := testEvent("issue.created", 1, `{"uid":"issue-1","metadata":{"checklist":[`+pending+`]}}`)
+	change := func(n int64, from, to, mark string) FoldEvent {
+		return testEvent("issue.metadata_updated", n, `{"diff":{"checklist":{"from":[`+from+`],"to":[`+to+`]`+mark+`}}}`)
+	}
+	const mark = `,"merge":"item_id"`
+	skip := change(2, pending, skipped, mark)
+	rename := change(3, pending, renamed, mark)
+	for _, events := range [][]FoldEvent{{create, skip, rename}, {rename, skip, create}} {
+		got := FoldEvents(events)
+		require.JSONEq(t, `{"checklist":[{"id":"a","text":"Read","done":false,"skipped":true,"x":{"a":2,"b":3}}]}`, string(got.IssueMetadata["issue-1"]))
+	}
+	reopen := change(4, skipped, pending, mark)
+	got := FoldEvents([]FoldEvent{create, skip, reopen})
+	require.JSONEq(t, `{"checklist":[`+pending+`]}`, string(got.IssueMetadata["issue-1"]))
+	const historical = `{"id":"a","text":"Review","done":false,"skipped":"false"}`
+	const historicalRename = `{"id":"a","text":"Read","done":false,"skipped":"false"}`
+	const repaired = `{"id":"a","text":"Review","done":false}`
+	const repairedFalse = `{"id":"a","text":"Review","done":false,"skipped":false}`
+	oldCreate := testEvent("issue.created", 1, `{"uid":"issue-1","metadata":{"checklist":[`+historical+`]}}`)
+	oldRename := change(2, historical, historicalRename, "")
+	for _, tc := range []struct{ to, want string }{
+		{repaired, `{"id":"a","text":"Read","done":false}`},
+		{repairedFalse, `{"id":"a","text":"Read","done":false,"skipped":false}`},
+	} {
+		repair := change(3, historical, tc.to, mark)
+		for _, events := range [][]FoldEvent{{oldCreate, oldRename, repair}, {repair, oldCreate, oldRename}} {
+			result := FoldEvents(events)
+			require.JSONEq(t, `{"checklist":[`+tc.want+`]}`, string(result.IssueMetadata["issue-1"]))
+		}
+		concurrentSkip := change(2, historical, skipped, mark)
+		result := FoldEvents([]FoldEvent{oldCreate, concurrentSkip, repair})
+		require.JSONEq(t, `{"checklist":[`+skipped+`]}`, string(result.IssueMetadata["issue-1"]))
+	}
+	historicalChange := change(2, pending, historical, "")
+	got = FoldEvents([]FoldEvent{create, historicalChange})
+	require.JSONEq(t, `{"checklist":[`+historical+`]}`, string(got.IssueMetadata["issue-1"]))
+	legacy := change(3, pending, renamed, "")
+	got = FoldEvents([]FoldEvent{create, skip, legacy})
+	require.JSONEq(t, `{"checklist":[`+renamed+`]}`, string(got.IssueMetadata["issue-1"]))
+}
+
+func TestFold_ChecklistSkipLegacyRepair(t *testing.T) {
+	const pending = `{"id":"a","text":"Review","done":false}`
+	const textFalse = `{"id":"a","text":"Review","done":false,"skipped":"false"}`
+	const textTrue = `{"id":"a","text":"Review","done":false,"skipped":"true"}`
+	const booleanTrue = `{"id":"a","text":"Review","done":false,"skipped":true}`
+	create := testEvent("issue.created", 1, `{"uid":"issue-1","metadata":{"checklist":[`+pending+`]}}`)
+	change := func(n int64, from, to string) FoldEvent {
+		return testEvent("issue.metadata_updated", n, `{"diff":{"checklist":{"from":[`+from+`],"to":[`+to+`],"merge":"item_id"}}}`)
+	}
+	for _, tc := range []struct{ name, first, second, repairFrom string }{
+		{"string then string", textFalse, textTrue, textTrue},
+		{"boolean then string", booleanTrue, textFalse, textFalse},
+		{"string then string stale repair", textFalse, textTrue, textFalse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := change(2, pending, tc.first)
+			b := change(3, pending, tc.second)
+			b.OriginInstanceUID = "spoke-b"
+			repair := change(4, tc.repairFrom, pending)
+			before := FoldEvents([]FoldEvent{create, a, b})
+			assert.JSONEq(t, `{"checklist":[`+tc.second+`]}`, string(before.IssueMetadata["issue-1"]))
+			after := FoldEvents([]FoldEvent{repair, b, a, create})
+			require.JSONEq(t, `{"checklist":[`+pending+`]}`, string(after.IssueMetadata["issue-1"]))
+		})
+	}
+}
+
+func TestFold_ChecklistSkipConcurrentNumericExtension(t *testing.T) {
+	const pending = `{"id":"a","text":"Review","done":false}`
+	const skipped = `{"id":"a","text":"Review","done":false,"skipped":true}`
+	list := func(first, number string) string {
+		return `[` + first + `,{"id":"b","text":"Keep","done":false,"extra":{"n":` + number + `}}]`
+	}
+	base := list(pending, "1.2500")
+	create := testEvent("issue.created", 1, `{"uid":"issue-1","metadata":{"checklist":`+base+`}}`)
+	change := func(clock int64, to string) FoldEvent {
+		return testEvent("issue.metadata_updated", clock, `{"diff":{"checklist":{"from":`+base+`,"to":`+to+`,"merge":"item_id"}}}`)
+	}
+	edit := change(2, list(pending, "2"))
+	edit.OriginInstanceUID = "spoke-b"
+	for _, tc := range []struct{ token, want string }{
+		{"1.2500", "2"},
+		// This is the lossy browser request the replacement guard must prevent.
+		// Replay cannot distinguish it from a deliberate numeric edit.
+		{"1.25", "1.25"},
+	} {
+		skip := change(3, list(skipped, tc.token))
+		for _, events := range [][]FoldEvent{{create, edit, skip}, {skip, edit, create}} {
+			got := FoldEvents(events)
+			want := jsontext.Value(`{"checklist":` + list(skipped, tc.want) + `}`)
+			require.True(t, JSONRawEqual(want, got.IssueMetadata["issue-1"]), "skip token %s, got %s", tc.token, got.IssueMetadata["issue-1"])
+		}
+	}
+}
+
 func TestFold_ChecklistConcurrentEdits(t *testing.T) {
 	const a = `{"id":"01K1KATA000000000000000001","text":"Review","done":false}`
 	const tick = `{"id":"01K1KATA000000000000000001","text":"Review","done":true}`
@@ -536,10 +636,16 @@ func TestFold_ChecklistConcurrentEdits(t *testing.T) {
 	create := testEvent("issue.created", 1, `{"uid":"issue-1","metadata":{"checklist":[`+a+`]}}`)
 	const renamed = `{"id":"01K1KATA000000000000000001","text":"Read","done":false}`
 	const both = `{"id":"01K1KATA000000000000000001","text":"Read","done":true}`
+	const skipped = `{"id":"01K1KATA000000000000000001","text":"Review","done":false,"skipped":true}`
+	const renamedSkipped = `{"id":"01K1KATA000000000000000001","text":"Read","done":false,"skipped":true}`
 	for _, tc := range []struct{ name, first, second, want string }{
 		{"tick then add", "[" + tick + "]", "[" + a + "," + b + "]", "[" + tick + "," + b + "]"},
 		{"add then tick", "[" + a + "," + b + "]", "[" + tick + "]", "[" + tick + "," + b + "]"},
 		{"rename and tick", "[" + renamed + "]", "[" + tick + "]", "[" + both + "]"},
+		{"tick then skip", "[" + tick + "]", "[" + skipped + "]", "[" + skipped + "]"},
+		{"skip then tick", "[" + skipped + "]", "[" + tick + "]", "[" + tick + "]"},
+		{"skip then rename", "[" + skipped + "]", "[" + renamed + "]", "[" + renamedSkipped + "]"},
+		{"skip then add", "[" + skipped + "]", "[" + a + "," + b + "]", "[" + skipped + "," + b + "]"},
 		{"remove and add", "[]", "[" + a + "," + b + "]", "[" + b + "]"},
 		{"add and clear", "[" + a + "," + b + "]", "null", "[" + b + "]"},
 		{"remove then tick", "[]", "[" + tick + "]", "[]"},

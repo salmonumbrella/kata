@@ -117,6 +117,13 @@ func (s *Store) AdoptProjectIntoFederation(
 		if err != nil {
 			return err
 		}
+		checklistFeature, err := db.AdoptionChecklistFeature(ctx, tx, project.ID)
+		if err != nil {
+			return err
+		}
+		if err := db.RequireEventFeatures(params.HubEventFeatures, checklistFeature); err != nil {
+			return err
+		}
 		mappings, err := feddb.AdoptionMappings(ctx, tx, project.ID, params.HubEventFeatures)
 		if err != nil {
 			return err

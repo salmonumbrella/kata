@@ -693,6 +693,30 @@ upgraded and then receives a later change to that task. The only place `null`
 acts as a marker is the top-level "clear this key" convention, which surfaces as
 structural absence anyway.
 
+For marked checklist changes, `done` and `skipped` form one state. A change
+to that state takes both fields in event order. An independent rename or
+extension-field edit preserves the current state. An absent `skipped` field
+and an explicit `false` both mean the step applies.
+
+A checklist with a skipped step requires `checklist_skip_v1` when exchanged
+through issue events, move snapshots, adoption or relay checkpoints. The
+requirement covers both sides of a metadata change, so reopening a step does
+not make its earlier history safe for older readers. A spoke waits for a
+compatible hub before publishing those events. A receiving hub also refuses
+a fresh checklist replacement from a peer without support when the stored
+checklist contains a skipped step. Ordinary empty polls remain available.
+
+Before upgrading, [drain incompatible checklist history](../operations/federation.md#before-upgrading-checklist-writers-and-receivers)
+through the old daemons. Upgrade every participating hub, relay and spoke
+before using Skip.
+
+A receiver recognizes an already accepted event by its stored identity and
+matching content hash. An unseen push must pass current write validation,
+even if a later event repairs it. Neither an event clock nor a peer's current
+feature advertisement establishes which checklist rules its original writer
+used. A relay advertises its own support. Historical unmarked replacements
+retain their original whole-list behavior.
+
 ### Why Leases Are Optional Coordination, Not An Edit Gate
 
 A lease answers "who is actively working this issue right now," which is a

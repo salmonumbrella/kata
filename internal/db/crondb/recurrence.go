@@ -46,8 +46,8 @@ func ValidateRecurrenceTemplate(title string, metadata jsontext.Value) error {
 	return err
 }
 
-// ValidateRecurrenceTemplatePatch permits legacy work values only when the
-// patch leaves the saved metadata untouched.
+// ValidateRecurrenceTemplatePatch permits legacy work and checklist values
+// only when the patch leaves the saved metadata untouched.
 func ValidateRecurrenceTemplatePatch(title string, saved jsontext.Value, supplied *jsontext.Value) error {
 	if supplied != nil {
 		return ValidateRecurrenceTemplate(title, *supplied)
@@ -119,6 +119,35 @@ func composeRecurrenceIssueMetadata(
 	return value, nil
 }
 
+// Older templates could carry any JSON value in the skipped extension.
+// Reset a decoded copy before strict validation. Leave missing done fields
+// missing so that unrelated checklist errors still fail validation.
+func resetSavedChecklist(raw jsontext.Value) (jsontext.Value, error) {
+	if raw.Kind() != '[' {
+		return raw, nil
+	}
+	var items []metadata.ChecklistItem
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	changed := false
+	for i := range items {
+		item := &items[i]
+		if item.Done == nil {
+			continue
+		}
+		if *item.Done || (len(item.Skipped) != 0 && string(item.Skipped) != "false") {
+			*item.Done = false
+			item.Skipped = nil
+			changed = true
+		}
+	}
+	if !changed {
+		return raw, nil
+	}
+	return json.Marshal(items)
+}
+
 func validatedRecurrenceTemplateMetadata(value jsontext.Value) (map[string]jsontext.Value, error) {
 	object, err := decodeRecurrenceTemplateMetadata(value)
 	if err != nil {
@@ -184,7 +213,19 @@ func validateRecurrenceIssueMetadataObject(object map[string]jsontext.Value, sou
 		if work && source == retainedMetadata {
 			continue
 		}
-		if err := metadata.ValidateCreateValue(metadata.IssueRegistry, key, object[key]); err != nil {
+		value := object[key]
+		if key == "checklist" && source != suppliedTemplate {
+			reset, err := resetSavedChecklist(value)
+			if err != nil {
+				return fmt.Errorf("%w: template_metadata %q: %v", db.ErrInvalidRecurrence, key, err)
+			}
+			value = reset
+			// Existing issues and saved templates retain their original checklist.
+			if source == inheritedTemplate {
+				object[key] = reset
+			}
+		}
+		if err := metadata.ValidateCreateValue(metadata.IssueRegistry, key, value); err != nil {
 			if work && source == inheritedTemplate {
 				delete(object, key)
 				continue

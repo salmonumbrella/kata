@@ -1949,6 +1949,7 @@
         graphOpen={route.graph}
         onCloseGraph={closeGraph}
         attachmentsEnabled={Boolean(snapshot.capabilities.attachments)}
+        checklistSkipEnabled={snapshot.capabilities.checklist_skip === true}
         daemonName={attachmentDaemonName}
         {onUploadAttachment}
         docbankMissing={docbankConnect}
