@@ -35,7 +35,7 @@ func TestBlankProjectFlagIsRefused(t *testing.T) {
 				assert.Contains(t, ce.Message, "--project must not be empty")
 				assert.Contains(t, ce.Message, "omit the flag")
 				assert.Contains(t, ce.Message, "folder's project")
-				assert.Contains(t, ce.Message, "export includes every project")
+				assert.Contains(t, ce.Message, "some, such as export, include every project")
 			})
 		}
 	}

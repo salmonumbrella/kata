@@ -38,8 +38,8 @@ type GlobalFlags struct {
 // Flags holds the global flags of the running command.
 var Flags GlobalFlags
 
-// RunEEntered is set when the root PersistentPreRunE completes successfully.
-// It stays false if Cobra rejects the invocation or a global flag check fails.
+// RunEEntered is set after output mode and project validation so errors from
+// the remaining global flag checks count as shown command errors.
 var RunEEntered bool
 
 // ErrorCommandName names the running command in agent error output.
@@ -97,6 +97,11 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 				return err
 			}
 			Flags.Mode = mode
+			// An unset shell variable must not select another project.
+			if cmd.Flags().Changed("project") && strings.TrimSpace(Flags.Project) == "" {
+				return &Error{Message: "--project must not be empty (if you omit the flag, most commands use the folder's project, but some, such as export, include every project)", Kind: KindValidation, ExitCode: ExitValidation}
+			}
+			RunEEntered = true
 			// Freeze defaults and errors for identity consumers, but reject an
 			// invalid explicitly supplied flag as CLI validation before transport.
 			if _, err := ResolveTeammate(cmd); err != nil && cmd.Flags().Changed("teammate") {
@@ -105,14 +110,10 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 			if cmd.Flags().Changed("as") && Flags.As == "" {
 				return &Error{Message: "--as must be non-empty", Kind: KindValidation, ExitCode: ExitValidation}
 			}
-			// An unset shell variable must not select another daemon or project.
+			// An unset shell variable must not select another daemon.
 			if cmd.Flags().Changed("daemon") && strings.TrimSpace(Flags.Daemon) == "" {
 				return &Error{Message: "--daemon must not be empty (omit the flag to use the default selection)", Kind: KindValidation, ExitCode: ExitValidation}
 			}
-			if cmd.Flags().Changed("project") && strings.TrimSpace(Flags.Project) == "" {
-				return &Error{Message: "--project must not be empty (if you omit the flag, most commands use the folder's project, but export includes every project)", Kind: KindValidation, ExitCode: ExitValidation}
-			}
-			RunEEntered = true
 			return nil
 		},
 		// Cobra runs this only after the command's RunE succeeded.
@@ -381,7 +382,8 @@ func translateFlagError(cmd *cobra.Command, err error) error {
 
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }
 
-// ExitCodeFor classifies plain errors by whether root validation succeeded.
+// ExitCodeFor treats plain errors before RunEEntered as usage errors and
+// those after it as internal errors.
 func ExitCodeFor(_ error, runEReached bool) int {
 	if !runEReached {
 		return ExitUsage
