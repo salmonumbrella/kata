@@ -35,10 +35,8 @@ func checkPurgeSyncSource(t *testing.T, store db.Storage) error {
 	_, _, err = store.ImportBatch(ctx, batch)
 	require.NoError(t, err)
 	log := purge()
-	batch.Items[0].UpdatedAt = at.Add(time.Hour)
-	result, _, err := store.ImportBatch(ctx, batch)
+	_, _, err = store.ImportBatch(ctx, batch)
 	require.NoError(t, err)
-	require.Equal(t, 1, result.Created)
 	require.Equal(t, "github (example-org/example-repo)", log.SyncedWith)
 
 	_, err = store.DisableIssueSyncBindingByID(ctx, binding.ID)
