@@ -373,18 +373,12 @@ func TestExportProjectNotFound(t *testing.T) {
 	}
 }
 
-func TestExportRefusesEmptyProject(t *testing.T) {
+func TestExportBlankProjectCreatesNoFile(t *testing.T) {
 	home := clitest.SetupKataEnv(t)
-	d := realdaemon.OpenKataTestDB(t, filepath.Join(home, "kata.db"))
-	require.NoError(t, d.Close())
-
 	output := filepath.Join(home, "x.jsonl")
-	for _, project := range []string{"", " "} {
-		_, err := realdaemon.RunCmdOutput(t, nil, "export", "--project", project, "--output", output)
-		ce := clitest.RequireCLIError(t, err, cli.ExitValidation)
-		assert.Contains(t, ce.Message, "--project must not be empty")
-		assert.NoFileExists(t, output)
-	}
+	_, _, err := clitest.ExecuteRootCapture(t, t.Context(), "export", "--project", "", "--output", output)
+	require.Error(t, err)
+	assert.NoFileExists(t, output)
 }
 
 func TestExportProjectFlagConflict(t *testing.T) {

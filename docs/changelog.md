@@ -9,6 +9,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Every command now rejects an empty or whitespace-only `--project` value.
+  An empty shell variable can no longer send a task to the folder's project.
+  See [Global flags](reference/cli.md#global-flags).
 - Start the daemon even when the scheduled backup folder is unavailable, such
   as an external drive that is not connected. Kata shows the error in Settings,
   logs it, and retries at the next backup interval, creating the storage

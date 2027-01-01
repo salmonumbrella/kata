@@ -57,7 +57,7 @@ flag names compactly, and `kata --help` has their full descriptions.
 | Flag | Meaning |
 | --- | --- |
 | `--workspace <path>` | Resolve project context from a specific workspace. |
-| `--project <name-or-id>` | Select a project by name; `show` and `comment` also accept a numeric project ID for bare UID refs. Otherwise resolve `.kata.toml` at or above `--workspace`. Qualified refs select their project by exact name. |
+| `--project <name-or-id>` | Select a project by name. `show` and `comment` also accept a numeric project ID for bare UID refs. Qualified refs select their project by exact name. Every command rejects empty or whitespace-only values. Omit the flag to use the command's default, usually the project in `.kata.toml` at or above `--workspace`. Commands such as `export` and `federation status` default to all projects. |
 | `--daemon <name>` | Target a named daemon catalog entry. Without it, select `KATA_SERVER`, workspace config, `active_daemon`, then local. Every command refuses an empty value, as from an unset shell variable. |
 | `--as <actor>` | Override the actor for this command. An explicitly empty value is a validation error; actor fallback applies only when the flag is absent. |
 | `--teammate <handle>` | Attribute native issue actions, supported comments, new issues, and cron run observations to one teammate under the accountable actor. Overrides `KATA_TEAMMATE`. An empty value also disables [automatic session attribution](#session-attribution). |

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,6 +21,31 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 	"go.kenn.io/kata/internal/testfix"
 )
+
+func TestBlankProjectFlagIsRefused(t *testing.T) {
+	clitest.SetupKataEnv(t)
+	workspace := t.TempDir()
+	testfix.WriteKataToml(t, workspace, "work")
+	t.Chdir(workspace)
+	for _, command := range []string{"create test", "list", "cron pause"} {
+		for _, project := range []string{"", " "} {
+			t.Run(fmt.Sprintf("%s/%q", command, project), func(t *testing.T) {
+				server := clitest.NewMemoryServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+				}))
+				t.Setenv("KATA_SERVER", server.URL)
+				args := append(strings.Fields(command), "--project", project)
+				_, _, err := clitest.ExecuteRootCapture(t, t.Context(), args...)
+				ce := clitest.RequireCLIError(t, err, cli.ExitValidation)
+				assert.Equal(t, cli.KindValidation, ce.Kind)
+				assert.Contains(t, ce.Message, "--project must not be empty")
+				assert.Contains(t, ce.Message, "omit the flag")
+				assert.Contains(t, ce.Message, "folder's project")
+			})
+		}
+	}
+}
 
 func missingWorkspaceError(path string) *cli.Error {
 	return &cli.Error{

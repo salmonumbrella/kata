@@ -107,9 +107,12 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 			if cmd.Flags().Changed("as") && Flags.As == "" {
 				return &Error{Message: "--as must be non-empty", Kind: KindValidation, ExitCode: ExitValidation}
 			}
-			// An unset shell variable must not select another daemon.
+			// An unset shell variable must not select another daemon or project.
 			if cmd.Flags().Changed("daemon") && strings.TrimSpace(Flags.Daemon) == "" {
 				return &Error{Message: "--daemon must not be empty (omit the flag to use the default selection)", Kind: KindValidation, ExitCode: ExitValidation}
+			}
+			if cmd.Flags().Changed("project") && strings.TrimSpace(Flags.Project) == "" {
+				return &Error{Message: "--project must not be empty (omit the flag to use the command's default, usually the folder's project)", Kind: KindValidation, ExitCode: ExitValidation}
 			}
 			return nil
 		},

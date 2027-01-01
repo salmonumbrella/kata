@@ -103,7 +103,7 @@ func TestSearchAllValidation(t *testing.T) {
 	ctx := t.Context()
 	for _, args := range [][]string{
 		{}, {"--lexical", "--project", "kata"}, {"--lexical", "--workspace", t.TempDir()},
-		{"--lexical", "--project="}, {"--lexical", "--project=  "}, {"--lexical", "--workspace="},
+		{"--lexical", "--workspace="},
 	} {
 		_, _, err := clitest.ExecuteRootCapture(t, ctx, append([]string{"search", "history", "--all"}, args...)...)
 		if len(args) > 1 {
@@ -111,6 +111,10 @@ func TestSearchAllValidation(t *testing.T) {
 		} else {
 			require.ErrorContains(t, err, "--all requires --lexical")
 		}
+	}
+	for _, flag := range []string{"--project=", "--project=  "} {
+		_, _, err := clitest.ExecuteRootCapture(t, ctx, "search", "history", "--all", "--lexical", flag)
+		require.ErrorContains(t, err, "--project must not be empty")
 	}
 }
 
