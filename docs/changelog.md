@@ -240,6 +240,11 @@ All notable changes to kata, grouped by release. Versioned releases start with
   `done`, so they don't continue a series.
   To resume one that already stopped, see
   [Resume a stopped series](reference/cli.md#resume-a-stopped-series).
+- Repeat a synced issue without copying its old number and link. When you start a
+  repeat on an issue from GitHub, GitLab, Linear, Plane, Notion, or Todoist, the
+  next tasks no longer get a prefix such as `[GitHub #1]` or the `Imported from`
+  line. Publishing one used to send both to the new issue. To correct a repeat
+  you already have, see [Repeat an issue](reference/cli.md#repeat-an-issue).
 - Read an issue's brief even when its `context.paths` or `context.urls` isn't a
   list of strings. `kata brief` and the MCP `kata_brief` tool used to fail; they
   now leave out that list and show a warning naming the key. See
