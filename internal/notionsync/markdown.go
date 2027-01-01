@@ -13,7 +13,7 @@ var (
 )
 
 // sameMarkdown reports whether two reads of a page have the same content.
-func sameMarkdown(previous, current string) bool {
+func sameMarkdown(previous, current, _ string) bool {
 	return previous == current || withoutSigningValues(previous) == withoutSigningValues(current)
 }
 

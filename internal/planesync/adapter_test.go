@@ -282,3 +282,61 @@ func TestAdapterCutoffAndProgress(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, r.Import.Created)
 }
+
+func TestAdapterTableUpgrade(t *testing.T) {
+	const old = "PartQtyPrice\n\nBolts1250\n\nNut\n\nSet"
+	const path = "/example-workspace/projects/" + testProjectID + "/issues/" + testItemID + "/"
+	for _, scenario := range []string{"unedited", "edited locally"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			store := adapterStore(t)
+			c := testConfig()
+			binding := adapterBinding(t, store, c)
+			source := newAdapterSession()
+			row := &source.items[0]
+			row.DescriptionHTML = partsTable + "<p>Nut</p><p>Set</p></td><td></td><td></td></tr></table>"
+			batch, err := BuildImportBatch(binding.SourceKey, c, source.project, source.states, source.items)
+			require.NoError(t, err)
+			batch.ProjectID = binding.ProjectID
+			batch.Items[0].SourceBody = new(old)
+			batch.Items[0].Body = old + "\n---\nImported from Plane: https://old.example" + path
+			_, _, err = store.ImportBatch(ctx, batch)
+			require.NoError(t, err)
+
+			runner := NewRunner(RunnerConfig{Store: store, Fetcher: source})
+			syncOnce := func() db.ImportBatchResult {
+				t.Helper()
+				result, err := runner.RunOnce(ctx, binding.ID)
+				require.NoError(t, err)
+				return result.Import
+			}
+			if scenario == "unedited" {
+				require.Equal(t, 1, syncOnce().Updated)
+				body := importedIssue(t, store, binding).Body
+				require.Regexp(t, `\| Bolts +\| 12 +\| 50 +\|`, body)
+				require.Contains(t, body, c.WebOrigin+path)
+				require.Equal(t, 1, syncOnce().Unchanged)
+				return
+			}
+
+			issue := importedIssue(t, store, binding)
+			local := issue.Body + "\nCheck quantities"
+			_, err = store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{IssueID: issue.ID, Actor: "editor", Body: &local})
+			require.NoError(t, err)
+			for range 2 {
+				syncOnce()
+				require.Equal(t, local, importedIssue(t, store, binding).Body)
+			}
+			row.Priority = new(int64(1))
+			row.UpdatedAt = importedIssue(t, store, binding).UpdatedAt.Add(time.Second)
+			syncOnce()
+			got := importedIssue(t, store, binding)
+			require.Equal(t, row.Priority, got.Priority)
+			require.Equal(t, local, got.Body)
+			row.UpdatedAt = row.UpdatedAt.Add(time.Second)
+			row.DescriptionHTML = "<p>Recounted</p>"
+			syncOnce()
+			require.Equal(t, "Recounted\n---\nImported from Plane: "+c.WebOrigin+path, importedIssue(t, store, binding).Body)
+		})
+	}
+}

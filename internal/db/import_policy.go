@@ -517,7 +517,7 @@ func (m ImportMapping) keepEditedBeadsBody(previous *string, body string, update
 // ImportedContent merges source changes with local edits and reports whether to apply the update.
 func ImportedContent(params ImportBatchParams, mapping ImportMapping, existing Issue, item ImportItem, incoming *SourceSnapshot, reopenedAt time.Time) (ImportItem, bool) {
 	if recorded := mapping.SourceSnapshot; incoming != nil && item.SameSourceBody != nil && recorded != nil && recorded.Body != nil &&
-		item.SameSourceBody(*recorded.Body, *incoming.Body) {
+		item.SameSourceBody(*recorded.Body, *incoming.Body, existing.Body) {
 		incoming.Body = recorded.Body
 	}
 	newer := ImportSourceNewer(mapping, existing, item, incoming)

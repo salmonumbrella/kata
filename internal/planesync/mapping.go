@@ -10,6 +10,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
+const attribution = "\n---\nImported from Plane: "
 const maxDescriptionBytes = 1 << 20
 const maxImportBytes = 64 << 20
 const maxItems = 10000
@@ -55,7 +56,8 @@ func BuildImportBatch(sourceKey string, c Config, project Project, states []Stat
 		if !utf8.ValidString(row.Name) || strings.ContainsRune(row.Name, '\x00') {
 			return db.ImportBatchParams{}, fmt.Errorf("plane work item %q: title requires valid UTF-8 without NUL", row.ID)
 		}
-		link := c.WebOrigin + "/" + c.Workspace + "/projects/" + c.ProjectID + "/issues/" + id + "/"
+		path := "/" + c.Workspace + "/projects/" + c.ProjectID + "/issues/" + id + "/"
+		link := c.WebOrigin + path
 		body, err := descriptionMarkdown(row.DescriptionHTML, link)
 		if err != nil {
 			return db.ImportBatchParams{}, fmt.Errorf("plane work item %q: %w", row.ID, err)
@@ -64,8 +66,21 @@ func BuildImportBatch(sourceKey string, c Config, project Project, states []Stat
 		if strings.TrimSpace(title) == "" {
 			title = "(untitled)"
 		}
-		item := db.ImportItem{ExternalID: "work-item:" + id, Title: title, Body: body + "\n---\nImported from Plane: " + link, Author: "plane-unknown", Status: "open", Priority: row.Priority, CreatedAt: row.CreatedAt.UTC().Truncate(time.Millisecond), UpdatedAt: row.UpdatedAt.UTC().Truncate(time.Millisecond)}
+		item := db.ImportItem{ExternalID: "work-item:" + id, Title: title, Body: body + attribution + link, Author: "plane-unknown", Status: "open", Priority: row.Priority, CreatedAt: row.CreatedAt.UTC().Truncate(time.Millisecond), UpdatedAt: row.UpdatedAt.UTC().Truncate(time.Millisecond)}
 		item.SourceTitle, item.SourceBody = &row.Name, &body
+		item.SameSourceBody = func(previous, current, existing string) bool {
+			if previous == current {
+				return true
+			}
+			// Refresh generated bodies even if the Plane web origin has changed.
+			url, ok := strings.CutPrefix(existing, previous+attribution)
+			if ok && !strings.ContainsAny(url, "\r\n") && strings.HasSuffix(url, path) {
+				return false
+			}
+			// Keep local edits if only the converter changed since the last import.
+			old, err := convertDescription(row.DescriptionHTML, link, true)
+			return err == nil && old == previous
+		}
 		if c.UseTitlePrefix() {
 			item.Title = fmt.Sprintf("[Plane %s-%d] %s", project.Identifier, row.SequenceID, title)
 		} else {

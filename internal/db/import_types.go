@@ -176,8 +176,9 @@ type ImportItem struct {
 	SourceTitle *string `json:"-"`
 	SourceBody  *string `json:"-"`
 	// SameSourceBody compares source bodies that can differ between two reads of
-	// unchanged content. Nil requires identical text.
-	SameSourceBody func(previous, current string) bool `json:"-"`
+	// unchanged content. The existing issue body lets importers distinguish
+	// local edits from generated text that can be refreshed. Nil requires identical text.
+	SameSourceBody func(previous, current, existing string) bool `json:"-"`
 	// TitlePrefix lets older GitHub snapshots recognize unedited titles.
 	TitlePrefix  string `json:"-"`
 	Body         string

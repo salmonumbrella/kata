@@ -13,12 +13,17 @@ import (
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/strikethrough"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/table"
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // descriptionMarkdown converts local content only; it never retrieves links,
 // images, stylesheets or attachments. Validate URLs before the converter emits
 // Markdown links, which otherwise could retain active unsafe URL schemes.
 func descriptionMarkdown(input, pageURL string) (string, error) {
+	return convertDescription(input, pageURL, false)
+}
+
+func convertDescription(input, pageURL string, legacy bool) (string, error) {
 	if len(input) > maxDescriptionBytes || !utf8.ValidString(input) || strings.ContainsRune(input, '\x00') {
 		return "", fmt.Errorf("plane description must be valid UTF-8 without NUL and at most 1 MiB")
 	}
@@ -65,7 +70,14 @@ func descriptionMarkdown(input, pageURL string) (string, error) {
 			stack = append(stack, entry{child, e.depth + 1})
 		}
 	}
-	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(commonmark.WithLinkEmptyHrefBehavior(commonmark.LinkBehaviorSkip)), strikethrough.NewStrikethroughPlugin(), table.NewTablePlugin()))
+	tables := table.NewTablePlugin()
+	if !legacy {
+		tables = table.NewTablePlugin(table.WithNewlineBehavior(table.NewlineBehaviorPreserve))
+	}
+	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(commonmark.WithLinkEmptyHrefBehavior(commonmark.LinkBehaviorSkip)), strikethrough.NewStrikethroughPlugin(), tables))
+	if !legacy {
+		conv.Register.Renderer(renderTableFallback, converter.PriorityEarly)
+	}
 	markdown, err := conv.ConvertNode(doc)
 	if err != nil {
 		return "", fmt.Errorf("cannot convert Plane description to Markdown")
@@ -74,4 +86,31 @@ func descriptionMarkdown(input, pageURL string) (string, error) {
 		return "", fmt.Errorf("plane description Markdown exceeds 1 MiB")
 	}
 	return strings.TrimSpace(string(markdown)), nil
+}
+
+// The table plugin visits rows only when it falls back to plain text.
+// Force that path for preformatted blocks so their fences stay on separate lines.
+func renderTableFallback(ctx converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
+	switch n.DataAtom {
+	case atom.Table:
+		for child := range n.Descendants() {
+			if child.DataAtom == atom.Pre {
+				ctx.RenderChildNodes(ctx, w, n)
+				return converter.RenderSuccess
+			}
+		}
+	case atom.Tr:
+		_, _ = w.WriteString("\n\n")
+		sep := ""
+		for cell := range n.ChildNodes() {
+			if cell.DataAtom == atom.Td || cell.DataAtom == atom.Th {
+				_, _ = w.WriteString(sep)
+				ctx.RenderChildNodes(ctx, w, cell)
+				sep = " | "
+			}
+		}
+		_, _ = w.WriteString("\n\n")
+		return converter.RenderSuccess
+	}
+	return converter.RenderTryNext
 }
