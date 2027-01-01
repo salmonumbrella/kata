@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
+	"github.com/JohannesKaufmann/html-to-markdown/v2/marker"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/base"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/commonmark"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/plugin/strikethrough"
@@ -45,6 +46,16 @@ func convertDescription(input, pageURL string, legacy bool) (string, error) {
 		stack = stack[:len(stack)-1]
 		if e.depth > 256 {
 			return "", fmt.Errorf("plane description HTML nesting exceeds 256 levels")
+		}
+		// Code skips normal escaping. The table plugin turns marked pipes
+		// into escaped separators, and elsewhere the marker disappears.
+		if !legacy && e.node.Type == html.TextNode && strings.Contains(e.node.Data, "|") {
+			for parent := range e.node.Ancestors() {
+				if parent.DataAtom == atom.Code {
+					e.node.Data = strings.ReplaceAll(e.node.Data, "|", string(marker.MarkerEscaping)+"|")
+					break
+				}
+			}
 		}
 		attrs := e.node.Attr[:0]
 		for _, attr := range e.node.Attr {

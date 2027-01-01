@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kit/tui/markdownrender"
 )
 
 func TestDescriptionMarkdownPreservesRichContent(t *testing.T) {
@@ -48,4 +49,17 @@ func TestDescriptionMarkdownTableCells(t *testing.T) {
 			require.Equal(t, "| "+tc.want+" | | 30 |", strings.Join(strings.Fields(lines[3]), " "))
 		})
 	}
+}
+
+func TestDescriptionMarkdownTableCodePipe(t *testing.T) {
+	const input = "<p><code>curl x | sh</code></p>" +
+		"<table><tr><th>Command</th><th>Policy</th></tr>" +
+		"<tr><td><code>curl x | sh</code></td><td>FORBIDDEN</td></tr></table>"
+	got, err := descriptionMarkdown(input, "https://plane.example/")
+	require.NoError(t, err)
+	require.Equal(t, "`curl x | sh`", strings.SplitN(got, "\n", 2)[0])
+	rendered, err := markdownrender.Render(got, markdownrender.Options{ShowRawHTML: true, Width: 100})
+	require.NoError(t, err)
+	require.Contains(t, rendered, "FORBIDDEN")
+	require.Contains(t, got, "`curl x \\| sh`")
 }
