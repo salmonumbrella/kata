@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,73 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 	kataclient "go.kenn.io/kata/pkg/client"
 )
+
+func TestMetadataNumbersOverMCP(t *testing.T) {
+	f := newCronFixture(t)
+	ctx := t.Context()
+	session := connectTestServerWithOptions(t, Options{Client: f.client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
+	const number int64 = 9007199254740993
+	call := func(name string, args map[string]any) *sdkmcp.CallToolResult {
+		t.Helper()
+		if _, byRef := args["ref"]; !byRef {
+			args["project"] = f.project.Name
+		}
+		result, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: name, Arguments: args})
+		require.NoError(t, err)
+		require.False(t, result.IsError, "%s: %s", name, mustJSON(t, result))
+		return result
+	}
+	// Inspect the wire text before the SDK client's generic map decoding rounds numbers.
+	check := func(result *sdkmcp.CallToolResult, key string) {
+		t.Helper()
+		assert.Contains(t, result.Content[0].(*sdkmcp.TextContent).Text, `"`+key+`":9007199254740993`)
+	}
+	created := call("kata_create", map[string]any{"title": "Weekly review", "idempotency_key": "weekly", "metadata": map[string]any{"created": number}})
+	issue := created.StructuredContent.(map[string]any)["issue"].(map[string]any)
+	ref := issue["ref"]
+	call("kata_edit", map[string]any{"ref": ref, "metadata": map[string]any{"edited": number}})
+	call("kata_set_metadata", map[string]any{"ref": ref, "patch": map[string]any{"patched": number}})
+	saved, err := f.store.IssueByUID(ctx, issue["uid"].(string), db.IncludeDeletedNo)
+	require.NoError(t, err)
+	for _, key := range []string{"created", "edited", "patched"} {
+		assert.Contains(t, string(saved.Metadata), `"`+key+`":9007199254740993`)
+	}
+	check(call("kata_events", map[string]any{"mode": "poll", "after": 0}), "to")
+
+	other, _, err := f.store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.project.ID, Title: "External", Author: "example-agent", Metadata: map[string]jsontext.Value{"order_id": jsontext.Value("9007199254740993")}})
+	require.NoError(t, err)
+	for _, name := range []string{"kata_show", "kata_brief"} {
+		check(call(name, map[string]any{"ref": f.project.Name + "#" + other.ShortID}), "order_id")
+	}
+
+	result := call("kata_recurrence_update", map[string]any{
+		"action": "create", "initial_issue_ref": ref, "dtstart": "2026-09-01", "rrule": "FREQ=WEEKLY", "timezone": "UTC",
+		"template": map[string]any{"title": "Weekly review", "metadata": map[string]any{"created": number}},
+	})
+	rec := result.StructuredContent.(map[string]any)["recurrence"].(map[string]any)
+	uid := rec["uid"].(string)
+	read := func() db.Recurrence {
+		t.Helper()
+		r, err := f.store.GetRecurrenceByUID(ctx, uid)
+		require.NoError(t, err)
+		return r
+	}
+	assert.Contains(t, string(read().TemplateMetadata), `"created":9007199254740993`)
+	check(result, "created")
+	check(call("kata_recurrence_update", map[string]any{
+		"action": "patch", "uid": uid, "revision": rec["revision"],
+		"template_patch": map[string]any{"metadata": map[string]any{"patched": number}},
+	}), "patched")
+	r := read()
+	assert.Contains(t, string(r.TemplateMetadata), `"patched":9007199254740993`)
+	raw := jsontext.Value(`{"order_id":9007199254740993}`)
+	_, err = f.store.PatchRecurrence(ctx, db.PatchRecurrenceIn{RecurrenceID: r.ID, IfMatchRev: r.Revision, Actor: "example-agent", Update: db.RecurrenceUpdate{TemplateMetadata: &raw}})
+	require.NoError(t, err)
+	check(call("kata_recurrences", map[string]any{}), "order_id")
+	check(call("kata_project_update", map[string]any{"action": "metadata", "metadata": map[string]any{"order_id": number}}), "order_id")
+	check(call("kata_project_show", map[string]any{}), "order_id")
+	check(call("kata_projects", map[string]any{}), "order_id")
+}
 
 func TestMultiProjectListWithoutProjectReturnsBothProjects(t *testing.T) {
 	session, _ := connectMultiProjectServer(t, nil)

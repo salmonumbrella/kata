@@ -7254,6 +7254,13 @@ type Project struct {
 	UID       string         `json:"uid" validate:"required"`
 }
 
+func (value *Project) UnmarshalJSON(data []byte) error {
+	type plain Project
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*plain)(value))
+}
+
 func (p Project) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(p))
 }
@@ -7413,6 +7420,13 @@ type ProjectOut struct {
 	Revision  int64            `json:"revision"`
 	Stats     *ProjectStatsOut `json:"stats,omitempty"`
 	UID       string           `json:"uid" validate:"required"`
+}
+
+func (value *ProjectOut) UnmarshalJSON(data []byte) error {
+	type plain ProjectOut
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*plain)(value))
 }
 
 func (p ProjectOut) Validate() error {
@@ -8144,6 +8158,13 @@ type Recurrence struct {
 	Timezone            string         `json:"timezone" validate:"required"`
 	UID                 string         `json:"uid" validate:"required"`
 	UpdatedAt           time.Time      `json:"updated_at" validate:"required"`
+}
+
+func (value *Recurrence) UnmarshalJSON(data []byte) error {
+	type plain Recurrence
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*plain)(value))
 }
 
 func (r Recurrence) Validate() error {
@@ -9604,6 +9625,13 @@ type ShowIssueOut struct {
 	UID             string                    `json:"uid" validate:"required"`
 	UpdatedAt       time.Time                 `json:"updated_at" validate:"required"`
 	Verification    *ShowIssueOutVerification `json:"verification,omitempty"`
+}
+
+func (value *ShowIssueOut) UnmarshalJSON(data []byte) error {
+	type plain ShowIssueOut
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode((*plain)(value))
 }
 
 func (s ShowIssueOut) Validate() error {

@@ -4,6 +4,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"reflect"
@@ -20,6 +21,7 @@ import (
 	"go.kenn.io/kata/internal/commentref"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/jsonutil"
 	"go.kenn.io/kata/internal/mcpicon"
 	"go.kenn.io/kata/internal/notification"
 	"go.kenn.io/kata/internal/searchhint"
@@ -391,6 +393,14 @@ func registerCloseTool(server *sdkmcp.Server, handlers toolHandlers) {
 	addContributionTool(server, handlers, "kata.close", "Close issue", "Close a completed issue with a reason, substantive message, and typed evidence. Work whose PR is open and not merged is not complete. Cite an independently confirmed claim with confirmed on done, or an independently refuted claim with refuted on wontfix, duplicate, or superseded; verify.required=true requires confirmed on done.", toolHints(false, true, false), handlers.close)
 }
 
+// The SDK validates and applies defaults before decoding typed arguments.
+// Keep numbers in metadata maps exact during that final decode.
+type toolInput[T any] struct{ value T }
+
+func (in *toolInput[T]) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &in.value, jsonutil.PreserveNumberLiterals())
+}
+
 func addTool[In, Out any](
 	server *sdkmcp.Server,
 	name string,
@@ -406,7 +416,9 @@ func addTool[In, Out any](
 		Annotations:  annotations,
 		InputSchema:  inputSchemaFor[In](name),
 		OutputSchema: schemaFor[Out](),
-	}, handler)
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in toolInput[In]) (*sdkmcp.CallToolResult, Out, error) {
+		return handler(ctx, req, in.value)
+	})
 }
 
 func schemaFor[T any]() *jsonschema.Schema {
