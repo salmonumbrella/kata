@@ -14,21 +14,6 @@ import (
 	"go.kenn.io/kata/internal/cli/clitest"
 )
 
-func TestDelete_AgentUndoUsesQualifiedRef(t *testing.T) {
-	clitest.ResetFlags(t)
-	cli.Flags.Mode = cli.OutputAgent
-	var buf bytes.Buffer
-	cmd := &cobra.Command{}
-	cmd.SetOut(&buf)
-	body := []byte(`{"issue":{"short_id":"abc4","qualified_id":"other#abc4","title":"to be deleted","status":"open"},"changed":true}`)
-
-	require.NoError(t, printDestructive(cmd, "other#abc4", "delete", body))
-
-	out := buf.String()
-	assert.Contains(t, out, "Undo: kata restore --agent -- other#abc4")
-	assert.NotContains(t, out, "Undo: kata restore --agent -- abc4")
-}
-
 func TestDelete_UndoQuotesQualifiedRefForShell(t *testing.T) {
 	clitest.ResetFlags(t)
 	cli.Flags.Mode = cli.OutputAgent

@@ -402,7 +402,7 @@ func TestCronEditRetainsDraftOnEditorFailure(t *testing.T) {
 	workspace := t.TempDir()
 	_, diagnostic, err := executeCronCLI(t, env.URL, nil, "job", "edit", id, "--workspace", workspace)
 	requireCronEditExit(t, err, cli.ExitValidation)
-	require.Contains(t, diagnostic, "Check kata cron job show "+id+" --workspace "+cli.ShellQuote(workspace)+".")
+	require.Contains(t, diagnostic, "Check `kata cron job show --project spoke-project --workspace "+cli.ShellQuote(workspace)+" --json -- "+id+"`.")
 	require.Contains(t, diagnostic, "draft kept: "+session.path)
 	raw, err := os.ReadFile(session.path)
 	require.NoError(t, err)

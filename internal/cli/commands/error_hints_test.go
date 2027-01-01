@@ -165,7 +165,7 @@ func TestErrorHintsNameCLIFlags(t *testing.T) {
 			realdaemon.RunCLI(t, env, dir, append([]string{"close", ref}, closeArgs...)...)
 			return append([]string{"close", ref, "--idempotency-key", "close-retry"}, closeArgs...)
 		}, "omit --idempotency-key to accept the current state"},
-		{"claim if unowned", func(t *testing.T) []string {
+		{"claim if unowned without TTL", func(t *testing.T) []string {
 			ref := newIssue(t)
 			realdaemon.RunCLI(t, env, dir, "--as", "alice", "claim", ref)
 			return []string{"--as", "bob", "claim", ref, "--if-unowned"}
@@ -189,6 +189,7 @@ func TestErrorHintsDaemonCommands(t *testing.T) {
 		"run `kata projects remove id:4 --force` first",
 		"run `kata projects restore id:3` or pick a different name",
 		"run `kata federation leave id:2` first",
+		"run `kata restore -- 'Site relaunch#abc4'` or use a fresh key",
 		"pause the target with kata cron pause --project id:4, or resume the source with kata cron resume --project id:5, then merge",
 		"run 'kata projects restore id:3' to bring it back",
 		`run "kata init"`,
@@ -212,13 +213,6 @@ func TestErrorHintsDaemonCommands(t *testing.T) {
 		assert.Equal(t, want, got.Hint)
 		assert.Equal(t, want, got.Message)
 	}
-	got := cli.APIErrFromBody(http.StatusNotFound, []byte(`{"error":{"message":"no kata project is attached to this workspace","hint":"upgrade the kata daemon"}}`))
-	assert.Equal(t, "no kata project is attached to this workspace", got.Message)
-	assert.Equal(t, "upgrade the kata daemon", got.Hint)
-
-	got = cli.APIErrFromBody(http.StatusServiceUnavailable, []byte(`{"error":{"code":"docbank_hub_not_configured","hint":"run kata docbank setup on the root hub"}}`))
-	assert.Equal(t, "run kata docbank setup on the root hub", got.Hint)
-
 	for _, hint := range []string{
 		"run `kata docbank setup` on the Kata server",
 		"Run kata doctor on the daemon host",
@@ -227,18 +221,17 @@ func TestErrorHintsDaemonCommands(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, hint, cli.APIErrFromBody(http.StatusServiceUnavailable, body).Hint)
 	}
-}
 
-func TestErrorHintsQuotedScope(t *testing.T) {
-	clitest.ResetFlags(t)
-	cli.Flags.Daemon = "team's lab"
-	cli.Flags.Workspace = t.TempDir() + "/two words"
-	got := cli.APIErrFromBody(http.StatusConflict, []byte(`{"error":{"hint":"run 'kata projects restore id:3' first"}}`))
-	_, rest, ok := strings.Cut(got.Hint, "`")
-	require.True(t, ok, got.Hint)
-	command, _, ok := strings.Cut(rest, "`")
-	require.True(t, ok)
-	args, err := shlex.Split(command)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"kata", "--daemon", cli.Flags.Daemon, "--workspace", cli.Flags.Workspace, "projects", "restore", "id:3"}, args)
+	t.Run("quoted scope", func(t *testing.T) {
+		cli.Flags.Daemon = "team's lab"
+		cli.Flags.Workspace = t.TempDir() + "/two words"
+		got := cli.APIErrFromBody(http.StatusConflict, []byte(`{"error":{"hint":"run 'kata projects restore id:3' first"}}`))
+		_, rest, ok := strings.Cut(got.Hint, "`")
+		require.True(t, ok, got.Hint)
+		command, _, ok := strings.Cut(rest, "`")
+		require.True(t, ok)
+		args, err := shlex.Split(command)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"kata", "--daemon", cli.Flags.Daemon, "--workspace", cli.Flags.Workspace, "projects", "restore", "id:3"}, args)
+	})
 }

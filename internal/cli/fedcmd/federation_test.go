@@ -2573,8 +2573,11 @@ func TestFederationLeaveDeleteArchivesReplica(t *testing.T) {
 		hub, hubSrv := newFakeLeaveHub(t, env.DB.InstanceUID(), hubProjectID)
 		project := realdaemon.SeedLeaveSpoke(t, env, "spoke project", hubSrv.URL, hubProjectID)
 
+		catalog := fmt.Sprintf("[[daemon]]\nname = \"team\"\nurl = %q\n", env.URL)
+		require.NoError(t, os.WriteFile(filepath.Join(env.Home, "config.toml"), []byte(catalog), 0o600))
+		workspace := t.TempDir() + "/two words"
 		out := realdaemon.RequireCmdOutput(t, env, "federation", "leave",
-			"--project", "spoke project", "--delete", "--yes")
+			"--project", "spoke project", "--delete", "--yes", "--daemon", "team", "--workspace", workspace)
 
 		// Hub revoke happened before archive.
 		require.Equal(t, []int64{hub.enrollmentID}, hub.revokedIDs)
@@ -2585,7 +2588,7 @@ func TestFederationLeaveDeleteArchivesReplica(t *testing.T) {
 		archived, err := env.DB.ProjectByNameIncludingArchived(ctx, project.Name)
 		require.NoError(t, err)
 		require.NotNil(t, archived.DeletedAt, "project should be archived")
-		assert.Contains(t, out, fmt.Sprintf("kata projects restore id:%d", project.ID))
+		assert.Contains(t, out, fmt.Sprintf("`kata projects restore id:%d --daemon team --workspace %s`", project.ID, cli.ShellQuote(workspace)))
 	})
 
 	t.Run("open issue without force returns error", func(t *testing.T) {
@@ -3855,16 +3858,6 @@ func TestFederationEnableCLIWaitsPastDefaultHTTPTimeout(t *testing.T) {
 	assert.Contains(t, out, "hub-project")
 }
 
-func TestFederationLeaveRestoreDaemon(t *testing.T) {
-	clitest.ResetFlags(t)
-	cli.Flags.Daemon = "team"
-	cmd := federationLeaveCmd()
-	var buf bytes.Buffer
-	cmd.SetOut(&buf)
-	require.NoError(t, printFederationLeave(cmd, []byte(`{"archived":true,"project":{"id":42,"name":"example"}}`)))
-	assert.Contains(t, buf.String(), "`kata projects restore id:42 --daemon team`")
-}
-
 func TestRootKeyRepinUsesProjectID(t *testing.T) {
 	clitest.ResetFlags(t)
 	cli.Flags.Daemon = "team"
@@ -3876,11 +3869,11 @@ func TestHubProjectHint(t *testing.T) {
 	clitest.ResetFlags(t)
 	cli.Flags.Daemon = "spoke"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, `{"error":{"code":"project_archived","message":"archived","hint":"run kata projects restore id:4"}}`)
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, `{"error":{"code":"project_not_initialized","message":"project archived is not registered","hint":"run \"kata projects restore id:4\""}}`)
 	}))
 	t.Cleanup(server.Close)
 	_, err := resolveFederationProjectByName(cli.HubAPI(t.Context(), server.URL, server.Client()), "archived")
-	failure := clitest.RequireCLIError(t, err, cli.ExitConflict)
-	assert.Equal(t, "run kata projects restore id:4", failure.Hint)
+	failure := clitest.RequireCLIError(t, err, cli.ExitNotFound)
+	assert.Equal(t, `run "kata projects restore id:4"`, failure.Hint)
 }

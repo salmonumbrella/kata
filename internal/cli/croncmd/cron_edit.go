@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -107,7 +108,14 @@ func (o cronCLIOptions) edit(ctx context.Context, cmd *cobra.Command, daemon cli
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "definition saved; response output or draft cleanup failed")
 		}
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "draft kept: %s\n", path)
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Check kata cron %s show %s%s. To retry this draft, remove its leading // header and use update --file with --expected-event-uid %s. A new edit reads a new base.\n", o.resource, o.identity, cli.DaemonScopeFlags(), recoveryEvent)
+		if commands, err := cli.RetryCommandArgs(cmd, "cron", []string{o.resource, "show"}, nil, []string{o.identity}); err == nil {
+			command := commands.POSIX
+			if runtime.GOOS == "windows" {
+				command = commands.PowerShell
+			}
+			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Check `%s`. ", command)
+		}
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "To retry this draft, remove its leading // header and use update --file with --expected-event-uid %s. A new edit reads a new base.\n", recoveryEvent)
 	}()
 	if err := file.Close(); err != nil {
 		return err

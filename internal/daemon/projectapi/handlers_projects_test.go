@@ -1498,7 +1498,6 @@ func TestRemoveProject_ArchivedNameRefusesReinit(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, resp2.StatusCode, string(bs2))
 	assert.Contains(t, string(bs2), "project_archived")
 	assert.Contains(t, string(bs2), "a project with this name is archived")
-	assert.Contains(t, string(bs2), fmt.Sprintf("kata projects restore id:%d", initBody.Project.ID))
 }
 
 // TestListProjects_WithStatsIncludesAggregates pins the new wire

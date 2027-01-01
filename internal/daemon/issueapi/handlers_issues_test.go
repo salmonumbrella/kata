@@ -2218,7 +2218,7 @@ func TestCreate_PriorityValidatedBeforeIdempotency(t *testing.T) {
 // when the idempotent-matched issue has been soft-deleted, retrying with the
 // same key yields 409 idempotency_deleted with a restore hint.
 func TestCreate_IdempotencyDeletedIs409(t *testing.T) {
-	h, pid := daemontest.BootstrapProject(t)
+	h, pid := daemontest.NewServerWithLocalWorkspace(t, "Site relaunch")
 	ts := h.Ts.(*httptest.Server)
 	path := daemontest.IssuesURL(pid)
 
@@ -2243,7 +2243,7 @@ func TestCreate_IdempotencyDeletedIs409(t *testing.T) {
 	// Look up the original issue's short_id to pin the hint format.
 	deletedIssue, err := h.DB().IssueByID(t.Context(), firstResp.Issue.ID)
 	require.NoError(t, err)
-	assert.Contains(t, string(second.Body), "kata restore "+deletedIssue.ShortID,
+	assert.Contains(t, string(second.Body), "kata restore -- 'Site relaunch#"+deletedIssue.ShortID+"'",
 		"hint must point at the restore command")
 }
 

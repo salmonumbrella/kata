@@ -284,8 +284,8 @@ func (f commentRelationshipFlags) err(cmd *cobra.Command, issueRef string) error
 		if !cmd.Flags().Changed(rel.flag) {
 			continue
 		}
-		target := rel.value
-		if strings.TrimSpace(target) == "" {
+		target := shellQuoteArg(rel.value)
+		if strings.TrimSpace(rel.value) == "" {
 			target = "<target-ref>"
 		}
 		return &cli.Error{

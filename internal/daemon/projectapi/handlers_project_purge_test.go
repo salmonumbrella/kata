@@ -61,8 +61,6 @@ func TestPurgeProjectHandler_PurgesArchived(t *testing.T) {
 
 	t.Run("active project with correct confirm returns 409", func(t *testing.T) {
 		h, pid := daemontest.NewServerWithLocalWorkspace(t, "review notes")
-		_, _, err := h.DB().CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: pid, Title: "Open issue", Author: "tester"})
-		require.NoError(t, err)
 		ts := h.Ts.(*httptest.Server)
 
 		resp := daemontest.PostWithHeader(t, ts, daemontest.PurgeProjectPath(pid),
