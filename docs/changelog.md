@@ -500,6 +500,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
   startup. On PostgreSQL, run `kata storage postgres migrate` before starting the
   new binary. See
   [schema 76](development/postgres-migrations.md#schema-76-issue-status-history-index).
+- Every command now rejects an empty or whitespace-only `--project` value.
+  An empty shell variable can no longer send a task to the folder's project.
+  See [Global flags](reference/cli.md#global-flags).
 
 ## 0.28.0
 <small>2026-12-23</small>

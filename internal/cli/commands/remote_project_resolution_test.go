@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -19,6 +20,26 @@ import (
 	"go.kenn.io/kata/internal/testenv"
 	"go.kenn.io/kata/internal/testfix"
 )
+
+func TestBlankProjectFlagIsRefused(t *testing.T) {
+	clitest.SetupKataEnv(t)
+	for _, command := range []string{"create test", "list", "cron pause"} {
+		for _, project := range []string{"", " "} {
+			t.Run(fmt.Sprintf("%s/%q", command, project), func(t *testing.T) {
+				d := clitest.NewFakeDaemon(t)
+				testfix.WriteKataToml(t, d.Dir, "work")
+				args := append(strings.Fields(command), "--project", project)
+				_, _, err := d.Run(args...)
+				ce := clitest.RequireCLIError(t, err, cli.ExitValidation)
+				assert.Equal(t, cli.KindValidation, ce.Kind)
+				assert.Contains(t, ce.Message, "--project must not be empty")
+				assert.Contains(t, ce.Message, "omit the flag")
+				assert.Contains(t, ce.Message, "folder's project")
+				assert.Contains(t, ce.Message, "some, such as export, include every project")
+			})
+		}
+	}
+}
 
 func missingWorkspaceError(path string) *cli.Error {
 	return &cli.Error{

@@ -653,6 +653,8 @@ func TestOutcomesCLIShownErrors(t *testing.T) {
 	}{
 		{[]string{"create", "", "--format", "human"}, 1},
 		{[]string{"close", "missing", "--format", "human"}, 1},
+		{[]string{"create", "test", "--daemon", "", "--format", "human"}, 1},
+		{[]string{"create", "test", "--project", "", "--format", "human"}, 0},
 		{[]string{"create", "Example task", "--unknown-flag", "--format", "human"}, 0},
 		{[]string{"close", "missing", "--unknown-flag", "--format", "human"}, 0},
 		{[]string{"close", "--format", "human"}, 0},
