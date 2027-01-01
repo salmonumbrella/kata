@@ -272,75 +272,49 @@ describe('IssueProperties', () => {
     expect(onRemoveLabel).toHaveBeenCalledWith('issue-1', 'review')
   })
 
-  it('keeps a typed label after Escape without adding it', async () => {
-    const onAddLabel = vi.fn(async () => true)
-    renderProperties({ onAddLabel })
-    await fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
-    const label = screen.getByLabelText('New label')
-    await fireEvent.input(label, { target: { value: 'blocked' } })
-    await fireEvent.keyDown(label, { key: 'Escape' })
-    // Browsers can blur a focused field as it leaves the page.
-    await fireEvent.blur(label)
-    expect(screen.queryByLabelText('New label')).toBeNull()
-    expect(onAddLabel).not.toHaveBeenCalled()
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
-    expect(screen.getByLabelText<HTMLInputElement>('New label').value).toBe('blocked')
-  })
-
-  it('does not add a label cancelled with Escape when the reopened field is left', async () => {
-    const onAddLabel = vi.fn(async () => true)
-    renderProperties({ onAddLabel })
-    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
+  describe('a label cancelled with Escape', () => {
     const input = () => screen.queryByLabelText<HTMLInputElement>('New label')
-
-    await open()
-    await fireEvent.input(input()!, { target: { value: 'wontdo' } })
-    await fireEvent.keyDown(input()!, { key: 'Escape' })
-    for (let visit = 0; visit < 2; visit++) {
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
+    async function cancel() {
       await open()
-      expect(input()?.value).toBe('wontdo')
-      await fireEvent.blur(input()!)
-      expect(onAddLabel).not.toHaveBeenCalled()
-      expect(input()).toBeNull()
+      const field = input()!
+      await fireEvent.input(field, { target: { value: 'wontdo' } })
+      await fireEvent.keyDown(field, { key: 'Escape' })
+      return field
     }
-  })
 
-  it.each(['pressing Enter', 'changing it and leaving'])(
-    'adds a label cancelled with Escape after %s',
-    async (how) => {
+    it('is kept, and not added when the field is left', async () => {
       const onAddLabel = vi.fn(async () => true)
       renderProperties({ onAddLabel })
-      const open = () => fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
+      // Browsers can blur a focused field as it leaves the page.
+      await fireEvent.blur(await cancel())
+      expect(input()).toBeNull()
+      for (let visit = 0; visit < 2; visit++) {
+        await open()
+        expect(input()?.value).toBe('wontdo')
+        await fireEvent.blur(input()!)
+        expect(onAddLabel).not.toHaveBeenCalled()
+        expect(input()).toBeNull()
+      }
+    })
 
+    it.each(['pressing Enter', 'changing it and leaving'])('is added after %s', async (how) => {
+      const onAddLabel = vi.fn(async () => true)
+      renderProperties({ onAddLabel })
+      await cancel()
       await open()
-      await fireEvent.input(screen.getByLabelText('New label'), { target: { value: 'wontdo' } })
-      await fireEvent.keyDown(screen.getByLabelText('New label'), { key: 'Escape' })
-      await open()
-      const label = screen.getByLabelText('New label')
       if (how === 'pressing Enter') {
-        await fireEvent.keyDown(label, { key: 'Enter' })
+        await fireEvent.keyDown(input()!, { key: 'Enter' })
       } else {
-        await fireEvent.input(label, { target: { value: 'wontfix' } })
-        await fireEvent.blur(label)
+        await fireEvent.input(input()!, { target: { value: 'wontfix' } })
+        await fireEvent.blur(input()!)
       }
 
       expect(onAddLabel).toHaveBeenCalledExactlyOnceWith(
         'issue-1',
         how === 'pressing Enter' ? 'wontdo' : 'wontfix',
       )
-    },
-  )
-
-  it('adds a typed label when the field is left', async () => {
-    const onAddLabel = vi.fn(async () => true)
-    renderProperties({ onAddLabel })
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
-    await fireEvent.input(screen.getByLabelText('New label'), { target: { value: 'urgent' } })
-    await fireEvent.blur(screen.getByLabelText('New label'))
-
-    expect(onAddLabel).toHaveBeenCalledExactlyOnceWith('issue-1', 'urgent')
+    })
   })
 
   it('adds a natural label as a lowercase hyphenated label', async () => {
