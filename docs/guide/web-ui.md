@@ -337,11 +337,11 @@ edit it. While editing the title or description, press **Esc** to close the
 editor and keep your text as a draft, which returns when you open the editor
 again; choose **Discard** to throw the draft away. If you reopen a title draft
 and click elsewhere without changing it, Kata saves nothing and keeps the draft.
-To save it, press **Enter**, or change the text and then click elsewhere. The
-description never saves when you click elsewhere; choose **Save** or press
-**Cmd/Ctrl+Enter**. A label you cancel with **Esc** works like a title draft,
-but it has no **Discard** button and is lost when you open another issue or
-reload the page.
+Press **Enter** to save it, or change the text and click elsewhere. The
+description saves only with **Save** or **Cmd/Ctrl+Enter**. A label you cancel
+with **Esc** works like a title draft, but has no **Discard** button and is lost
+when the panel closes, you open another issue, switch between list and board, or
+reload.
 
 The description and comments render Markdown, and parent, child, and linked
 issue references open the referenced issue. The panel also supports:
