@@ -231,13 +231,14 @@ func validateExpectedLinkProjectUIDsTx(ctx context.Context, tx *sql.Tx, expected
 // archival cannot commit between this check and the link insert.
 func requireAddableLinkTargetTx(ctx context.Context, tx *sql.Tx, targetID int64) error {
 	var shortID, projectName string
+	var projectID int64
 	var archived bool
 	err := tx.QueryRowContext(ctx, `
-		SELECT i.short_id, p.name, p.deleted_at IS NOT NULL
+		SELECT i.short_id, p.id, p.name, p.deleted_at IS NOT NULL
 		  FROM issues i
 		  JOIN projects p ON p.id = i.project_id
 		 WHERE i.id = $1
-		 FOR SHARE OF p`, targetID).Scan(&shortID, &projectName, &archived)
+		 FOR SHARE OF p`, targetID).Scan(&shortID, &projectID, &projectName, &archived)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &db.LinkTargetNotFoundError{Number: targetID}
 	}
@@ -245,7 +246,7 @@ func requireAddableLinkTargetTx(ctx context.Context, tx *sql.Tx, targetID int64)
 		return mapSQLError(err, nil)
 	}
 	if archived {
-		return &db.LinkTargetArchivedError{Number: targetID, ShortID: shortID, Project: projectName}
+		return &db.LinkTargetArchivedError{Number: targetID, ShortID: shortID, ProjectID: projectID, Project: projectName}
 	}
 	return nil
 }

@@ -46,13 +46,16 @@ func checkArchivedLinkTargets(t *testing.T, store db.Storage) error {
 	if assert.ErrorAs(t, err, &archived, "initial link to archived target") && archived != nil {
 		assert.Equal(t, peer.Issue.ID, archived.Number)
 		assert.Equal(t, peer.Project.Name, archived.Project)
+		assert.Equal(t, peer.Project.ID, archived.ProjectID)
 	}
 
 	title := "edit must roll back"
 	_, err = store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{
 		IssueID: subject.Issue.ID, Actor: "link-author", Title: &title, AddBlocks: []int64{peer.Issue.ID},
 	})
-	assert.ErrorAs(t, err, &archived, "atomic edit add to archived target")
+	if assert.ErrorAs(t, err, &archived, "atomic edit add to archived target") && archived != nil {
+		assert.Equal(t, peer.Project.ID, archived.ProjectID)
+	}
 	_, err = store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{
 		IssueID: subject.Issue.ID, Actor: "link-author", SetParent: &peer.Issue.ID,
 	})

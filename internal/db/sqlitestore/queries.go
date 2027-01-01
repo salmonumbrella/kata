@@ -703,19 +703,19 @@ func (d *Store) createIssueTx(ctx context.Context, tx *sql.Tx, p db.CreateIssueP
 	linkedTargetIDs := make([]int64, 0, len(links))
 	for _, l := range links {
 		var (
-			toIssueID       int64
-			toIssueUID      string
-			toIssueShortID  string
-			toProjectUID    string
-			toProjectName   string
-			projectArchived bool
+			toIssueID, toProjectID int64
+			toIssueUID             string
+			toIssueShortID         string
+			toProjectUID           string
+			toProjectName          string
+			projectArchived        bool
 		)
 		err := tx.QueryRowContext(ctx,
-			`SELECT i.id, i.uid, i.short_id, p.uid, p.name, p.deleted_at IS NOT NULL
+			`SELECT i.id, i.uid, i.short_id, p.id, p.uid, p.name, p.deleted_at IS NOT NULL
 			   FROM issues i
 			   JOIN projects p ON p.id = i.project_id
 			  WHERE i.id = ? AND i.deleted_at IS NULL`,
-			l.ToNumber).Scan(&toIssueID, &toIssueUID, &toIssueShortID, &toProjectUID, &toProjectName, &projectArchived)
+			l.ToNumber).Scan(&toIssueID, &toIssueUID, &toIssueShortID, &toProjectID, &toProjectUID, &toProjectName, &projectArchived)
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, db.Event{}, db.ErrInitialLinkTargetNotFound
 		}
@@ -729,7 +729,7 @@ func (d *Store) createIssueTx(ctx context.Context, tx *sql.Tx, p db.CreateIssueP
 			return 0, db.Event{}, err
 		}
 		if projectArchived {
-			return 0, db.Event{}, &db.LinkTargetArchivedError{Number: toIssueID, ShortID: toIssueShortID, Project: toProjectName}
+			return 0, db.Event{}, &db.LinkTargetArchivedError{Number: toIssueID, ShortID: toIssueShortID, ProjectID: toProjectID, Project: toProjectName}
 		}
 		resolvedTargets = append(resolvedTargets, createdLinkTarget{UID: toIssueUID, ShortID: toIssueShortID})
 		// Canonical ordering is a storage concern: the payload reports the

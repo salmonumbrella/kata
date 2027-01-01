@@ -9,9 +9,11 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- When an archived project blocks a link or a subtree move, Kata gives the
+  exact `kata projects restore` command. The move hint also explains how to
+  move only the selected issue with `--single`.
 - The undo command printed by `kata delete` now quotes issue references when
   the project name contains spaces or shell punctuation.
-
 - Start the daemon even when the scheduled backup folder is unavailable, such
   as an external drive that is not connected. Kata shows the error in Settings,
   logs it, and retries at the next backup interval, creating the storage

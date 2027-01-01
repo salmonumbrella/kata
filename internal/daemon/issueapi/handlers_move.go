@@ -127,9 +127,10 @@ func moveIssueAPIError(err error) error {
 }
 
 func moveIssueRuleAPIError(err error) *api.APIError {
-	if errors.Is(err, db.ErrIssueMoveDescendantArchived) {
+	if child, ok := errors.AsType[*db.IssueMoveDescendantError](err); ok && errors.Is(child, db.ErrIssueMoveDescendantArchived) {
 		return api.NewError(409, "issue_move_descendant_archived",
-			"issue is in an archived project", "restore its project or remove its parent link before moving the subtree", nil)
+			"issue is in an archived project",
+			fmt.Sprintf("run `kata projects restore id:%d` before moving the subtree, or use --single to move only the selected issue", child.ProjectID), nil)
 	}
 	if conflict, ok := errors.AsType[*db.RevisionConflictError](err); ok {
 		return api.NewError(412, "revision_conflict",
