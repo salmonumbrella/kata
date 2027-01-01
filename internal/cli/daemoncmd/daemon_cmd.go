@@ -2009,6 +2009,9 @@ func runDaemonProcess(
 	tickTickSyncWake := startTickTickSyncRunner(
 		ctx, workers, waitableDrainAdmission, store, tickTickSyncFetcher, publisher, daemonLog, tickTickSyncProgress,
 	)
+	roamProgress := issuesync.NewProgressTracker()
+	roamProgress.OnResult = syncOutcome
+	roamWake := startRoamResearchSyncRunner(ctx, workers, waitableDrainAdmission, store, dcfg.RoamResearchSync, daemonLog, roamProgress)
 	gitLabSyncFetcher := newConfiguredGitLabSyncFetcher(dcfg.GitLabSync)
 	gitLabSyncProgress := issuesync.NewProgressTracker()
 	gitLabSyncProgress.OnResult = syncOutcome
@@ -2207,6 +2210,9 @@ func runDaemonProcess(
 			SiblingBurstEnabled: dcfg.Close.Throttle.ThrottleEnabled(),
 			SiblingBurstWindow:  closeThrottleWindow,
 		},
+		RoamResearchSyncProgress:      roamProgress,
+		RoamResearchSyncConfig:        dcfg.RoamResearchSync,
+		RoamResearchSyncWake:          roamWake,
 		FileEvidence:                  dcfg.FileEvidence,
 		Auth:                          dcfg.Auth,
 		WebSessions:                   webSessions,

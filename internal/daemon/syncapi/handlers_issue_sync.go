@@ -20,6 +20,7 @@ func Register(humaAPI huma.API, _ *http.ServeMux, cfg httpd.Config) {
 	cfg = withDefaultSyncFetchers(cfg)
 	registerIssueSyncHandlers(humaAPI, cfg)
 	registerIssuePublishHandlers(humaAPI, cfg)
+	registerIssueSyncLinkHandlers(humaAPI, cfg)
 }
 
 func issueSyncEnableAuthority(ctx context.Context, store db.Storage, projectID int64, provider string) error {

@@ -123,6 +123,9 @@ type Config struct {
 	NotionSyncFetcher        notionsync.Fetcher
 	NotionSyncProgress       *issuesync.ProgressTracker
 	NotionSyncWake           func()
+	RoamResearchSyncConfig   config.RoamResearchSyncConfig
+	RoamResearchSyncProgress *issuesync.ProgressTracker
+	RoamResearchSyncWake     func()
 	TickTickSyncConfig       config.TickTickSyncConfig
 	TickTickSyncFetcher      tickticksync.Fetcher
 	TickTickSyncProgress     *issuesync.ProgressTracker
@@ -394,6 +397,9 @@ func New(cfg Config, register RegisterRoutes) *Server {
 	}
 	if cfg.TodoistSyncProgress == nil {
 		cfg.TodoistSyncProgress = issuesync.NewProgressTracker()
+	}
+	if cfg.RoamResearchSyncProgress == nil {
+		cfg.RoamResearchSyncProgress = issuesync.NewProgressTracker()
 	}
 	if cfg.TickTickSyncProgress == nil {
 		cfg.TickTickSyncProgress = issuesync.NewProgressTracker()

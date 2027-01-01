@@ -618,6 +618,9 @@ func (d *Store) updateImportedIssue(ctx context.Context, tx *sql.Tx, p db.Import
 	if err != nil {
 		return db.Issue{}, db.Event{}, fmt.Errorf("update imported issue: %w", err)
 	}
+	if err := publications.RetireOutboundStatusIntent(ctx, tx, existing, item.Status); err != nil {
+		return db.Issue{}, db.Event{}, err
+	}
 	payload, err := db.ImportedIssueUpdatedPayload(p.Source, item.ExternalID, existing, item)
 	if err != nil {
 		return db.Issue{}, db.Event{}, err

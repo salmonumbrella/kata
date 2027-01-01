@@ -87,7 +87,7 @@ func NewSyncCmd() *cobra.Command {
 		Use:   "sync",
 		Short: "sync external systems",
 	}
-	cmd.AddCommand(newGitHubSyncCmd(), newNotionSyncCmd(), newPlaneSyncCmd(), newLinearSyncCmd(), newTwentySyncCmd(), newTodoistSyncCmd(), newTickTickSyncCmd(), newGitLabSyncCmd())
+	cmd.AddCommand(newGitHubSyncCmd(), newNotionSyncCmd(), newPlaneSyncCmd(), newLinearSyncCmd(), newTwentySyncCmd(), newTodoistSyncCmd(), newTickTickSyncCmd(), newGitLabSyncCmd(), newRoamResearchSyncCmd())
 	return cmd
 }
 

@@ -14,12 +14,21 @@ import (
 )
 
 func checkIssueStatusFederationIntent(t *testing.T, store db.Storage) error {
+	for provider, mode := range map[string]string{"notion": "two-way", "roam-research": "outbound"} {
+		t.Run(provider, func(t *testing.T) {
+			checkFederatedIntent(t, store, provider, mode)
+		})
+	}
+	return nil
+}
+
+func checkFederatedIntent(t *testing.T, store db.Storage, provider, mode string) {
 	ctx := t.Context()
-	fixture, err := dbtest.CreateIssueFixture(ctx, store, "example-hub", "Mapped task", "worker", nil)
+	fixture, err := dbtest.CreateIssueFixture(ctx, store, "example-hub-"+provider, "Mapped task", "worker", nil)
 	require.NoError(t, err)
 	_, err = store.EnableProjectFederation(ctx, fixture.Project.ID, "worker")
 	require.NoError(t, err)
-	binding, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: fixture.Project.ID, Provider: "notion", SourceKey: "notion:example-source", RemoteID: "example-source", DisplayName: "Example tasks", Config: jsontext.Value(`{"status_sync":"two-way"}`), IntervalSeconds: 60})
+	binding, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: fixture.Project.ID, Provider: provider, SourceKey: provider + ":example-source", RemoteID: "example-source", DisplayName: "Example tasks", Config: jsontext.Value(`{"status_sync":"` + mode + `"}`), IntervalSeconds: 60})
 	require.NoError(t, err)
 	other, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: fixture.Project.ID, Provider: "gitlab", SourceKey: "gitlab:example", RemoteID: "example", DisplayName: "Example", Config: jsontext.Value(`{"status_sync":"two-way"}`), IntervalSeconds: 60})
 	require.NoError(t, err)
@@ -29,7 +38,7 @@ func checkIssueStatusFederationIntent(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	otherMapping, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: other.SourceKey, ExternalID: "issue-1", ObjectType: "issue", IssueID: &fixture.Issue.ID})
 	require.NoError(t, err)
-	mapping, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: fixture.Project.ID, Source: binding.SourceKey, ExternalID: "page-1", ObjectType: "issue", IssueID: &fixture.Issue.ID})
+	mapping, err := dbtest.CreateStatusMapping(ctx, store, fixture, binding, "page-1")
 	require.NoError(t, err)
 	sqlStore := store.(interface {
 		ExecContext(context.Context, string, ...any) (sql.Result, error)
@@ -38,10 +47,10 @@ func checkIssueStatusFederationIntent(t *testing.T, store db.Storage) error {
 	_, err = sqlStore.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1, observed_status_at=$2, remote_locator=$3 WHERE id=$4`, "status-option", "2026-09-29T12:00:00Z", "remote-17", mapping.ID)
 	require.NoError(t, err)
 	now := time.Now().UTC()
-	_, ok, err := store.ClaimIssueSyncBinding(ctx, binding.ID, "notion", now, now.Add(-time.Hour))
+	_, ok, err := store.ClaimIssueSyncBinding(ctx, binding.ID, provider, now, now.Add(-time.Hour))
 	require.NoError(t, err)
 	require.True(t, ok)
-	guard := db.IssueSyncImportGuard{BindingID: binding.ID, Provider: "notion", StartedAt: now}
+	guard := db.IssueSyncImportGuard{BindingID: binding.ID, Provider: provider, StartedAt: now}
 	reader := store.(db.IssueStatusReader)
 	read := func() db.IssueStatusMapping {
 		m, err := reader.IssueStatusMappingByID(ctx, guard, mapping.ID)
@@ -148,5 +157,4 @@ func checkIssueStatusFederationIntent(t *testing.T, store db.Storage) error {
 			}
 		})
 	}
-	return nil
 }

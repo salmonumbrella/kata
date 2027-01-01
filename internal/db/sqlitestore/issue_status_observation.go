@@ -64,7 +64,7 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 		if err := json.Unmarshal(binding.Config, &config); err != nil {
 			return false, nil, err
 		}
-		if config.Mode != "two-way" {
+		if !db.IssueStatusDelivers(config.Mode) {
 			return false, nil, db.ErrIssueSyncNotEnabled
 		}
 	}
@@ -101,6 +101,9 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 	_, err = tx.ExecContext(ctx, `UPDATE issues SET status=$1,closed_reason=$2,closed_at=$3,
 	 assignment_expires_on=CASE WHEN $1='closed' THEN NULL ELSE assignment_expires_on END,revision=revision+1 WHERE id=$4`, p.Status, reason, closedAt, issue.ID)
 	if err != nil {
+		return false, nil, err
+	}
+	if err := publications.RetireOutboundStatusIntent(ctx, tx, issue, p.Status); err != nil {
 		return false, nil, err
 	}
 	payload := map[string]any{"status": p.Status, "closed_reason": reason, "closed_at": closedAt, "updated_at": issue.UpdatedAt.UTC().Format(time.RFC3339Nano), "source": binding.SourceKey, "external_id": p.ExternalID}

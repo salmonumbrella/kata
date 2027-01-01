@@ -292,6 +292,7 @@ none.
 | `KATA_TWENTY_TOKEN` | Default daemon-side Twenty API key; `[twenty_sync].token_env` can select another environment variable. |
 | `KATA_GITLAB_TOKEN` | Default daemon-side GitLab token, sent only to `[gitlab_sync].token_host` (default `gitlab.com`); `[gitlab_sync].token_env` can select another environment variable. Other hosts use `glab` credentials for that exact host. |
 | `KATA_GITLAB_SYNC_ALLOWED_HOSTS` | Comma-separated self-managed GitLab hosts, with optional port, that GitLab sync may contact. `gitlab.com` is always trusted. |
+| `KATA_ROAM_RESEARCH_TOKEN` | Default daemon-side bearer token for the configured local Roam listener. |
 | `KATA_TICKTICK_TOKEN` | Default daemon-side TickTick access token; `[ticktick_sync].token_env` can select another environment variable. |
 | `KATA_PLANE_TOKEN` | Default daemon-side Plane API key; `[plane_sync].token_env` can select another environment variable. |
 | `KATA_TODOIST_TOKEN` | Todoist daemon API token; `[todoist_sync].token_env` selects another variable. |
@@ -833,6 +834,12 @@ token_env = "KATA_TWENTY_TOKEN"
 token_env = "KATA_GITLAB_TOKEN"
 token_host = "gitlab.com"
 
+[roam_research_sync]
+# graph = "notes"
+transport = "local"
+endpoint = "http://127.0.0.1:3333"
+token_env = "KATA_ROAM_RESEARCH_TOKEN"
+
 [ticktick_sync]
 token_env = "KATA_TICKTICK_TOKEN"
 
@@ -968,7 +975,7 @@ sends marked `GET /api/v1/ping` keepalives after applicable listener policy
 checks in both stdio and streamable-HTTP modes, so the bridge remains usable
 for its full lifetime. Scheduled backups keep an auto-started daemon running
 until backups are disabled. If GitHub, GitLab, Notion, Plane, Linear, Twenty, or
-TickTick sync, federation, or timed-claim maintenance must stay continuously scheduled
+TickTick sync, Roam Research sync, federation, or timed-claim maintenance must stay continuously scheduled
 without a client present, run an explicit daemon service.
 
 A hidden browser tab closes its live update connection, so it doesn't keep the
@@ -2042,6 +2049,13 @@ and status direction with `kata sync gitlab enable`. See
 to `https://api.ticktick.com`. Select project scope and status direction with
 `kata sync ticktick enable`. See [TickTick sync](../operations/ticktick-sync.md)
 for access tokens, field ownership, completion writeback, and recovery limits.
+
+`[roam_research_sync]` pins one `graph`, `transport`, and `endpoint` on the
+daemon. Leave `graph` unset to keep the runner off. The `local` transport uses
+the Desktop Local API at `http://127.0.0.1:3333` by default. Set `transport` to
+`mcp` and provide the loopback HTTP URL ending in `/mcp` for Roam's local MCP
+server. Set `token_env` to the name of the environment variable containing
+the listener's bearer token. See [Roam Research sync](../operations/roam-research-sync.md).
 
 ## Docbank attachments
 

@@ -112,19 +112,28 @@ func (a IssuePublicationSQL) PendingIssuePublication(ctx context.Context, query 
 	return decodeIssuePublication(raw)
 }
 
+func rejectExternalRoot(ctx context.Context, tx *sql.Tx, issueID int64) error {
+	var roots int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_root_bindings WHERE issue_id=$1 AND active=1`, issueID).Scan(&roots); err != nil {
+		return err
+	}
+	if roots != 0 {
+		return ErrExternalRootIssueSyncConflict
+	}
+	return nil
+}
+
 // owner returns the issue's mapping in source, and rejects an issue owned by
 // an external root or another source.
 func (a IssuePublicationSQL) owner(ctx context.Context, tx *sql.Tx, projectID, issueID int64, source string) (*ImportMapping, error) {
-	var roots int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM external_root_bindings WHERE issue_id=$1 AND active=1`, issueID).Scan(&roots); err != nil {
+	if err := rejectExternalRoot(ctx, tx, issueID); err != nil {
 		return nil, err
-	}
-	if roots != 0 {
-		return nil, ErrExternalRootIssueSyncConflict
 	}
 	var id sql.NullInt64
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT MIN(id), COUNT(*) FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND object_type='issue'`, projectID, issueID).Scan(&id, &count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(id), COUNT(*) FROM import_mappings
+ WHERE project_id=$1 AND issue_id=$2 AND object_type='issue'
+ AND substr(source,1,length('roam-research:')) <> 'roam-research:'`, projectID, issueID).Scan(&id, &count); err != nil {
 		return nil, err
 	}
 	if count == 0 {
@@ -175,21 +184,25 @@ func (a IssuePublicationSQL) guardedIssue(ctx context.Context, tx *sql.Tx, g Iss
 	return issue, nil
 }
 
+func (a IssuePublicationSQL) providerBinding(ctx context.Context, tx *sql.Tx, projectID int64, provider string) (IssueSyncBinding, error) {
+	var bindingID int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=$1 AND provider=$2`, projectID, provider).Scan(&bindingID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return IssueSyncBinding{}, ErrNotFound
+	}
+	if err != nil {
+		return IssueSyncBinding{}, err
+	}
+	return a.Binding(ctx, tx, bindingID)
+}
+
 // ClaimIssuePublication takes the binding's sync claim for one issue, or
 // reports the mapping of an issue that is already published.
 func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in IssuePublicationClaimParams) (IssuePublicationClaim, error) {
 	var out IssuePublicationClaim
 	err := a.Transact(ctx, in.ProjectID, func(tx *sql.Tx) error {
 		out = IssuePublicationClaim{}
-		var bindingID int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM issue_sync_bindings WHERE project_id=$1 AND provider=$2`, in.ProjectID, in.Provider).Scan(&bindingID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		b, err := a.Binding(ctx, tx, bindingID)
+		b, err := a.providerBinding(ctx, tx, in.ProjectID, in.Provider)
 		if err != nil {
 			return err
 		}
@@ -567,6 +580,13 @@ func (a IssuePublicationSQL) EnsureMappingAllowed(ctx context.Context, tx Transa
 	if params.ObjectType != "issue" {
 		return nil
 	}
+	if err := rejectManualLinkSource(params.Source); err != nil {
+		return err
+	}
+	return a.checkPendingMapping(ctx, tx, params)
+}
+
+func (a IssuePublicationSQL) checkPendingMapping(ctx context.Context, tx Transaction, params ImportMappingParams) error {
 	p, err := a.Pending(ctx, tx, params.ProjectID, true)
 	if err != nil || p == nil {
 		return err
@@ -710,8 +730,12 @@ func (a IssuePublicationSQL) ensureMoveAllowed(ctx context.Context, tx *sql.Tx, 
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
+	check := a.EnsureMappingAllowed
+	if hubAccepted {
+		check = a.checkPendingMapping
+	}
 	for _, m := range mappings {
-		if err := a.EnsureMappingAllowed(ctx, tx, m); err != nil {
+		if err := check(ctx, tx, m); err != nil {
 			return err
 		}
 	}

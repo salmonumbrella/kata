@@ -39,7 +39,7 @@ func issueSyncPrintOnce(w io.Writer, raw []byte, provider string) error {
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return err
 	}
-	if cli.CurrentOutputMode() == cli.OutputAgent {
+	if cli.CurrentOutputMode() == cli.OutputAgent || provider == "roam-research" {
 		if err := issueSyncPrintStatus(w, provider, "once", body.Status, &body.Binding, body.StatusUpdated); err != nil {
 			return err
 		}
@@ -91,6 +91,9 @@ func issueSyncPrintStatus(w io.Writer, provider, action string, status generated
 		}
 		if provider == "gitlab" {
 			fields = []struct{ key, label string }{{"host", "Host"}, {"project_path", "GitLab project"}, {"project_id", "Project ID"}, {"since", "Since"}, {"title_prefix", "Title prefix"}}
+		}
+		if provider == "roam-research" {
+			fields = []struct{ key, label string }{{"graph", "Roam graph"}, {"transport", "Transport"}, {"endpoint", "Endpoint"}}
 		}
 		if provider == "ticktick" {
 			fields = []struct{ key, label string }{{"project_id", "TickTick project"}, {"title_prefix", "Title prefix"}}

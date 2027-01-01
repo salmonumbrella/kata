@@ -848,3 +848,47 @@ func TestMoveIssue_ArchivedDescendantConflict(t *testing.T) {
 		assert.Equal(t, db.IssueMoveDescendant{UID: child.UID, ShortID: child.ShortID, ProjectUID: archived.UID, ProjectName: archived.Name}, envelope.Error.Data.Descendant)
 	}
 }
+
+func TestMoveIssue_RoamLinkConflict(t *testing.T) {
+	ctx := t.Context()
+	env := testenv.New(t, testenv.WithAuthToken("tok"))
+	source, target, root := daemontest.SeedMovePair(t, env)
+	child, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: source.ID, Title: "child", Author: "tester", Links: []db.InitialLink{{Type: "parent", ToNumber: root.ID}}})
+	require.NoError(t, err)
+	_, err = env.DB.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
+		ProjectID: source.ID, Provider: "roam-research", SourceKey: "roam-research:notes", RemoteID: "notes",
+		DisplayName: "Notes", Config: []byte(`{"status_sync":"outbound"}`), IntervalSeconds: 60,
+	})
+	require.NoError(t, err)
+	_, _, err = env.DB.LinkIssueStatus(ctx, db.IssueStatusLinkParams{
+		ProjectID: source.ID, ProjectUID: source.UID, IssueID: child.ID, IssueUID: child.UID,
+		Actor: "tester", ExternalID: "ab_C-12", StaleBefore: time.Now().Add(-30 * time.Minute),
+	})
+	require.NoError(t, err)
+	for _, id := range []int64{child.ID, root.ID} {
+		issue, err := env.DB.IssueByID(ctx, id)
+		require.NoError(t, err)
+		for _, dry := range []bool{true, false} {
+			body := fmt.Sprintf(`{"actor":"tester","to_project_uid":%q,"dry_run":%t}`, target.UID, dry)
+			resp := daemontest.DoPostWithIfMatch(t, env, moveURL(env, source.ID, issue.ShortID), body, fmt.Sprintf(`"rev-%d"`, issue.Revision))
+			envelope := daemontest.AssertAPIError(t, resp.StatusCode, daemontest.ReadClose(t, resp), http.StatusConflict, "issue_move_status_linked")
+			assert.Contains(t, envelope.Error.Hint, "kata sync roam-research unlink")
+			if id == root.ID {
+				assert.Contains(t, envelope.Error.Message, source.Name+"#"+child.ShortID)
+				assert.Contains(t, envelope.Error.Data, "descendant")
+			}
+		}
+	}
+}
+
+func TestMoveIssue_UnboundRoamLink(t *testing.T) {
+	env := testenv.New(t, testenv.WithAuthToken("tok"))
+	source, target, issue := daemontest.SeedMovePair(t, env)
+	_, err := env.DB.ExecContext(t.Context(), `INSERT INTO import_mappings(source,external_id,object_type,project_id,issue_id) VALUES('roam-research:notes','block','issue',?,?)`, source.ID, issue.ID)
+	require.NoError(t, err)
+	body := fmt.Sprintf(`{"actor":"tester","to_project_uid":%q}`, target.UID)
+	resp := daemontest.DoPostWithIfMatch(t, env, moveURL(env, source.ID, issue.ShortID), body, fmt.Sprintf(`"rev-%d"`, issue.Revision))
+	envelope := daemontest.AssertAPIError(t, resp.StatusCode, daemontest.ReadClose(t, resp), http.StatusConflict, "issue_move_status_linked")
+	assert.Contains(t, envelope.Error.Hint, "enable")
+	assert.Contains(t, envelope.Error.Hint, "kata sync roam-research unlink")
+}
