@@ -38,9 +38,8 @@ type GlobalFlags struct {
 // Flags holds the global flags of the running command.
 var Flags GlobalFlags
 
-// RunEEntered is set by PersistentPreRunE before any subcommand's RunE fires.
-// It stays false when cobra fails during argument/flag parsing, allowing main()
-// to distinguish a parse error (ExitUsage) from an operational failure (ExitInternal).
+// RunEEntered is set when the root PersistentPreRunE completes successfully.
+// It stays false if Cobra rejects the invocation or a global flag check fails.
 var RunEEntered bool
 
 // ErrorCommandName names the running command in agent error output.
@@ -92,7 +91,6 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 				ctx = selection.WithTranscriptPolicy(ctx, lazyEventTranscriptPolicy(config.ReadCloseTranscriptConfig))
 			}
 			cmd.SetContext(ctx)
-			RunEEntered = true
 			ErrorCommandName = CommandLeaf(cmd)
 			mode, err := resolveOutputModeForCommand(cmd)
 			if err != nil {
@@ -112,8 +110,9 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 				return &Error{Message: "--daemon must not be empty (omit the flag to use the default selection)", Kind: KindValidation, ExitCode: ExitValidation}
 			}
 			if cmd.Flags().Changed("project") && strings.TrimSpace(Flags.Project) == "" {
-				return &Error{Message: "--project must not be empty (omit the flag to use the command's default, usually the folder's project)", Kind: KindValidation, ExitCode: ExitValidation}
+				return &Error{Message: "--project must not be empty (if you omit the flag, most commands use the folder's project, but export includes every project)", Kind: KindValidation, ExitCode: ExitValidation}
 			}
+			RunEEntered = true
 			return nil
 		},
 		// Cobra runs this only after the command's RunE succeeded.
@@ -382,18 +381,11 @@ func translateFlagError(cmd *cobra.Command, err error) error {
 
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }
 
-// ExitCodeFor maps a non-Error ExecuteContext error to a CLI exit code
-// based on whether RunE was reached. PersistentPreRunE flips RunEEntered to
-// true before any subcommand's RunE runs, so a false value means cobra
-// rejected the invocation during arg/flag parsing.
+// ExitCodeFor classifies plain errors by whether root validation succeeded.
 func ExitCodeFor(_ error, runEReached bool) int {
 	if !runEReached {
-		// Cobra failed before PersistentPreRunE — unknown command, missing
-		// positional arg (cobra.ExactArgs / NoArgs), or bad flag value.
 		return ExitUsage
 	}
-	// RunE entered and returned a plain error — operational failure (daemon
-	// startup, HTTP transport, filesystem).
 	return ExitInternal
 }
 
