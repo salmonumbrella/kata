@@ -1,7 +1,7 @@
 ---
 title: Plane sync
 description: Mirror a Plane project into native Kata issues with daemon-owned API credentials and optional two-way status sync.
-last_edited: 2026-12-24
+last_edited: 2027-01-01
 ---
 
 # Plane sync
@@ -134,7 +134,7 @@ ownership protections apply to managed issues.
 | Plane value | Kata issue |
 | --- | --- |
 | Name and sequence | `[Plane EX-12] Original title`; blank names become `(untitled)`. |
-| Description HTML | Markdown with a Plane attribution link; tables, lists, links, and images are retained when convertible. Unsupported or malformed link targets are removed while link text is kept. |
+| Description HTML | Markdown with a Plane attribution link; tables, lists, links, and images are retained when convertible. A table stays a table when a cell has line breaks or several paragraphs. If a cell has a list, code block, heading, or quote, each row becomes text with a vertical bar between its values. Unsupported or malformed link targets are removed while link text is kept. |
 | Mention tags (`<mention-component>`) | Labels stored in tag attributes are omitted; literal text and surrounding description text are retained. |
 | Priority | `urgent` → P0, `high` → P1, `medium` → P2, `low` → P3, `none` → unassigned. |
 | `backlog`, `unstarted`, `started`, `triage` state groups | `open`. |
@@ -152,6 +152,8 @@ cycles, and modules are outside this import.
 Kata compares the title, body, owner, priority, and one-way status with the last values it saw in Plane. A field you changed only in Kata keeps your value. A local comment or label doesn't block a Plane edit or close. If both sides change the same field, Plane wins, except that a reopen in Kata made after Plane closed the issue keeps the issue open. Changing a Plane priority to `none` clears it in Kata. In one-way mode, editing a completed work item in Plane after you reopen its issue in Kata leaves the issue open, unless the work item moves between the completed and cancelled groups.
 
 After upgrading to schema 67, one sync that finds an issue unchanged saves Plane's current values, so the next Plane update keeps your edits to fields it didn't change. If the first sync already finds a newer version, that version supplies the title, body, owner, priority, and one-way status, and can replace local edits to them. If it has no priority, Kata keeps the issue's current priority.
+
+Kata 0.28.0 and earlier could run the values of a table row together, so 12 and 50 read as `1250`. For work items inside `--since`, the first sync after you upgrade repairs these descriptions if you didn't edit them in Kata, and keeps the ones you edited only there. An issue last synced before schema 67, which includes 0.28.0, keeps its old text unless that sync finds a newer version in Plane. To repair it later, change its description in Plane.
 
 A state-group edit can leave a work item's timestamp unchanged, and
 status alone reconciles through independent workflow observations. Those
