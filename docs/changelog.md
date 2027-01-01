@@ -12,6 +12,13 @@ All notable changes to kata, grouped by release. Versioned releases start with
 - After a restore, the next one-way sync now closes issues you adopted with
   `--adopt` if they were already closed in the other app. Previously, `kata ready`
   kept offering that finished work.
+- Linking an existing Docbank file now needs access to every project on the
+  daemon, because the vault has no access rules of its own. Before, anyone who
+  could edit one task could link, and so download, any file in the vault.
+  Uploading still works for everyone who can edit the task. Upgrade computers
+  and relays together with the hub, or linking from them can fail with
+  `hub_credential_rejected`. See
+  [Link a file](guide/attachments.md#link-a-file-already-in-docbank).
 - Keep using the Docbank vault you approved. `kata docbank setup` now saves the
   vault's folder as `home` in `[docbank]`. Before, a daemon that started without
   `DOCBANK_HOME` could share files from `~/.docbank` instead. If you already use
@@ -23,6 +30,12 @@ All notable changes to kata, grouped by release. Versioned releases start with
   logs it, and retries at the next backup interval, creating the storage
   subdirectory once the folder returns. See
   [Scheduled backups](operations/backup-restore.md#scheduled-backups).
+- Keep the current close message, evidence, author, timestamp, and successor of
+  closed tasks on directly joined spokes after a hub purge or a fresh join. Hub
+  baselines now carry each closed issue's effective close record so
+  `kata audit closes`, close-message `kata search`, and `kata show` stay
+  complete on upgraded spokes without disrupting older spokes. See
+  [Purge and reset](operations/federation.md#purge-and-reset).
 - `kata init`, `kata daemon start`, or the web UI now mentions the Kenn app
   private beta once per `KATA_HOME`. Set `KENN_NO_PROMO=1` or
   `disable_promo = true` to never see it. See
