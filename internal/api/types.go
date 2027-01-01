@@ -1526,6 +1526,7 @@ type RestoreRequest struct {
 type PurgeResponse struct {
 	Body struct {
 		PurgeLog db.PurgeLog `json:"purge_log"`
+		Warning  string      `json:"warning,omitempty"`
 	}
 }
 

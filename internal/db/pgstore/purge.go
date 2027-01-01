@@ -70,6 +70,10 @@ func (s *Store) PurgeIssue(ctx context.Context, issueID int64, actor string, rea
 				return mapSQLError(err, nil)
 			}
 		}
+		syncedWith, err := db.PurgeSyncSource(ctx, tx, issue.ID)
+		if err != nil {
+			return err
+		}
 		affectedProjects, err := db.PurgeResetProjects(ctx, tx, issue)
 		if err != nil {
 			return err
@@ -182,6 +186,7 @@ WHERE id = $1 AND last_materialized_uid = $4`,
 		if err != nil {
 			return err
 		}
+		result.SyncedWith = syncedWith
 		if result.PurgeResetAfterEventID != nil {
 			result.ResetProjectIDs, err = db.ProjectStreamResetProjectIDs(ctx, tx, result.ProjectID, *result.PurgeResetAfterEventID)
 		}

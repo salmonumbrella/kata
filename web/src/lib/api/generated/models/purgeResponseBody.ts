@@ -5,5 +5,6 @@ import type { PurgeLog } from './purgeLog.ts'
 
 export interface PurgeResponseBody {
   purge_log: PurgeLog
+  warning?: string
   [key: string]: unknown
 }

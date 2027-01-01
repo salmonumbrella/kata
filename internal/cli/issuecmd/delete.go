@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"go.kenn.io/kata/internal/cli"
+	"go.kenn.io/kata/internal/textsafe"
 	kataclient "go.kenn.io/kata/pkg/client"
 	"go.kenn.io/kata/pkg/client/generated"
 )
@@ -147,6 +148,17 @@ func printDestructive(cmd *cobra.Command, ref, verb string, bs []byte) error {
 		_, err := fmt.Fprint(cmd.OutOrStdout(), buf.String())
 		return err
 	}
+	var purge struct {
+		PurgeLog struct {
+			IssueTitle string `json:"issue_title"`
+		} `json:"purge_log"`
+		Warning string `json:"warning"`
+	}
+	if verb == "purge" {
+		if err := json.Unmarshal(bs, &purge); err != nil {
+			return err
+		}
+	}
 	if mode == cli.OutputAgent {
 		if verb == "delete" {
 			var m cli.AgentIssueMutation
@@ -182,25 +194,23 @@ func printDestructive(cmd *cobra.Command, ref, verb string, bs []byte) error {
 			return cli.WriteAgentField(out, "Undo", "kata restore "+shellQuoteArg(ref)+cli.DaemonScopeFlags()+" --agent")
 		}
 		if verb == "purge" {
-			var b struct {
-				PurgeLog struct {
-					IssueTitle string `json:"issue_title"`
-				} `json:"purge_log"`
-			}
-			if err := json.Unmarshal(bs, &b); err != nil {
-				return err
-			}
 			if !cli.Flags.Quiet {
 				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "OK purge %s\n", cli.AgentValue(ref)); err != nil {
 					return err
 				}
 			}
-			if b.PurgeLog.IssueTitle != "" {
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Issue: %s %s\n", cli.AgentValue(ref), cli.AgentText(b.PurgeLog.IssueTitle)); err != nil {
+			if purge.PurgeLog.IssueTitle != "" {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Issue: %s %s\n", cli.AgentValue(ref), cli.AgentText(purge.PurgeLog.IssueTitle)); err != nil {
 					return err
 				}
 			}
-			return cli.WriteAgentField(cmd.OutOrStdout(), "Status", "purged")
+			if err := cli.WriteAgentField(cmd.OutOrStdout(), "Status", "purged"); err != nil {
+				return err
+			}
+			if purge.Warning != "" {
+				return cli.WriteAgentField(cmd.OutOrStdout(), "Warning", cli.AgentText(purge.Warning))
+			}
+			return nil
 		}
 	}
 	if cli.Flags.Quiet {
@@ -213,6 +223,9 @@ func printDestructive(cmd *cobra.Command, ref, verb string, bs []byte) error {
 		return err
 	case "purge":
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "%s purged (irreversible)\n", ref)
+		if err == nil && purge.Warning != "" {
+			_, err = fmt.Fprintf(cmd.ErrOrStderr(), "warning: %s\n", textsafe.Line(purge.Warning))
+		}
 		return err
 	}
 	return nil

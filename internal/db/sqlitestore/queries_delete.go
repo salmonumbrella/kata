@@ -262,6 +262,10 @@ func (d *Store) purgeIssue(ctx context.Context, issueID int64, actor string, rea
 		return db.PurgeLog{}, err
 	}
 
+	syncedWith, err := db.PurgeSyncSource(ctx, conn, issue.ID)
+	if err != nil {
+		return db.PurgeLog{}, err
+	}
 	purgeLogID, err := purgeCascade(ctx, conn, issue, projectName, actor, reason, d.instanceUID)
 	if err != nil {
 		return db.PurgeLog{}, err
@@ -271,6 +275,7 @@ func (d *Store) purgeIssue(ctx context.Context, issueID int64, actor string, rea
 	if err != nil {
 		return db.PurgeLog{}, fmt.Errorf("re-fetch purge_log: %w", err)
 	}
+	pl.SyncedWith = syncedWith
 	if pl.PurgeResetAfterEventID != nil {
 		pl.ResetProjectIDs, err = db.ProjectStreamResetProjectIDs(ctx, conn, pl.ProjectID, *pl.PurgeResetAfterEventID)
 		if err != nil {

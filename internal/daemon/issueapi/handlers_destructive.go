@@ -166,6 +166,9 @@ func registerDestructiveHandlers(humaAPI huma.API, cfg httpd.Config) {
 		}
 		out := &api.PurgeResponse{}
 		out.Body.PurgeLog = pl
+		if pl.SyncedWith != "" {
+			out.Body.Warning = pl.SyncedWith + " may still have this task's text, and a later sync can bring the task back. Remove the text there."
+		}
 		return out, nil
 	})
 }

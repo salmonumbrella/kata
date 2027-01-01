@@ -98,6 +98,22 @@ func TestWorkflowToolsArePublished(t *testing.T) {
 	}
 }
 
+func TestPurgeSyncWarning(t *testing.T) {
+	store, _, session, project, _, _, issue := mcpFixedScopeFixture(t)
+	binding, err := store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
+		ProjectID: project.ID, Provider: "github", SourceKey: "github:1", RemoteID: "1",
+		DisplayName: "example-org/example-repo", Config: []byte(`{}`), IntervalSeconds: 60,
+	})
+	require.NoError(t, err)
+	_, err = store.UpsertImportMapping(t.Context(), db.ImportMappingParams{
+		ProjectID: project.ID, Source: binding.SourceKey, ObjectType: "issue", ExternalID: "issue-id:1", IssueID: &issue.ID,
+	})
+	require.NoError(t, err)
+	ref := project.Name + "#" + issue.ShortID
+	purged := callWorkflowTool(t, session, "kata_purge", map[string]any{"ref": ref, "confirm": "PURGE " + ref})
+	require.Contains(t, purged["warning"], "github (example-org/example-repo)")
+}
+
 func TestWorkflowToolsRoundTripAgainstDaemon(t *testing.T) {
 	store, err := sqlitestore.Open(t.Context(), filepath.Join(t.TempDir(), "kata_db"))
 	require.NoError(t, err)
