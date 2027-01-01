@@ -652,7 +652,7 @@ func checkIssuePublishRoamLink(t *testing.T, store db.Storage) error {
 			require.NoError(t, err)
 			link := func(at string) {
 				if stage == at {
-					_, err := CreateStatusMapping(ctx, store, f, b, "block")
+					_, err := CreateStatusMapping(ctx, store, f, b, "block-"+stage)
 					require.NoError(t, err)
 				}
 			}
