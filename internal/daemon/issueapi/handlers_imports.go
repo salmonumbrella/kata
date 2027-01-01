@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -42,7 +41,9 @@ func registerImportsHandlers(humaAPI huma.API, cfg httpd.Config) {
 				ExternalID:   src.ExternalID,
 				Title:        src.Title,
 				Body:         src.Body,
-				SourceBody:   beadsSourceBody(in.Body.Source, src.Body),
+				ScheduledOn:  src.ScheduledOn,
+				DeadlineOn:   src.DeadlineOn,
+				SourceBody:   db.BeadsSourceBody(in.Body.Source, src.Body),
 				Author:       src.Author,
 				Owner:        src.Owner,
 				Priority:     src.Priority,
@@ -87,7 +88,7 @@ func registerImportsHandlers(humaAPI huma.API, cfg httpd.Config) {
 		case errors.Is(err, db.ErrParentCycle):
 			// Same code as POST /links for a cycle; the batch wrote nothing.
 			return nil, api.NewError(400, "validation",
-				"an imported parent link would create a parent cycle",
+				"an imported parent link would create a "+err.Error(),
 				"a parent link in this import points at one of its issue's descendants", nil)
 		case errors.Is(err, db.ErrParentAlreadySet):
 			// Same code as POST /links without replace; imports cannot replace.
@@ -108,18 +109,6 @@ func registerImportsHandlers(humaAPI huma.API, cfg httpd.Config) {
 		out.Body = result
 		return out, nil
 	})
-}
-
-var beadsDependencyLines = regexp.MustCompile(`(?m)(^beads_external_dependency: .*\n?)+\z`)
-
-// beadsSourceBody omits the trailing dependency lines the Beads importer adds:
-// they can change while the Beads issue's updated_at does not.
-func beadsSourceBody(source, body string) *string {
-	if source != "beads" {
-		return nil
-	}
-	body = beadsDependencyLines.ReplaceAllString(body, "")
-	return &body
 }
 
 func requireFederatedImportClaims(
@@ -194,7 +183,8 @@ type importClaimItemState struct {
 	mapped        bool
 	sourceNewer   bool
 	sourceCurrent bool
-	needsClaim    bool // the import would edit the issue itself
+	needsClaim    bool               // the import would edit the issue itself
+	recorded      *db.SourceSnapshot // from the previous import
 }
 
 func importItemFederatedClaimState(
@@ -221,14 +211,16 @@ func importItemFederatedClaimState(
 		return importClaimItemState{}, httpd.InternalAPIError(err)
 	}
 	incoming := db.SnapshotImport(params, item)
+	dates, _ := db.ImportedDates(mapping, issue, item)
 	sourceNewer := db.ImportSourceNewer(mapping, issue, item, incoming)
 	return importClaimItemState{
+		recorded:      mapping.SourceSnapshot,
 		item:          item,
 		sourceCurrent: db.ImportSourceCurrent(mapping.SourceUpdatedAt, item.UpdatedAt),
 		issue:         issue,
 		mapped:        true,
 		sourceNewer:   sourceNewer,
-		needsClaim: sourceNewer || item.CreatedAt.Before(issue.CreatedAt) ||
+		needsClaim: len(dates) > 0 || sourceNewer || item.CreatedAt.Before(issue.CreatedAt) ||
 			db.ImportClosesPublished(mapping, issue, item) || db.ImportPresentationTitle(mapping, issue, item, incoming),
 	}, nil
 }
@@ -276,21 +268,23 @@ func importItemLinkClaimPeers(
 		}
 		out = append(out, peer)
 	}
-	if state.mapped && !state.sourceNewer {
-		if len(out) != 0 {
-			out = append(out, state.issue)
-		}
-		return out, nil
-	}
+	unchanged := state.mapped && !state.sourceNewer
+	changesLinks := len(out) != 0
 	for _, importLink := range item.Links {
+		if source == "beads" && state.mapped && importLink.Type == "blocks" {
+			waiting, ok := states[importLink.TargetExternalID]
+			created := ok && !waiting.mapped
+			if !created && !state.recorded.AddsBlock(importLink.TargetExternalID, state.sourceNewer, state.sourceCurrent) {
+				continue
+			}
+		} else if unchanged {
+			continue
+		}
 		target, mapped, err := importLinkClaimTarget(ctx, store, projectID, source, importLink.TargetExternalID, states)
 		if err != nil {
 			return nil, err
 		}
-		if !mapped {
-			continue
-		}
-		if state.mapped {
+		if mapped && state.mapped {
 			fromID, toID := state.issue.ID, target.ID
 			if importLink.Type == "related" && fromID > toID {
 				fromID, toID = toID, fromID
@@ -301,7 +295,13 @@ func importItemLinkClaimPeers(
 				return nil, httpd.InternalAPIError(err)
 			}
 		}
-		out = append(out, target)
+		changesLinks = true
+		if mapped {
+			out = append(out, target)
+		}
+	}
+	if unchanged && changesLinks {
+		out = append(out, state.issue)
 	}
 	return out, nil
 }

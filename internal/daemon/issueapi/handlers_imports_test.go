@@ -173,7 +173,9 @@ func TestImportEndpoint_SourceNewerUpdatesIssue(t *testing.T) {
 func TestImportEndpoint_BeadsDependencyLinesKeepLocalBodyEdit(t *testing.T) {
 	const footer = "description\n---\nImported from Beads\nbeads_updated_at: 2026-05-01T10:00:00Z\n"
 	const dependency = "beads_external_dependency: external:other:api\n"
-	for name, bodies := range map[string]struct{ first, second string }{
+	for name, bodies := range map[string]struct {
+		first, second string
+	}{
 		"added":   {first: footer, second: footer + dependency},
 		"removed": {first: footer + dependency, second: footer},
 	} {
@@ -950,6 +952,44 @@ func TestImportEndpoint_FederatedDeletedSourceRespectsPeerClaim(t *testing.T) {
 	}
 }
 
+func TestImportEndpoint_InvalidDate(t *testing.T) {
+	env := testenv.New(t)
+	pid := daemontest.CreateImportTestProject(t, env, "", "example-project").ID
+	before, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	item := daemontest.ImportEndpointItem(map[string]any{"external_id": "bad", "deadline_on": "tomorrow"})
+	body := map[string]any{"actor": "importer", "source": "beads", "items": []map[string]any{daemontest.ImportEndpointItem(map[string]any{"external_id": "good"}), item}}
+	resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.ImportEndpointPath(pid), body, nil)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusBadRequest, "validation")
+	assert.Contains(t, string(raw), "deadline_on")
+	assert.NotContains(t, string(raw), "unexpected property")
+	after, err := env.DB.MaxEventID(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+	_, err = env.DB.ImportMappingBySource(t.Context(), pid, "beads", "issue", "good")
+	assert.ErrorIs(t, err, db.ErrNotFound)
+}
+
+func TestImportEndpoint_FederatedDateOnly(t *testing.T) {
+	ctx := t.Context()
+	env := testenv.New(t)
+	pid := daemontest.CreateImportTestProject(t, env, "", "example-project").ID
+	_, err := env.DB.EnableProjectFederation(ctx, pid, "tester")
+	require.NoError(t, err)
+	item := daemontest.ImportEndpointItem(map[string]any{"external_id": "task"})
+	postFederatedImport(t, env, pid, item)
+	mapping, err := env.DB.ImportMappingBySource(ctx, pid, "beads", "issue", "task")
+	require.NoError(t, err)
+	claimImportIssue(t, env, pid, *mapping.IssueID)
+	item["scheduled_on"] = "2027-01-05T08:00:00Z"
+	body := map[string]any{"actor": "importer", "source": "beads", "items": []map[string]any{item}}
+	resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.ImportEndpointPath(pid), body, nil)
+	daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "claim_denied")
+	body["actor"] = "other"
+	daemontest.EnvPostJSON(t, env, daemontest.ImportEndpointPath(pid), body, &struct{}{})
+	postFederatedImport(t, env, pid, item)
+}
+
 // Kata keeps a relation that the other issue still lists, so dropping it from one
 // issue changes nothing that the holder of the other issue has claimed.
 func TestImportEndpoint_FederatedKeptRelationNeedsNoPeerClaim(t *testing.T) {
@@ -979,4 +1019,63 @@ func TestImportEndpoint_FederatedKeptRelationNeedsNoPeerClaim(t *testing.T) {
 	postFederatedImport(t, env, pid, one, two)
 	_, err = env.DB.LinkByEndpoints(ctx, mappings["one"], mappings["two"], "related")
 	require.NoError(t, err)
+}
+
+// Beads can add a dependency without changing either issue's version. The link
+// still changes both issues, so a claim on either one stops the import.
+func TestImportEndpoint_FederatedBeadsDependencyOnlyClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name, claimed, waiting string
+		blockerOnly            bool
+	}{
+		{"blocker", "base", "existing", false},
+		{"waiting issue", "existing", "existing", false},
+		{"blocker of a new issue", "base", "new", false},
+		{"blocker imported alone", "base", "existing", true},
+		{"waiting issue left out", "existing", "existing", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			env := testenv.New(t)
+			pid := daemontest.CreateImportTestProject(t, env, "github.com/example/project", "project").ID
+			_, err := env.DB.EnableProjectFederation(ctx, pid, "tester")
+			require.NoError(t, err)
+			base := daemontest.ImportEndpointItem(map[string]any{"external_id": "base"})
+			existing := daemontest.ImportEndpointItem(map[string]any{"external_id": "existing"})
+			items := []map[string]any{base, existing}
+			postFederatedImport(t, env, pid, items...)
+			mapping, err := env.DB.ImportMappingBySource(ctx, pid, "beads", "issue", tc.claimed)
+			require.NoError(t, err)
+			claimImportIssue(t, env, pid, *mapping.IssueID)
+
+			base["links"] = []map[string]string{{"type": "blocks", "target_external_id": tc.waiting}}
+			if tc.waiting == "new" {
+				items = append(items, daemontest.ImportEndpointItem(map[string]any{"external_id": "new"}))
+			}
+			if tc.blockerOnly {
+				items = items[:1]
+			}
+			body := map[string]any{"actor": "importer", "source": "beads", "items": items}
+			resp, raw := daemontest.EnvDoRaw(t, env, http.MethodPost, daemontest.ImportEndpointPath(pid), body, nil)
+			daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "claim_denied")
+
+			// The holder can import it. Repeating or keeping a removed link then
+			// changes nothing, so it needs no claim.
+			body["actor"] = "other"
+			var out struct {
+				Links int `json:"links"`
+			}
+			daemontest.EnvPostJSON(t, env, daemontest.ImportEndpointPath(pid), body, &out)
+			assert.Equal(t, 1, out.Links)
+			postFederatedImport(t, env, pid, items...)
+			from, err := env.DB.ImportMappingBySource(ctx, pid, "beads", "issue", "base")
+			require.NoError(t, err)
+			to, err := env.DB.ImportMappingBySource(ctx, pid, "beads", "issue", tc.waiting)
+			require.NoError(t, err)
+			link, err := env.DB.LinkByEndpoints(ctx, *from.IssueID, *to.IssueID, "blocks")
+			require.NoError(t, err)
+			require.NoError(t, env.DB.DeleteLinkByID(ctx, link.ID))
+			postFederatedImport(t, env, pid, items...)
+		})
+	}
 }
