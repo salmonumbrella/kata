@@ -42,6 +42,13 @@ All notable changes to kata, grouped by release. Versioned releases start with
   sync stops until you retry or skip one. The hub doesn't need an update. On
   PostgreSQL, run `kata storage postgres migrate` with Kata stopped and backed
   up. See [Quarantine](operations/federation.md#quarantine).
+- Keep syncing with a PostgreSQL hub when an old comment or description holds a
+  NUL character, which cut-off logs sometimes contain. PostgreSQL can't store it,
+  so one such comment used to stop everything you sent after it. Now only that
+  task waits in the quarantine. Update the hub and the computers that send to
+  it. Kata refuses the character in new text, and importing an export into
+  PostgreSQL names the comment or task that holds it. See
+  [Text with a NUL character](operations/federation.md#text-with-a-nul-character).
 - Restore a backup of a disconnected shared project with `--new-instance` on
   PostgreSQL. The restore used to fail with `not found`.
 - Set and clear several issue metadata keys in one [`kata meta set`](reference/metadata.md#kata-meta-set)
@@ -492,6 +499,13 @@ All notable changes to kata, grouped by release. Versioned releases start with
   later full exports don't contain them. Records from earlier purges keep their
   titles. See
   [Project commands](guide/workspaces-projects.md#project-commands) for what stays.
+- Open a closed issue quickly however often it has been edited. Showing a closed
+  issue used to load its whole history, so one with 217,000 metadata changes
+  took about 50 seconds and 6 GB of memory, enough to crash the daemon on a small
+  server. It now takes a few milliseconds. SQLite adds the schema 76 index at
+  startup. On PostgreSQL, run `kata storage postgres migrate` before starting the
+  new binary. See
+  [schema 76](development/postgres-migrations.md#schema-76-issue-status-history-index).
 
 ## 0.28.0
 <small>2026-12-23</small>
