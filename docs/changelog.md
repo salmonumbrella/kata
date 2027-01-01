@@ -257,10 +257,13 @@ All notable changes to kata, grouped by release. Versioned releases start with
   list of strings. `kata brief` and the MCP `kata_brief` tool used to fail; they
   now leave out that list and show a warning naming the key. See
   [Reading lists](reference/metadata.md#reading-lists).
-- Find out when a file or piped text isn't UTF-8 before Kata saves it
-  unreadable. `--body-file` and `--body-stdin` on `kata create`, `kata edit`,
-  `kata comment`, and `kata comment edit` now stop with an error and save
-  nothing. See [Edit](reference/cli.md#edit).
+- Find out when text isn't UTF-8 before Kata saves it unreadable. Text in an
+  old encoding, such as `--body "$(cat notes.txt)"`, used to lose letters:
+  `café` became `caf�`. Kata now stops with an error and saves nothing
+  when an argument or flag value it uses isn't UTF-8, or when the text from
+  `--body-file` or `--body-stdin` isn't. Convert the text to UTF-8 and try
+  again. File names in an old encoding are refused too. Environment variables
+  are not checked. See [Edit](reference/cli.md#edit).
 - Keep creating, commenting on, and completing tasks in the browser while
   Kata reloads the current list during a sync.
 - Trust "No open blockers remain." in your inbox. When a blocker is added or

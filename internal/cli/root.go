@@ -12,8 +12,10 @@ import (
 
 	"os"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/teammate/selection"
 	"go.kenn.io/kata/internal/textsafe"
@@ -85,20 +87,23 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 			}
 			return cmd.Help()
 		},
-		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			ctx := selection.WithTranscriptPolicy(cmd.Context(), nil)
 			path := cmd.CommandPath()
 			if path != "kata tui" && path != "kata daemon" && !strings.HasPrefix(path, "kata daemon ") && path != "kata mcp" && !strings.HasPrefix(path, "kata mcp ") {
 				ctx = selection.WithTranscriptPolicy(ctx, lazyEventTranscriptPolicy(config.ReadCloseTranscriptConfig))
 			}
 			cmd.SetContext(ctx)
-			RunEEntered = true
 			ErrorCommandName = CommandLeaf(cmd)
-			mode, err := resolveOutputModeForCommand(cmd)
-			if err != nil {
+			mode, modeErr := resolveOutputModeForCommand(cmd)
+			Flags.Mode = mode
+			if err := validateArguments(cmd, args); err != nil {
 				return err
 			}
-			Flags.Mode = mode
+			if modeErr != nil {
+				return modeErr
+			}
+			RunEEntered = true
 			// Freeze defaults and errors for identity consumers, but reject an
 			// invalid explicitly supplied flag as CLI validation before transport.
 			if _, err := ResolveTeammate(cmd); err != nil && cmd.Flags().Changed("teammate") {
@@ -151,6 +156,21 @@ func NewRootCmd(build func() []*cobra.Command) *cobra.Command {
 	// so `kata lst --limit 3` names lst rather than --limit.
 	cmd.Args = nil
 	return cmd
+}
+
+func validateArguments(cmd *cobra.Command, args []string) error {
+	for i, arg := range args {
+		if !utf8.ValidString(arg) {
+			return invalidUTF8(fmt.Sprintf("argument %d", i+1))
+		}
+	}
+	var err error
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		if err == nil && !utf8.ValidString(f.Value.String()) {
+			err = invalidUTF8("--" + f.Name)
+		}
+	})
+	return err
 }
 
 // ExecuteRootCmd runs cmd with args and returns the process exit code. It
@@ -380,13 +400,9 @@ func translateFlagError(cmd *cobra.Command, err error) error {
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }
 
 // ExitCodeFor maps a non-Error ExecuteContext error to a CLI exit code
-// based on whether RunE was reached. PersistentPreRunE flips RunEEntered to
-// true before any subcommand's RunE runs, so a false value means cobra
-// rejected the invocation during arg/flag parsing.
+// based on whether argument parsing and validation succeeded.
 func ExitCodeFor(_ error, runEReached bool) int {
 	if !runEReached {
-		// Cobra failed before PersistentPreRunE — unknown command, missing
-		// positional arg (cobra.ExactArgs / NoArgs), or bad flag value.
 		return ExitUsage
 	}
 	// RunE entered and returned a plain error — operational failure (daemon

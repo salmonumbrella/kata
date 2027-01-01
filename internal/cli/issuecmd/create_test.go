@@ -295,8 +295,8 @@ func TestCreateSendsEveryField(t *testing.T) {
 		{"title only", nil, createPath, nil, ""},
 		{"force new", []string{"--force-new"}, createPath, map[string]any{"force_new": true}, ""},
 		{
-			"labels, owner and body", []string{"--label", "bug", "--label", "needs-review", "--owner", "alice", "--body", "details"}, createPath,
-			map[string]any{"labels": []any{"bug", "needs-review"}, "owner": "alice", "body": "details"}, "",
+			"labels, owner and body", []string{"--label", "bug", "--label", "needs-review", "--owner", "alice", "--body", "café"}, createPath,
+			map[string]any{"labels": []any{"bug", "needs-review"}, "owner": "alice", "body": "café"}, "",
 		},
 		{
 			// --blocked-by is the same link type as --blocks, in the other direction.

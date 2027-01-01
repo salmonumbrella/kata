@@ -1419,11 +1419,14 @@ kata edit <issue-ref> \
 `--body`, `--body-file`, and `--body-stdin` are mutually exclusive; pass at
 most one. An empty file or stdin is rejected; pass `--body ""` to clear the body.
 
-On `kata create`, `kata edit`, `kata comment`, and `kata comment edit`,
-`--body-file` and `--body-stdin` accept only UTF-8 text and drop a leading
-byte order mark. In Windows PowerShell 5.1, `>` writes UTF-16, so convert
-that file to UTF-8 first. Pass the converted file with `--body-file`, because
-piping it in PowerShell 5.1 replaces non-ASCII characters with `?`.
+Every argument and flag value Kata uses must be UTF-8, or the command stops
+with an error and saves nothing. This includes file names, so rename a file
+whose name is in an old encoding. Environment variables are not checked.
+
+`--body-file` and `--body-stdin` also accept only UTF-8 text, and drop a
+leading byte order mark. In Windows PowerShell 5.1, `>` writes UTF-16, so
+convert that file to UTF-8 first. Pass the converted file with `--body-file`,
+because piping it in PowerShell 5.1 replaces non-ASCII characters with `?`.
 
 Kata refuses a NUL character (U+0000) in any text, such as a cut-off log passed
 with `--body-file`. Remove it first, for example with
