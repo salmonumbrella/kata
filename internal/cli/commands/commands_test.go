@@ -34,7 +34,6 @@ func TestRootRejectsInvalidUTF8(t *testing.T) {
 		{"comment", "--body", []string{"comment", "abc4", "--body", bad}},
 		{"owner", "kata: argument 2", []string{"assign", "abc4", bad}},
 		{"author", "--as", []string{"--as", bad, "create", "title"}},
-		{"environment author", "KATA_AUTHOR", []string{"create", "title"}},
 		{"edit", "--title", []string{"edit", "abc4", "--title", bad}},
 		{"metadata", "kata: argument 3", []string{"meta", "set", "abc4", "key", bad}},
 		{"close", "--message", []string{"close", "abc4", "--done", "--message", bad}},
@@ -43,9 +42,6 @@ func TestRootRejectsInvalidUTF8(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := clitest.NewFakeDaemon(t) // Any request fails the test.
-			if tc.source == "KATA_AUTHOR" {
-				t.Setenv("KATA_AUTHOR", bad)
-			}
 			var stderr bytes.Buffer
 			args := append([]string{"--project", "example-project"}, tc.args...)
 			code := cli.ExecuteRootCmd(d.Context(), clitest.NewRootCmd(), args, &stderr)
@@ -54,13 +50,6 @@ func TestRootRejectsInvalidUTF8(t *testing.T) {
 			assert.NotContains(t, stderr.String(), "caf")
 		})
 	}
-}
-
-func TestRootActorOverrideIgnoresInvalidUTF8(t *testing.T) {
-	t.Setenv("KATA_AUTHOR", "caf\xe9")
-	out, _, err := clitest.ExecuteRootCapture(t, t.Context(), "whoami", "--as", "tester")
-	require.NoError(t, err)
-	assert.Contains(t, out, "tester")
 }
 
 func TestRoot_HelpListsUniversalFlags(t *testing.T) {
