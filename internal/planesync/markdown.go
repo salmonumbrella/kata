@@ -1,6 +1,7 @@
 package planesync
 
 import (
+	"bytes"
 	"fmt"
 	"net/url"
 	"strings"
@@ -51,10 +52,13 @@ func convertDescription(input, pageURL string, legacy bool) (string, error) {
 		// into escaped separators, and elsewhere the marker disappears.
 		if !legacy && e.node.Type == html.TextNode && strings.Contains(e.node.Data, "|") {
 			for parent := range e.node.Ancestors() {
-				if parent.DataAtom == atom.Code {
+				switch parent.DataAtom {
+				case atom.Code, atom.Kbd, atom.Samp, atom.Tt, atom.Var:
 					e.node.Data = strings.ReplaceAll(e.node.Data, "|", string(marker.MarkerEscaping)+"|")
-					break
+				default:
+					continue
 				}
+				break
 			}
 		}
 		attrs := e.node.Attr[:0]
@@ -81,11 +85,7 @@ func convertDescription(input, pageURL string, legacy bool) (string, error) {
 			stack = append(stack, entry{child, e.depth + 1})
 		}
 	}
-	tables := table.NewTablePlugin()
-	if !legacy {
-		tables = table.NewTablePlugin(table.WithNewlineBehavior(table.NewlineBehaviorPreserve))
-	}
-	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(commonmark.WithLinkEmptyHrefBehavior(commonmark.LinkBehaviorSkip)), strikethrough.NewStrikethroughPlugin(), tables))
+	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(commonmark.WithLinkEmptyHrefBehavior(commonmark.LinkBehaviorSkip)), strikethrough.NewStrikethroughPlugin(), table.NewTablePlugin()))
 	if !legacy {
 		conv.Register.Renderer(renderTableFallback, converter.PriorityEarly)
 	}
@@ -100,28 +100,30 @@ func convertDescription(input, pageURL string, legacy bool) (string, error) {
 }
 
 // The table plugin visits rows only when it falls back to plain text.
-// Force that path for preformatted blocks so their fences stay on separate lines.
 func renderTableFallback(ctx converter.Context, w converter.Writer, n *html.Node) converter.RenderStatus {
-	switch n.DataAtom {
-	case atom.Table:
-		for child := range n.Descendants() {
-			if child.DataAtom == atom.Pre {
-				ctx.RenderChildNodes(ctx, w, n)
-				return converter.RenderSuccess
-			}
-		}
-	case atom.Tr:
-		_, _ = w.WriteString("\n\n")
-		sep := ""
-		for cell := range n.ChildNodes() {
-			if cell.DataAtom == atom.Td || cell.DataAtom == atom.Th {
-				_, _ = w.WriteString(sep)
-				ctx.RenderChildNodes(ctx, w, cell)
-				sep = " | "
-			}
-		}
-		_, _ = w.WriteString("\n\n")
-		return converter.RenderSuccess
+	if n.DataAtom != atom.Tr {
+		return converter.RenderTryNext
 	}
-	return converter.RenderTryNext
+	_, _ = w.WriteString("\n\n")
+	sep := ""
+	for cell := range n.ChildNodes() {
+		if cell.DataAtom != atom.Td && cell.DataAtom != atom.Th {
+			continue
+		}
+		_, _ = w.WriteString(sep)
+		sep = " | "
+		var buf bytes.Buffer
+		ctx.RenderNodes(ctx, &buf, cell)
+		content := bytes.TrimSpace(buf.Bytes())
+		// Keep block content such as code fences on its own lines.
+		if bytes.ContainsRune(content, '\n') {
+			_, _ = w.WriteString("\n\n")
+			_, _ = w.Write(content)
+			_, _ = w.WriteString("\n\n")
+		} else {
+			_, _ = w.Write(content)
+		}
+	}
+	_, _ = w.WriteString("\n\n")
+	return converter.RenderSuccess
 }

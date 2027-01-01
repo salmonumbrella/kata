@@ -68,17 +68,21 @@ func BuildImportBatch(sourceKey string, c Config, project Project, states []Stat
 		}
 		item := db.ImportItem{ExternalID: "work-item:" + id, Title: title, Body: body + attribution + link, Author: "plane-unknown", Status: "open", Priority: row.Priority, CreatedAt: row.CreatedAt.UTC().Truncate(time.Millisecond), UpdatedAt: row.UpdatedAt.UTC().Truncate(time.Millisecond)}
 		item.SourceTitle, item.SourceBody = &row.Name, &body
+		legacyBody := func() (string, error) {
+			return convertDescription(row.DescriptionHTML, link, true)
+		}
+		item.BaselineBody = legacyBody
 		item.SameSourceBody = func(previous, current, existing string) bool {
 			if previous == current {
 				return true
 			}
 			// Refresh generated bodies even if the Plane web origin has changed.
 			url, ok := strings.CutPrefix(existing, previous+attribution)
-			if ok && !strings.ContainsAny(url, "\r\n") && strings.HasSuffix(url, path) {
+			if ok && !strings.ContainsAny(url, " \t\r\n") && strings.HasSuffix(url, path) {
 				return false
 			}
 			// Keep local edits if only the converter changed since the last import.
-			old, err := convertDescription(row.DescriptionHTML, link, true)
+			old, err := legacyBody()
 			return err == nil && old == previous
 		}
 		if c.UseTitlePrefix() {

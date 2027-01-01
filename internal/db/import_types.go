@@ -175,6 +175,9 @@ type ImportItem struct {
 	// Nil uses Title and Body as supplied.
 	SourceTitle *string `json:"-"`
 	SourceBody  *string `json:"-"`
+	// BaselineBody reconstructs the source body for mappings that predate
+	// snapshots. Nil or a conversion error leaves the current body as the baseline.
+	BaselineBody func() (string, error) `json:"-"`
 	// SameSourceBody compares source bodies that can differ between two reads of
 	// unchanged content. The existing issue body lets importers distinguish
 	// local edits from generated text that can be refreshed. Nil requires identical text.

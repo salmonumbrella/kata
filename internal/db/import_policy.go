@@ -453,6 +453,11 @@ func ImportBaseline(mapping ImportMapping, item ImportItem, incoming *SourceSnap
 		return nil
 	}
 	baseline := *incoming
+	if item.BaselineBody != nil && (previous == nil || previous.Body == nil) {
+		if body, err := item.BaselineBody(); err == nil {
+			baseline.Body = &body
+		}
+	}
 	baseline.keepImportedDates(previous)
 	if previous != nil {
 		baseline.KeepPublishedOwner = previous.KeepPublishedOwner
@@ -516,8 +521,10 @@ func (m ImportMapping) keepEditedBeadsBody(previous *string, body string, update
 
 // ImportedContent merges source changes with local edits and reports whether to apply the update.
 func ImportedContent(params ImportBatchParams, mapping ImportMapping, existing Issue, item ImportItem, incoming *SourceSnapshot, reopenedAt time.Time) (ImportItem, bool) {
+	var convertedBody *string
 	if recorded := mapping.SourceSnapshot; incoming != nil && item.SameSourceBody != nil && recorded != nil && recorded.Body != nil &&
 		item.SameSourceBody(*recorded.Body, *incoming.Body, existing.Body) {
+		convertedBody = incoming.Body
 		incoming.Body = recorded.Body
 	}
 	newer := ImportSourceNewer(mapping, existing, item, incoming)
@@ -537,6 +544,10 @@ func ImportedContent(params ImportBatchParams, mapping ImportMapping, existing I
 	}
 	if equalImportOptionalString(previous.Body, incoming.Body) || mapping.keepEditedBeadsBody(previous.Body, existing.Body, item.UpdatedAt) {
 		item.Body = existing.Body
+	}
+	if convertedBody != nil {
+		// Compare against the old spelling, but record the new one for future edits.
+		incoming.Body = convertedBody
 	}
 	if !item.OccurrenceMoved && (equalImportOptionalString(previous.State, incoming.State) || (item.Status == "closed" && reopenedAt.After(*item.ClosedAt))) {
 		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt

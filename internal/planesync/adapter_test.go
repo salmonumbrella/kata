@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -286,8 +287,18 @@ func TestAdapterCutoffAndProgress(t *testing.T) {
 func TestAdapterTableUpgrade(t *testing.T) {
 	const old = "PartQtyPrice\n\nBolts1250\n\nNut\n\nSet"
 	const path = "/example-workspace/projects/" + testProjectID + "/issues/" + testItemID + "/"
-	for _, scenario := range []string{"unedited", "edited locally"} {
-		t.Run(scenario, func(t *testing.T) {
+	const oldBody = old + "\n---\nImported from Plane: https://old.example" + path
+	for _, tc := range []struct {
+		name, local string
+		noSnapshot  bool
+	}{
+		{"unedited", oldBody, false},
+		{"edited locally", oldBody + "\nCheck quantities", false},
+		{"edited attribution", strings.Replace(oldBody, "https://", "reviewed by Sam https://", 1), false},
+		{"unedited without snapshot", oldBody, true},
+		{"edited without snapshot", oldBody + "\nCheck quantities", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			store := adapterStore(t)
 			c := testConfig()
@@ -299,7 +310,7 @@ func TestAdapterTableUpgrade(t *testing.T) {
 			require.NoError(t, err)
 			batch.ProjectID = binding.ProjectID
 			batch.Items[0].SourceBody = new(old)
-			batch.Items[0].Body = old + "\n---\nImported from Plane: https://old.example" + path
+			batch.Items[0].Body = oldBody
 			_, _, err = store.ImportBatch(ctx, batch)
 			require.NoError(t, err)
 
@@ -310,33 +321,42 @@ func TestAdapterTableUpgrade(t *testing.T) {
 				require.NoError(t, err)
 				return result.Import
 			}
-			if scenario == "unedited" {
+			if tc.noSnapshot {
+				_, err = store.ExecContext(ctx, "UPDATE import_mappings SET source_snapshot = NULL")
+				require.NoError(t, err)
+			}
+			if tc.local != oldBody {
+				issue := importedIssue(t, store, binding)
+				_, err = store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{IssueID: issue.ID, Actor: "editor", Body: &tc.local})
+				require.NoError(t, err)
+			}
+			if tc.noSnapshot {
+				require.Equal(t, 1, syncOnce().Unchanged)
+				require.Equal(t, tc.local, importedIssue(t, store, binding).Body)
+			}
+			if tc.local == oldBody {
 				require.Equal(t, 1, syncOnce().Updated)
 				body := importedIssue(t, store, binding).Body
-				require.Regexp(t, `\| Bolts +\| 12 +\| 50 +\|`, body)
+				require.Contains(t, body, "\n\nBolts | 12 | 50\n\n")
 				require.Contains(t, body, c.WebOrigin+path)
 				require.Equal(t, 1, syncOnce().Unchanged)
 				return
 			}
 
-			issue := importedIssue(t, store, binding)
-			local := issue.Body + "\nCheck quantities"
-			_, err = store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{IssueID: issue.ID, Actor: "editor", Body: &local})
-			require.NoError(t, err)
 			for range 2 {
 				syncOnce()
-				require.Equal(t, local, importedIssue(t, store, binding).Body)
+				require.Equal(t, tc.local, importedIssue(t, store, binding).Body)
 			}
 			row.Priority = new(int64(1))
 			row.UpdatedAt = importedIssue(t, store, binding).UpdatedAt.Add(time.Second)
 			syncOnce()
 			got := importedIssue(t, store, binding)
 			require.Equal(t, row.Priority, got.Priority)
-			require.Equal(t, local, got.Body)
+			require.Equal(t, tc.local, got.Body)
 			row.UpdatedAt = row.UpdatedAt.Add(time.Second)
-			row.DescriptionHTML = "<p>Recounted</p>"
+			row.DescriptionHTML = strings.Replace(row.DescriptionHTML, "12</td><td>50", "1</td><td>250", 1)
 			syncOnce()
-			require.Equal(t, "Recounted\n---\nImported from Plane: "+c.WebOrigin+path, importedIssue(t, store, binding).Body)
+			require.Contains(t, importedIssue(t, store, binding).Body, "Bolts | 1 | 250")
 		})
 	}
 }

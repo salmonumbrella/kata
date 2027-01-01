@@ -29,37 +29,44 @@ const partsTable = "<table><tr><th>Part</th><th>Qty</th><th>Price</th></tr>" +
 	"<tr><td>Bolts</td><td>12</td><td>50</td></tr><tr><td>"
 
 func TestDescriptionMarkdownTableCells(t *testing.T) {
+	t.Run("wide multiline cell", func(t *testing.T) {
+		input := partsTable + strings.Repeat("x", 8192) + "<br>Set</td><td></td><td>30</td></tr>" +
+			strings.Repeat("<tr><td>Nut</td><td>1</td><td>2</td></tr>", 128) + "</table>"
+		got, err := descriptionMarkdown(input, "https://plane.example/")
+		require.NoError(t, err)
+		require.Equal(t, 128, strings.Count(got, "Nut | 1 | 2"))
+	})
+
+	const wrapped = "<table><tr><th><p>Part</p></th><th>Qty</th><th>Price</th></tr>" +
+		"<tr><td><p>Bolts</p></td><td><p>12</p></td><td><p>50</p></td></tr><tr><td>"
 	for _, tc := range []struct{ name, cell, want string }{
-		{"break", "Nut<br>Set", "Nut <br />Set"},
-		{"paragraphs", "<p>Nut</p><p>Set</p>", "Nut<br /><br /><br /><br />Set"},
-		{"list", "<ul><li>Nut</li></ul>", "- Nut"},
+		{"break", "Nut<br>Set", "Nut  \nSet"},
+		{"paragraphs", "<p>Nut</p><p>Set</p>", "Nut\n\nSet"},
+		{"list", "<ul><li>Nut</li><li>Set</li></ul>", "- Nut\n- Set"},
 		{"block", "<pre><code>Nut</code></pre>", "```\nNut\n```"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := descriptionMarkdown(partsTable+tc.cell+"</td><td></td><td>30</td></tr></table>", "https://plane.example/")
+			got, err := descriptionMarkdown(wrapped+tc.cell+"</td><td></td><td>30</td></tr></table>", "https://plane.example/")
 			require.NoError(t, err)
-			if tc.name == "list" || tc.name == "block" {
-				require.Equal(t, "Part | Qty | Price\n\nBolts | 12 | 50\n\n"+tc.want+"\n\n |  | 30", got)
-				return
-			}
-			lines := strings.Split(got, "\n")
-			require.Len(t, lines, 4)
-			require.Regexp(t, `^\|-+\|-+\|-+\|$`, lines[1])
-			require.Equal(t, "| Bolts | 12 | 50 |", strings.Join(strings.Fields(lines[2]), " "))
-			require.Equal(t, "| "+tc.want+" | | 30 |", strings.Join(strings.Fields(lines[3]), " "))
+			require.Equal(t, "Part | Qty | Price\n\nBolts | 12 | 50\n\n"+tc.want+"\n\n |  | 30", got)
 		})
 	}
 }
 
 func TestDescriptionMarkdownTableCodePipe(t *testing.T) {
-	const input = "<p><code>curl x | sh</code></p>" +
-		"<table><tr><th>Command</th><th>Policy</th></tr>" +
-		"<tr><td><code>curl x | sh</code></td><td>FORBIDDEN</td></tr></table>"
-	got, err := descriptionMarkdown(input, "https://plane.example/")
-	require.NoError(t, err)
-	require.Equal(t, "`curl x | sh`", strings.SplitN(got, "\n", 2)[0])
-	rendered, err := markdownrender.Render(got, markdownrender.Options{ShowRawHTML: true, Width: 100})
-	require.NoError(t, err)
-	require.Contains(t, rendered, "FORBIDDEN")
-	require.Contains(t, got, "`curl x \\| sh`")
+	for _, tag := range []string{"code", "kbd", "samp", "tt", "var"} {
+		t.Run(tag, func(t *testing.T) {
+			code := "<" + tag + ">curl x | sh</" + tag + ">"
+			input := "<p>" + code + "</p>" +
+				"<table><tr><th>Command</th><th>Policy</th></tr>" +
+				"<tr><td>" + code + "</td><td>FORBIDDEN</td></tr></table>"
+			got, err := descriptionMarkdown(input, "https://plane.example/")
+			require.NoError(t, err)
+			require.Equal(t, "`curl x | sh`", strings.SplitN(got, "\n", 2)[0])
+			rendered, err := markdownrender.Render(got, markdownrender.Options{ShowRawHTML: true, Width: 100})
+			require.NoError(t, err)
+			require.Contains(t, rendered, "FORBIDDEN")
+			require.Contains(t, got, "`curl x \\| sh`")
+		})
+	}
 }
