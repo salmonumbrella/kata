@@ -24,8 +24,8 @@ func registerFederationOperationPolicies(policies map[string]HostOperationPolicy
 
 	registerHostOperations(policies, HostOperationPolicy{
 		Kind: hostOperationFederationTransport, Capability: hostCapabilityFederate,
-	}, "getFederationProjectMetadata", "pollFederationProjectEvents", "watchFederationProjectEvents", "searchFederationProject")
+	}, "getKeyedCreateAuthority", "getFederationProjectMetadata", "pollFederationProjectEvents", "watchFederationProjectEvents", "searchFederationProject")
 	registerHostOperations(policies, HostOperationPolicy{
 		Kind: hostOperationFederationTransport, Capability: hostCapabilityFederate, Mutation: true,
-	}, "disconnectRelayEnrollment", "ingestFederationProjectEvents", "getRelayReset", "relayRootKeyTransitions", "offerRelayDeliveries", "acceptRelayDeliveries", "ackRelayDeliveries")
+	}, "disconnectRelayEnrollment", "createFederatedIssue", "ingestFederationProjectEvents", "getRelayReset", "relayRootKeyTransitions", "offerRelayDeliveries", "acceptRelayDeliveries", "ackRelayDeliveries")
 }

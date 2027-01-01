@@ -104,6 +104,7 @@ func federationBodyProjectID(method, path string) (int64, string, string, string
 	}
 	for _, route := range []struct{ suffix, operation, capability string }{
 		{federationIngestPathSuffix, "ingestFederationProjectEvents", "push"},
+		{"/federation/issues:create-keyed", "createFederatedIssue", "push"},
 		{"/federation/relay:accept", "acceptRelayDeliveries", "push"},
 		{"/federation/relay:ack", "ackRelayDeliveries", "pull"},
 		{"/federation/events:watch", "watchFederationProjectEvents", "pull"},

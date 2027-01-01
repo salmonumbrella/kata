@@ -46,6 +46,32 @@ func (c pathEscapingAPIClient) CreateRequest(ctx context.Context, params runtime
 	return c.APIClient.CreateRequest(ctx, params, reqEditors...)
 }
 
+type coordinatedCreateKey struct{}
+
+// IsCoordinatedCreate reports whether req is the coordinated create being
+// dispatched by this generated client. The marker is local to this request.
+func IsCoordinatedCreate(ctx context.Context, req *http.Request) bool {
+	return req != nil && ctx.Value(coordinatedCreateKey{}) == req
+}
+
+// ExecuteRequest applies single-use semantics after all request editors.
+// Match the generated operation path, independent of the resolved URL.
+func (c pathEscapingAPIClient) ExecuteRequest(ctx context.Context, req *http.Request, operationPath string) (*runtime.Response, error) {
+	switch operationPath {
+	case "/api/v1/projects/{project_id}/issues:via-hub",
+		"/api/v1/projects/{project_id}/federation/issues:create-keyed":
+		if req == nil || req.Method != http.MethodPost || req.Body == nil || req.Body == http.NoBody {
+			if req != nil && req.Body != nil {
+				_ = req.Body.Close()
+			}
+			return nil, fmt.Errorf("coordinated create requires a POST body")
+		}
+		req.GetBody = nil
+		ctx = context.WithValue(ctx, coordinatedCreateKey{}, req)
+	}
+	return c.APIClient.ExecuteRequest(ctx, req, operationPath)
+}
+
 func isNilRequestOptions(options runtime.RequestOptions) bool {
 	if options == nil {
 		return true
@@ -472,6 +498,12 @@ type ClientInterface interface {
 	WatchFederationProjectEvents(ctx context.Context, options *WatchFederationProjectEventsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*WatchFederationProjectEventsResponse, error)
 	WatchFederationProjectEventsWithResponse(ctx context.Context, options *WatchFederationProjectEventsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*WatchFederationProjectEventsResp, error)
 
+	CreateFederatedIssue(ctx context.Context, options *CreateFederatedIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateFederatedIssueResponse, error)
+	CreateFederatedIssueWithResponse(ctx context.Context, options *CreateFederatedIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateFederatedIssueResp, error)
+
+	GetKeyedCreateAuthority(ctx context.Context, options *GetKeyedCreateAuthorityRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetKeyedCreateAuthorityResponse, error)
+	GetKeyedCreateAuthorityWithResponse(ctx context.Context, options *GetKeyedCreateAuthorityRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetKeyedCreateAuthorityResp, error)
+
 	GetFederationProjectMetadata(ctx context.Context, options *GetFederationProjectMetadataRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetFederationProjectMetadataResponse, error)
 	GetFederationProjectMetadataWithResponse(ctx context.Context, options *GetFederationProjectMetadataRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetFederationProjectMetadataResp, error)
 
@@ -652,6 +684,9 @@ type ClientInterface interface {
 
 	IssuePlanningDates(ctx context.Context, options *IssuePlanningDatesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*IssuePlanningDatesResponse, error)
 	IssuePlanningDatesWithResponse(ctx context.Context, options *IssuePlanningDatesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*IssuePlanningDatesResp, error)
+
+	CreateIssueViaHub(ctx context.Context, options *CreateIssueViaHubRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateIssueViaHubResponse, error)
+	CreateIssueViaHubWithResponse(ctx context.Context, options *CreateIssueViaHubRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateIssueViaHubResp, error)
 
 	ListLabels(ctx context.Context, options *ListLabelsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListLabelsResponse, error)
 	ListLabelsWithResponse(ctx context.Context, options *ListLabelsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListLabelsResp, error)
@@ -7383,6 +7418,136 @@ func (c *Client) WatchFederationProjectEvents(ctx context.Context, options *Watc
 	return responseParser(ctx, resp)
 }
 
+func (c *Client) CreateFederatedIssue(ctx context.Context, options *CreateFederatedIssueRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateFederatedIssueResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/federation/issues:create-keyed",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(ctx context.Context, resp *runtime.Response) (*CreateFederatedIssueResponse, error) {
+		bodyBytes := resp.Content
+		if resp.StatusCode != 200 {
+			target := new(CreateFederatedIssueErrorResponse)
+			// Handle empty error response body gracefully - skip unmarshal if no content
+			if len(bodyBytes) > 0 {
+				if err = json.Unmarshal(bodyBytes, target); err != nil {
+					return nil, &runtime.ResponseDecodeError{
+						StatusCode:    resp.StatusCode,
+						ContentType:   resp.Headers.Get("Content-Type"),
+						ContentLength: len(bodyBytes),
+						TargetType:    "CreateFederatedIssueErrorResponse",
+						Body:          bodyBytes,
+						Err:           err,
+					}
+				}
+			}
+			// Return error with (possibly empty) target
+			if errTarget, ok := any(*target).(error); ok {
+				return nil, runtime.NewClientAPIError(errTarget, runtime.WithStatusCode(resp.StatusCode))
+			}
+			return nil, runtime.NewClientAPIError(fmt.Errorf("API error (status %d): %v", resp.StatusCode, *target),
+				runtime.WithStatusCode(resp.StatusCode))
+		}
+		target := new(CreateFederatedIssueResponse)
+		// Handle empty response body gracefully
+		if len(bodyBytes) == 0 {
+			return target, nil
+		}
+		if err = json.Unmarshal(bodyBytes, target); err != nil {
+			return nil, &runtime.ResponseDecodeError{
+				StatusCode:    resp.StatusCode,
+				ContentType:   resp.Headers.Get("Content-Type"),
+				ContentLength: len(bodyBytes),
+				TargetType:    "CreateFederatedIssueResponse",
+				Body:          bodyBytes,
+				Err:           err,
+			}
+		}
+		return target, nil
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/federation/issues:create-keyed")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	return responseParser(ctx, resp)
+}
+
+func (c *Client) GetKeyedCreateAuthority(ctx context.Context, options *GetKeyedCreateAuthorityRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetKeyedCreateAuthorityResponse, error) {
+	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"receipt": {Style: "form", Explode: &[]bool{false}[0]},
+	}
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/federation/keyed-create",
+		Method:        "GET",
+		Options:       options,
+		QueryEncoding: queryEncoding,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(ctx context.Context, resp *runtime.Response) (*GetKeyedCreateAuthorityResponse, error) {
+		bodyBytes := resp.Content
+		if resp.StatusCode != 200 {
+			target := new(GetKeyedCreateAuthorityErrorResponse)
+			// Handle empty error response body gracefully - skip unmarshal if no content
+			if len(bodyBytes) > 0 {
+				if err = json.Unmarshal(bodyBytes, target); err != nil {
+					return nil, &runtime.ResponseDecodeError{
+						StatusCode:    resp.StatusCode,
+						ContentType:   resp.Headers.Get("Content-Type"),
+						ContentLength: len(bodyBytes),
+						TargetType:    "GetKeyedCreateAuthorityErrorResponse",
+						Body:          bodyBytes,
+						Err:           err,
+					}
+				}
+			}
+			// Return error with (possibly empty) target
+			if errTarget, ok := any(*target).(error); ok {
+				return nil, runtime.NewClientAPIError(errTarget, runtime.WithStatusCode(resp.StatusCode))
+			}
+			return nil, runtime.NewClientAPIError(fmt.Errorf("API error (status %d): %v", resp.StatusCode, *target),
+				runtime.WithStatusCode(resp.StatusCode))
+		}
+		target := new(GetKeyedCreateAuthorityResponse)
+		// Handle empty response body gracefully
+		if len(bodyBytes) == 0 {
+			return target, nil
+		}
+		if err = json.Unmarshal(bodyBytes, target); err != nil {
+			return nil, &runtime.ResponseDecodeError{
+				StatusCode:    resp.StatusCode,
+				ContentType:   resp.Headers.Get("Content-Type"),
+				ContentLength: len(bodyBytes),
+				TargetType:    "GetKeyedCreateAuthorityResponse",
+				Body:          bodyBytes,
+				Err:           err,
+			}
+		}
+		return target, nil
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/federation/keyed-create")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	return responseParser(ctx, resp)
+}
+
 func (c *Client) GetFederationProjectMetadata(ctx context.Context, options *GetFederationProjectMetadataRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetFederationProjectMetadataResponse, error) {
 	var err error
 	reqParams := runtime.RequestOptionsParameters{
@@ -11228,6 +11393,69 @@ func (c *Client) IssuePlanningDates(ctx context.Context, options *IssuePlanningD
 	}
 
 	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/issues/{ref}/planning-dates")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	return responseParser(ctx, resp)
+}
+
+func (c *Client) CreateIssueViaHub(ctx context.Context, options *CreateIssueViaHubRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateIssueViaHubResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/projects/{project_id}/issues:via-hub",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(ctx context.Context, resp *runtime.Response) (*CreateIssueViaHubResponse, error) {
+		bodyBytes := resp.Content
+		if resp.StatusCode != 200 {
+			target := new(CreateIssueViaHubErrorResponse)
+			// Handle empty error response body gracefully - skip unmarshal if no content
+			if len(bodyBytes) > 0 {
+				if err = json.Unmarshal(bodyBytes, target); err != nil {
+					return nil, &runtime.ResponseDecodeError{
+						StatusCode:    resp.StatusCode,
+						ContentType:   resp.Headers.Get("Content-Type"),
+						ContentLength: len(bodyBytes),
+						TargetType:    "CreateIssueViaHubErrorResponse",
+						Body:          bodyBytes,
+						Err:           err,
+					}
+				}
+			}
+			// Return error with (possibly empty) target
+			if errTarget, ok := any(*target).(error); ok {
+				return nil, runtime.NewClientAPIError(errTarget, runtime.WithStatusCode(resp.StatusCode))
+			}
+			return nil, runtime.NewClientAPIError(fmt.Errorf("API error (status %d): %v", resp.StatusCode, *target),
+				runtime.WithStatusCode(resp.StatusCode))
+		}
+		target := new(CreateIssueViaHubResponse)
+		// Handle empty response body gracefully
+		if len(bodyBytes) == 0 {
+			return target, nil
+		}
+		if err = json.Unmarshal(bodyBytes, target); err != nil {
+			return nil, &runtime.ResponseDecodeError{
+				StatusCode:    resp.StatusCode,
+				ContentType:   resp.Headers.Get("Content-Type"),
+				ContentLength: len(bodyBytes),
+				TargetType:    "CreateIssueViaHubResponse",
+				Body:          bodyBytes,
+				Err:           err,
+			}
+		}
+		return target, nil
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/projects/{project_id}/issues:via-hub")
 	if err != nil {
 		return nil, fmt.Errorf("error executing request: %w", err)
 	}

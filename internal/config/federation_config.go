@@ -12,9 +12,10 @@ import (
 
 // FederationConfig is the [federation] block of <KATA_HOME>/config.toml.
 type FederationConfig struct {
-	Signing  FederationSigningConfig   `toml:"signing"`
-	Ingress  FederationIngressConfig   `toml:"ingress"`
-	Projects []FederationProjectConfig `toml:"project"`
+	KeyedCreate []KeyedCreateGrant        `toml:"keyed_create"`
+	Signing     FederationSigningConfig   `toml:"signing"`
+	Ingress     FederationIngressConfig   `toml:"ingress"`
+	Projects    []FederationProjectConfig `toml:"project"`
 }
 
 // FederationProjectConfig declares one spoke-to-hub project mapping.
@@ -40,7 +41,18 @@ func trimFederationConfig(cfg *DaemonConfig) {
 	}
 }
 
+// KeyedCreateGrant authorizes one native enrollment on one root project.
+type KeyedCreateGrant struct {
+	ProjectUID   string `toml:"project_uid"`
+	EnrollmentID int64  `toml:"enrollment_id"`
+}
+
 func validateFederationConfig(cfg *DaemonConfig) error {
+	for _, grant := range cfg.Federation.KeyedCreate {
+		if len(grant.ProjectUID) != 26 || strings.TrimSpace(grant.ProjectUID) != grant.ProjectUID || grant.EnrollmentID <= 0 {
+			return errors.New("federation.keyed_create requires an exact project UID and positive enrollment ID")
+		}
+	}
 	spokeProjects := make(map[string]struct{}, len(cfg.Federation.Projects))
 	hubTargets := make(map[string]struct{}, len(cfg.Federation.Projects))
 	for i, mapping := range cfg.Federation.Projects {

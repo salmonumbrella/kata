@@ -2139,6 +2139,8 @@ func runDaemonProcess(
 		MCPHandler:                mcpHandler,
 		FederationSigning:         signingVerifier,
 		FederationSigningRequired: dcfg.Federation.Signing.Required,
+		KeyedCreateGrants:         slices.Clone(dcfg.Federation.KeyedCreate),
+		KeyedCreateClient:         federation.KeyedCreateHTTPClient,
 		DB:                        store,
 		RootSigning:               rootSigning,
 		LiveDefaultTimezone:       settings.Timezone,

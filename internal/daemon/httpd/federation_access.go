@@ -48,6 +48,8 @@ var federationTransportOperations = map[string]HostFederationOperation{
 	"ackRelayDeliveries":        {ID: "ackRelayDeliveries", Mutation: true},
 	"claimIssue":                {ID: "claimIssue", Mutation: true},
 	"claimNextReadyIssue":       {ID: "claimNextReadyIssue", Mutation: true},
+	"getKeyedCreateAuthority":   {ID: "getKeyedCreateAuthority"},
+	"createFederatedIssue":      {ID: "createFederatedIssue", Mutation: true},
 	"acquireIssueLease":         {ID: "acquireIssueLease", Mutation: true},
 	"renewIssueLease":           {ID: "renewIssueLease", Mutation: true},
 	"releaseIssueLease":         {ID: "releaseIssueLease", Mutation: true},

@@ -92,6 +92,8 @@ type IngestFederationProjectEventsBody = FederationIngestEventsRequestBody
 
 type WatchFederationProjectEventsBody = FederationWatchEventsRequestBody
 
+type CreateFederatedIssueBody = FederatedCreateBody
+
 type RetryFederationQuarantineBody = RetryFederationQuarantineRequestBody
 
 type SkipFederationQuarantineBody = SkipFederationQuarantineRequestBody
@@ -175,6 +177,8 @@ type CreateLinkBody = CreateLinkRequestBody
 type PatchIssueMetadataBody = PatchIssueMetadataRequestBody
 
 type NotifyIssueBody = NotifyIssueRequestBody
+
+type CreateIssueViaHubBody = ViaHubBody
 
 type MergeProjectBody = MergeProjectRequestBody
 

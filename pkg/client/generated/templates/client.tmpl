@@ -58,6 +58,32 @@ func (c pathEscapingAPIClient) CreateRequest(ctx context.Context, params runtime
     return c.APIClient.CreateRequest(ctx, params, reqEditors...)
 }
 
+type coordinatedCreateKey struct{}
+
+// IsCoordinatedCreate reports whether req is the coordinated create being
+// dispatched by this generated client. The marker is local to this request.
+func IsCoordinatedCreate(ctx context.Context, req *http.Request) bool {
+    return req != nil && ctx.Value(coordinatedCreateKey{}) == req
+}
+
+// ExecuteRequest applies single-use semantics after all request editors.
+// Match the generated operation path, independent of the resolved URL.
+func (c pathEscapingAPIClient) ExecuteRequest(ctx context.Context, req *http.Request, operationPath string) (*runtime.Response, error) {
+    switch operationPath {
+    case "/api/v1/projects/{project_id}/issues:via-hub",
+        "/api/v1/projects/{project_id}/federation/issues:create-keyed":
+        if req == nil || req.Method != http.MethodPost || req.Body == nil || req.Body == http.NoBody {
+            if req != nil && req.Body != nil {
+                _ = req.Body.Close()
+            }
+            return nil, fmt.Errorf("coordinated create requires a POST body")
+        }
+        req.GetBody = nil
+        ctx = context.WithValue(ctx, coordinatedCreateKey{}, req)
+    }
+    return c.APIClient.ExecuteRequest(ctx, req, operationPath)
+}
+
 func isNilRequestOptions(options runtime.RequestOptions) bool {
     if options == nil {
         return true

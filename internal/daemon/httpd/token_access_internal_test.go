@@ -54,7 +54,7 @@ func TestReadOnlyTokenOperationPolicy(t *testing.T) {
 		"doctor", "listConnectors", "listConnectorFields", "getConnectorStatus", "getExternalRootBridge",
 		// Federation transport and administration, authorized by enrollment.
 		"federatedDocbankCapabilities", "federatedDocbankContent", "getFederationProjectMetadata",
-		"pollFederationProjectEvents", "searchFederationProject", "watchFederationProjectEvents",
+		"pollFederationProjectEvents", "searchFederationProject", "watchFederationProjectEvents", "getKeyedCreateAuthority",
 		"listFederationEnrollments",
 	}, refusedReads)
 	assert.False(t, readOnlyTokenOperationAllowed("noSuchOperation"))

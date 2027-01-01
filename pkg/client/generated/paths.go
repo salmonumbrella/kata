@@ -472,6 +472,22 @@ type WatchFederationProjectEventsPath struct {
 	ProjectID int64 `json:"project_id"`
 }
 
+type CreateFederatedIssuePath struct {
+	ProjectID int64 `json:"project_id" validate:"gte=1"`
+}
+
+func (c CreateFederatedIssuePath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
+}
+
+type GetKeyedCreateAuthorityPath struct {
+	ProjectID int64 `json:"project_id" validate:"gte=1"`
+}
+
+func (g GetKeyedCreateAuthorityPath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(g))
+}
+
 type GetFederationProjectMetadataPath struct {
 	ProjectID int64 `json:"project_id"`
 }
@@ -956,6 +972,14 @@ type IssuePlanningDatesPath struct {
 
 func (i IssuePlanningDatesPath) Validate() error {
 	return runtime.ConvertValidatorError(typesValidator.Struct(i))
+}
+
+type CreateIssueViaHubPath struct {
+	ProjectID int64 `json:"project_id" validate:"gte=1"`
+}
+
+func (c CreateIssueViaHubPath) Validate() error {
+	return runtime.ConvertValidatorError(typesValidator.Struct(c))
 }
 
 type ListLabelsPath struct {
