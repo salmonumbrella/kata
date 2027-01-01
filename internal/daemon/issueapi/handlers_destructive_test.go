@@ -169,24 +169,18 @@ func TestRestore_ClearsDeletedAt(t *testing.T) {
 	require.Equal(t, 200, respShow.StatusCode, string(bsShow))
 }
 
-const purgeSyncWarning = "github (example-org/example-repo) may still have this task's text, and a later sync can bring the task back. Remove the text there."
-
-func bindPurgeSync(t *testing.T, store db.Storage, pid, num int64) {
-	t.Helper()
-	binding, err := store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
+func TestPurgeSyncWarning(t *testing.T) {
+	h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
+	binding, err := h.DB().UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
 		ProjectID: pid, Provider: "github", SourceKey: "github:1", RemoteID: "1",
 		DisplayName: "example-org/example-repo", Config: []byte(`{}`), IntervalSeconds: 60,
 	})
 	require.NoError(t, err)
-	_, err = store.UpsertImportMapping(t.Context(), db.ImportMappingParams{
+	_, err = h.DB().UpsertImportMapping(t.Context(), db.ImportMappingParams{
 		ProjectID: pid, Source: binding.SourceKey, ObjectType: "issue", ExternalID: "issue-id:1", IssueID: &num,
 	})
 	require.NoError(t, err)
-}
 
-func TestPurgeSyncWarning(t *testing.T) {
-	h, ts, pid, num := daemontest.BootstrapProjectWithIssue(t)
-	bindPurgeSync(t, h.DB(), pid, num)
 	resp := daemontest.PostWithHeader(t, ts, daemontest.IssueURL(pid, num, "actions/purge"),
 		map[string]string{"X-Kata-Confirm": confirmHeader(t, h, pid, num, "PURGE")},
 		map[string]any{"actor": "agent"})
@@ -195,7 +189,7 @@ func TestPurgeSyncWarning(t *testing.T) {
 		Warning string `json:"warning"`
 	}
 	require.NoError(t, json.Unmarshal(resp.Body, &body))
-	assert.Equal(t, purgeSyncWarning, body.Warning)
+	assert.Equal(t, "github (example-org/example-repo) may still have this task's text, and a later sync can bring the task back. Remove the text there.", body.Warning)
 }
 
 func TestPurge_RequiresConfirmHeaderAndRemovesAllRows(t *testing.T) {

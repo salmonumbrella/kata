@@ -152,11 +152,6 @@ func registerDestructiveHandlers(humaAPI huma.API, cfg httpd.Config) {
 		if err != nil {
 			return nil, httpd.InternalAPIError(err)
 		}
-		out := &api.PurgeResponse{}
-		out.Body.PurgeLog = pl
-		if pl.SyncedWith != "" {
-			out.Body.Warning = pl.SyncedWith + " may still have this task's text, and a later sync can bring the task back. Remove the text there."
-		}
 		if pl.PurgeResetAfterEventID != nil {
 			projects := pl.ResetProjectIDs
 			if len(projects) == 0 {
@@ -166,11 +161,13 @@ func registerDestructiveHandlers(humaAPI huma.API, cfg httpd.Config) {
 				cfg.Publish().Reset(projectID, *pl.PurgeResetAfterEventID)
 			}
 			if err := refreshFederationBaselineAfterPurge(ctx, cfg, pl.ProjectID, actor); err != nil {
-				if out.Body.Warning != "" {
-					return nil, httpd.InternalAPIError(fmt.Errorf("%w; the task was purged. %s", err, out.Body.Warning))
-				}
 				return nil, httpd.InternalAPIError(err)
 			}
+		}
+		out := &api.PurgeResponse{}
+		out.Body.PurgeLog = pl
+		if pl.SyncedWith != "" {
+			out.Body.Warning = pl.SyncedWith + " may still have this task's text, and a later sync can bring the task back. Remove the text there."
 		}
 		return out, nil
 	})

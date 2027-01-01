@@ -102,9 +102,6 @@ func TestMovedIssuePurgePublishesEveryAffectedProjectReset(t *testing.T) {
 				opts = append(opts, func(cfg *httpd.Config) { cfg.DB = purgeBaselineFailureStore{cfg.DB} })
 			}
 			env, projects, issue, _ := movedPurgeResetFixture(t, opts...)
-			if baselineFails {
-				bindPurgeSync(t, env.DB, issue.ProjectID, issue.ID)
-			}
 			subscriptions := make([]httpd.Subscription, len(projects))
 			for i, project := range projects {
 				subscriptions[i] = env.Broadcaster.Subscribe(httpd.SubFilter{ProjectID: project.ID})
@@ -116,9 +113,6 @@ func TestMovedIssuePurgePublishesEveryAffectedProjectReset(t *testing.T) {
 				status = http.StatusInternalServerError
 			}
 			require.Equal(t, status, response.StatusCode, string(raw))
-			if baselineFails {
-				require.Contains(t, string(raw), "baseline unavailable; the task was purged. "+purgeSyncWarning)
-			}
 			_, err := env.DB.IssueByUID(t.Context(), issue.UID, db.IncludeDeletedYes)
 			require.ErrorIs(t, err, db.ErrNotFound, "purge committed before the response-only baseline refresh")
 			for i, subscription := range subscriptions[:3] {
