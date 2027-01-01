@@ -1425,8 +1425,8 @@ whose name is in an old encoding. Environment variables are not checked.
 
 `--body-file` and `--body-stdin` also accept only UTF-8 text, and drop a
 leading byte order mark. In Windows PowerShell 5.1, `>` writes UTF-16, so
-convert that file to UTF-8 first. Pass the converted file with `--body-file`, because
-piping it in PowerShell 5.1 replaces non-ASCII characters with `?`.
+convert that file to UTF-8 first. Pass the converted file with `--body-file`,
+because piping it in PowerShell 5.1 replaces non-ASCII characters with `?`.
 
 Kata refuses a NUL character (U+0000) in any text, such as a cut-off log passed
 with `--body-file`. Remove it first, for example with
