@@ -256,6 +256,8 @@ var storageScenarios = []Scenario{
 
 	{name: "external import mapping target repair", methods: []string{"CreateProject", "ImportBatch", "ImportMappingBySource", "ImportReplay"}, runWithBackend: checkImportMappingTargetRepair},
 	{name: "external import unchanged mapping", methods: []string{"CreateProject", "ImportBatch", "ImportMappingBySource", "LabelsByIssue"}, runWithBackend: checkImportUnchangedMapping},
+	{name: "issue status link across projects", run: checkIssueStatusLinkAcrossProjects},
+	{name: "issue status outbound import", run: checkIssueStatusOutboundImport},
 	{name: "issue status link ownership", run: checkIssueStatusLinkOwnership},
 	{name: "issue status link", run: checkIssueStatusLink},
 	{name: "issue status native intent", methods: []string{"CloseIssueWithEvents", "ReopenIssue", "CreateIssue", "UpsertIssueSyncBinding"}, runWithBackend: checkIssueStatusNativeIntent},

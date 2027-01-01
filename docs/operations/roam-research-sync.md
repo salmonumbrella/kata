@@ -84,12 +84,14 @@ kata sync roam-research once
 
 Pass the block UID without the surrounding `((` and `))`. You can link a
 block while Desktop is closed. Linking queues no initial update. Repeating
-the same link keeps any pending change.
+the same link keeps any pending change. Across all projects, a block can
+link to only one issue.
 
 To change the block or move the issue, unlink it first. The
 `roam-research:` prefix is reserved for block links. If an old import
 used this prefix and the project has no Roam binding, enable sync for
-the graph named after the prefix. Then run
+the graph named after the prefix. Enabling sync links those imported
+issues, so closing one changes its block until you unlink it. Then run
 `kata sync roam-research unlink <issue-ref>`.
 
 Deleting an issue keeps its block link. To reuse the block, restore the

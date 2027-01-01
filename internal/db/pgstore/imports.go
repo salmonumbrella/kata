@@ -596,6 +596,9 @@ updated_at=$7,closed_at=$8,priority=$9`+bump+` WHERE id=$10`,
 	if err != nil {
 		return db.Issue{}, db.Event{}, fmt.Errorf("update imported issue: %w", mapSQLError(err, nil))
 	}
+	if err := publications.RetireOutboundStatusIntent(ctx, tx, existing, item.Status); err != nil {
+		return db.Issue{}, db.Event{}, err
+	}
 	payload, err := db.ImportedIssueUpdatedPayload(params.Source, item.ExternalID, existing, item)
 	if err != nil {
 		return db.Issue{}, db.Event{}, err

@@ -113,16 +113,9 @@ func (a IssuePublicationSQL) changeIssueStatusLink(ctx context.Context, p IssueS
 				return err
 			}
 		} else {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,project_id,issue_id)
-    VALUES($1,$2,'issue',$3,$4) ON CONFLICT(source,external_id,object_type,project_id) DO NOTHING`, b.SourceKey, p.ExternalID, p.ProjectID, p.IssueID); err != nil {
-				return err
-			}
-			mapping, err = a.MappingBySource(ctx, tx, p.ProjectID, b.SourceKey, p.ExternalID)
+			mapping, err = a.insertIssueStatusLink(ctx, tx, b.SourceKey, p)
 			if err != nil {
 				return err
-			}
-			if mapping.IssueID == nil || *mapping.IssueID != p.IssueID {
-				return fmt.Errorf("%w: block already maps to another issue", ErrImportValidation)
 			}
 		}
 		payload, err := json.Marshal(map[string]string{"provider": b.Provider, "source_key": b.SourceKey, "external_id": mapping.ExternalID})
@@ -137,4 +130,43 @@ func (a IssuePublicationSQL) changeIssueStatusLink(ctx context.Context, p IssueS
 		return nil
 	})
 	return mapping, events, err
+}
+
+func (a IssuePublicationSQL) insertIssueStatusLink(ctx context.Context, tx *sql.Tx, source string, p IssueStatusLinkParams) (ImportMapping, error) {
+	// Block UIDs belong to a graph, even when several projects use it.
+	var linked bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM import_mappings
+ WHERE source=$1 AND external_id=$2 AND object_type='issue')`, source, p.ExternalID).Scan(&linked); err != nil {
+		return ImportMapping{}, err
+	}
+	if linked {
+		return ImportMapping{}, fmt.Errorf("%w: block %q in %s already maps to another issue, unlink it in the original project first", ErrImportValidation, p.ExternalID, source)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO import_mappings(source,external_id,object_type,project_id,issue_id)
+ VALUES($1,$2,'issue',$3,$4)`, source, p.ExternalID, p.ProjectID, p.IssueID); err != nil {
+		return ImportMapping{}, err
+	}
+	return a.MappingBySource(ctx, tx, p.ProjectID, source, p.ExternalID)
+}
+
+// RetireOutboundStatusIntent drops only a superseded local write. An inward
+// status change never creates an outbound event or acknowledges a two-way sync.
+func (a IssuePublicationSQL) RetireOutboundStatusIntent(ctx context.Context, tx Transaction, issue Issue, status string) error {
+	if issue.Status == status {
+		return nil
+	}
+	opposite := "issue.closed"
+	if status == "closed" {
+		opposite = "issue.reopened"
+	}
+	mode := `json_extract(b.config_json,'$.status_sync')`
+	if a.Postgres {
+		mode = `b.config_json::jsonb->>'status_sync'`
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE import_mappings SET pending_event_uid=NULL
+ WHERE issue_id=$1 AND object_type='issue' AND pending_event_uid IS NOT NULL
+ AND EXISTS (SELECT 1 FROM events WHERE uid=import_mappings.pending_event_uid AND type=$2)
+ AND EXISTS (SELECT 1 FROM issue_sync_bindings b WHERE b.project_id=import_mappings.project_id
+ AND b.source_key=import_mappings.source AND `+mode+`='outbound')`, issue.ID, opposite)
+	return err
 }

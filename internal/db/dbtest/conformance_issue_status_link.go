@@ -162,3 +162,83 @@ func CreateStatusMapping(ctx context.Context, store db.Storage, f IssueFixture, 
 	}
 	return store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: f.Project.ID, Source: b.SourceKey, ExternalID: externalID, ObjectType: "issue", IssueID: &f.Issue.ID})
 }
+
+func checkIssueStatusLinkAcrossProjects(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	for _, name := range []string{"first-project", "second-project"} {
+		f, err := CreateIssueFixture(ctx, store, name, "Existing issue", "worker", nil)
+		require.NoError(t, err)
+		b, err := store.UpsertIssueSyncBinding(ctx, roamBinding(f.Project.ID))
+		require.NoError(t, err)
+		_, err = CreateStatusMapping(ctx, store, f, b, "shared-block")
+		if name == "first-project" {
+			require.NoError(t, err)
+		} else {
+			require.ErrorIs(t, err, db.ErrImportValidation)
+			require.ErrorContains(t, err, "shared-block")
+			require.NotContains(t, err.Error(), "first-project")
+		}
+	}
+	return nil
+}
+
+func checkIssueStatusOutboundImport(t *testing.T, store db.Storage) error {
+	for _, path := range []string{"import", "observation"} {
+		t.Run(path, func(t *testing.T) {
+			ctx := t.Context()
+			f, err := CreateIssueFixture(ctx, store, "project-"+path, "Mapped task", "worker", nil)
+			require.NoError(t, err)
+			roam, err := store.UpsertIssueSyncBinding(ctx, roamBinding(f.Project.ID))
+			require.NoError(t, err)
+			_, err = CreateStatusMapping(ctx, store, f, roam, "block-"+path)
+			require.NoError(t, err)
+			gh, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
+				ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:" + path, RemoteID: path,
+				DisplayName: "example-owner/example-repo", Config: []byte(`{"status_sync":"one-way"}`), IntervalSeconds: 60,
+			})
+			require.NoError(t, err)
+			m, err := CreateStatusMapping(ctx, store, f, gh, "issue-id:1")
+			require.NoError(t, err)
+			_, _, _, err = store.CloseIssue(ctx, f.Issue.ID, "done", "worker", "Completed task", nil)
+			require.NoError(t, err)
+			_, _, _, err = store.ReopenIssue(ctx, f.Issue.ID, "worker")
+			require.NoError(t, err)
+			pending := func() int {
+				t.Helper()
+				n, err := store.(db.IssueStatusSummaryReader).CountPendingIssueStatuses(ctx, roam.ID)
+				require.NoError(t, err)
+				return n
+			}
+			at := f.Issue.CreatedAt.Add(time.Hour)
+			item := db.ImportItem{ExternalID: m.ExternalID, Title: "Updated task", Author: "worker", CreatedAt: f.Issue.CreatedAt, UpdatedAt: at, Status: "open"}
+			batch := db.ImportBatchParams{ProjectID: f.Project.ID, Source: gh.SourceKey, Actor: "github-sync", SourceOwnsContent: true, Items: []db.ImportItem{item}}
+			_, _, err = store.ImportBatch(ctx, batch)
+			require.NoError(t, err)
+			require.Equal(t, 1, pending(), "matching reopen must survive")
+			at = at.Add(time.Hour)
+			if path == "import" {
+				reason := "done"
+				batch.Items[0].Status, batch.Items[0].ClosedReason = "closed", &reason
+				batch.Items[0].UpdatedAt, batch.Items[0].ClosedAt = at, &at
+				_, _, err = store.ImportBatch(ctx, batch)
+				require.NoError(t, err)
+			} else {
+				_, claimed, err := store.ClaimIssueSyncBinding(ctx, gh.ID, gh.Provider, at, at.Add(-time.Hour))
+				require.NoError(t, err)
+				require.True(t, claimed)
+				raw := "closed"
+				_, _, err = store.(db.IssueStatusWriter).ObserveIssueStatus(ctx, db.IssueStatusObservationParams{
+					Guard:     db.IssueSyncImportGuard{BindingID: gh.ID, Provider: gh.Provider, StartedAt: at},
+					MappingID: m.ID, ExternalID: m.ExternalID, IssueUID: f.Issue.UID, Status: "closed",
+					Observation: db.IssueStatusObservation{Raw: &raw, Version: at},
+				})
+				require.NoError(t, err)
+			}
+			issue, err := store.IssueByID(ctx, f.Issue.ID)
+			require.NoError(t, err)
+			require.Equal(t, "closed", issue.Status)
+			require.Zero(t, pending(), "provider close supersedes the pending Roam reopen")
+		})
+	}
+	return nil
+}
