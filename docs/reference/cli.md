@@ -2023,18 +2023,17 @@ The issue keeps its `work.attention`
 and `work.pr_state` even when Kata no longer accepts those values. New occurrences
 omit unsupported values for these keys, but the template keeps them.
 
-When you start a repeat on an issue synced from GitHub, GitLab, Linear, Plane,
-Notion, or Todoist, the template leaves out what the sync added: a title prefix
-such as `[GitHub #1]`, and the `Imported from` line with the `---` above it. The
-synced issue keeps both.
+When you start a repeat on a synced issue, the template leaves out what the sync
+added: any title prefix such as `[GitHub #1]`, and the `Imported from` line with
+the `---` above it. The synced issue keeps both, and the web form still shows
+them until you save.
 
-Repeats you started in an earlier version still copy that text, and so do all
-repeats on TickTick and Twenty issues. To remove it from a repeat:
+Repeats started in an earlier version still copy that text. To remove it:
 
 1. In the web UI, open the project and select the repeating-tasks count in its
    header, such as **↻ 1 repeating task**.
 2. Select **Edit** under the repeat.
-3. Remove the prefix from **Title**.
+3. Remove any prefix from **Title**.
 4. Open **More options** and remove the `---` and `Imported from` lines from
    **Body**.
 5. Select **Save**.
