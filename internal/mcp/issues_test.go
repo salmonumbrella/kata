@@ -21,70 +21,66 @@ import (
 )
 
 func TestMetadataNumbersOverMCP(t *testing.T) {
-	f := newCronFixture(t)
+	type object = map[string]any
+	const number = json.Number("9007199254740993")
 	ctx := t.Context()
-	session := connectTestServerWithOptions(t, Options{Client: f.client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
-	const number int64 = 9007199254740993
-	call := func(name string, args map[string]any) *sdkmcp.CallToolResult {
-		t.Helper()
-		if _, byRef := args["ref"]; !byRef {
-			args["project"] = f.project.Name
-		}
-		result, err := session.CallTool(ctx, &sdkmcp.CallToolParams{Name: name, Arguments: args})
-		require.NoError(t, err)
-		require.False(t, result.IsError, "%s: %s", name, mustJSON(t, result))
-		return result
-	}
-	// Inspect the wire text before the SDK client's generic map decoding rounds numbers.
-	check := func(result *sdkmcp.CallToolResult, key string) {
-		t.Helper()
-		assert.Contains(t, result.Content[0].(*sdkmcp.TextContent).Text, `"`+key+`":9007199254740993`)
-	}
-	created := call("kata_create", map[string]any{"title": "Weekly review", "idempotency_key": "weekly", "metadata": map[string]any{"created": number}})
-	issue := created.StructuredContent.(map[string]any)["issue"].(map[string]any)
-	ref := issue["ref"]
-	call("kata_edit", map[string]any{"ref": ref, "metadata": map[string]any{"edited": number}})
-	call("kata_set_metadata", map[string]any{"ref": ref, "patch": map[string]any{"patched": number}})
-	saved, err := f.store.IssueByUID(ctx, issue["uid"].(string), db.IncludeDeletedNo)
+	env := testenv.New(t)
+	client, err := kataclient.NewWithHTTPClient(env.URL, env.HTTP)
 	require.NoError(t, err)
-	for _, key := range []string{"created", "edited", "patched"} {
-		assert.Contains(t, string(saved.Metadata), `"`+key+`":9007199254740993`)
-	}
-	check(call("kata_events", map[string]any{"mode": "poll", "after": 0}), "to")
+	project, err := env.DB.CreateProject(ctx, "spoke-project")
+	require.NoError(t, err)
+	session := connectTestServerWithOptions(t, Options{Client: client, Scope: NewAllScope(), Actor: "example-agent", Version: "test"})
 
-	other, _, err := f.store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: f.project.ID, Title: "External", Author: "example-agent", Metadata: map[string]jsontext.Value{"order_id": jsontext.Value("9007199254740993")}})
+	initial, patched, order := object{"created": number}, object{"patched": number}, object{"order_id": number}
+	issue := callAdministrationTool(t, session, "kata_create", object{"project": project.Name, "title": "Weekly review", "idempotency_key": "weekly", "metadata": initial})["issue"].(object)
+	ref := issue["ref"]
+	callAdministrationTool(t, session, "kata_edit", object{"ref": ref, "metadata": object{"edited": number}})
+	callAdministrationTool(t, session, "kata_set_metadata", object{"ref": ref, "patch": patched})
+	saved, err := env.DB.IssueByUID(ctx, issue["uid"].(string), db.IncludeDeletedNo)
+	require.NoError(t, err)
+	var stored map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(saved.Metadata), &stored))
+	for _, key := range []string{"created", "edited", "patched"} {
+		assert.Equal(t, number.String(), string(stored[key]), key)
+	}
+	scope := object{"project": project.Name}
+	events := callAdministrationTool(t, session, "kata_events", scope)["events"].([]any)
+	diff := events[len(events)-1].(object)["payload"].(object)["diff"].(object)
+	assert.Equal(t, number, diff["patched"].(object)["to"])
+
+	other, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "External", Author: "example-agent", Metadata: map[string]jsontext.Value{"order_id": jsontext.Value(number)}})
 	require.NoError(t, err)
 	for _, name := range []string{"kata_show", "kata_brief"} {
-		check(call(name, map[string]any{"ref": f.project.Name + "#" + other.ShortID}), "order_id")
+		shown := callAdministrationTool(t, session, name, object{"ref": project.Name + "#" + other.ShortID})["issue"].(object)
+		assert.Equal(t, order, shown["metadata"], name)
 	}
 
-	result := call("kata_recurrence_update", map[string]any{
-		"action": "create", "initial_issue_ref": ref, "dtstart": "2026-09-01", "rrule": "FREQ=WEEKLY", "timezone": "UTC",
-		"template": map[string]any{"title": "Weekly review", "metadata": map[string]any{"created": number}},
-	})
-	rec := result.StructuredContent.(map[string]any)["recurrence"].(map[string]any)
-	uid := rec["uid"].(string)
-	read := func() db.Recurrence {
-		t.Helper()
-		r, err := f.store.GetRecurrenceByUID(ctx, uid)
-		require.NoError(t, err)
-		return r
-	}
-	assert.Contains(t, string(read().TemplateMetadata), `"created":9007199254740993`)
-	check(result, "created")
-	check(call("kata_recurrence_update", map[string]any{
-		"action": "patch", "uid": uid, "revision": rec["revision"],
-		"template_patch": map[string]any{"metadata": map[string]any{"patched": number}},
-	}), "patched")
-	r := read()
-	assert.Contains(t, string(r.TemplateMetadata), `"patched":9007199254740993`)
-	raw := jsontext.Value(`{"order_id":9007199254740993}`)
-	_, err = f.store.PatchRecurrence(ctx, db.PatchRecurrenceIn{RecurrenceID: r.ID, IfMatchRev: r.Revision, Actor: "example-agent", Update: db.RecurrenceUpdate{TemplateMetadata: &raw}})
+	rec := callAdministrationTool(t, session, "kata_recurrence_update", object{
+		"project": project.Name, "action": "create", "initial_issue_ref": ref, "dtstart": "2026-09-01", "rrule": "FREQ=WEEKLY", "timezone": "UTC",
+		"template": object{"title": "Weekly review", "metadata": initial},
+	})["recurrence"].(object)
+	r, err := env.DB.GetRecurrenceByUID(ctx, rec["uid"].(string))
 	require.NoError(t, err)
-	check(call("kata_recurrences", map[string]any{}), "order_id")
-	check(call("kata_project_update", map[string]any{"action": "metadata", "metadata": map[string]any{"order_id": number}}), "order_id")
-	check(call("kata_project_show", map[string]any{}), "order_id")
-	check(call("kata_projects", map[string]any{}), "order_id")
+	assert.Equal(t, db.JSONBlob(mustJSON(t, initial)), r.TemplateMetadata)
+	assert.Equal(t, initial, rec["template_metadata"])
+	rec = callAdministrationTool(t, session, "kata_recurrence_update", object{
+		"project": project.Name, "action": "patch", "uid": r.UID, "revision": rec["revision"],
+		"template_patch": object{"metadata": patched},
+	})["recurrence"].(object)
+	assert.Equal(t, patched, rec["template_metadata"])
+	r, err = env.DB.GetRecurrenceByUID(ctx, r.UID)
+	require.NoError(t, err)
+	assert.Equal(t, db.JSONBlob(mustJSON(t, patched)), r.TemplateMetadata)
+	raw := jsontext.Value(other.Metadata)
+	_, err = env.DB.PatchRecurrence(ctx, db.PatchRecurrenceIn{RecurrenceID: r.ID, IfMatchRev: r.Revision, Actor: "example-agent", Update: db.RecurrenceUpdate{TemplateMetadata: &raw}})
+	require.NoError(t, err)
+	listed := callAdministrationTool(t, session, "kata_recurrences", scope)["recurrences"].([]any)[0].(object)
+	assert.Equal(t, order, listed["template_metadata"])
+
+	updated := callAdministrationTool(t, session, "kata_project_update", object{"project": project.Name, "action": "metadata", "metadata": order})
+	assert.Equal(t, order, updated["project"].(object)["metadata"])
+	assert.Equal(t, order, callAdministrationTool(t, session, "kata_project_show", scope)["project"].(object)["metadata"])
+	assert.Equal(t, order, callAdministrationTool(t, session, "kata_projects", scope)["projects"].([]any)[0].(object)["metadata"])
 }
 
 func TestMultiProjectListWithoutProjectReturnsBothProjects(t *testing.T) {
