@@ -1419,7 +1419,7 @@ kata edit <issue-ref> \
 `--body`, `--body-file`, and `--body-stdin` are mutually exclusive; pass at
 most one. An empty file or stdin is rejected; pass `--body ""` to clear the body.
 
-On every command, each argument and flag value must be UTF-8, or Kata stops
+Every argument and flag value Kata uses must be UTF-8, or the command stops
 with an error and saves nothing. This includes file names, so rename a file
 whose name is in an old encoding. Environment variables are not checked.
 

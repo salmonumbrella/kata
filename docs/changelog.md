@@ -246,8 +246,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
   [Reading lists](reference/metadata.md#reading-lists).
 - Find out when text isn't UTF-8 before Kata saves it unreadable. Text in an
   old encoding, such as `--body "$(cat notes.txt)"`, used to lose letters:
-  `café` became `caf�`. Every command now stops with an error and saves nothing
-  when an argument or flag value isn't UTF-8, or when the text from
+  `café` became `caf�`. Kata now stops with an error and saves nothing
+  when an argument or flag value it uses isn't UTF-8, or when the text from
   `--body-file` or `--body-stdin` isn't. Convert the text to UTF-8 and try
   again. File names in an old encoding are refused too. Environment variables
   are not checked. See [Edit](reference/cli.md#edit).
