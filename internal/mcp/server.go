@@ -1289,13 +1289,18 @@ type LinkChangesSummary struct {
 
 // MutationOutput is the common mutation result.
 type MutationOutput struct {
-	Project       ProjectIdentity   `json:"project"`
-	Issue         IssueSummary      `json:"issue"`
-	Changed       bool              `json:"changed"`
-	Reused        *bool             `json:"reused,omitempty"`
-	Event         *EventSummary     `json:"event,omitempty"`
-	PreviousOwner *string           `json:"previous_owner,omitempty"`
-	Hints         []searchhint.Hint `json:"hints,omitempty"`
+	Project       ProjectIdentity `json:"project"`
+	Issue         IssueSummary    `json:"issue"`
+	Changed       bool            `json:"changed"`
+	Reused        *bool           `json:"reused,omitempty"`
+	Event         *EventSummary   `json:"event,omitempty"`
+	PreviousOwner *string         `json:"previous_owner,omitempty"`
+}
+
+// CloseOutput is the result of kata_close.
+type CloseOutput struct {
+	MutationOutput
+	Hints []searchhint.Hint `json:"hints,omitempty"`
 }
 
 // BlockingCycleUndo contains arguments for removing the new link.
