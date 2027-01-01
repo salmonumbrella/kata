@@ -1,6 +1,8 @@
 package todoistsync
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -381,4 +383,151 @@ func TestRunnerReopensIssueWhenRepeatingTaskMovesOn(t *testing.T) {
 			require.Empty(t, f.posts)
 		})
 	}
+}
+
+func TestRunnerBackdatedCompletion(t *testing.T) {
+	for _, edited := range []bool{false, true} {
+		name := "original"
+		if edited {
+			name = "edited after completion date"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			store, binding, f := newRunnerFixture(t, "one-way")
+			_, err := f.runner(store).RunOnce(ctx, binding.ID)
+			require.NoError(t, err)
+			at := f.now.Add(-3 * time.Hour)
+			if edited {
+				f.row.Content = "Edited task"
+				f.row.UpdatedAt = f.now.Add(-time.Hour)
+				_, err = f.runner(store).RunOnce(ctx, binding.ID)
+				require.NoError(t, err)
+			}
+			f.completeInTodoist()
+			f.row.CompletedAt = &at
+			_, err = f.runner(store).RunOnce(ctx, binding.ID)
+			require.NoError(t, err)
+			issue := f.syncedIssue(t, store, binding)
+			require.Equal(t, "closed", issue.Status)
+			require.Equal(t, new("done"), issue.ClosedReason)
+			require.Equal(t, &at, issue.ClosedAt)
+		})
+	}
+}
+
+func (f *apiFixture) syncedIssue(t *testing.T, store db.Storage, binding db.IssueSyncBinding) db.Issue {
+	t.Helper()
+	mapping, err := store.ImportMappingBySource(t.Context(), binding.ProjectID, binding.SourceKey, "issue", "task:"+f.row.ID)
+	require.NoError(t, err)
+	issue, err := store.IssueByID(t.Context(), *mapping.IssueID)
+	require.NoError(t, err)
+	return issue
+}
+
+const historyPath = "/api/v1/tasks/completed/by_completion_date"
+
+func TestRunnerBackdatedCompletionBeforeUpgrade(t *testing.T) {
+	ctx := t.Context()
+	store, binding, f := newRunnerFixture(t, "one-way")
+	_, err := f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	// Simulate an older runner advancing the cursor despite missing the close.
+	claimed, ok, err := store.ClaimIssueSyncBinding(ctx, binding.ID, binding.Provider, f.now, f.now.Add(-time.Hour))
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, err = store.RecordIssueSyncSuccess(ctx, db.IssueSyncSuccessParams{
+		BindingID: binding.ID, BindingUpdatedAt: &claimed.UpdatedAt, StartedAt: f.now, At: f.now, CursorAt: f.now,
+	})
+	require.NoError(t, err)
+	f.now = f.now.Add(24 * time.Hour)
+	_, err = f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+}
+
+func TestRunnerMissingTaskSearchOnce(t *testing.T) {
+	for _, name := range []string{"deleted", "moved", "deleted repeating task"} {
+		t.Run(name, func(t *testing.T) {
+			store, binding, f := newRunnerFixture(t, "one-way")
+			run := func(want int, status string) {
+				t.Helper()
+				before := f.requestsTo(historyPath)
+				f.now = f.now.Add(time.Minute)
+				_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+				require.NoError(t, err)
+				require.Equal(t, want, f.requestsTo(historyPath)-before)
+				require.Equal(t, status, f.syncedIssue(t, store, binding).Status)
+			}
+			if name == "deleted repeating task" {
+				f.row.Recurring, f.row.OccurrenceDate = true, "2026-10-07"
+				f.row.UpdatedAt = f.now
+			}
+			run(1, "open")
+			if name == "moved" {
+				f.row.ProjectID = "elsewhere"
+			} else {
+				if f.row.Recurring {
+					old := f.row
+					old.Checked = true
+					old.CompletedAt = new(f.now.Add(-24 * time.Hour))
+					old.OccurrenceDate = "2026-10-06"
+					f.occurrence = &old
+				}
+				f.row.Deleted = true
+			}
+			run(2, "open")
+			run(1, "open")
+			if name == "deleted" {
+				f.row.Deleted = false
+				run(1, "open")
+				f.completeInTodoist()
+				f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+				run(2, "closed")
+			}
+		})
+	}
+}
+
+type failedImportStore struct{ db.Storage }
+
+func (s failedImportStore) ImportBatch(context.Context, db.ImportBatchParams) (db.ImportBatchResult, []db.Event, error) {
+	return db.ImportBatchResult{}, nil, errors.New("injected import failure")
+}
+
+func TestRunnerBackdatedCompletionRetriesAfterImportFailure(t *testing.T) {
+	ctx := t.Context()
+	store, binding, f := newRunnerFixture(t, "one-way")
+	_, err := f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	before := f.requestsTo(historyPath)
+	_, err = f.runner(failedImportStore{store}).RunOnce(ctx, binding.ID)
+	require.ErrorContains(t, err, "injected import failure")
+	require.Equal(t, before+2, f.requestsTo(historyPath))
+	require.Equal(t, "open", f.syncedIssue(t, store, binding).Status)
+	_, err = f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, before+4, f.requestsTo(historyPath))
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+}
+
+// A task that reappears during the search can disappear again before the next run.
+func TestRunnerBackdatedCompletionReopensDuringSearch(t *testing.T) {
+	store, binding, f := newRunnerFixture(t, "one-way")
+	_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+	require.NoError(t, err)
+	for _, reopen := range []bool{true, false} {
+		f.reopenOnHistory = reopen
+		f.completeInTodoist()
+		f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+		_, err = f.runner(store).RunOnce(t.Context(), binding.ID)
+		require.NoError(t, err)
+		if reopen {
+			require.Equal(t, "open", f.syncedIssue(t, store, binding).Status)
+		}
+	}
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
 }

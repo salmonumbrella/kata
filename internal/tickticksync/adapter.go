@@ -360,39 +360,16 @@ func (a *Adapter) unimportedMissingTasks(ctx context.Context, b db.IssueSyncBind
 // can still change status; closed history is not read again. A task that
 // reappears in the collection is imported again as a new observation.
 func (a *Adapter) openMissingTasks(ctx context.Context, b db.IssueSyncBinding, visible map[string]bool) ([]string, error) {
-	mappings, err := a.store.ImportMappingsByProjectSource(ctx, b.ProjectID, b.SourceKey)
-	if err != nil {
-		return nil, err
-	}
-	taskByIssue := map[int64]string{}
-	issueIDs := []int64{}
-	for _, m := range mappings {
-		if m.ObjectType != "issue" || m.IssueID == nil {
-			continue
-		}
-		id, err := mappingTaskID(m.ExternalID)
-		if err != nil {
-			return nil, err
-		}
-		if !visible[id] {
-			taskByIssue[*m.IssueID] = id
-			issueIDs = append(issueIDs, *m.IssueID)
-		}
-	}
-	if len(issueIDs) == 0 {
-		return []string{}, nil
-	}
-	open, err := a.store.ListIssues(ctx, db.ListIssuesParams{ProjectID: b.ProjectID, Status: "open", AllowedIssueIDs: issueIDs})
+	open, err := issuesync.OpenMissingIssues(ctx, a.store, b, func(external string) (bool, error) {
+		id, err := mappingTaskID(external)
+		return visible[id], err
+	})
 	if err != nil {
 		return nil, err
 	}
 	missing := make([]string, 0, len(open))
-	for _, issue := range open {
-		id, ok := taskByIssue[issue.ID]
-		if !ok {
-			return nil, fmt.Errorf("TickTick open issue has no task mapping")
-		}
-		missing = append(missing, id)
+	for external := range open {
+		missing = append(missing, strings.TrimPrefix(external, "task:"))
 	}
 	sort.Strings(missing)
 	return missing, nil
