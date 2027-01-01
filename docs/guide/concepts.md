@@ -1,7 +1,7 @@
 ---
 title: Concepts
 description: Learn Kata's core model for projects, issues, relationships, workspaces, and output modes.
-last_edited: 2026-11-20
+last_edited: 2027-01-01
 ---
 
 # Concepts
@@ -75,6 +75,12 @@ An issue holds:
 
 You can recover soft-deleted issues with `kata restore`. Purged issues are
 irreversibly removed, except for tombstones needed to preserve external refs.
+
+Purge removes only Kata's copy. If a sync is still on, it can import the issue
+again as a new task, including comments if it reads them. `kata purge` names
+each active sync so you can remove sensitive text in the other app or turn
+off the sync. To keep the issue from returning, `kata delete` preserves the
+link to the other app, but also keeps the text in Kata.
 
 ## Relationships
 

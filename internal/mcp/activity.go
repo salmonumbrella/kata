@@ -128,6 +128,7 @@ type PurgeOutput struct {
 	Ref     string             `json:"ref"`
 	Purged  bool               `json:"purged"`
 	Log     generated.PurgeLog `json:"log"`
+	Warning *string            `json:"warning,omitempty"`
 }
 
 // WaitInput defines bounded issue-state wait conditions.
@@ -565,7 +566,10 @@ func (h toolHandlers) purgeIssue(ctx context.Context, _ *sdkmcp.CallToolRequest,
 	if err != nil {
 		return nil, PurgeOutput{}, err
 	}
-	return successResult(), PurgeOutput{Project: project, Ref: project.Name + "#" + target.ShortID, Purged: true, Log: response.PurgeLog}, nil
+	return successResult(), PurgeOutput{
+		Project: project, Ref: project.Name + "#" + target.ShortID,
+		Purged: true, Log: response.PurgeLog, Warning: response.Warning,
+	}, nil
 }
 
 // destructiveIssue is the issue confirmed by a destructive preflight. UID

@@ -9,6 +9,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- `kata purge` now warns you when an enabled sync can bring a task back and
+  names the source where its text may remain.
 - Keep using the Docbank vault you approved. `kata docbank setup` now saves the
   vault's folder as `home` in `[docbank]`. Before, a daemon that started without
   `DOCBANK_HOME` could share files from `~/.docbank` instead. If you already use

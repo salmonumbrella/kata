@@ -7431,6 +7431,8 @@ components:
       properties:
         purge_log:
           $ref: "#/components/schemas/PurgeLog"
+        warning:
+          type: string
       required:
         - purge_log
       type: object

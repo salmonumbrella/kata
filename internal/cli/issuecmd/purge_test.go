@@ -11,6 +11,25 @@ import (
 	"go.kenn.io/kata/internal/cli/clitest"
 )
 
+func TestPurgeSyncWarning(t *testing.T) {
+	d := newBoundFakeDaemon(t)
+	d.Respond("GET "+fakeIssuePath("abc4", ""), fakeShow(fakeIssue("abc4", "report")))
+	var response api.PurgeResponse
+	response.Body.Warning = "A later sync can bring the task back."
+	d.Respond("POST "+fakeIssuePath("abc4", "/actions/purge"), response)
+	args := []string{"--as", "worker", "purge", "abc4", "--force", "--confirm", "PURGE example-project#abc4"}
+
+	out, stderr, err := d.Run(args...)
+	assert.NoError(t, err)
+	assert.Equal(t, "example-project#abc4 purged (irreversible)\n", out)
+	assert.Equal(t, "warning: "+response.Body.Warning+"\n", stderr)
+	assert.Equal(t, "OK purge example-project#abc4\nStatus: purged\nWarning: "+cli.AgentText(response.Body.Warning)+"\n", d.Output(append([]string{"--agent"}, args...)...))
+	out, stderr, err = d.Run(append([]string{"--quiet"}, args...)...)
+	assert.NoError(t, err)
+	assert.Empty(t, out)
+	assert.Empty(t, stderr)
+}
+
 func TestPurgeSendsItsConfirmationAndReason(t *testing.T) {
 	d := newBoundFakeDaemon(t)
 	d.Respond("GET "+fakeIssuePath("abc4", ""), fakeShow(fakeIssue("abc4", "vaporize")))

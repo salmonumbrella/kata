@@ -1,9 +1,28 @@
 package db
 
 import (
+	"context"
 	"encoding/json/jsontext"
+	"fmt"
 	"time"
 )
+
+// PurgeSyncSources names enabled syncs before the purge deletes their mappings.
+func PurgeSyncSources(ctx context.Context, tx Transaction, issueID int64) (string, error) {
+	var sources string
+	err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE(string_agg(provider || ' (' || display_name || ')', ', ' ORDER BY provider), '')
+		FROM (
+			SELECT DISTINCT b.provider, b.display_name
+			FROM import_mappings m
+			JOIN issue_sync_bindings b ON b.project_id = m.project_id AND b.source_key = m.source
+			WHERE m.issue_id = $1 AND m.object_type = 'issue' AND b.enabled = 1
+		) AS sources`, issueID).Scan(&sources)
+	if err != nil {
+		return "", fmt.Errorf("read purge sync sources: %w", err)
+	}
+	return sources, nil
+}
 
 // IssueSyncBinding mirrors issue_sync_bindings, the durable association
 // between one kata project and one external issue provider source.

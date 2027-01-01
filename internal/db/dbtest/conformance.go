@@ -155,6 +155,7 @@ var storageScenarios = []Scenario{
 	{name: "reply-only purge advances snapshot cursor", methods: []string{"CreateComment", "CreateIssue", "ImportReplay", "IssueByUID", "ProjectByUID", "PurgeIssue"}, run: checkReplyOnlyPurgeAdvancesSnapshotCursor},
 	{name: "federation reset advances snapshot cursor", methods: []string{"CreateProject", "CreateIssue", "UpsertFederationBinding", "ResetFederatedProject", "ResetFederatedProjectIfNoPendingPush"}, run: checkFederationResetAdvancesSnapshotCursor},
 	{name: "imported comment purge advances snapshot cursor", methods: []string{"ImportReplay", "IssueByUID", "ProjectByUID", "PurgeIssue"}, run: checkImportedCommentPurgeAdvancesSnapshotCursor},
+	{name: "purge sync sources", methods: []string{"CreateProject", "UpsertIssueSyncBinding", "ImportBatch", "ImportMappingBySource", "DisableIssueSyncBindingByID", "PurgeIssue"}, run: checkPurgeSyncSources},
 	{name: "purge resets unlinked projects", methods: []string{"CreateIssue", "CreateProject", "EnableProjectFederation", "MaxEventID", "PurgeIssue", "PurgeProject", "PurgeResetCheck", "ReadFederation", "RemoveProject"}, run: checkPurgeResetsUnlinkedProjects},
 	{name: "comment reply replay", methods: []string{"ExportComments", "ImportReplay"}, runWithBackend: checkCommentReplyReplay},
 	{name: "comment reply snapshot", methods: []string{"EnableProjectFederation", "EventsAfter"}, run: checkCommentReplySnapshot},

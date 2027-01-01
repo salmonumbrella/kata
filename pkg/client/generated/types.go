@@ -7617,6 +7617,7 @@ func (p PurgeLog) Validate() error {
 
 type PurgeResponseBody struct {
 	PurgeLog PurgeLog `json:"purge_log"`
+	Warning  *string  `json:"warning,omitempty"`
 }
 
 func (p PurgeResponseBody) Validate() error {
