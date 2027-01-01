@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-24
+last_edited: 2027-01-01
 ---
 
 # Agent workflows
@@ -91,8 +91,9 @@ If an in-place restore finds a new hard link or a symlink at the path, the
 command reports the failure; check that file before retrying. Keep each marker
 on its own line; LF or CRLF line endings and a missing final newline are
 accepted. Before writing anything, the installer stops with an error if it finds
-an existing unmarked skill or poll file, malformed markers, or a symlink at the
-home directory or inside its managed tree. Parent aliases such as macOS's `/var`
+invalid UTF-8 in `AGENTS.md` or a managed file, an existing unmarked skill or
+poll file, malformed markers, or a symlink at the home directory or inside its
+managed tree. Parent aliases such as macOS's `/var`
 are resolved before planning, and reported artifact paths use that resolved
 prefix. Uninstalling removes the managed blocks while keeping foreign text. It
 deletes the skill and poll files if they become empty, but keeps `AGENTS.md`

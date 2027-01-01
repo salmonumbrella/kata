@@ -91,8 +91,8 @@ The connection must already authorize the intended project.
    With no Kata markers, append a blank-line separator and the managed block.
    With exactly one begin marker followed by one end marker, replace only that
    inclusive span. Preserve all unrelated bytes, including the final newline.
-   Refuse a file with orphaned, reversed, duplicate or malformed markers; do not
-   guess. Continue with the other selected file and report the refusal.
+   Refuse a file with invalid UTF-8 or orphaned, reversed, duplicate or malformed
+   markers. Continue with the other selected file and report the refusal.
    Both instruction modes use these same markers, so switching replaces one span.
 3. If a complete Beads block exists, leave the original untouched. Beads writes
    two kinds, and a file can have either or both:

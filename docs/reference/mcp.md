@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-12-30
+last_edited: 2027-01-01
 ---
 
 # Model Context Protocol server
@@ -841,8 +841,8 @@ The caller inspects local `AGENTS.md` and `CLAUDE.md`, refuses a symlinked
 files, creating `AGENTS.md` if neither file exists. It replaces only one
 unambiguous Kata managed span, or appends the block when no markers exist.
 Because both instruction modes share markers, switching modes preserves all
-unrelated content. Malformed, reversed, orphaned, or duplicate markers require
-conflict resolution.
+unrelated content. The editor refuses files that aren't valid UTF-8. Malformed,
+reversed, orphaned, or duplicate markers require conflict resolution.
 
 The edit plan preserves file permissions, compares the preimage before
 writing, and checks readback afterward. If the local editor cannot enforce
