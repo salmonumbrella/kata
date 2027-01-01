@@ -480,7 +480,7 @@ func registerProjectsHandlers(humaAPI huma.API, cfg httpd.Config) {
 		case errors.Is(err, db.ErrProjectNotArchived):
 			return nil, api.NewError(409, "project_not_archived",
 				"project is not archived",
-				fmt.Sprintf("run `kata projects remove id:%d` first", project.ID), nil)
+				fmt.Sprintf("run `kata projects remove id:%d --force` first", project.ID), nil)
 		}
 		if errors.Is(err, db.ErrFederationProjectIdentityRequired) {
 			return nil, api.NewError(409, "federation_project_identity_required", err.Error(),

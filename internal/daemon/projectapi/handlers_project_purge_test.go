@@ -61,13 +61,15 @@ func TestPurgeProjectHandler_PurgesArchived(t *testing.T) {
 
 	t.Run("active project with correct confirm returns 409", func(t *testing.T) {
 		h, pid := daemontest.NewServerWithLocalWorkspace(t, "review notes")
+		_, _, err := h.DB().CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: pid, Title: "Open issue", Author: "tester"})
+		require.NoError(t, err)
 		ts := h.Ts.(*httptest.Server)
 
 		resp := daemontest.PostWithHeader(t, ts, daemontest.PurgeProjectPath(pid),
 			map[string]string{"X-Kata-Confirm": "PURGE review notes"},
 			map[string]any{"actor": "tester"})
 		envelope := daemontest.AssertAPIError(t, resp.Status, resp.Body, 409, "project_not_archived")
-		require.Contains(t, envelope.Error.Hint, fmt.Sprintf("`kata projects remove id:%d`", pid))
+		require.Contains(t, envelope.Error.Hint, fmt.Sprintf("`kata projects remove id:%d --force`", pid))
 	})
 
 	t.Run("missing confirm header returns 412", func(t *testing.T) {

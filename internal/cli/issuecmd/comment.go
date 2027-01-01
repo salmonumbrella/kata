@@ -290,8 +290,8 @@ func (f commentRelationshipFlags) err(cmd *cobra.Command, issueRef string) error
 		}
 		return &cli.Error{
 			Message: fmt.Sprintf(
-				"kata comment does not support --%s; use `kata edit %s --%s %s --comment \"...\"`",
-				rel.flag, issueRef, rel.flag, target,
+				"kata comment does not support --%s; use `kata edit %s --%s %s --comment \"...\"%s`",
+				rel.flag, shellQuoteArg(issueRef), rel.flag, target, cli.DaemonScopeFlags(),
 			),
 			Kind:     cli.KindUsage,
 			ExitCode: cli.ExitUsage,

@@ -186,7 +186,7 @@ func TestErrorHintsNameCLIFlags(t *testing.T) {
 func TestErrorHintsDaemonCommands(t *testing.T) {
 	clitest.ResetFlags(t)
 	for _, suggestion := range []string{
-		"run `kata projects remove id:4` first",
+		"run `kata projects remove id:4 --force` first",
 		"run `kata projects restore id:3` or pick a different name",
 		"run `kata federation leave id:2` first",
 		"pause the target with kata cron pause --project id:4, or resume the source with kata cron resume --project id:5, then merge",

@@ -59,7 +59,7 @@ func TestImportBeadsMissingProjectUnattended(t *testing.T) {
 
 	_, err := realdaemon.RunCLICapture(t, env, dir, "import", "--source-format", "beads", "--json")
 	ce := clitest.RequireCLIError(t, err, cli.ExitValidation)
-	assert.Contains(t, ce.Message, "run kata init first")
+	assert.Contains(t, ce.Message, "run kata init --workspace "+cli.ShellQuote(dir)+" first")
 }
 
 func TestImportBeadsAgentMissingProjectDoesNotPrompt(t *testing.T) {
@@ -71,7 +71,7 @@ func TestImportBeadsAgentMissingProjectDoesNotPrompt(t *testing.T) {
 	stdout, stderr, err := realdaemon.RunAtTerminal(t, env, dir, "y\n", "import", "--source-format", "beads", "--agent")
 
 	ce := clitest.RequireCLIError(t, err, cli.ExitValidation)
-	assert.Contains(t, ce.Message, "run kata init first")
+	assert.Contains(t, ce.Message, "run kata init --workspace "+cli.ShellQuote(dir)+" first")
 	assert.NotContains(t, stdout+stderr, "Run kata init now?")
 }
 
@@ -210,7 +210,7 @@ func TestImportBeadsPromptNoReturnsInitValidation(t *testing.T) {
 
 	_, stderr, err := realdaemon.RunAtTerminal(t, env, dir, "n\n", "import", "--source-format", "beads")
 	ce := clitest.RequireCLIError(t, err, cli.ExitValidation)
-	assert.Contains(t, ce.Message, "run kata init first")
+	assert.Contains(t, ce.Message, "run kata init --workspace "+cli.ShellQuote(dir)+" first")
 	assert.Contains(t, stderr, "No Kata project here. Run kata init now? [y/N]")
 }
 

@@ -245,7 +245,7 @@ func buildPathResolveRequest(ctx context.Context, startPath string) (map[string]
 	if resolvesPathFree(ctx) {
 		return nil, nil, &Error{
 			Message:  "no .kata.toml ancestor and no git ancestor",
-			Hint:     `run "kata init --project <name>" in the workspace root, or pass --project <name>`,
+			Hint:     scopeDaemonCommands(`run "kata init --project <name>" in the workspace root, or pass --project <name>`),
 			Kind:     KindNotFound,
 			Code:     "project_not_initialized",
 			ExitCode: ExitNotFound,

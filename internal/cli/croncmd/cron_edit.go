@@ -107,7 +107,7 @@ func (o cronCLIOptions) edit(ctx context.Context, cmd *cobra.Command, daemon cli
 			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "definition saved; response output or draft cleanup failed")
 		}
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "draft kept: %s\n", path)
-		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Check kata cron %s show %s. To retry this draft, remove its leading // header and use update --file with --expected-event-uid %s. A new edit reads a new base.\n", o.resource, o.identity, recoveryEvent)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Check kata cron %s show %s%s. To retry this draft, remove its leading // header and use update --file with --expected-event-uid %s. A new edit reads a new base.\n", o.resource, o.identity, cli.DaemonScopeFlags(), recoveryEvent)
 	}()
 	if err := file.Close(); err != nil {
 		return err

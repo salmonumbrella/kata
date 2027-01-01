@@ -111,9 +111,6 @@ var daemonCommand = regexp.MustCompile(
 )
 
 func scopeDaemonCommands(text string) string {
-	if !strings.Contains(text, "kata ") {
-		return text
-	}
 	flags := DaemonScopeFlags()
 	if flags == "" {
 		return text

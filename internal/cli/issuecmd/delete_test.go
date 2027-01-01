@@ -25,8 +25,8 @@ func TestDelete_AgentUndoUsesQualifiedRef(t *testing.T) {
 	require.NoError(t, printDestructive(cmd, "other#abc4", "delete", body))
 
 	out := buf.String()
-	assert.Contains(t, out, "Undo: kata restore other#abc4 --agent")
-	assert.NotContains(t, out, "Undo: kata restore abc4 --agent")
+	assert.Contains(t, out, "Undo: kata restore --agent -- other#abc4")
+	assert.NotContains(t, out, "Undo: kata restore --agent -- abc4")
 }
 
 func TestDelete_UndoQuotesQualifiedRefForShell(t *testing.T) {
@@ -35,19 +35,19 @@ func TestDelete_UndoQuotesQualifiedRefForShell(t *testing.T) {
 	var buf bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetOut(&buf)
-	body := []byte(`{"issue":{"short_id":"abc4","qualified_id":"Kata Tracker#abc4","title":"to be deleted","status":"open"},"changed":true}`)
+	cli.Flags.Daemon = "team"
+	body := []byte(`{"issue":{"short_id":"abc4","qualified_id":"-site launch#abc4","title":"to be deleted","status":"open"},"changed":true}`)
 
-	require.NoError(t, printDestructive(cmd, "Kata Tracker#abc4", "delete", body))
+	require.NoError(t, printDestructive(cmd, "-site launch#abc4", "delete", body))
 
 	out := buf.String()
-	assert.Contains(t, out, "Undo: kata restore 'Kata Tracker#abc4' --agent")
-	assert.NotContains(t, out, "Undo: kata restore Kata Tracker#abc4 --agent")
+	assert.Contains(t, out, "Undo: kata restore --daemon team --agent -- '-site launch#abc4'")
+	assert.NotContains(t, out, "Undo: kata restore --daemon team --agent -- -site launch#abc4")
 
 	buf.Reset()
 	cli.Flags.Mode = cli.OutputHuman
-	cli.Flags.Daemon = "team"
-	require.NoError(t, printDestructive(cmd, "Kata Tracker#abc4", "delete", body))
-	assert.Contains(t, buf.String(), "use `kata restore 'Kata Tracker#abc4' --daemon team` to undo")
+	require.NoError(t, printDestructive(cmd, "-site launch#abc4", "delete", body))
+	assert.Contains(t, buf.String(), "use `kata restore --daemon team -- '-site launch#abc4'` to undo")
 }
 
 var deletePath = fakeIssuePath("abc4", "/actions/delete")
@@ -58,8 +58,8 @@ func TestDeleteSendsItsConfirmationAndReason(t *testing.T) {
 	d.Respond("POST "+deletePath, fakeMutationWith(t, fakeIssue("abc4", "to be deleted"), nil))
 	args := []string{"--as", "worker", "delete", "abc4", "--force", "--confirm", "DELETE example-project#abc4", "--reason", "duplicate of the import task"}
 
-	assert.Equal(t, "example-project#abc4 deleted (use `kata restore example-project#abc4` to undo)\n", d.Output(args...))
-	assert.Equal(t, "OK delete example-project#abc4\nIssue: example-project#abc4 \"to be deleted\"\nStatus: deleted\nDeleted: true\nUndo: kata restore example-project#abc4 --agent\n",
+	assert.Equal(t, "example-project#abc4 deleted (use `kata restore -- example-project#abc4` to undo)\n", d.Output(args...))
+	assert.Equal(t, "OK delete example-project#abc4\nIssue: example-project#abc4 \"to be deleted\"\nStatus: deleted\nDeleted: true\nUndo: kata restore --agent -- example-project#abc4\n",
 		d.Output(append([]string{"--agent"}, args...)...))
 
 	for _, r := range d.Requests(http.MethodPost, deletePath) {

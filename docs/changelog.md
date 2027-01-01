@@ -9,9 +9,10 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
-- Commands suggested in daemon errors, after leaving a federation, or in
-  federation status keep the selected daemon or workspace so project IDs
-  refer to the right daemon. Commands to run on the daemon host stay local.
+- Commands suggested in daemon errors or after leaving a federation keep
+  the selected daemon or workspace. In `kata federation status`, the root-key
+  repin advice names the selected daemon or workspace. Stored sync errors
+  appear as recorded. Commands to run on the daemon host stay local.
   See [CLI flags](reference/cli.md).
 - When an archived project blocks a link or a subtree move, Kata gives the
   exact `kata projects restore` command. The move hint also explains how to

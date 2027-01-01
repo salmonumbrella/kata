@@ -305,7 +305,7 @@ func resolveBeadsProjectOrInit(ctx context.Context, cmd *cobra.Command, baseURL,
 }
 
 func beadsInitRequiredError() error {
-	return &cli.Error{Message: "run kata init first", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
+	return &cli.Error{Message: "run kata init" + cli.DaemonScopeFlags() + " first", Kind: cli.KindValidation, ExitCode: cli.ExitValidation}
 }
 
 func printBeadsImportResult(cmd *cobra.Command, bs []byte, projectID int64, skipped int) error {

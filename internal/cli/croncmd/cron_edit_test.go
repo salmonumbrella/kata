@@ -399,8 +399,10 @@ func TestCronEditRetainsDraftOnEditorFailure(t *testing.T) {
 	session := cronEditTestEditor(t, func(_ int, raw []byte) ([]byte, error) {
 		return cronEditTestRename(raw, "Unsaved draft"), errors.New("editor failed")
 	})
-	_, diagnostic, err := executeCronCLI(t, env.URL, nil, "job", "edit", id)
+	workspace := t.TempDir()
+	_, diagnostic, err := executeCronCLI(t, env.URL, nil, "job", "edit", id, "--workspace", workspace)
 	requireCronEditExit(t, err, cli.ExitValidation)
+	require.Contains(t, diagnostic, "Check kata cron job show "+id+" --workspace "+cli.ShellQuote(workspace)+".")
 	require.Contains(t, diagnostic, "draft kept: "+session.path)
 	raw, err := os.ReadFile(session.path)
 	require.NoError(t, err)
