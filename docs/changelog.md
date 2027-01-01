@@ -9,6 +9,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- `kata init --with-agents` now warns and leaves `AGENTS.md` or `CLAUDE.md`
+  untouched if the file isn't UTF-8. Convert it to UTF-8 and try again.
 - Keep using the Docbank vault you approved. `kata docbank setup` now saves the
   vault's folder as `home` in `[docbank]`. Before, a daemon that started without
   `DOCBANK_HOME` could share files from `~/.docbank` instead. If you already use

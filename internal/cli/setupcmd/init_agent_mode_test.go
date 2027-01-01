@@ -107,7 +107,10 @@ func TestInitAgentModePathBasedFlow(t *testing.T) {
 }
 
 func TestInitMCPGuidanceSafety(t *testing.T) {
-	for _, kind := range []string{"orphan end", "missing end", "duplicate", "reversed", "beads", "symlink agents", "symlink claude"} {
+	for _, kind := range []string{
+		"orphan end", "missing end", "duplicate", "reversed", "beads", "symlink agents", "symlink claude",
+		"UTF-16 agents", "UTF-16 claude", "UTF-16 without BOM agents", "UTF-16 without BOM claude",
+	} {
 		t.Run(kind, func(t *testing.T) {
 			env := testenv.New(t)
 			dir := t.TempDir()
@@ -124,6 +127,14 @@ func TestInitMCPGuidanceSafety(t *testing.T) {
 				original += agentguide.BlockEnd + "\n" + agentguide.BlockBegin
 			case "beads":
 				original += beadsFixtureBlock
+			case "UTF-16 agents", "UTF-16 claude", "UTF-16 without BOM agents", "UTF-16 without BOM claude":
+				if strings.HasSuffix(kind, "claude") {
+					path = filepath.Join(dir, "CLAUDE.md")
+				}
+				original = "#\x00 \x00H\x00i\x00\n\x00"
+				if !strings.Contains(kind, "without BOM") {
+					original = "\xff\xfe" + original
+				}
 			}
 			outside := filepath.Join(t.TempDir(), "outside.md")
 			if strings.HasPrefix(kind, "symlink") {
@@ -162,6 +173,8 @@ func TestInitMCPGuidanceSafety(t *testing.T) {
 				again, err := os.ReadFile(path + agentsProposalSuffix) //nolint:gosec // test fixture under t.TempDir
 				require.NoError(t, err)
 				require.Equal(t, proposal, again, "existing sidecar must never be overwritten")
+			} else if strings.HasPrefix(kind, "UTF-16") {
+				require.Contains(t, stderr, filepath.Base(path)+": agent guidance file is not valid UTF-8; convert it to UTF-8 and try again")
 			} else if kind != "symlink claude" {
 				require.NotEmpty(t, stderr)
 			}
