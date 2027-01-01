@@ -198,7 +198,7 @@ func LoadProjectRefsWithArchived(a DaemonAPI, includeArchived bool) ([]ProjectRe
 	if response == nil {
 		return nil, ExternalCLITransportError(response, callErr)
 	}
-	if err := ExternalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+	if err := a.ResponseError(response.StatusCode, response.Body, callErr); err != nil {
 		return nil, err
 	}
 	var list struct {
@@ -221,7 +221,7 @@ func LoadProjectRefsWithArchived(a DaemonAPI, includeArchived bool) ([]ProjectRe
 		if showResp == nil {
 			return nil, ExternalCLITransportError(showResp, showErr)
 		}
-		if err := ExternalCLIResponseError(showResp.StatusCode, showResp.Body, showErr); err != nil {
+		if err := a.ResponseError(showResp.StatusCode, showResp.Body, showErr); err != nil {
 			return nil, err
 		}
 		var show struct {

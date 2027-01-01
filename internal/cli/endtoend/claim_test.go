@@ -65,7 +65,7 @@ func TestClaim_AgentGuardedConflict(t *testing.T) {
 
 	ctx := clitest.ContextWithBaseURL(t.Context(), env.URL)
 	for _, tc := range []struct{ actor, hint string }{
-		{"bob", "choose another issue or check kata status <ref>"},
+		{"bob", "choose another issue or check kata --workspace " + cli.ShellQuote(dir) + " status <ref>"},
 		{"alice", "choose another issue; if this session made the claim, omit --if-unowned and pass --ttl to renew it"},
 	} {
 		t.Run(tc.actor, func(t *testing.T) {
@@ -88,7 +88,7 @@ func TestClaim_AgentGuardedConflictPermanent(t *testing.T) {
 	_, stderr, err := clitest.ExecuteRootCapture(t, ctx, "--workspace", dir, "--agent",
 		"--as", owner, "claim", issue.ShortID, "--if-unowned", "--ttl", "5m")
 	_ = clitest.RequireCLIError(t, err, cli.ExitConflict)
-	assert.Contains(t, stderr, "already assigned to alice\nHint: choose another issue or check kata status <ref>\n")
+	assert.Contains(t, stderr, "already assigned to alice\nHint: choose another issue or check kata --workspace "+cli.ShellQuote(dir)+" status <ref>\n")
 }
 
 // mustGetIssueViaHTTP retrieves an issue from the API and fails the test if it doesn't exist.

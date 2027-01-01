@@ -334,6 +334,14 @@ func TestMoveBatchBareRefFollowsWorkspaceAlias(t *testing.T) {
 
 func TestMoveBatchRefusalOutput(t *testing.T) {
 	issue := fakeStoredIssue("abc4", "issue")
+	t.Run("daemon hint", func(t *testing.T) {
+		refusal := fakeErrorHint("project_archived", "archived", "run kata projects restore id:4")
+		d := newBatchFakeDaemon(t, map[string]http.HandlerFunc{"POST " + movePath("abc4"): jsonReply(http.StatusConflict, refusal)}, issue)
+		reply, _, err := runMoveBatchJSON(t, d, "--workspace", d.Dir, fakeTargetName, "--refs-from", writeRefs(t, "example-project#abc4"))
+		require.Equal(t, cli.ExitConflict, cli.ExitCodeForErr(err, true))
+		require.Len(t, reply.Results, 1)
+		assert.Equal(t, "run kata --workspace "+cli.ShellQuote(d.Dir)+" projects restore id:4", reply.Results[0].Hint)
+	})
 	const refusal = `code=invalid_ref message="use project#id or the issue UID; bare short IDs require --project or a bound workspace"`
 	moved := "- ref=" + issue.UID + " result=moved uid=" + issue.UID + " target=target-project to=target-project#gabc4\n"
 	for _, tc := range []struct{ flag, stdout, stderr string }{

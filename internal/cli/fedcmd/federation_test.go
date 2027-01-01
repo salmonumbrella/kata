@@ -3859,3 +3859,16 @@ func TestRootKeyRepinUsesProjectID(t *testing.T) {
 	status := api.FederationProjectStatus{ProjectID: 42, ProjectName: "review notes", RootSigningKey: "unavailable"}
 	require.Contains(t, formatRootSigningKeyStatus(status), `kata federation root-key repin --project id:42`)
 }
+
+func TestHubProjectHint(t *testing.T) {
+	clitest.ResetFlags(t)
+	cli.Flags.Daemon = "spoke"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = io.WriteString(w, `{"error":{"code":"project_archived","message":"archived","hint":"run kata projects restore id:4"}}`)
+	}))
+	t.Cleanup(server.Close)
+	_, err := resolveFederationProjectByName(cli.HubAPI(t.Context(), server.URL, server.Client()), "archived")
+	failure := clitest.RequireCLIError(t, err, cli.ExitConflict)
+	assert.Equal(t, "run kata projects restore id:4", failure.Hint)
+}

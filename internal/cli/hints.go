@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -100,6 +101,32 @@ func DaemonScopeFlags() string {
 		}
 	}
 	return flags
+}
+
+// Daemon errors embed commands in prose. Match command introductions, not
+// arbitrary mentions of kata (including project names and command arguments).
+var daemonCommand = regexp.MustCompile(
+	`(?:^|\b(?:[Rr]un|[Cc]heck|with|retry|or) |: |[(\x60])` +
+		`(?:'kata [^'\n]+'|"kata [^"\n]+"|kata (?:bridge|comment|create|cron|docbank|doctor|edit|federation|init|projects|purge|restore|schedule|show|status|sync)\b)`,
+)
+
+func scopeDaemonCommands(text string) string {
+	if !strings.Contains(text, "kata ") {
+		return text
+	}
+	flags := DaemonScopeFlags()
+	if flags == "" {
+		return text
+	}
+	return daemonCommand.ReplaceAllStringFunc(text, func(match string) string {
+		before, after, _ := strings.Cut(match, "kata ")
+		// Keep shell quoting inside a distinct pair of prose delimiters.
+		if quote := match[len(match)-1:]; (quote == "'" || quote == `"`) && strings.Contains(flags, quote) {
+			before = strings.TrimSuffix(before, quote) + "`"
+			after = strings.TrimSuffix(after, quote) + "`"
+		}
+		return before + "kata" + flags + " " + after
+	})
 }
 
 // RetryCommandWithScope pins resolved flags for commands run from another workspace.

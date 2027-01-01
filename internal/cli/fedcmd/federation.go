@@ -226,7 +226,7 @@ func federationEnrollCmd() *cobra.Command {
 			if err := cli.ExternalCLITransportError(callResp, callErr); err != nil {
 				return federationEnrollHTTPClientError(err)
 			}
-			if err := cli.ExternalCLIResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
+			if err := hub.ResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
 				return federationEnrollHTTPClientError(err)
 			}
 			bs := callResp.Body
@@ -1251,7 +1251,7 @@ func revokeSpokeEnrollmentsOnHub(ctx context.Context, target spokeLeaveTarget, i
 	if callResp == nil {
 		return nil, federationLeaveHubError(cli.ExternalCLITransportError(callResp, callErr))
 	}
-	if err := cli.ExternalCLIResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
+	if err := hub.ResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
 		if callResp.StatusCode == http.StatusUnauthorized || callResp.StatusCode == http.StatusForbidden || callResp.StatusCode == http.StatusNotFound {
 			cli, ok := errors.AsType[*cli.Error](err)
 			if !ok {
@@ -1307,7 +1307,7 @@ func revokeSpokeEnrollmentsOnHub(ctx context.Context, target spokeLeaveTarget, i
 		if callResp == nil {
 			return nil, federationLeaveHubError(cli.ExternalCLITransportError(callResp, callErr))
 		}
-		if err := cli.ExternalCLIResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
+		if err := hub.ResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
 			return nil, federationLeaveHubError(err)
 		}
 	}
@@ -1560,7 +1560,7 @@ var fetchFederationJoinMetadata = func(ctx context.Context, bundle federationJoi
 	cli.ConfigureBusy(client.HTTPClient(), cli.EnvHTTPTimeout(cli.BusyRetryBudget), false)
 	metadata, err := client.ProjectFederation(ctx, bundle.HubProjectID)
 	if status, ok := errors.AsType[*hubclient.HubStatusError](err); ok && status.StatusCode == http.StatusTooManyRequests {
-		return api.ProjectFederationBody{}, cli.APIErrFromBody(status.StatusCode, []byte(status.Body))
+		return api.ProjectFederationBody{}, cli.HubAPI(ctx, bundle.HubURL, client.HTTPClient()).APIErrFromBody(status.StatusCode, []byte(status.Body))
 	}
 	return metadata, err
 }
@@ -1630,7 +1630,7 @@ func resolveFederationProjectByName(a cli.DaemonAPI, name string) (cli.ProjectRe
 	if callResp == nil {
 		return cli.ProjectRef{}, cli.ExternalCLITransportError(callResp, callErr)
 	}
-	if err := cli.ExternalCLIResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
+	if err := a.ResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
 		return cli.ProjectRef{}, err
 	}
 	if err := json.Unmarshal(callResp.Body, &resp); err != nil {
@@ -1670,7 +1670,7 @@ func ensureFederationProjectByName(
 	}
 	bs := callResp.Body
 	if callResp.StatusCode >= 300 {
-		return cli.ProjectRef{}, cli.APIErrFromBody(callResp.StatusCode, bs)
+		return cli.ProjectRef{}, a.APIErrFromBody(callResp.StatusCode, bs)
 	}
 	var resp struct {
 		Project struct {
@@ -1694,7 +1694,7 @@ func enableAndReadFederationMetadata(a cli.DaemonAPI, projectID int64, actor str
 	if callResp == nil {
 		return api.ProjectFederationBody{}, cli.ExternalCLITransportError(callResp, callErr)
 	}
-	if err := cli.ExternalCLIResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
+	if err := a.ResponseError(callResp.StatusCode, callResp.Body, callErr); err != nil {
 		return api.ProjectFederationBody{}, err
 	}
 	if err := json.Unmarshal(callResp.Body, &metadata); err != nil {

@@ -119,7 +119,7 @@ func PostProjectResolve(a DaemonAPI, body map[string]any, headers map[string]str
 	if response == nil {
 		return 0, "", ExternalCLITransportError(response, callErr)
 	}
-	if err := ExternalCLIResponseError(response.StatusCode, response.Body, callErr); err != nil {
+	if err := a.ResponseError(response.StatusCode, response.Body, callErr); err != nil {
 		return 0, "", err
 	}
 	bs := response.Body

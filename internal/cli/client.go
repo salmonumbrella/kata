@@ -656,6 +656,7 @@ type DaemonAPI struct {
 	BaseURL  string
 	Client   *http.Client
 	Resolved client.ResolvedDaemon
+	hub      bool
 }
 
 // DialDaemon resolves the local daemon (auto-starting one if needed) and
@@ -733,7 +734,7 @@ func DiscoverDaemonAPI(ctx context.Context) (DaemonAPI, error) {
 // back to sending client paths, even when the hub URL is loopback.
 func HubAPI(ctx context.Context, hubBaseURL string, hc *http.Client) DaemonAPI {
 	ctx = context.WithValue(ctx, PathFreeProjectContextKey{}, true)
-	return DaemonAPI{Ctx: ctx, BaseURL: strings.TrimRight(hubBaseURL, "/"), Client: hc}
+	return DaemonAPI{Ctx: ctx, BaseURL: strings.TrimRight(hubBaseURL, "/"), Client: hc, hub: true}
 }
 
 // EmitPassthrough prints a daemon response unchanged in JSON mode. The boolean

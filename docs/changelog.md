@@ -9,6 +9,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Commands in daemon errors keep the selected daemon or workspace so that
+  a copied command uses the project ID on the right daemon.
+  See [CLI flags](reference/cli.md).
 - When an archived project blocks a link or a subtree move, Kata gives the
   exact `kata projects restore` command. The move hint also explains how to
   move only the selected issue with `--single`.

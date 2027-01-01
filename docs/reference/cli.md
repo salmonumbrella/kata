@@ -66,12 +66,15 @@ flag names compactly, and `kata --help` has their full descriptions.
 | `--format <mode>` | Select an output mode explicitly. General commands accept `human`, `json`, or `agent`; `quickstart` also accepts `contract`. |
 | `--quiet` | Suppress non-essential output. |
 
-Commands that Kata suggests, such as the `kata restore` that undoes a delete,
-name the daemon you were using when a config file selected it. You can then run
-them from another folder. They pass `--daemon <name>`, or `--workspace <folder>`
-when that folder's `.kata.local.toml` gives only a URL. `--all` does not accept
-`--workspace`, so in that case run a suggested `--all` command from the same
-folder. Suggested commands do not repeat `KATA_SERVER`, so keep it set.
+Suggested commands, including those in daemon errors and the `kata restore`
+that undoes a delete, name the daemon selected by `--daemon` or a config file.
+You can then run them from another folder. They pass `--daemon <name>`, or
+`--workspace <folder>` when that folder's `.kata.local.toml` gives only a URL.
+A command meant for a separate federation hub omits the spoke's flags.
+
+`--all` does not accept `--workspace`, so in that case run a suggested `--all`
+command from the same folder. Suggested commands do not repeat `KATA_SERVER`,
+so keep it set.
 
 When `kata create` refuses a look-alike issue in human mode, it includes the
 matching issues' qualified refs and status, as agent mode does.
