@@ -227,10 +227,16 @@ func (h toolHandlers) cronPutJob(ctx context.Context, in CronJobCreateInput, exp
 	if err != nil {
 		return nil, generated.ReplaceCronJobResponse{}, err
 	}
-	if _, err = cron.ParseJob(raw); err != nil {
+	job, err := cron.ParseJob(raw)
+	if err != nil {
 		return nil, generated.ReplaceCronJobResponse{}, err
 	}
-	return cronResult(h.options.Client.ReplaceCronJob(ctx, &generated.ReplaceCronJobRequestOptions{PathParams: &generated.ReplaceCronJobPath{ProjectID: p.ID, CronUID: id}, Body: &generated.ReplaceCronJobBody{Actor: &h.options.Actor, Name: in.Name, Definition: in.Definition, ExpectedEventUID: expected}}))
+	if job.HasChecklist() {
+		if err := h.requireDaemonAPI(ctx, cron.APIVersionRecurringChecklist, "recurring cron checklists"); err != nil {
+			return nil, generated.ReplaceCronJobResponse{}, err
+		}
+	}
+	return cronResult(h.options.Client.ReplaceCronJob(ctx, &generated.ReplaceCronJobRequestOptions{Header: &generated.ReplaceCronJobHeaders{XKataEventFeatures: new(db.SupportedEventFeatures)}, PathParams: &generated.ReplaceCronJobPath{ProjectID: p.ID, CronUID: id}, Body: &generated.ReplaceCronJobBody{Actor: &h.options.Actor, Name: in.Name, Definition: in.Definition, ExpectedEventUID: expected}}))
 }
 func (h toolHandlers) cronIssueRef(ctx context.Context, p ProjectIdentity, field, raw string) (string, error) {
 	parsed, err := shortid.Parse(strings.TrimSpace(raw))

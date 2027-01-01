@@ -68,6 +68,9 @@ func registerCronJobEnabledHandlers(h huma.API, cfg httpd.Config, put func(conte
 		}
 		definition := current.Definition
 		definition.Enabled = enabled
+		// The action submits no definition. The daemon itself has decoded and
+		// preserved the existing template; this is not a client replacement.
+		ctx = context.WithValue(ctx, db.CronJobWriterFeaturesKey{}, db.SupportedEventFeatures)
 		write := api.PutCronJobBody{Actor: actor, Name: current.Name, Definition: api.CronJobDefinitionFrom(definition), ExpectedEventUID: current.DefinitionEventUID}
 		// Local replicas cannot prove a hub no-op. A legacy conditional PUT keeps
 		// old hubs usable without a job GET that enrollment credentials cannot make.

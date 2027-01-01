@@ -5585,31 +5585,57 @@ func (i IssuePlanningDates_ScheduledOn) Validate() error {
 }
 
 type IssuePolicy struct {
-	Body                   *string `json:"body,omitempty"`
-	DeadlineOffsetSeconds  *int64  `json:"deadline_offset_seconds,omitempty"`
-	Kind                   string  `json:"kind" validate:"required"`
-	ParentUID              *string `json:"parent_uid,omitempty"`
-	ScheduledOffsetSeconds *int64  `json:"scheduled_offset_seconds,omitempty"`
-	Title                  *string `json:"title,omitempty"`
-	UID                    *string `json:"uid,omitempty"`
+	Body *string `json:"body,omitempty"`
+
+	// Checklist Ordered step text for native recurring child issues. Each delivery starts unchecked.
+	Checklist              []string `json:"checklist,omitempty"`
+	DeadlineOffsetSeconds  *int64   `json:"deadline_offset_seconds,omitempty"`
+	Kind                   string   `json:"kind" validate:"required"`
+	ParentUID              *string  `json:"parent_uid,omitempty"`
+	ScheduledOffsetSeconds *int64   `json:"scheduled_offset_seconds,omitempty"`
+	Title                  *string  `json:"title,omitempty"`
+	UID                    *string  `json:"uid,omitempty"`
 }
 
 func (i IssuePolicy) Validate() error {
-	return runtime.ConvertValidatorError(typesValidator.Struct(i))
+	var errors runtime.ValidationErrors
+	if i.Checklist != nil && len(i.Checklist) < 1 {
+		errors = errors.Add("Checklist", fmt.Sprintf("must have at least 1 items, got %d", len(i.Checklist)))
+	}
+	if err := typesValidator.Var(i.Kind, "required"); err != nil {
+		errors = errors.Append("Kind", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type IssuePolicyResponse struct {
-	Body                   *string `json:"body,omitempty"`
-	DeadlineOffsetSeconds  *int64  `json:"deadline_offset_seconds,omitempty"`
-	Kind                   string  `json:"kind" validate:"required"`
-	ParentUID              *string `json:"parent_uid,omitempty"`
-	ScheduledOffsetSeconds *int64  `json:"scheduled_offset_seconds,omitempty"`
-	Title                  *string `json:"title,omitempty"`
-	UID                    *string `json:"uid,omitempty"`
+	Body *string `json:"body,omitempty"`
+
+	// Checklist Ordered step text for native recurring child issues. Each delivery starts unchecked.
+	Checklist              []string `json:"checklist,omitempty"`
+	DeadlineOffsetSeconds  *int64   `json:"deadline_offset_seconds,omitempty"`
+	Kind                   string   `json:"kind" validate:"required"`
+	ParentUID              *string  `json:"parent_uid,omitempty"`
+	ScheduledOffsetSeconds *int64   `json:"scheduled_offset_seconds,omitempty"`
+	Title                  *string  `json:"title,omitempty"`
+	UID                    *string  `json:"uid,omitempty"`
 }
 
 func (i IssuePolicyResponse) Validate() error {
-	return runtime.ConvertValidatorError(typesValidator.Struct(i))
+	var errors runtime.ValidationErrors
+	if i.Checklist != nil && len(i.Checklist) < 1 {
+		errors = errors.Add("Checklist", fmt.Sprintf("must have at least 1 items, got %d", len(i.Checklist)))
+	}
+	if err := typesValidator.Var(i.Kind, "required"); err != nil {
+		errors = errors.Append("Kind", err)
+	}
+	if len(errors) == 0 {
+		return nil
+	}
+	return errors
 }
 
 type IssueRef struct {

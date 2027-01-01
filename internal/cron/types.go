@@ -34,13 +34,14 @@ type Action struct {
 
 // IssuePolicy selects an existing issue or a separately created issue per run.
 type IssuePolicy struct {
-	Kind                   string `json:"kind"`
-	ParentUID              string `json:"parent_uid,omitempty"`
-	UID                    string `json:"uid,omitempty"`
-	Title                  string `json:"title,omitempty"`
-	Body                   string `json:"body,omitempty"`
-	ScheduledOffsetSeconds *int64 `json:"scheduled_offset_seconds,omitempty"`
-	DeadlineOffsetSeconds  *int64 `json:"deadline_offset_seconds,omitempty"`
+	Kind                   string   `json:"kind"`
+	ParentUID              string   `json:"parent_uid,omitempty"`
+	UID                    string   `json:"uid,omitempty"`
+	Title                  string   `json:"title,omitempty"`
+	Body                   string   `json:"body,omitempty"`
+	Checklist              []string `json:"checklist,omitempty" nullable:"false" minItems:"1" doc:"Ordered step text for native recurring child issues. Each delivery starts unchecked."`
+	ScheduledOffsetSeconds *int64   `json:"scheduled_offset_seconds,omitempty"`
+	DeadlineOffsetSeconds  *int64   `json:"deadline_offset_seconds,omitempty"`
 }
 
 // JobDefinition is a portable configuration document for independent clients.

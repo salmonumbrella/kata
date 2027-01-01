@@ -55,6 +55,62 @@ func TestParseJob(t *testing.T) {
 	}
 }
 
+func TestNativeRecurringChecklistTemplate(t *testing.T) {
+	base := `{"version":1,"kind":"job","trigger":{"kind":"interval","interval_seconds":3600},"action":{"kind":"notify","recipient":"operator"},"issue":{"kind":"per-run","parent_uid":"01ARZ3NDEKTSV4RRFFQ69G5FAV","title":"Review","checklist":["First","Second"]},"overlap":"allow","catchup":"all"}`
+	job, err := ParseJob([]byte(base))
+	require.NoError(t, err)
+	require.Equal(t, []string{"First", "Second"}, job.Issue.Checklist)
+	job.Issue.Checklist = []string{}
+	require.Error(t, job.Validate())
+	for _, replacement := range []string{`null`, `[]`, `"First"`, `[null]`, `[false]`, `[{"text":"First","done":true}]`, `[" "]`, `["Count\u0000inventory"]`} {
+		raw := []byte(strings.Replace(base, `["First","Second"]`, replacement, 1))
+		_, err := ParseJob(raw)
+		require.Error(t, err, replacement)
+		_, err = DecodeJob(raw)
+		require.Error(t, err, replacement)
+		_, _, err = Normalize(raw, DecodeJobRequest)
+		require.Error(t, err, replacement)
+		_, err = (BundleDefinition{Definition: raw}).DecodeJob()
+		require.Error(t, err, replacement)
+	}
+	escaped := strings.Replace(base, `"checklist":["First","Second"]`, `"check\u006cist":["Count","Count","確認"]`, 1)
+	job, err = ParseJob([]byte(escaped))
+	require.NoError(t, err)
+	require.Equal(t, []string{"Count", "Count", "確認"}, job.Issue.Checklist)
+	_, err = DecodeJob([]byte(strings.Replace(escaped, `["Count","Count","確認"]`, `null`, 1)))
+	require.Error(t, err)
+	ordinary := strings.Replace(base, `,"checklist":["First","Second"]`, "", 1)
+	job, err = ParseJob([]byte(ordinary))
+	require.NoError(t, err)
+	require.Nil(t, job.Issue.Checklist)
+	historical := []byte(`{"version":1,"action":{"kind":"notify"}}`)
+	_, err = DecodeJob(historical)
+	require.NoError(t, err)
+	_, err = ParseJob(historical)
+	require.Error(t, err)
+	existing := `{"version":1,"kind":"job","trigger":{"kind":"manual"},"action":{"kind":"notify","recipient":"operator","message":"Review"},"issue":{"kind":"existing","uid":"01ARZ3NDEKTSV4RRFFQ69G5FAV"},"overlap":"forbid","catchup":"skip"}`
+	_, err = ParseJob([]byte(existing))
+	require.NoError(t, err)
+	_, err = DecodeJob([]byte(existing))
+	require.NoError(t, err)
+	withChecklist := strings.Replace(existing, `"kind":"existing"`, `"kind":"existing","checklist":["First"]`, 1)
+	_, err = ParseJob([]byte(withChecklist))
+	require.ErrorIs(t, err, ErrInvalid)
+	require.ErrorContains(t, err, "checklist requires native recurring issues")
+	_, err = DecodeJob([]byte(withChecklist))
+	require.ErrorIs(t, err, ErrInvalid)
+	require.ErrorContains(t, err, "checklist requires native recurring issues")
+	for _, input := range []string{
+		strings.Replace(base, `"First"`, `" "`, 1),
+		strings.Replace(base, `"First"`, `{"text":"First","done":true}`, 1),
+		strings.Replace(base, `"First"`, `null`, 1),
+		strings.Replace(executeJSON, `"title":"Review"`, `"title":"Review","checklist":["First"]`, 1),
+	} {
+		_, err := ParseJob([]byte(input))
+		require.Error(t, err, input)
+	}
+}
+
 func TestNotifyJobMatchesInboxRecipientAndMessageLimits(t *testing.T) {
 	newJob := func() JobDefinition {
 		return JobDefinition{

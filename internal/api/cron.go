@@ -205,6 +205,7 @@ type PutCronWorkflowBody struct {
 
 // CreateCronJobRequest creates a definition in the selected project.
 type CreateCronJobRequest struct {
+	EventFeatures string `header:"X-Kata-Event-Features" doc:"Writer event features. Enrollment and advertised-feature writers authoring a checklist, or any writer removing one, require cron_recurring_checklist_v1."`
 	Authorization string `header:"Authorization"`
 	ProjectID     int64  `path:"project_id"`
 	Body          PutCronJobBody
@@ -301,6 +302,7 @@ type ListCronWorkflowsResponse struct {
 		HeldWorkflowUIDs []string `json:"held_workflow_uids,omitempty"`
 	}
 }
+
 // CronDispatchDecision is a sanitized observation of a dispatch attempt.
 type CronDispatchDecision struct {
 	At                 time.Time           `json:"at"`

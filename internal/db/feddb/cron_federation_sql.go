@@ -12,11 +12,17 @@ import (
 )
 
 // RequireRepresentableWorkflows refuses to replace a project's history while
-// it retains a workflow document this version cannot decode, whether in an
+// it retains a job or workflow document this version cannot decode, whether in an
 // event, a tombstone, or a restored row. Resets would otherwise discard
 // evidence a compatible version needs for recovery.
 func RequireRepresentableWorkflows(ctx context.Context, tx *sql.Tx, projectID int64) error {
 	if err := crondb.CheckRetainedWorkflowSnapshots(ctx, tx, db.Project{ID: projectID}); err != nil {
+		return err
+	}
+	if _, err := (crondb.CronSQL{Query: tx}).Jobs(ctx, db.CronList{ProjectID: projectID, IncludeDeleted: true}); err != nil {
+		if errors.Is(err, cron.ErrInvalid) {
+			return fmt.Errorf("%w: retained job row: %w", db.ErrFederationIngestValidation, err)
+		}
 		return err
 	}
 	_, err := crondb.CronSQL{Query: tx}.WorkflowsForReplay(ctx, db.CronList{ProjectID: projectID, IncludeDeleted: true}, true)

@@ -18,6 +18,7 @@ import (
 	"go.kenn.io/kit/atomicfile"
 
 	"go.kenn.io/kata/internal/cli"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/editorcmd"
 	kataclient "go.kenn.io/kata/pkg/client"
 )
@@ -246,6 +247,11 @@ func (o cronCLIOptions) editConflictCurrent(ctx context.Context, daemon cli.Daem
 }
 
 func (o cronCLIOptions) writeEdit(ctx context.Context, daemon cli.DaemonAPI, projectID int64, raw []byte) ([]byte, error) {
+	if o.resource == "job" {
+		if err := requireCronChecklistAPI(daemon, raw); err != nil {
+			return nil, err
+		}
+	}
 	client, err := cli.LongRunningClientForResolved(ctx, daemon.Resolved)
 	if err != nil {
 		return nil, err
@@ -258,6 +264,9 @@ func (o cronCLIOptions) writeEdit(ctx context.Context, daemon cli.DaemonAPI, pro
 		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	if o.resource == "job" {
+		request.Header.Set(db.EventFeaturesHeader, db.SupportedEventFeatures)
+	}
 	response, err := client.Do(request) //nolint:gosec // Origin is the resolved daemon; resource is registered and identity is a validated ULID. The authenticated transport rejects redirects.
 	if err != nil {
 		return nil, err

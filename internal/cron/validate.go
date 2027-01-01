@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/notification"
 	"go.kenn.io/kata/internal/uid"
 )
@@ -76,6 +77,27 @@ func (j JobDefinition) ValidateVersion() error {
 	return nil
 }
 
+// CheckChecklist checks the template without reapplying unrelated authoring
+// rules to historical definitions and tombstones.
+func (j JobDefinition) CheckChecklist() error {
+	if !j.HasChecklist() {
+		return nil
+	}
+	if err := j.ValidateVersion(); err != nil {
+		return err
+	}
+	if !IsRecurringIssueJob(j) {
+		return invalid("checklist requires native recurring issues")
+	}
+	if len(j.Issue.Checklist) == 0 {
+		return invalid("checklist must contain at least one step")
+	}
+	if err := metadata.ValidateChecklistTemplate(j.Issue.Checklist, DefinitionLimit); err != nil {
+		return invalid(err.Error())
+	}
+	return nil
+}
+
 // Validate checks the portable job contract without granting execution.
 func (j JobDefinition) Validate() error {
 	if err := j.ValidateVersion(); err != nil {
@@ -102,6 +124,9 @@ func (j JobDefinition) Validate() error {
 	}
 	if j.GraceSeconds > maxDurationSeconds || j.TimeoutSeconds > maxDurationSeconds {
 		return invalid("duration exceeds supported range")
+	}
+	if err := j.CheckChecklist(); err != nil {
+		return err
 	}
 	switch j.Action.Kind {
 	case "notify":

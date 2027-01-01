@@ -42,7 +42,7 @@ func registerCronRunHandlers(h huma.API, cfg httpd.Config) {
 		out := &api.CronCapabilitiesResponse{EventFeatures: db.SupportedEventFeatures}
 		out.Body.ProjectUID = project.UID
 		out.Body.ProjectRevision = project.Revision
-		out.Body.EventFeatures = []string{db.CronRunSummaryV2Feature, db.CronEventFeature, db.CronRunSkippedEventFeature, db.CronRunSessionsEventFeature, db.CronWorkflowArgvEventFeature}
+		out.Body.EventFeatures = []string{db.CronRunSummaryV2Feature, db.CronEventFeature, db.CronRunSkippedEventFeature, db.CronRunSessionsEventFeature, db.CronWorkflowArgvEventFeature, db.CronRecurringChecklistEventFeature}
 		out.Body.Usage = &api.CronUsageSource{Source: "none"}
 		if cfg.AgentsView != nil && cfg.AgentsView.Enabled() {
 			out.Body.Usage.Source = "agentsview"

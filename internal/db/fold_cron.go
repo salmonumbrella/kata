@@ -133,7 +133,7 @@ func ParseCronDefinitionEnvelope(e FoldEvent, applyRules bool) (CronDefinitionEv
 func (p *FoldProjection) applyCronDefinition(e FoldEvent) {
 	in, value, err := ParseCronDefinitionEvent(e)
 	if err != nil {
-		if WorkflowDefinitionEvent(e.Type) && CronUID(e.ProjectUID) {
+		if IsCronDefinitionEvent(e.Type) && CronUID(e.ProjectUID) {
 			p.blockCronProject(e.ProjectUID, err)
 		}
 		p.Warnings = append(p.Warnings, fmt.Sprintf("invalid cron event %s: %v", e.UID, err))
@@ -142,6 +142,9 @@ func (p *FoldProjection) applyCronDefinition(e FoldEvent) {
 	if strings.HasPrefix(e.Type, "cron.job.") {
 		definition, err := cron.DecodeJob(in.Definition)
 		if err != nil {
+			if CronUID(e.ProjectUID) {
+				p.blockCronProject(e.ProjectUID, err)
+			}
 			p.Warnings = append(p.Warnings, err.Error())
 			return
 		}

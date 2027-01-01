@@ -17,6 +17,7 @@ import (
 	"go.kenn.io/kata/internal/config"
 	"go.kenn.io/kata/internal/cron"
 	"go.kenn.io/kata/internal/daemon/httpd"
+	"go.kenn.io/kata/internal/daemon/replica"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/federationcoord"
 	"go.kenn.io/kata/internal/federationsigning"
@@ -30,6 +31,15 @@ func cronForwardUnavailable(message string) error {
 // forwardCronJob never applies hub response events locally. Portable event UIDs
 // are authoritative; numeric projection identities become available after pull.
 func forwardCronJob(ctx context.Context, cfg httpd.Config, projectID int64, uid, method, suffix string, put *api.PutCronJobBody, action *api.CronDefinitionActionBody, enrollment bool) (*api.CronJobResponse, bool, error) {
+	checklist := put != nil && put.Definition.Native().HasChecklist()
+	if checklist {
+		features, _ := ctx.Value(db.CronJobWriterFeaturesKey{}).(string)
+		if enrollment || features != "" {
+			if err := db.RequireEventFeatures(features, db.CronRecurringChecklistEventFeature); err != nil {
+				return nil, true, replica.FederationFeatureError(err)
+			}
+		}
+	}
 	if enrollment {
 		return nil, false, nil
 	}
@@ -38,6 +48,7 @@ func forwardCronJob(ctx context.Context, cfg httpd.Config, projectID int64, uid,
 		old, err := cfg.DB.CronJob(ctx, projectID, uid)
 		if err == nil {
 			native = native || cron.IsRecurringIssueJob(old.Definition)
+			checklist = checklist || old.Definition.HasChecklist()
 		} else if !errors.Is(err, db.ErrNotFound) {
 			return nil, true, cronAPIError(ctx, cfg, err, projectID, uid, true)
 		} else if action != nil {
@@ -55,6 +66,9 @@ func forwardCronJob(ctx context.Context, cfg httpd.Config, projectID int64, uid,
 		return nil, true, httpd.InternalAPIError(err)
 	}
 	if put != nil {
+		if err := put.Definition.Native().CheckChecklist(); err != nil {
+			return nil, true, cronAPIError(ctx, cfg, err, projectID, uid, true)
+		}
 		if err := cron.ValidateJobInputEligibility(put.Definition.Native()); err != nil {
 			return nil, true, cronAPIError(ctx, cfg, err, projectID, uid, true)
 		}
@@ -83,11 +97,25 @@ func forwardCronJob(ctx context.Context, cfg httpd.Config, projectID int64, uid,
 	}
 	path := fmt.Sprintf("%s/api/v1/projects/%d", bindingOrigin, binding.HubProjectID)
 	var meta api.ProjectFederationBody
-	if err := cronHubRequest(ctx, client, http.MethodGet, path+"/federation/metadata", nil, &meta, projectID); err != nil {
+	var features string
+	if err := cronHubRequest(ctx, client, http.MethodGet, path+"/federation/metadata", nil, &meta, projectID, &features); err != nil {
 		return nil, true, err
 	}
 	if !meta.NativeCronWrites {
 		return nil, true, api.NewError(409, "federated_read_only", "owning hub does not support native cron writes", "Upgrade the hub, or run the command against it with --daemon <hub-name>.", nil)
+	}
+	if meta.ProjectID != binding.HubProjectID || meta.ProjectUID != binding.HubProjectUID {
+		return nil, true, replica.FederationReplicaAPIError(replica.NewFederationReplicaError(
+			replica.ErrFederationReplicaBindingConflict,
+			"hub metadata identifies a different federation project",
+			"use federation leave and join to repair the project binding",
+		))
+	}
+	if checklist {
+		required := db.MergeEventFeatures(db.CronEventFeature, db.CronRecurringChecklistEventFeature)
+		if err := db.RequireEventFeatures(features, required); err != nil {
+			return nil, true, replica.FederationFeatureError(err)
+		}
 	}
 	if err := cfg.FederationPushPending(ctx, binding, cred); err != nil {
 		if busy := httpd.SyncHubBusy(err, bindingOrigin); busy != nil {
@@ -120,7 +148,7 @@ func forwardCronJob(ctx context.Context, cfg httpd.Config, projectID int64, uid,
 	}
 	path += suffix
 	out := &api.CronJobResponse{}
-	if err := cronHubRequest(ctx, client, method, path, body, &out.Body, projectID); err != nil {
+	if err := cronHubRequest(ctx, client, method, path, body, &out.Body, projectID, nil); err != nil {
 		return nil, true, err
 	}
 	if out.Body.Job.UID == "" || out.Body.Job.DefinitionEventUID == "" {
@@ -214,7 +242,7 @@ func localCronIdentity(job *api.CronJob, projectID int64) {
 
 // A full accepted job may appear in cron_conflict.data.current. Use the same
 // bulk bound as signed requests, rather than truncating structured errors.
-func cronHubRequest(ctx context.Context, client *http.Client, method, path string, body, out any, projectID int64) error {
+func cronHubRequest(ctx context.Context, client *http.Client, method, path string, body, out any, projectID int64, responseFeatures *string) error {
 	var payload []byte
 	var err error
 	if body != nil {
@@ -229,6 +257,15 @@ func cronHubRequest(ctx context.Context, client *http.Client, method, path strin
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(db.EventFeaturesHeader, db.SupportedEventFeatures)
+	// A spoke must not grant removal authority to a writer that cannot
+	// represent the saved template, even before the spoke has pulled it.
+	if method == http.MethodPut {
+		if features, declared := ctx.Value(db.CronJobWriterFeaturesKey{}).(string); declared {
+			if put, ok := body.(api.PutCronJobBody); ok && !put.Definition.Native().HasChecklist() && db.RequireEventFeatures(features, db.CronRecurringChecklistEventFeature) != nil {
+				req.Header.Set(db.EventFeaturesHeader, db.CronEventFeature)
+			}
+		}
+	}
 	response, err := client.Do(req)
 	if err != nil {
 		if busy := httpd.ForwardedHubBusy(err); busy != nil {
@@ -272,6 +309,9 @@ func cronHubRequest(ctx context.Context, client *http.Client, method, path strin
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return cronForwardUnavailable("hub response is invalid; outcome may be unknown; re-read the hub or retry with the same job UID")
+	}
+	if responseFeatures != nil {
+		*responseFeatures = response.Header.Get(db.EventFeaturesHeader)
 	}
 	return nil
 }

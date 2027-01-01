@@ -20,6 +20,9 @@ func ValidateCronRecord(record ImportRecord) error {
 		if value == nil {
 			return fmt.Errorf("nil cron job")
 		}
+		if err := value.Definition.CheckChecklist(); err != nil {
+			return err
+		}
 		return validateCronDefinition(value.CronDefinition)
 	case *CronWorkflowExport:
 		if value == nil {

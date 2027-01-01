@@ -293,7 +293,7 @@ func TestCronCLICapabilitiesEmptyProject(t *testing.T) {
 	out, _, err := executeCronCLI(t, env.URL, nil, "capabilities")
 	require.NoError(t, err)
 	require.Contains(t, out, `"cron_v1"`)
-	require.Contains(t, out, `"cli_features":["cron_run_summary_v2","cron_run_sessions_v1"]`)
+	require.Contains(t, out, `"cli_features":["cron_run_summary_v2","cron_run_sessions_v1","cron_recurring_checklist_v1"]`)
 	require.Contains(t, out, project.UID)
 	var capabilities map[string]any
 	require.NoError(t, json.Unmarshal([]byte(out), &capabilities))
@@ -655,6 +655,37 @@ func executeCronParentCLI(t *testing.T, base, workspace, project string, input a
 	return out.String(), err
 }
 
+func TestCronCLIChecklistRefusesOldDaemon(t *testing.T) {
+	t.Setenv("KATA_AUTHOR", "operator")
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/v1/health":
+			_, _ = io.WriteString(w, `{"api_schema_version":"0.160.0"}`)
+		case r.Method != http.MethodGet || strings.HasSuffix(r.URL.Path, "/validate"):
+			calls.Add(1)
+			http.Error(w, "unexpected cron request", http.StatusInternalServerError)
+		default:
+			_, _ = io.WriteString(w, `{"project":{"id":1,"name":"spoke-project"},"projects":[{"id":1,"name":"spoke-project"}]}`)
+		}
+	}))
+	defer server.Close()
+	input := cronCLIRecurringJob(t)
+	input.Definition.Issue.ParentUID = cronCLIUID(t)
+	input.Definition.Issue.Checklist = []string{"Count"}
+	file := cronCLIFile(t, input)
+	for _, args := range [][]string{
+		{"job", "create", "--uid", cronCLIUID(t), "--file", file},
+		{"job", "validate", "--file", file},
+		{"job", "update", cronCLIUID(t), "--expected-event-uid", cronCLIUID(t), "--file", file},
+	} {
+		_, _, err := executeCronCLI(t, server.URL, nil, args...)
+		require.ErrorContains(t, err, "0.161.0")
+		require.Zero(t, calls.Load())
+	}
+}
+
 func TestCronCLIParentRefs(t *testing.T) {
 	for _, tc := range []struct {
 		name, form, project, body string
@@ -807,16 +838,32 @@ func TestCronCLIParentUpdateKeepsBindingProtections(t *testing.T) {
 		parents = append(parents, parent)
 	}
 	input := cronCLIRecurringJob(t)
+	input.Definition.Issue.Checklist = []string{"Count", "Reconcile"}
 	jobUID, workspace := cronCLIUID(t), t.TempDir()
+	validated, err := executeCronParentCLI(t, env.URL, workspace, "spoke-project", input, "validate", "--parent", parents[0].ShortID)
+	require.NoError(t, err)
+	var validation db.CronValidation
+	require.NoError(t, json.Unmarshal([]byte(validated), &validation))
+	require.True(t, validation.Valid)
 	_, err = executeCronParentCLI(t, env.URL, workspace, "spoke-project", input, "create", "--uid", jobUID, "--parent", parents[0].ShortID)
 	require.NoError(t, err)
 	job, err := env.DB.CronJob(t.Context(), project.ID, jobUID)
 	require.NoError(t, err)
+	require.Equal(t, []string{"Count", "Reconcile"}, job.Definition.Issue.Checklist)
+	shown, _, err := executeCronCLI(t, env.URL, nil, "job", "show", jobUID)
+	require.NoError(t, err)
+	var readback struct {
+		Job api.CronJob `json:"job"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(shown), &readback))
+	require.Equal(t, input.Definition.Issue.Checklist, readback.Job.Definition.Issue.Checklist)
+	input.Definition.Issue.Checklist = []string{"Reconcile", "Record"}
 	input.Name = "Updated review"
 	_, err = executeCronParentCLI(t, env.URL, workspace, "spoke-project", input, "update", jobUID, "--expected-event-uid", job.DefinitionEventUID, "--parent", parents[0].UID)
 	require.NoError(t, err)
 	job, err = env.DB.CronJob(t.Context(), project.ID, jobUID)
 	require.NoError(t, err)
+	require.Equal(t, []string{"Reconcile", "Record"}, job.Definition.Issue.Checklist)
 	_, err = executeCronParentCLI(t, env.URL, workspace, "spoke-project", input, "update", jobUID, "--expected-event-uid", job.DefinitionEventUID, "--parent", parents[1].ShortID)
 	require.ErrorContains(t, err, "immutable")
 	_, _, err = executeCronCLI(t, env.URL, nil, "job", "delete", jobUID, "--expected-event-uid", job.DefinitionEventUID)
@@ -830,6 +877,12 @@ func TestCronCLIParentUpdateKeepsBindingProtections(t *testing.T) {
 	stored, err := env.DB.CronJob(t.Context(), project.ID, jobUID)
 	require.NoError(t, err)
 	require.Equal(t, parents[0].UID, stored.Definition.Issue.ParentUID)
+	input.Definition.Issue.Checklist = nil
+	_, err = executeCronParentCLI(t, env.URL, workspace, "spoke-project", input, "update", jobUID, "--expected-event-uid", stored.DefinitionEventUID, "--parent", parents[0].UID)
+	require.NoError(t, err)
+	stored, err = env.DB.CronJob(t.Context(), project.ID, jobUID)
+	require.NoError(t, err)
+	require.Nil(t, stored.Definition.Issue.Checklist)
 }
 func TestCronCLIJobInputs(t *testing.T) {
 	t.Setenv("KATA_AUTHOR", "worker")

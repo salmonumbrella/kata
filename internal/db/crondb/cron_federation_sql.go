@@ -58,10 +58,10 @@ func CronDefinitionSnapshots(ctx context.Context, tx *sql.Tx, project db.Project
 	return append(result, runs...), nil
 }
 
-const retainedWorkflowSnapshotSQL = `SELECT uid,type,payload FROM events WHERE project_id=$1 AND type LIKE 'cron.%' AND type LIKE 'cron.workflow.%'`
+const retainedWorkflowSnapshotSQL = `SELECT uid,type,payload FROM events WHERE project_id=$1 AND type LIKE 'cron.%' AND (type LIKE 'cron.workflow.%' OR type LIKE 'cron.job.%')`
 
 // CheckRetainedWorkflowSnapshots runs before a reset. A restored event may have no representable projection row. Inspect retained
-// definitions before replacing history with snapshots, including tombstones.
+// job and workflow definitions before replacing history with snapshots, including tombstones.
 func CheckRetainedWorkflowSnapshots(ctx context.Context, tx *sql.Tx, project db.Project) error {
 	rows, err := tx.QueryContext(ctx, retainedWorkflowSnapshotSQL, project.ID)
 	if err != nil {
@@ -80,18 +80,28 @@ func CheckRetainedWorkflowSnapshots(ctx context.Context, tx *sql.Tx, project db.
 	return rows.Err()
 }
 
-// RepresentableWorkflowEvent refuses a retained workflow definition event
+// RepresentableWorkflowEvent refuses a retained job or workflow definition event
 // this version cannot decode.
 func RepresentableWorkflowEvent(uid, kind, payload string) error {
-	if !db.WorkflowDefinitionEvent(kind) {
+	if !db.IsCronDefinitionEvent(kind) {
 		return nil
+	}
+	label := "workflow"
+	if db.JobDefinitionEvent(kind) {
+		label = "job"
 	}
 	var body db.CronDefinitionEvent
 	if err := json.Unmarshal([]byte(payload), &body, json.RejectUnknownMembers(true)); err != nil {
-		return fmt.Errorf("%w: retained workflow event %s: %v", db.ErrFederationIngestValidation, uid, err)
+		return fmt.Errorf("%w: retained %s event %s: %v", db.ErrFederationIngestValidation, label, uid, err)
 	}
-	if _, err := cron.DecodeWorkflow(body.Definition); err != nil {
-		return fmt.Errorf("%w: retained workflow event %s: %v", db.ErrFederationIngestValidation, uid, err)
+	var err error
+	if db.JobDefinitionEvent(kind) {
+		_, err = cron.DecodeJob(body.Definition)
+	} else {
+		_, err = cron.DecodeWorkflow(body.Definition)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: retained %s event %s: %v", db.ErrFederationIngestValidation, label, uid, err)
 	}
 	return nil
 }
@@ -100,7 +110,7 @@ func RepresentableWorkflowEvent(uid, kind, payload string) error {
 // independent observations. Reordered references do not start execution.
 func MaterializeCronDefinitions(ctx context.Context, tx *sql.Tx, projectID int64, projectUID string, p db.FoldProjection, validator *CronReplayValidator) error {
 	if err := p.CronBlockedProjects[projectUID]; err != nil {
-		return fmt.Errorf("%w: unsupported retained workflow: %v", db.ErrFederationIngestValidation, err)
+		return fmt.Errorf("%w: unsupported retained cron definition: %v", db.ErrFederationIngestValidation, err)
 	}
 	put := func(job bool, value db.CronDefinition, definition any, owner string) error {
 		if owner != projectUID {

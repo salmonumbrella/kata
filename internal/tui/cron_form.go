@@ -142,6 +142,9 @@ var cronRecurringKind = cronJobKind{
 			parent = uidOf(f.val[cfParent])
 		}
 		def.Issue = &cron.IssuePolicy{Kind: "per-run", ParentUID: parent, Title: f.val[cfTitle], Body: f.val[cfBody]}
+		if !f.create && f.openedKind == cronRecurringID && f.opened.Issue != nil {
+			def.Issue.Checklist = slices.Clone(f.opened.Issue.Checklist)
+		}
 		f.applyNotification(&def)
 		return def, f.applyCatchup(&def)
 	},

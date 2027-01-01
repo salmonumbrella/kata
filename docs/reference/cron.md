@@ -1,7 +1,7 @@
 ---
 title: Cron
 description: Recurring child issues, shared job definitions, and attributed run evidence.
-last_edited: 2026-12-30
+last_edited: 2026-12-31
 ---
 
 Kata creates recurring child issues and inbox requests from enabled native notification jobs, and stores portable job definitions, workflow definitions, and independent run observations.
@@ -687,6 +687,39 @@ Native jobs accept only `cron` and `interval` triggers and require `overlap: "al
 
 The existing daemon sweep runs at startup and every 30 seconds by default. Keep the authoritative hub running for unattended delivery. Local projects deliver locally, while federated projects deliver only on their enabled owning hub. Spokes never deliver.
 
+Native recurring jobs may optionally include an ordered checklist in their issue policy,
+for example `"issue":{"kind":"per-run","parent_uid":"01ARZ3NDEKTSV4RRFFQ69G5FAV","title":"Review","checklist":["Review changes","Record outcome"]}`.
+Each new child receives ordinary issue checklist metadata with fresh item IDs and all
+items unchecked. Editing the template affects future children only. Existing issue
+targets and adapter execute jobs do not accept this field. Blank steps and templates
+whose expanded checklist exceeds the portable document limit are rejected.
+
+Supply at least one nonblank string. Duplicate steps are allowed and their order is
+preserved. Omit `checklist` for a job without a template. Explicit `null` and empty
+arrays are rejected. Each child owns its checklist, so completing, renaming, or
+adding a step leaves the saved template, parent, and other children unchanged.
+
+Checklist authoring requires daemon API `0.161.0` or later. Upgrade the owning hub,
+spokes, and relays before using templates. Peers must advertise
+`cron_recurring_checklist_v1` to receive definitions or replay history containing
+a template.
+
+Before saving the first checklist template, stop every writer sharing the database,
+take a backup, upgrade all writers, and restart only compatible versions. An older
+writer can restore an earlier job definition during federation replay and cause
+children to arrive without their checklist. Do not downgrade a database containing
+checklist templates or retained checklist history, even after removing the last
+template. To roll back, restore the pre-upgrade backup with its matching binary.
+
+To remove a saved template, omit `checklist` in a whole-document replacement with
+the current `expected_event_uid`. The writer must advertise
+`cron_recurring_checklist_v1` in `X-Kata-Event-Features`. Enrollment writers must
+also advertise it when creating or replacing a checklist-bearing job; other
+writers that supply a feature list must include it when authoring a template.
+The CLI, MCP and TUI send this header automatically; callers using generated
+clients directly must supply it where required. A replacement from an older writer that would erase a saved template
+returns `409 unsupported_event_features`. Existing children retain their items.
+
 ### Dispatch decisions and skipped occurrences
 
 Explain one job's live eligibility and this daemon's last in-memory decision:
@@ -1079,7 +1112,7 @@ duplicates keep their replication semantics.
 
 ## Capabilities
 
-Run `kata cron capabilities --json` to read the project's UID and advertised `event_features` without changing state. The corresponding GET endpoint is `/api/v1/projects/{project_id}/cron/capabilities`. The `event_features` list advertises `cron_v1`, covering portable definitions, run observations, and native recurring child delivery, `cron_run_summary_v2`, covering structured run summaries, `cron_run_skipped_v1`, covering runs recorded with status `skipped`, `cron_run_sessions_v1`, covering session-bearing run summaries, and `cron_workflow_argv_v1`, covering literal `argv` workflow steps. The CLI command also adds `cli_features` (currently `["cron_run_summary_v2","cron_run_sessions_v1"]`) so an adapter can check both its local CLI and its daemon before sending structured summaries or sessions. This route reports what the local daemon supports, not its hub. Adapters check for `cron_run_skipped_v1` in it before sending a `skipped` run (API 0.92.0 and later), `cron_run_sessions_v1` before sending session evidence (API 0.97.0 and later), `cron_run_summary_v2` before sending structured summaries (API 0.102.0 and later), and `cron_workflow_argv_v1` before authoring or executing `argv` workflows (API 0.107.0 and later). On a federated spoke, upgrade the hub first: a skipped run recorded on a spoke whose hub lacks `cron_run_skipped_v1` holds that project's pushes until the hub upgrades, and a spoke refuses fresh session-bearing writes, structured v2 summaries, or `argv` workflow writes when its hub lacks the matching feature. Missing, unknown, or failed advertisements remain distinct outcomes. This is an ordinary project read and creates no permissions. Its `access` object reports effective `define` and `observe` booleans within the caller's current write authority; anonymous read-only, identity-bootstrap, and pull-only spoke callers receive `false` for both. For hosted service callers the values show the cron grants only: the daemon evaluates the caller's team membership against the stored cron access policy, without invoking host mutation authorization. The host controller authorizes each write independently of these values and can still deny a write when a grant shows `true`. The `access` values reflect only the local daemon's policy and authority: a push-enabled spoke's local grants are separate from the hub's policy, which the hub enforces at ingest, where a refusal is quarantined with `cron_permission_denied`. Ordinary authentication, project isolation, and issue-scoped route restrictions apply.
+Run `kata cron capabilities --json` to read the project's UID and advertised `event_features` without changing state. The corresponding GET endpoint is `/api/v1/projects/{project_id}/cron/capabilities`. The `event_features` list advertises `cron_v1`, covering portable definitions, run observations, and native recurring child delivery, `cron_run_summary_v2`, covering structured run summaries, `cron_run_skipped_v1`, covering runs recorded with status `skipped`, `cron_run_sessions_v1`, covering session-bearing run summaries, `cron_workflow_argv_v1`, covering literal `argv` workflow steps, and `cron_recurring_checklist_v1`, covering native recurring issue checklist templates. The CLI command also adds `cli_features` (currently `["cron_run_summary_v2","cron_run_sessions_v1","cron_recurring_checklist_v1"]`) so an adapter can check both its local CLI and its daemon before sending structured summaries or sessions. This route reports what the local daemon supports, not its hub. Adapters check for `cron_run_skipped_v1` in it before sending a `skipped` run (API 0.92.0 and later), `cron_run_sessions_v1` before sending session evidence (API 0.97.0 and later), `cron_run_summary_v2` before sending structured summaries (API 0.102.0 and later), and `cron_workflow_argv_v1` before authoring or executing `argv` workflows (API 0.107.0 and later). On a federated spoke, upgrade the hub first: a skipped run recorded on a spoke whose hub lacks `cron_run_skipped_v1` holds that project's pushes until the hub upgrades, and a spoke refuses fresh session-bearing writes, structured v2 summaries, or `argv` workflow writes when its hub lacks the matching feature. Missing, unknown, or failed advertisements remain distinct outcomes. This is an ordinary project read and creates no permissions. Its `access` object reports effective `define` and `observe` booleans within the caller's current write authority; anonymous read-only, identity-bootstrap, and pull-only spoke callers receive `false` for both. For hosted service callers the values show the cron grants only: the daemon evaluates the caller's team membership against the stored cron access policy, without invoking host mutation authorization. The host controller authorizes each write independently of these values and can still deny a write when a grant shows `true`. The `access` values reflect only the local daemon's policy and authority: a push-enabled spoke's local grants are separate from the hub's policy, which the hub enforces at ingest, where a refusal is quarantined with `cron_permission_denied`. Ordinary authentication, project isolation, and issue-scoped route restrictions apply.
 
 The response also includes daemon-local `execution` policy:
 

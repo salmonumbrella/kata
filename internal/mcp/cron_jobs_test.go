@@ -232,9 +232,41 @@ func TestCronParentScopeAndMismatch(t *testing.T) {
 	definition["catchup"] = "latest"
 	definition["action"] = map[string]any{"kind": "notify", "recipient": "example-agent/worker"}
 	definition["trigger"] = map[string]any{"kind": "interval", "interval_seconds": 60}
+	issue := definition["issue"].(map[string]any)
+	steps := []any{"Count", "Count", "確認"}
+	issue["checklist"] = steps
 	args := map[string]any{"uid": cronNewUID(t, f.session), "name": "Native notify", "parent_ref": parent.UID, "definition": definition}
 	created := cronRecord(t, f.session, "cron_job_create", args, "job")
 	require.Equal(t, parent.UID, created["definition"].(map[string]any)["issue"].(map[string]any)["parent_uid"])
+	require.Equal(t, steps, created["definition"].(map[string]any)["issue"].(map[string]any)["checklist"])
+	for _, malformed := range []any{nil, []any{}, []any{nil}, []any{true}, []any{map[string]any{"text": "Count", "done": true}}} {
+		issue["checklist"] = malformed
+		args["uid"] = cronNewUID(t, f.session)
+		require.True(t, cronCall(t, f.session, "cron_job_create", args).IsError)
+		update := maps.Clone(args)
+		update["uid"] = created["uid"]
+		update["expected_event_uid"] = created["definition_event_uid"]
+		require.True(t, cronCall(t, f.session, "cron_job_update", update).IsError)
+	}
+	issue["checklist"] = steps
+	retained := cronRecord(t, f.session, "cron_job", map[string]any{"uid": created["uid"]}, "job")
+	require.Equal(t, created["definition_event_uid"], retained["definition_event_uid"])
+	require.Equal(t, steps, retained["definition"].(map[string]any)["issue"].(map[string]any)["checklist"])
+	update := maps.Clone(args)
+	update["uid"] = created["uid"]
+	update["expected_event_uid"] = retained["definition_event_uid"]
+	replacement := []any{"Review", "Publish"}
+	issue["checklist"] = replacement
+	replaced := cronRecord(t, f.session, "cron_job_update", update, "job")
+	require.Equal(t, replacement, replaced["definition"].(map[string]any)["issue"].(map[string]any)["checklist"])
+	update["expected_event_uid"] = replaced["definition_event_uid"]
+	delete(issue, "checklist")
+	removed := cronRecord(t, f.session, "cron_job_update", update, "job")
+	require.NotContains(t, removed["definition"].(map[string]any)["issue"].(map[string]any), "checklist")
+	shown := cronRecord(t, f.session, "cron_job", map[string]any{"uid": created["uid"]}, "job")
+	require.Equal(t, removed["definition_event_uid"], shown["definition_event_uid"])
+	require.NotContains(t, shown["definition"].(map[string]any)["issue"].(map[string]any), "checklist")
+	issue["checklist"] = steps
 	args["uid"] = cronNewUID(t, f.session)
 	for _, operation := range []string{"cron_job_create", "cron_job_validate"} {
 		fail := func(want string) {

@@ -22,9 +22,21 @@ import (
 // The push enrollment must reach the real job transaction and retain the
 // original progress anchor through replacement, archive, and restore.
 func TestCronPushEnrollmentLifecycle(t *testing.T) {
+	runCronPushEnrollmentLifecycle(t, nil)
+}
+
+func TestCronPushEnrollmentChecklistLifecycle(t *testing.T) {
+	runCronPushEnrollmentLifecycle(t, []string{"Count", "Reconcile"})
+}
+
+func runCronPushEnrollmentLifecycle(t *testing.T, steps []string) {
 	env, project, parent, definition := daemontest.NativeCronEnrollmentFixture(t, testenv.WithAuthToken("owner-token"))
 	enrollment := daemontest.CreateClaimEnrollment(t, env, project.ID, daemontest.CronHTTPUID(t), "push")
 	headers := map[string]string{"Authorization": "Bearer " + enrollment.Token}
+	definition.Issue.Checklist = steps
+	if steps != nil {
+		headers[db.EventFeaturesHeader] = db.SupportedEventFeatures
+	}
 	path := fmt.Sprintf("/api/v1/projects/%d/cron/jobs", project.ID)
 	var current db.CronJob
 	var anchor string
@@ -63,6 +75,7 @@ func TestCronPushEnrollmentLifecycle(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal(raw, &result))
 		current = result.Job
+		require.Equal(t, steps, current.Definition.Issue.Checklist)
 		require.Equal(t, "tester", current.Author)
 		require.NotEmpty(t, result.Events)
 		for _, event := range result.Events {

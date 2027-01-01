@@ -167,6 +167,7 @@ var Scenarios = []dbtest.Scenario{
 	dbtest.Check("RelayOfflineIntent", run(runRelayOfflineIntents)),
 	dbtest.Check("RelayParentCredentialCanExpire", run(RunRelayParentCredentialExpiration)),
 	dbtest.CheckWithBackend("RelayResetCarriesCronDefinitions", runWithBackend(RunRelayResetCarriesCronDefinitions)),
+	dbtest.CheckWithBackend("RelayRetainedRecurringChecklist", runWithBackend(runRetainedRecurringChecklist)),
 	dbtest.Check("RelayResetForwardsToActiveDownstream", run(RunRelayResetForwardsToActiveDownstream)),
 	dbtest.Check("RelayResetPreparesForSuspendedDownstream", run(RunRelayResetPreparesForSuspendedDownstream)),
 	dbtest.Check("RelayResetRecoveryDelivery", run(RunRelayResetRecoveryDelivery)),

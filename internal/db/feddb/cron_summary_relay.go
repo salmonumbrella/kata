@@ -18,7 +18,7 @@ func RelayEnvelopeRequiredFeatures(envelope db.RelayEnvelope) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if source.Type != "cron.run.observed" && source.Type != "cron.run.snapshot" && !db.WorkflowDefinitionEvent(source.Type) {
+	if source.Type != "cron.run.observed" && source.Type != "cron.run.snapshot" && !db.IsCronDefinitionEvent(source.Type) {
 		return "", nil
 	}
 	return db.PayloadRequiredFeatures(source.Type, string(source.Payload))
@@ -26,7 +26,7 @@ func RelayEnvelopeRequiredFeatures(envelope db.RelayEnvelope) (string, error) {
 
 func filterRelayGatedFeatures(required string) string {
 	var gated string
-	for _, feature := range []string{db.CronRunSummaryV2Feature, db.CronWorkflowArgvEventFeature} {
+	for _, feature := range []string{db.CronRunSummaryV2Feature, db.CronWorkflowArgvEventFeature, db.CronRecurringChecklistEventFeature} {
 		if slices.Contains(strings.Split(required, ","), feature) {
 			gated = db.MergeEventFeatures(gated, feature)
 		}
@@ -37,7 +37,7 @@ func filterRelayGatedFeatures(required string) string {
 // RequireRelayEnvelopeFeatures checks retained delivery bytes before emission.
 func RequireRelayEnvelopeFeatures(ctx context.Context, envelope db.RelayEnvelope) error {
 	supported, peer := db.RelayPeerSupport(ctx)
-	if !peer || (db.RequireEventFeatures(supported, db.CronRunSummaryV2Feature) == nil && db.RequireEventFeatures(supported, db.CronWorkflowArgvEventFeature) == nil) {
+	if !peer || (db.RequireEventFeatures(supported, db.CronRunSummaryV2Feature) == nil && db.RequireEventFeatures(supported, db.CronWorkflowArgvEventFeature) == nil && db.RequireEventFeatures(supported, db.CronRecurringChecklistEventFeature) == nil) {
 		return nil
 	}
 	required, err := RelayEnvelopeRequiredFeatures(envelope)

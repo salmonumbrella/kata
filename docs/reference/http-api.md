@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-27
+last_edited: 2026-12-31
 ---
 
 # HTTP API schema
@@ -597,6 +597,7 @@ This table highlights notable changes. Marker history starts at `0.44.0`.
 
 | Version | Change |
 | --- | --- |
+| `0.161.0` | Native recurring cron jobs support an ordered checklist template. The compatible writer feature advertisement is required to remove a saved template. |
 | `0.160.0` | `DELETE /api/v1/embeddings/local` turns off search by meaning immediately and returns the finished status. Removes `POST /api/v1/embeddings/local/restart` and the `can_restart`, `restart_in_progress`, and `job.turning_off` status fields. |
 | `0.159.0` | `GET /api/v1/doctor` reports `agentsview.state` as `unsupported_version` when AgentsView is older than Kata supports, with the version it reported in `agentsview.api_version`. AgentsView API versions from 15 up are accepted, not only 15 and 29. See [AgentsView usage](configuration.md#agentsview-usage). |
 | `0.158.0` | Close audit rows include recorded transcripts and accept `issue` and `session` filters. |

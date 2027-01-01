@@ -12,6 +12,7 @@ import (
 
 	"go.kenn.io/kata/internal/cron"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/notification"
 )
 
@@ -108,6 +109,13 @@ func (a CronSQL) checkRecurringPutTx(ctx context.Context, tx *sql.Tx, req cronPu
 			return errors.Join(db.ErrFederatedReadOnly, db.ErrFederatedSpokeUnsupported, db.ErrRecurringHubRequired)
 		}
 		return errors.Join(db.ErrFederatedReadOnly, db.ErrFederatedSpokeUnsupported)
+	}
+	if old.HasChecklist() && !next.HasChecklist() {
+		if features, declared := ctx.Value(db.CronJobWriterFeaturesKey{}).(string); declared {
+			if err := db.RequireEventFeatures(features, db.CronRecurringChecklistEventFeature); err != nil {
+				return err
+			}
+		}
 	}
 	_, _, err = a.recurringOwnership(ctx, tx, req, old, true)
 	return err
@@ -277,7 +285,15 @@ func (a CronSQL) DispatchRecurring(ctx context.Context, in db.DispatchRecurringC
 			if err != nil {
 				return err
 			}
-			_, event, err := a.CreateIssueTx(recurringWriteContext(ctx), tx, db.CreateIssueParams{ProjectID: project.ID, Title: job.Definition.Issue.Title + " — " + stamp, Body: job.Definition.Issue.Body, Author: actor, Owner: parent.Owner, Links: []db.InitialLink{{Type: "parent", ToNumber: parent.ID, ExpectedProjectUID: project.UID}}, Metadata: map[string]jsontext.Value{"cron.occurrence": occurrence, notification.MetadataKey(recipient): notice}})
+			values := map[string]jsontext.Value{"cron.occurrence": occurrence, notification.MetadataKey(recipient): notice}
+			if len(job.Definition.Issue.Checklist) > 0 {
+				raw, err := metadata.MaterializeChecklistTemplate(job.Definition.Issue.Checklist)
+				if err != nil {
+					return err
+				}
+				values["checklist"] = raw
+			}
+			_, event, err := a.CreateIssueTx(recurringWriteContext(ctx), tx, db.CreateIssueParams{ProjectID: project.ID, Title: job.Definition.Issue.Title + " — " + stamp, Body: job.Definition.Issue.Body, Author: actor, Owner: parent.Owner, Links: []db.InitialLink{{Type: "parent", ToNumber: parent.ID, ExpectedProjectUID: project.UID}}, Metadata: values})
 			if err != nil {
 				return err
 			}

@@ -44,9 +44,7 @@ type BundleDefinition struct {
 // DecodeJob reads the API document in a bundle entry. The API can expand a
 // historical definition, so the bundle limit applies instead of the stored limit.
 func (entry BundleDefinition) DecodeJob() (JobDefinition, error) {
-	var job JobDefinition
-	err := decode(entry.Definition, &job, BundleLimit)
-	return job, err
+	return decodeJob(entry.Definition, BundleLimit)
 }
 
 // Validate checks structural documents, provenance, limits and workflow closure.

@@ -246,6 +246,8 @@ func TestCronBundleImportMappingsAndNativeProgress(t *testing.T) {
 	nativeUID := cronCLIUID(t)
 	native := cronCLIRecurringJob(t)
 	native.Definition.Issue.ParentUID = parent.UID
+	steps := []string{"Count", "Count", "確認"}
+	native.Definition.Issue.Checklist = steps
 	_, _, err = executeCronCLI(t, env.URL, nil, "job", "create", "--uid", nativeUID, "--file", cronCLIFile(t, native))
 	require.NoError(t, err)
 	adapter := cronCLIJob(t)
@@ -269,12 +271,19 @@ func TestCronBundleImportMappingsAndNativeProgress(t *testing.T) {
 		if stored.Definition.Action.Kind == "notify" {
 			nativeCopy = item.UID
 			require.Equal(t, destination.UID, stored.Definition.Issue.ParentUID)
+			require.Equal(t, steps, stored.Definition.Issue.Checklist)
 		} else {
 			require.Equal(t, destination.UID, stored.Definition.Trigger.IssueUID)
 			require.Equal(t, destination.UID, stored.Definition.Issue.UID)
 		}
 	}
 	require.NotEmpty(t, nativeCopy)
+	original, err := env.DB.CronJob(t.Context(), source.ID, nativeUID)
+	require.NoError(t, err)
+	require.Equal(t, steps, original.Definition.Issue.Checklist)
+	copied, _, err := executeCronCLI(t, env.URL, nil, "copy", "--job", nativeUID, "--to-project", "target-project", "--map-issue", parent.UID+"="+destination.ShortID)
+	require.NoError(t, err)
+	require.Contains(t, copied, `"unchanged"`)
 	destination, err = env.DB.IssueByID(t.Context(), destination.ID)
 	require.NoError(t, err)
 	var metadata map[string]jsontext.Value

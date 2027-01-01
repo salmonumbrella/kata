@@ -69,6 +69,7 @@ func (d clientBundleDaemon) Put(ctx context.Context, projectID int64, kind, id s
 			return 0, nil, err
 		}
 		r, err := d.client.ReplaceCronJobWithResponse(ctx, &generated.ReplaceCronJobRequestOptions{
+			Header:     &generated.ReplaceCronJobHeaders{XKataEventFeatures: new("cron_v1," + RecurringChecklistFeature)},
 			PathParams: &generated.ReplaceCronJobPath{ProjectID: projectID, CronUID: id},
 			Body:       &generated.ReplaceCronJobBody{Actor: &body.Actor, Name: body.Name, Definition: definition, ExpectedEventUID: expected},
 		})
