@@ -152,14 +152,35 @@ func checkIssuePublishAttach(t *testing.T, store db.Storage, _ Backend) error {
 // close the issue. Local edits and a later reopen in Kata stand.
 func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) error {
 	for _, tc := range []struct {
-		name              string
-		snapshot, editing bool
-	}{{"snapshot", true, false}, {"timestamp only", false, false}, {"edited during create", true, true}, {"edited, timestamp only", false, true}} {
+		name, adoptConfig       string
+		snapshot, editing, open bool
+	}{
+		{name: "snapshot", snapshot: true},
+		{name: "timestamp only"},
+		{name: "edited during create", snapshot: true, editing: true},
+		{name: "edited, timestamp only", editing: true},
+		{name: "adopt snapshot", adoptConfig: `{}`, snapshot: true},
+		{name: "adopt timestamp only", adoptConfig: `{}`},
+		{name: "adopt two-way then enable one-way", adoptConfig: `{"status_sync":"two-way"}`, snapshot: true},
+		{name: "adopt open", adoptConfig: `{}`, snapshot: true, open: true},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			store := backend.Open(t)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
-			p, claim, pending := publicationFixture(t, store, `{}`)
+			var p db.IssuePublicationStore
+			var claim db.IssuePublicationClaim
+			var pending db.IssuePublication
+			if tc.adoptConfig == "" {
+				p, claim, pending = publicationFixture(t, store, `{}`)
+			} else {
+				p, claim = publicationClaimFixture(t, store, tc.adoptConfig)
+				_, err := store.DisableIssueSyncBindingByID(ctx, claim.Binding.ID)
+				require.NoError(t, err)
+				require.NoError(t, p.ReleaseIssuePublication(ctx, claim.Guard))
+				claim = claimPublication(t, p, claim.Issue.ProjectID, claim.Issue.ID, true)
+				require.Nil(t, claim.Pending)
+			}
 			title := claim.Issue.Title
 			if tc.editing {
 				title = "Local title"
@@ -169,16 +190,31 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 			_, err := store.AddLabel(ctx, claim.Issue.ID, "local", "worker")
 			require.NoError(t, err)
 			at := time.Now().UTC().Truncate(time.Millisecond)
-			item := db.ImportItem{ExternalID: "page:example-page", Title: claim.Issue.Title, Author: "worker", Status: "closed", ClosedReason: new("done"), ClosedAt: &at, CreatedAt: at, UpdatedAt: at}
-			batch := db.ImportBatchParams{ProjectID: claim.Issue.ProjectID, Source: claim.Binding.SourceKey, Actor: "notion-sync", SourceOwnsContent: true, Items: []db.ImportItem{item}}
 			remote := publicationRemote()
-			remote.Status, remote.RawStatus, remote.Version, remote.SourceUpdatedAt = "closed", new("done"), at, &at
+			remote.Version, remote.SourceUpdatedAt = at, &at
+			item := db.ImportItem{ExternalID: remote.ExternalID, Title: claim.Issue.Title, Author: "worker", Status: "open", CreatedAt: at, UpdatedAt: at}
+			if tc.adoptConfig != "" {
+				item.Title, item.Body = "Remote title", "Remote body"
+			}
+			if !tc.open {
+				remote.Status, remote.RawStatus = "closed", new("done")
+				item.Status, item.ClosedReason, item.ClosedAt = remote.Status, remote.RawStatus, &at
+			}
+			batch := db.ImportBatchParams{ProjectID: claim.Issue.ProjectID, Source: claim.Binding.SourceKey, Actor: "notion-sync", SourceOwnsContent: true, Items: []db.ImportItem{item}}
 			if tc.snapshot {
 				remote.SourceSnapshot = db.SnapshotImport(batch, item)
 			}
 			_, _, err = p.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: claim.Guard, AttemptUID: pending.AttemptUID, Remote: remote, Actor: "worker"})
 			require.NoError(t, err)
 			require.NoError(t, p.ReleaseIssuePublication(ctx, claim.Guard))
+			if tc.adoptConfig != "" {
+				b := claim.Binding
+				_, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
+					ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID,
+					DisplayName: b.DisplayName, Config: []byte(`{}`), IntervalSeconds: 60,
+				})
+				require.NoError(t, err)
+			}
 			pull := func() db.Issue {
 				_, _, err := store.ImportBatch(ctx, batch)
 				require.NoError(t, err)
@@ -187,8 +223,12 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 				return issue
 			}
 			issue := pull()
-			require.Equal(t, "closed", issue.Status)
+			require.Equal(t, item.Status, issue.Status)
 			require.Equal(t, title, issue.Title)
+			require.Equal(t, claim.Issue.Body, issue.Body)
+			if tc.open {
+				return
+			}
 			labels, err := store.LabelsByIssue(ctx, issue.ID)
 			require.NoError(t, err)
 			require.Len(t, labels, 1)
@@ -314,108 +354,31 @@ func checkIssuePublishResolve(t *testing.T, store db.Storage, _ Backend) error {
 	return nil
 }
 
-func checkIssuePublishDisabledAdoption(t *testing.T, _ db.Storage, backend Backend) error {
-	for _, tc := range []struct {
-		name                     string
-		closed, snapshot, twoWay bool
-	}{
-		{name: "open", snapshot: true},
-		{name: "closed with snapshot", closed: true, snapshot: true},
-		{name: "closed timestamp only", closed: true},
-		{name: "two-way", closed: true, snapshot: true, twoWay: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			store := backend.Open(t)
-			t.Cleanup(func() { require.NoError(t, store.Close()) })
-			config := `{}`
-			if tc.twoWay {
-				config = `{"status_sync":"two-way"}`
-			}
-			p, claim := publicationClaimFixture(t, store, config)
-			ctx := t.Context()
-			_, _, err := p.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: claim.Guard, Remote: publicationRemote(), Actor: "worker"})
-			require.Error(t, err, "adoption without pending requires disabled binding")
-			_, err = store.DisableIssueSyncBindingByID(ctx, claim.Binding.ID)
-			require.NoError(t, err)
-			require.NoError(t, p.ReleaseIssuePublication(ctx, claim.Guard))
-			recovery := claimPublication(t, p, claim.Issue.ProjectID, claim.Issue.ID, true)
-			require.Nil(t, recovery.Pending)
-
-			remote := publicationRemote()
-			at := claim.Issue.CreatedAt.UTC()
-			remote.Version, remote.SourceUpdatedAt = at, &at
-			item := db.ImportItem{
-				ExternalID: remote.ExternalID, Title: "Remote title", Body: "Remote body",
-				Author: "worker", Status: "open", CreatedAt: at, UpdatedAt: at,
-			}
-			if tc.closed {
-				remote.Status, remote.RawStatus = "closed", new("done")
-				item.Status, item.ClosedReason, item.ClosedAt = "closed", new("done"), &at
-			}
-			batch := db.ImportBatchParams{
-				ProjectID: claim.Issue.ProjectID, Source: claim.Binding.SourceKey, Actor: "notion-sync",
-				SourceOwnsContent: true, Items: []db.ImportItem{item}, ManageStatusSeparately: tc.twoWay,
-			}
-			if tc.snapshot {
-				remote.SourceSnapshot = db.SnapshotImport(batch, item)
-			}
-			attach := db.IssuePublicationAttach{Guard: recovery.Guard, Remote: remote, Actor: "restorer"}
-			mapping, events, err := p.AttachIssuePublication(ctx, attach)
-			require.NoError(t, err)
-			require.Equal(t, claim.Issue.ID, *mapping.IssueID)
-			require.Len(t, events, 1, "an adoption is audited")
-			require.Equal(t, db.IssuePublishedEventType, events[0].Type)
-			require.Equal(t, "restorer", events[0].Actor)
-			require.JSONEq(t, `{"provider":"notion","external_id":"page:example-page","url":"https://www.notion.so/example-page","adopted":true}`, string(events[0].Payload))
-			_, replayed, err := p.AttachIssuePublication(ctx, attach)
-			require.NoError(t, err)
-			require.Empty(t, replayed, "a repeated adoption records nothing")
-			b, err := store.IssueSyncBindingByID(ctx, claim.Binding.ID)
-			require.NoError(t, err)
-			require.False(t, b.Enabled)
-			require.NoError(t, p.ReleaseIssuePublication(ctx, recovery.Guard))
-
-			_, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
-				ProjectID: b.ProjectID, Provider: b.Provider, SourceKey: b.SourceKey, RemoteID: b.RemoteID,
-				DisplayName: b.DisplayName, Config: b.Config, IntervalSeconds: 60,
-			})
-			require.NoError(t, err)
-			start := time.Now().UTC().Add(time.Minute)
-			_, claimed, err := store.ClaimIssueSyncBinding(ctx, b.ID, b.Provider, start, start.Add(-time.Hour))
-			require.NoError(t, err)
-			require.True(t, claimed)
-			batch.IssueSyncGuard = &db.IssueSyncImportGuard{BindingID: b.ID, Provider: b.Provider, StartedAt: start}
-			if tc.twoWay {
-				_, _, err := store.(db.IssueStatusWriter).ObserveIssueStatus(ctx, db.IssueStatusObservationParams{
-					Guard: *batch.IssueSyncGuard, MappingID: mapping.ID, ExternalID: remote.ExternalID, IssueUID: claim.Issue.UID,
-					Observation: db.IssueStatusObservation{Raw: remote.RawStatus, Version: at}, Status: remote.Status,
-				})
-				require.NoError(t, err)
-				issue, err := store.IssueByID(ctx, claim.Issue.ID)
-				require.NoError(t, err)
-				require.Equal(t, "closed", issue.Status)
-			}
-			_, imported, err := store.ImportBatch(ctx, batch)
-			require.NoError(t, err)
-			if tc.twoWay {
-				require.Empty(t, imported, "the status pass already closed the issue")
-			}
-			issue, err := store.IssueByID(ctx, claim.Issue.ID)
-			require.NoError(t, err)
-			require.Equal(t, remote.Status, issue.Status)
-			require.Equal(t, claim.Issue.Title, issue.Title)
-			require.Equal(t, claim.Issue.Body, issue.Body)
-			if tc.closed && !tc.twoWay {
-				_, _, _, err = store.ReopenIssue(ctx, issue.ID, "worker")
-				require.NoError(t, err)
-				_, _, err = store.ImportBatch(ctx, batch)
-				require.NoError(t, err)
-				current, err := store.IssueByID(ctx, issue.ID)
-				require.NoError(t, err)
-				require.Equal(t, "open", current.Status)
-			}
-		})
-	}
+func checkIssuePublishDisabledAdoption(t *testing.T, store db.Storage, _ Backend) error {
+	p, claim := publicationClaimFixture(t, store, `{}`)
+	ctx := t.Context()
+	_, _, err := p.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: claim.Guard, Remote: publicationRemote(), Actor: "worker"})
+	require.Error(t, err, "adoption without pending requires disabled binding")
+	_, err = store.DisableIssueSyncBindingByID(ctx, claim.Binding.ID)
+	require.NoError(t, err)
+	require.NoError(t, p.ReleaseIssuePublication(ctx, claim.Guard))
+	now := time.Now().UTC().Add(time.Second)
+	recovery, err := p.ClaimIssuePublication(ctx, db.IssuePublicationClaimParams{ProjectID: claim.Issue.ProjectID, IssueID: claim.Issue.ID, Provider: "notion", Now: now, StaleBefore: now.Add(-time.Hour), Recovery: true})
+	require.NoError(t, err)
+	require.Nil(t, recovery.Pending)
+	mapping, events, err := p.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: recovery.Guard, Remote: publicationRemote(), Actor: "restorer"})
+	require.NoError(t, err)
+	require.Equal(t, claim.Issue.ID, *mapping.IssueID)
+	require.Len(t, events, 1, "an adoption is audited")
+	require.Equal(t, db.IssuePublishedEventType, events[0].Type)
+	require.Equal(t, "restorer", events[0].Actor)
+	require.JSONEq(t, `{"provider":"notion","external_id":"page:example-page","url":"https://www.notion.so/example-page","adopted":true}`, string(events[0].Payload))
+	_, replayed, err := p.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: recovery.Guard, Remote: publicationRemote(), Actor: "restorer"})
+	require.NoError(t, err)
+	require.Empty(t, replayed, "a repeated adoption records nothing")
+	b, err := store.IssueSyncBindingByID(ctx, claim.Binding.ID)
+	require.NoError(t, err)
+	require.False(t, b.Enabled)
 	return nil
 }
 

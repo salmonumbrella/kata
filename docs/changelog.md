@@ -9,9 +9,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
-- After a restore, the next one-way sync now closes issues you adopted with
-  `--adopt` if they were already closed in the other app. Previously, `kata ready`
-  kept offering that finished work.
+- After a restore, the next one-way sync closes issues you now adopt with
+  `--adopt` if they were already closed in the other app. Issues adopted before
+  this release stay open in Kata. Close them by hand.
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.
