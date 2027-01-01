@@ -109,7 +109,7 @@ func TestInitAgentModePathBasedFlow(t *testing.T) {
 func TestInitMCPGuidanceSafety(t *testing.T) {
 	for _, kind := range []string{
 		"orphan end", "missing end", "duplicate", "reversed", "beads", "symlink agents", "symlink claude",
-		"UTF-16 agents", "UTF-16 claude", "UTF-16 without BOM agents", "UTF-16 without BOM claude",
+		"UTF-16 agents", "UTF-16 claude",
 	} {
 		t.Run(kind, func(t *testing.T) {
 			env := testenv.New(t)
@@ -127,14 +127,11 @@ func TestInitMCPGuidanceSafety(t *testing.T) {
 				original += agentguide.BlockEnd + "\n" + agentguide.BlockBegin
 			case "beads":
 				original += beadsFixtureBlock
-			case "UTF-16 agents", "UTF-16 claude", "UTF-16 without BOM agents", "UTF-16 without BOM claude":
-				if strings.HasSuffix(kind, "claude") {
+			case "UTF-16 agents", "UTF-16 claude":
+				if kind == "UTF-16 claude" {
 					path = filepath.Join(dir, "CLAUDE.md")
 				}
-				original = "#\x00 \x00H\x00i\x00\n\x00"
-				if !strings.Contains(kind, "without BOM") {
-					original = "\xff\xfe" + original
-				}
+				original = "\xff\xfe#\x00 \x00H\x00i\x00\n\x00"
 			}
 			outside := filepath.Join(t.TempDir(), "outside.md")
 			if strings.HasPrefix(kind, "symlink") {

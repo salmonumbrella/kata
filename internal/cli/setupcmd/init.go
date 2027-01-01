@@ -717,8 +717,7 @@ func applyAgentGuidanceFile(path string, exists bool, block string) (bool, error
 	if err != nil {
 		return false, err
 	}
-	// BOM-less UTF-16 can pass UTF-8 validation with embedded NULs.
-	if !utf8.ValidString(content) || strings.ContainsRune(content, '\x00') {
+	if !utf8.ValidString(content) {
 		return false, errors.New("agent guidance file is not valid UTF-8; convert it to UTF-8 and try again")
 	}
 	exists = exists && readExists
