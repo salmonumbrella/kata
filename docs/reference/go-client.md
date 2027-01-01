@@ -356,3 +356,7 @@ a generated response type differs from the request type, marshal and decode the
 definition into its request DTO before submitting it. You can read native
 planning dates with `IssuePlanningDatesWithResponse` using ordinary project and
 issue read policy. For the full contract, see [Cron](cron.md).
+
+Numbers in the metadata of `ShowIssueOut`, `Project`, `ProjectOut`, and
+`Recurrence` (`TemplateMetadata`) also decode as `json.Number`. Other issue
+types, such as `Issue` and `IssueOut`, still decode them as `float64`.

@@ -986,9 +986,9 @@ Generic metadata supports the native parking marker:
 
 To remove it, set the key to JSON `null` rather than writing `someday=false`.
 The same null-removal rule applies to `kata_set_metadata` and other generic
-metadata patches. The MCP server preserves large integers in issue, project,
-and recurrence template metadata when reading and writing them. Some clients
-may still round these numbers.
+metadata patches. The MCP server keeps numbers in issue, project, and
+recurrence template metadata exact when it reads and writes them. Your MCP
+client may still round large numbers itself, so save a long numeric ID as text.
 
 ## Team and project access administration
 
