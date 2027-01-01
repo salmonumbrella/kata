@@ -43,6 +43,10 @@ type Issue struct {
 	CreatedAt      *time.Time `json:"created_at"`
 	UpdatedAt      *time.Time `json:"updated_at"`
 	ClosedAt       *time.Time `json:"closed_at"`
+	MovedToID      *int64     `json:"moved_to_id"`
+	Links          struct {
+		ClosedAsDuplicateOf string `json:"closed_as_duplicate_of"`
+	} `json:"_links"`
 }
 
 // Note is the subset of a GitLab issue note needed for imports.

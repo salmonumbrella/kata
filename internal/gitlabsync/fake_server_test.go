@@ -205,6 +205,7 @@ func (f *fakeGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case len(rest) == 2 && rest[1] == "notes" && r.Method == http.MethodGet:
+			f.release(r)
 			f.page(w, r, f.notes[iid])
 		case len(rest) == 1 && r.Method == http.MethodGet:
 			row := f.issues[idx]
@@ -223,6 +224,8 @@ func (f *fakeGitLab) serve(w http.ResponseWriter, r *http.Request) {
 				f.issues[idx].State, f.issues[idx].ClosedAt = "closed", &now
 			case "reopen":
 				f.issues[idx].State, f.issues[idx].ClosedAt = "opened", nil
+				f.issues[idx].MovedToID = nil
+				f.issues[idx].Links.ClosedAsDuplicateOf = ""
 			}
 			f.issues[idx].UpdatedAt = &now
 			f.release(r)

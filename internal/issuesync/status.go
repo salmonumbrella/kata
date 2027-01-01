@@ -15,6 +15,7 @@ type StatusObservation struct {
 	Version      time.Time
 	Locator      string
 	Archived     bool
+	Moved        bool // The original issue no longer controls local status.
 }
 
 // StatusError classifies delivery failures without displaying remote response

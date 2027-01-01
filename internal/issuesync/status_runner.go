@@ -316,6 +316,9 @@ func (p *statusPass) service(m db.IssueStatusMapping, pending bool) error {
 		if err != nil {
 			return err
 		}
+		if obs.Moved {
+			return nil
+		}
 		return p.observe(m, obs, "")
 	}
 	if m.PendingEvent == nil {

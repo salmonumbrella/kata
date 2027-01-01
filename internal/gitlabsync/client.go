@@ -554,8 +554,9 @@ func validateStatusRow(row Issue, issueID int64, iid int, projectID int64) error
 func statusObservation(row Issue) issuesync.StatusObservation {
 	raw := row.State
 	obs := issuesync.StatusObservation{RawStatus: &raw, Status: issueStatus(row), Version: row.UpdatedAt.UTC(), Locator: strconv.Itoa(row.IID)}
+	obs.Moved = row.MovedToID != nil
 	if obs.Status == "closed" {
-		obs.ClosedReason = "done"
+		obs.ClosedReason = closedReason(row)
 		obs.ClosedAt = row.ClosedAt
 	}
 	return obs
@@ -632,6 +633,11 @@ func (s *httpSession) WriteStatus(ctx context.Context, cfg Config, issueID int64
 		return zero, &issuesync.StatusError{Message: "GitLab status writes require two-way mode, valid state, and delivery admission", Blocked: true}
 	}
 	observed, err := s.ReadStatus(ctx, cfg, issueID, iid)
+	if observed.Moved {
+		// Acknowledge the local event without changing the original issue.
+		observed.Status = desired
+		return observed, err
+	}
 	if err != nil || observed.Status == desired {
 		return observed, err
 	}

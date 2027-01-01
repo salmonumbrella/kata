@@ -42,14 +42,17 @@ func BuildImportBatch(sourceKey string, cfg Config, issues []Issue, notes map[in
 			item.Labels = importlabels.AppendNormalized(item.Labels, seen, "GitLab")
 		}
 		if item.Status == "closed" {
-			reason := "done"
-			item.ClosedReason = &reason
+			item.ClosedReason = new(closedReason(issue))
 			closedAt := timeValue(issue.ClosedAt)
 			if closedAt.IsZero() || closedAt.Before(createdAt) {
 				closedAt = updatedAt
 				item.ClosedAtFromEdit = true
 			}
 			item.ClosedAt = &closedAt
+		}
+		if issue.MovedToID != nil {
+			item.KeepWorkflow = true
+			item.Comments = append(item.Comments, moveComment(issue, notes[issue.IID], updatedAt))
 		}
 		switch parents.Scan {
 		case ParentScanUnsupported:
@@ -109,6 +112,29 @@ func firstAssignee(users []User) *string {
 		return nil
 	}
 	return new(strings.TrimSpace(users[0].Username))
+}
+
+func closedReason(issue Issue) string {
+	if issue.Links.ClosedAsDuplicateOf != "" {
+		return "wontfix"
+	}
+	return "done"
+}
+
+func moveComment(issue Issue, notes []Note, updatedAt time.Time) db.ImportComment {
+	destination := "another project"
+	// GitLab returns notes oldest first and hides the destination when inaccessible.
+	for _, note := range notes {
+		if target, ok := strings.CutPrefix(note.Body, "moved to "); note.System && ok && strings.TrimSpace(target) != "" {
+			destination = strings.TrimSpace(target)
+		}
+	}
+	return db.ImportComment{
+		ExternalID: fmt.Sprintf("moved:%d:%d", issue.ID, *issue.MovedToID),
+		Author:     actorGitLab,
+		CreatedAt:  updatedAt,
+		Body:       fmt.Sprintf("This issue was moved to %s in GitLab. This task no longer follows its GitLab status, and closing or reopening it sends nothing to GitLab. Close it when the work is finished. Old issue: %s", destination, issue.WebURL),
+	}
 }
 
 func issueStatus(issue Issue) string {

@@ -401,7 +401,7 @@ func (s *Store) importIssue(
 			return nil, nil, err
 		}
 	}
-	if params.ManageStatusSeparately && !hasStatusObservation {
+	if (params.ManageStatusSeparately || item.KeepWorkflow) && !hasStatusObservation {
 		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
 	} else if hasStatusObservation && db.ImportKeepsNativeWorkflow(existing, item, statusPlan.Apply) {
 		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
