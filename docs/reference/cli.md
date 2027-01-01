@@ -226,8 +226,8 @@ range of lines to check. Review the sidecar before replacing the original file.
 
 Kata refuses a symlinked `AGENTS.md` before reading it; replace it with a
 regular file before using `--with-agents`. Kata skips a symlinked `CLAUDE.md`.
-If Kata finds malformed, orphaned, reversed, or duplicate Kata markers, it
-reports a guidance warning, leaves the affected file untouched, and still
+If a file isn't UTF-8 or has malformed, orphaned, reversed, or duplicate Kata
+markers, Kata warns, leaves the affected file untouched, and still
 updates the other file. It never overwrites existing migration sidecars, and
 project binding still succeeds. With `--json`, the warning appears in
 `agent_guidance_warning`; with `--agent`, Kata adds an `agent_guidance_warning`

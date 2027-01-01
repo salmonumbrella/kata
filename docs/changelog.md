@@ -9,6 +9,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- `kata init --with-agents` now warns and leaves `AGENTS.md` or `CLAUDE.md`
+  untouched if the file isn't UTF-8. Muse installation also stops on invalid
+  UTF-8. Convert the file to UTF-8 and try again.
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.

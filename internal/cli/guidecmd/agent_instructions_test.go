@@ -393,6 +393,28 @@ func TestAgentInstructionsUninstallDryRunFlagsConflictPreservesFiles(t *testing.
 
 func TestAgentInstructionsRefusesForeignAndMalformedBeforeWriting(t *testing.T) {
 	clitest.ResetFlags(t)
+	t.Run("UTF-16 AGENTS.md", func(t *testing.T) {
+		home := t.TempDir()
+		path := filepath.Join(home, "AGENTS.md")
+		content := []byte{0xff, 0xfe, 'A', 0}
+		require.NoError(t, os.WriteFile(path, content, 0o600))
+		_, _, err := clitest.ExecuteAgentHook(t, unreadableHookInput{}, "agent-hook", "instructions", "install", "muse", "--home", home, "--actor", "example-agent")
+		require.ErrorContains(t, err, "AGENTS.md is not valid UTF-8; convert it to UTF-8 and try again")
+		data, err := os.ReadFile(path) //nolint:gosec // G304: fixture under TempDir.
+		require.NoError(t, err)
+		require.Equal(t, content, data)
+		entries, err := os.ReadDir(home)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+	})
+	t.Run("invalid UTF-8 after managed skill", func(t *testing.T) {
+		home := t.TempDir()
+		skill := museInstructionArtifacts(home, museSkillsDir, "example-agent")[1]
+		require.NoError(t, os.MkdirAll(filepath.Dir(skill.Path), 0o700))
+		require.NoError(t, os.WriteFile(skill.Path, []byte(skill.Content+"\xff"), 0o600))
+		_, err := planInstructionArtifacts(home, "", "example-agent/worker", "install")
+		require.ErrorContains(t, err, "SKILL.md is not valid UTF-8")
+	})
 	for _, content := range []string{"Unowned skill\n", "---\n# BEGIN KATA HOOKLESS MUSE\nunfinished"} {
 		t.Run(content, func(t *testing.T) {
 			home := t.TempDir()
@@ -1148,6 +1170,13 @@ func TestAgentInstructionsLeavesUnmanagedSkillYAML(t *testing.T) {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: fixture under TempDir.
 	require.NoError(t, err)
 	require.Equal(t, "name: kata\ntitle: Hand written\n", string(data))
+
+	utf16 := []byte("\xff\xfen\x00a\x00m\x00e\x00:\x00 \x00x\x00\n\x00")
+	require.NoError(t, os.WriteFile(path, utf16, 0o600))
+	runInstructions(t, "install", "muse", "--home", home, "--actor", "example-agent")
+	data, err = os.ReadFile(path) //nolint:gosec // G304: fixture under TempDir.
+	require.NoError(t, err)
+	require.Equal(t, utf16, data)
 }
 
 // On a case-insensitive file system, another spelling of workspace/skills is

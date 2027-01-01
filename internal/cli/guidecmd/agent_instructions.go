@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"go.kenn.io/kit/atomicfile"
@@ -329,6 +330,9 @@ func planInstructionArtifacts(home, skillsDir, actor, verb string) ([]instructio
 		begin, end, err := instructionBlockSpan(a.before, a.beginMarker, a.endMarker, a.fence, a.bare)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", a.Path, err)
+		}
+		if verb == "install" && (i == 0 || begin >= 0) && !utf8.ValidString(a.before) {
+			return nil, fmt.Errorf("%s is not valid UTF-8; convert it to UTF-8 and try again", a.Path)
 		}
 		if a.legacy && begin < 0 {
 			continue // Only a managed legacy copy is reported or migrated.
