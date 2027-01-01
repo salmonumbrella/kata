@@ -14,6 +14,13 @@ import (
 // Adapter has no import or publication path. Only pending events drive reads.
 type Adapter struct{ pin config.RoamResearchSyncConfig }
 
+// NewRunner bounds both scheduled and manual runs below the shared claim horizon.
+func NewRunner(pin config.RoamResearchSyncConfig, c issuesync.RunnerConfig) *issuesync.Runner {
+	c.Adapter = NewAdapter(pin)
+	c.RunTimeout = 20 * time.Minute
+	return issuesync.NewRunner(c)
+}
+
 // NewAdapter uses the daemon-owned pin for every run.
 func NewAdapter(pin config.RoamResearchSyncConfig) *Adapter { return &Adapter{pin: pin} }
 

@@ -57,8 +57,8 @@ func invalidReply(write bool) error {
 	return &issuesync.StatusError{Message: "invalid Roam block response", Ambiguous: write}
 }
 
-// requestFailure sets RetryAfter, which ends the scan at this mapping, only for
-// failures shared by the binding. Any other 4xx rejects one block's request.
+// The runner retries binding failures at this block, advances past a 5xx
+// on the next run, and continues immediately after a block-specific 4xx.
 func requestFailure(status int, write bool) error {
 	e := &issuesync.StatusError{Message: "Roam Desktop unavailable or graph locked", HTTPStatus: status, RetryAfter: time.Minute}
 	switch {
@@ -105,7 +105,7 @@ func (c *client) call(ctx context.Context, action string, args []any, tool strin
 	if err != nil {
 		return nil, invalidReply(false)
 	}
-	endpoint, err := url.JoinPath(c.target.Endpoint, "api", c.target.Graph)
+	endpoint, err := url.JoinPath(c.target.Endpoint, "api", url.PathEscape(c.target.Graph))
 	if err != nil {
 		return nil, invalidReply(false)
 	}

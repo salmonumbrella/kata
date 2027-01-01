@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/db/dbtest/syncfixture"
 )
 
 func checkIssueStatusNativeIntent(t *testing.T, store db.Storage, backend Backend) error {
@@ -23,7 +24,7 @@ func checkIssueStatusNativeIntent(t *testing.T, store db.Storage, backend Backen
 			modes = []string{"outbound", "paused"}
 		}
 		for _, mode := range modes {
-			fixture, err := createIssueFixture(ctx, store, fmt.Sprintf("example-%s-%s", provider, mode), "Mapped task", "worker", nil)
+			fixture, err := CreateIssueFixture(ctx, store, fmt.Sprintf("example-%s-%s", provider, mode), "Mapped task", "worker", nil)
 			require.NoError(t, err)
 			config := `{}`
 			if mode != "" {
@@ -38,10 +39,10 @@ func checkIssueStatusNativeIntent(t *testing.T, store db.Storage, backend Backen
 			}
 			binding, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: fixture.Project.ID, Provider: provider, SourceKey: provider + ":example-source", RemoteID: "example-source", DisplayName: "Example tasks", Config: jsontext.Value(config), IntervalSeconds: 60})
 			require.NoError(t, err)
-			mapping, err := createStatusMapping(ctx, store, fixture, binding, fixture.Issue.UID)
+			mapping, err := CreateStatusMapping(ctx, store, fixture, binding, fixture.Issue.UID)
 			require.NoError(t, err)
 			if mode == "paused" {
-				_, err = store.DisableIssueSyncBinding(ctx, fixture.Project.ID)
+				_, err = syncfixture.DisableSingleIssueSyncBinding(ctx, store, fixture.Project.ID)
 				require.NoError(t, err)
 			}
 			_, err = sqlStore.ExecContext(ctx, `UPDATE import_mappings SET observed_status=$1, observed_status_at=$2, remote_locator=$3 WHERE id=$4`, "status-option", "2026-09-29T12:00:00Z", "remote-17", mapping.ID)

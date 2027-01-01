@@ -77,6 +77,7 @@ nav = [
     ]},
     {"Cron & agents" = [
       {"Cron for teams" = "operations/cron-teams.md"},
+      {"Sandbox workers" = "operations/sandbox-workers.md"},
       {"Agent orchestration" = "operations/agent-orchestration.md"},
       {"MCP Events webhooks" = "operations/mcp-events.md"},
     ]},
@@ -106,7 +107,7 @@ nav = [
 [project.theme]
 variant = "modern"
 custom_dir = "overrides"
-favicon = "assets/images/favicon.svg"
+favicon = "assets/images/favicon.ico"
 logo = "assets/images/favicon.svg"
 # extra.css sets the docs faces; the theme's default Google Fonts request
 # would only delay first paint.

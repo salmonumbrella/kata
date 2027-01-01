@@ -14,8 +14,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
 	"go.kenn.io/kata/internal/config"
-	"go.kenn.io/kata/internal/daemon"
+	"go.kenn.io/kata/internal/daemon/replica"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/federation"
 	"go.kenn.io/kata/internal/federationsigning/signingpolicy"
@@ -44,7 +45,7 @@ func TestRemovedProviderCleanupSurvivesPurgedProjectAndDatabaseRetry(t *testing.
 	require.NoError(t, err)
 	project, err := store.CreateProject(t.Context(), "spoke-project")
 	require.NoError(t, err)
-	_, err = daemon.AuthorizeFederationProvider(t.Context(), store, credentials,
+	_, err = replica.AuthorizeFederationProvider(t.Context(), store, credentials,
 		config.CatalogDaemonConfig{Name: "team-hub", URL: "https://hub.example/tasks"},
 		config.FederationProjectConfig{Hub: "team-hub", SpokeProject: project.Name, HubProject: "hub-project", Intent: "collaborate", CredentialProvider: []string{executable, "-test.run=^TestReconcileProviderProcess$"}})
 	require.NoError(t, err)
@@ -159,9 +160,13 @@ func TestReconcileProviderProcess(_ *testing.T) {
 
 func waitForTimerCount(t *testing.T, clock *manualClock, count int) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		return len(clock.snapshotDurations()) == count
-	}, time.Second, time.Millisecond)
+	// The provider subprocess must finish before the retry is scheduled.
+	clock.mu.Lock()
+	defer clock.mu.Unlock()
+	for len(clock.durations) < count {
+		clock.scheduled.Wait()
+	}
+	require.Len(t, clock.durations, count)
 }
 
 func TestRemovedProviderCleanupDoesNotFollowReusedName(t *testing.T) {
@@ -188,7 +193,7 @@ func TestRemovedProviderCleanupDoesNotFollowReusedName(t *testing.T) {
 			}
 			original, err := store.CreateProject(t.Context(), mapping.SpokeProject)
 			require.NoError(t, err)
-			saved, err := daemon.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
+			saved, err := replica.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
 			require.NoError(t, err)
 			if tc.rekeyed {
 				require.NoError(t, credentials.RekeyFederationCredential(t.Context(), config.FederationCredentialRekey{
@@ -228,7 +233,7 @@ func TestRemovedProviderCleanupDoesNotFollowReusedName(t *testing.T) {
 			retained, found, err := credentials.FederationCredential(t.Context(), replacement.UID)
 			require.NoError(t, err)
 			require.True(t, found, "the new project's pending request must survive cleanup")
-			next, err := daemon.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
+			next, err := replica.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
 			require.NoError(t, err, "cleanup must not block the project that reused the name")
 			assert.Equal(t, retained.Provider.RequestID, next.Credential.Provider.RequestID)
 			assert.Equal(t, replacement.UID, next.Credential.Provider.LocalProjectUID)
@@ -256,7 +261,7 @@ func TestReconcilerRemovesProviderMappingAndRetriesExactCleanup(t *testing.T) {
 	}
 	project, err := store.CreateProject(t.Context(), mapping.SpokeProject)
 	require.NoError(t, err)
-	saved, err := daemon.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
+	saved, err := replica.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
 	require.NoError(t, err)
 	_, err = store.UpsertFederationBinding(t.Context(), db.FederationBinding{
 		ProjectID: project.ID, Role: db.FederationRoleSpoke, HubURL: catalog.URL,
@@ -479,7 +484,7 @@ func TestProviderInputErrorIsVisibleAndRetainsExactRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	t.Setenv("KATA_TEST_PROVIDER_DECISION", "approval_required")
-	retried, err := daemon.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
+	retried, err := replica.AuthorizeFederationProvider(t.Context(), store, credentials, catalog, mapping)
 	require.NoError(t, err)
 	assert.Equal(t, saved.Credential.Provider.RequestID, retried.Credential.Provider.RequestID)
 	assert.True(t, saved.Credential.Token == retried.Credential.Token)

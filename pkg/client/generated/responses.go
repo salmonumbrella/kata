@@ -100,14 +100,6 @@ type TurnOnLocalEmbeddingsErrorResponseJSON409 = ErrorEnvelope
 
 type TurnOnLocalEmbeddingsErrorResponseJSON500 = ErrorEnvelope
 
-type RestartLocalEmbeddingsErrorResponse = ErrorEnvelope
-
-type RestartLocalEmbeddingsErrorResponseJSON = ErrorEnvelope
-
-type RestartLocalEmbeddingsErrorResponseJSON409 = ErrorEnvelope
-
-type RestartLocalEmbeddingsErrorResponseJSON500 = ErrorEnvelope
-
 type PollEventsResponse = PollEventsBody
 
 type PollEventsErrorResponse = ErrorEnvelope
@@ -733,6 +725,10 @@ type ReadyIssuesResponse = ReadyResponseBody
 
 type ReadyIssuesErrorResponse = ErrorEnvelope
 
+type ClaimNextReadyIssueResponse = ClaimNextReadyIssueResponseBody
+
+type ClaimNextReadyIssueErrorResponse = ErrorEnvelope
+
 type ListRecurrencesResponse = ListRecurrencesResponseBody
 
 type ListRecurrencesErrorResponse = ErrorEnvelope
@@ -776,6 +772,20 @@ type SearchIssuesErrorResponseJSONDefault = ErrorEnvelope
 type ReadyIssuesGlobalResponse = ReadyGlobalResponseBody
 
 type ReadyIssuesGlobalErrorResponse = ErrorEnvelope
+
+type SearchAllIssuesResponse = SearchAllResponseBody
+
+type SearchAllIssuesErrorResponse = ErrorEnvelope
+
+type SearchAllIssuesErrorResponseJSON = ErrorEnvelope
+
+type SearchAllIssuesErrorResponseJSON403 = ErrorEnvelope
+
+type SearchAllIssuesErrorResponseJSON422 = ErrorEnvelope
+
+type SearchAllIssuesErrorResponseJSON500 = ErrorEnvelope
+
+type SearchAllIssuesErrorResponseJSONDefault = ErrorEnvelope
 
 type ListTeamsResponse = ListTeamsResponseBody
 
@@ -985,16 +995,6 @@ type TurnOnLocalEmbeddingsResp struct {
 	JSON404      *TurnOnLocalEmbeddingsErrorResponseJSON
 	JSON409      *TurnOnLocalEmbeddingsErrorResponseJSON409
 	JSON500      *TurnOnLocalEmbeddingsErrorResponseJSON500
-}
-
-type RestartLocalEmbeddingsResp struct {
-	HTTPResponse *http.Response
-	Body         []byte
-	StatusCode   int
-	JSON403      *RestartLocalEmbeddingsErrorResponse
-	JSON404      *RestartLocalEmbeddingsErrorResponseJSON
-	JSON409      *RestartLocalEmbeddingsErrorResponseJSON409
-	JSON500      *RestartLocalEmbeddingsErrorResponseJSON500
 }
 
 type PollEventsResp200Headers struct {
@@ -2389,6 +2389,14 @@ type ReadyIssuesResp struct {
 	JSONDefault  *ReadyIssuesErrorResponse
 }
 
+type ClaimNextReadyIssueResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *ClaimNextReadyIssueResponse
+	JSONDefault  *ClaimNextReadyIssueErrorResponse
+}
+
 type ListRecurrencesResp struct {
 	HTTPResponse *http.Response
 	Body         []byte
@@ -2467,6 +2475,19 @@ type ReadyIssuesGlobalResp struct {
 	StatusCode   int
 	JSON200      *ReadyIssuesGlobalResponse
 	JSONDefault  *ReadyIssuesGlobalErrorResponse
+}
+
+type SearchAllIssuesResp struct {
+	HTTPResponse *http.Response
+	Body         []byte
+	StatusCode   int
+	JSON200      *SearchAllIssuesResponse
+	JSON400      *SearchAllIssuesErrorResponse
+	JSON401      *SearchAllIssuesErrorResponseJSON
+	JSON403      *SearchAllIssuesErrorResponseJSON403
+	JSON422      *SearchAllIssuesErrorResponseJSON422
+	JSON500      *SearchAllIssuesErrorResponseJSON500
+	JSONDefault  *SearchAllIssuesErrorResponseJSONDefault
 }
 
 type ListTeamsResp struct {

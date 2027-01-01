@@ -12,7 +12,6 @@ import (
 
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/notification"
-	"go.kenn.io/kata/internal/teammate/selection"
 
 	katauid "go.kenn.io/kata/internal/uid"
 )
@@ -331,6 +330,37 @@ func (d *Store) ClaimStatusReadOnly(ctx context.Context, projectID int64, issueR
 		Claim:  &live,
 		HubNow: now,
 	}, nil
+}
+
+// LiveClaimsByIssues returns the unreleased claims of the given issues without
+// expiring timed claims or writing audit events.
+func (d *Store) LiveClaimsByIssues(ctx context.Context, projectID int64, issueIDs []int64) (map[int64]db.IssueClaim, error) {
+	claims := make(map[int64]db.IssueClaim, len(issueIDs))
+	if len(issueIDs) == 0 {
+		return claims, nil
+	}
+	encoded, err := json.Marshal(issueIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := d.QueryContext(ctx, issueClaimSelect+`
+ WHERE project_id = ? AND released_at IS NULL
+   AND issue_id IN (SELECT value FROM json_each(?))`, projectID, string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("live claims by issues: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		claim, err := scanIssueClaim(rows)
+		if err != nil {
+			return nil, err
+		}
+		claims[claim.IssueID] = claim
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("live claims by issues: %w", err)
+	}
+	return claims, nil
 }
 
 // EnqueuePendingClaim stores or returns an unresolved offline claim request.
@@ -711,30 +741,34 @@ func (d *Store) CheckClaimGate(ctx context.Context, p db.ClaimGateParams) error 
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	finish := func() error {
-		if p.ApplyTransactionFence {
-			return tx.Commit()
-		}
-		return nil
-	}
 	issue, err := resolveClaimGateIssueTx(ctx, tx, p.ProjectID, p.IssueRef)
 	if err != nil {
 		return err
 	}
-	live, err := liveClaimForIssueTx(ctx, tx, issue.UID)
+	if err := checkClaimGateTx(ctx, tx, issue.UID, p.Principal, now); err != nil {
+		return err
+	}
+	if p.ApplyTransactionFence {
+		return tx.Commit()
+	}
+	return nil
+}
+
+func checkClaimGateTx(ctx context.Context, tx claimStore, issueUID string, principal db.ClaimPrincipal, now time.Time) error {
+	live, err := liveClaimForIssueTx(ctx, tx, issueUID)
 	if errors.Is(err, db.ErrNotFound) {
-		return finish()
+		return nil
 	}
 	if err != nil {
 		return err
 	}
 	if live.ClaimKind == "timed" && live.ExpiresAt != nil && !live.ExpiresAt.After(now) {
-		return finish()
+		return nil
 	}
-	if !sameClaimGateHolder(live, p.Principal) {
+	if !sameClaimGateHolder(live, principal) {
 		return db.ErrClaimDenied
 	}
-	return finish()
+	return nil
 }
 
 func resolveClaimGateIssueTx(ctx context.Context, tx claimStore, projectID int64, issueRef string) (db.Issue, error) {
@@ -1207,7 +1241,7 @@ func (d *Store) annotateFederationIngestClaimWorkTx(
 ) ([]db.Event, error) {
 	// These audits describe federation ingest, so they must not inherit the
 	// sync request's display contribution.
-	ctx = selection.WithRequest(ctx, "")
+	ctx = db.WithoutEventTeammate(ctx)
 	issueUIDs, err := federationIngestClaimAuditIssueUIDs(ev)
 	if err != nil {
 		return nil, err

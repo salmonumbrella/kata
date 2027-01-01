@@ -253,7 +253,7 @@ func TestRefusedLocalUpdateDoesNotHoldClaim(t *testing.T) {
 // Contract: a block that Roam always rejects stays pending with a warning and
 // does not hold back the links after it.
 func TestRunnerDeliversPastRejectedBlock(t *testing.T) {
-	for _, code := range []int{http.StatusNotFound, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity} {
+	for _, code := range []int{http.StatusNotFound, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity, http.StatusServiceUnavailable} {
 		t.Run(fmt.Sprint(code), func(t *testing.T) {
 			ctx := t.Context()
 			var delivered atomic.Bool
@@ -262,7 +262,7 @@ func TestRunnerDeliversPastRejectedBlock(t *testing.T) {
 				assert.NoError(t, err)
 				update := strings.Contains(string(raw), "data.block.update")
 				switch {
-				case update && strings.Contains(string(raw), "rejected"):
+				case (update || code == http.StatusServiceUnavailable) && strings.Contains(string(raw), "rejected"):
 					w.WriteHeader(code)
 				case update:
 					delivered.Store(true)
@@ -282,16 +282,28 @@ func TestRunnerDeliversPastRejectedBlock(t *testing.T) {
 			require.NoError(t, err)
 			binding, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: want.Provider, SourceKey: want.SourceKey, RemoteID: want.RemoteID, DisplayName: "notes", Config: want.Config, IntervalSeconds: 60})
 			require.NoError(t, err)
+			var rejectedRef string
 			for _, block := range []string{"rejected", "accepted"} {
 				issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: block, Author: "worker"})
 				require.NoError(t, err)
+				if block == "rejected" {
+					rejectedRef = issue.ShortID
+				}
 				_, _, err = store.LinkIssueStatus(ctx, db.IssueStatusLinkParams{ProjectID: project.ID, ProjectUID: project.UID, IssueID: issue.ID, IssueUID: issue.UID, ExternalID: block, Actor: "worker", StaleBefore: time.Now().Add(-time.Hour)})
 				require.NoError(t, err)
 				_, _, _, err = store.CloseIssue(ctx, issue.ID, "done", "worker", "Completed task", nil)
 				require.NoError(t, err)
 			}
-			_, err = issuesync.NewRunner(issuesync.RunnerConfig{Store: store, Adapter: adapter}).RunOnce(ctx, binding.ID)
-			assert.True(t, issuesync.IsBlockedStatusWarning(err), "%v", err)
+			runner := NewRunner(adapter.pin, issuesync.RunnerConfig{Store: store})
+			_, err = runner.RunOnce(ctx, binding.ID)
+			if code == http.StatusServiceUnavailable {
+				require.ErrorContains(t, err, "status change for "+rejectedRef+" not sent")
+				require.False(t, delivered.Load())
+				_, err = runner.RunOnce(ctx, binding.ID)
+				require.NoError(t, err)
+			} else {
+				assert.True(t, issuesync.IsBlockedStatusWarning(err), "%v", err)
+			}
 			assert.True(t, delivered.Load(), "the next link must still be delivered")
 			pending, err := store.CountPendingIssueStatuses(ctx, binding.ID)
 			require.NoError(t, err)

@@ -192,6 +192,7 @@ var alreadyImplemented = map[string]bool{
 	"SetFederationSpokeName":               true, // spoke_names.go
 	"ListFederationEnrollments":            true, // federation_control.go
 	"ListProjectFederationEnrollments":     true, // federation_control.go
+	"LocallyMovedIssues":                   true, // federation_projection.go
 	"LeaveFederationReplica":               true, // federation_projection.go
 	"MaterializeFederatedProject":          true, // federation_projection.go
 	"RecordFederationQuarantine":           true, // federation_quarantine.go
@@ -224,9 +225,11 @@ var alreadyImplemented = map[string]bool{
 	"ChildrenOfIssue":                      true, // relationship_queries.go
 	"ClaimIssueSyncBinding":                true, // issue_sync.go
 	"ClaimExternalRootBinding":             true, // external_roots.go
+	"ClaimNextReady":                       true, // claim_next_ready.go
 	"ClaimOwner":                           true, // issue_lifecycle.go
 	"ClaimStatus":                          true, // claims_core.go
 	"ClaimStatusReadOnly":                  true, // claims_core.go
+	"LiveClaimsByIssues":                   true, // claims_core.go
 	"ClaimStatusRefreshError":              true, // claims_pending.go
 	"CheckClaimGate":                       true, // claims_pending.go
 	"ClearClaimStatusRefreshError":         true, // claims_pending.go
@@ -262,7 +265,9 @@ var alreadyImplemented = map[string]bool{
 	"DetachProjectAlias":                   true, // project_lifecycle.go
 	"DeleteLinkAndEvent":                   true, // links.go
 	"DeleteLinkByID":                       true, // links.go
-	"DisableIssueSyncBinding":              true, // issue_sync.go
+	"DisableIssueSyncBindingByID":          true, // issue_sync.go
+	"IssueSyncBindingByProjectProvider":    true, // issue_sync.go
+	"IssueSyncStatusByBinding":             true, // issue_sync.go
 	"EditComment":                          true, // comments.go
 	"EditIssue":                            true, // issue_lifecycle.go
 	"EditIssueAtomic":                      true, // atomic_edit.go
@@ -321,8 +326,6 @@ var alreadyImplemented = map[string]bool{
 	"ImportMappingBySource":                true, // import_mappings.go
 	"ImportMappingsByProjectSource":        true, // import_mappings.go
 	"IssueSyncBindingByID":                 true, // issue_sync.go
-	"IssueSyncBindingByProject":            true, // issue_sync.go
-	"IssueSyncStatusByProject":             true, // issue_sync.go
 	"IssueUIDPrefixMatch":                  true, // issues.go
 	"LatestAliasForProject":                true, // aliases.go
 	"LabelByEndpoints":                     true, // labels.go
@@ -334,10 +337,13 @@ var alreadyImplemented = map[string]bool{
 	"CountIssues":                          true,
 	"CountAllIssues":                       true,
 	"ListAllIssues":                        true, // issues.go
+	"NextIssueSyncDue":                     true, // issue_sync.go
 	"ListDueIssueSyncBindings":             true, // issue_sync.go
 	"ListDueExternalRootBindings":          true, // external_roots.go
 	"ListDueNotificationIssueIDs":          true, // due_notifications.go
 	"ListExternalFieldMappings":            true, // external_roots.go
+	"ListCommentContent":                   true, // discovery.go
+	"CommentContentByUIDs":                 true, // discovery.go
 	"ListIssueContent":                     true, // discovery.go
 	"ListIssues":                           true, // issues.go
 	"ListPendingClaimRequests":             true, // claims_pending.go
@@ -367,6 +373,8 @@ var alreadyImplemented = map[string]bool{
 	"OpenChildrenOf":                       true, // relationship_queries.go
 	"ParentOf":                             true, // links.go
 	"ParentShortIDsByIssues":               true, // relationship_queries.go
+	"LinkedIssuesByIDs":                    true, // relationship_queries.go
+	"LinkedChildrenByIssues":               true, // relationship_queries.go
 	"PauseExternalRootBinding":             true, // external_roots.go
 	"PatchIssueMetadata":                   true, // metadata.go
 	"PatchProjectMetadata":                 true, // metadata.go
@@ -384,12 +392,14 @@ var alreadyImplemented = map[string]bool{
 	"ReadyIssues":                          true, // discovery.go
 	"ReadyIssuesGlobal":                    true, // discovery.go
 	"RecentSameMessageClose":               true, // events.go
+	"EffectiveCloseMessages":               true, // events.go
 	"RecentSiblingCloses":                  true, // events.go
 	"EnsureScheduledReachedFloor":          true, // due_notifications.go
 	"ReconcileDueNotification":             true, // due_notifications.go
 	"ReconcileLocalFederationEcho":         true, // federation_events.go
 	"RecordIssueSyncError":                 true, // issue_sync.go
 	"RecordIssueSyncSuccess":               true, // issue_sync.go
+	"RenewIssueSyncClaim":                  true, // issue_sync.go
 	"RecordExternalRootError":              true, // external_roots.go
 	"RecordExternalRootSuccess":            true, // external_roots.go
 	"RefreshInstanceUID":                   true, // store.go
@@ -420,6 +430,7 @@ var alreadyImplemented = map[string]bool{
 	"RetryTransient":                       true, // store.go
 	"RevokeAPIToken":                       true, // tokens.go
 	"SchemaVersion":                        true, // store.go
+	"SearchComments":                       true, // search.go
 	"SearchFTS":                            true, // search.go
 	"SearchFTSAny":                         true, // search.go
 	"SoftDeleteIssue":                      true, // issue_lifecycle.go

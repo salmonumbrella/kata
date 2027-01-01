@@ -46,6 +46,23 @@ func (a ActionRequestBodySource) Validate() error {
 	}
 }
 
+type AuthInfoOutAccess string
+
+const (
+	Read  AuthInfoOutAccess = "read"
+	Write AuthInfoOutAccess = "write"
+)
+
+// Validate checks if the AuthInfoOutAccess value is valid
+func (a AuthInfoOutAccess) Validate() error {
+	switch a {
+	case Read, Write:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid AuthInfoOutAccess value, got: %v", a))
+	}
+}
+
 type BeatCronRuntimeBodyState string
 
 const (
@@ -210,6 +227,42 @@ func (c CreateInitialLinkBodyType) Validate() error {
 	}
 }
 
+// CreateIssueRequestBodyLookalikeBody ignore: the body is fixed client text, so the look-alike check compares titles only.
+type CreateIssueRequestBodyLookalikeBody string
+
+const (
+	CreateIssueRequestBodyLookalikeBodyEmpty CreateIssueRequestBodyLookalikeBody = ""
+	Ignore                                   CreateIssueRequestBodyLookalikeBody = "ignore"
+)
+
+// Validate checks if the CreateIssueRequestBodyLookalikeBody value is valid
+func (c CreateIssueRequestBodyLookalikeBody) Validate() error {
+	switch c {
+	case CreateIssueRequestBodyLookalikeBodyEmpty, Ignore:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CreateIssueRequestBodyLookalikeBody value, got: %v", c))
+	}
+}
+
+// CreateIssueRequestBodyLookalikes report: create the issue and return look-alikes in the response instead of refusing with duplicate_candidates.
+type CreateIssueRequestBodyLookalikes string
+
+const (
+	CreateIssueRequestBodyLookalikesEmpty CreateIssueRequestBodyLookalikes = ""
+	Report                                CreateIssueRequestBodyLookalikes = "report"
+)
+
+// Validate checks if the CreateIssueRequestBodyLookalikes value is valid
+func (c CreateIssueRequestBodyLookalikes) Validate() error {
+	switch c {
+	case CreateIssueRequestBodyLookalikesEmpty, Report:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CreateIssueRequestBodyLookalikes value, got: %v", c))
+	}
+}
+
 type CreateLinkRequestBodyType string
 
 const (
@@ -225,6 +278,23 @@ func (c CreateLinkRequestBodyType) Validate() error {
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CreateLinkRequestBodyType value, got: %v", c))
+	}
+}
+
+type CreateTokenRequestBodyAccess string
+
+const (
+	CreateTokenRequestBodyAccessRead  CreateTokenRequestBodyAccess = "read"
+	CreateTokenRequestBodyAccessWrite CreateTokenRequestBodyAccess = "write"
+)
+
+// Validate checks if the CreateTokenRequestBodyAccess value is valid
+func (c CreateTokenRequestBodyAccess) Validate() error {
+	switch c {
+	case CreateTokenRequestBodyAccessRead, CreateTokenRequestBodyAccessWrite:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid CreateTokenRequestBodyAccess value, got: %v", c))
 	}
 }
 
@@ -303,17 +373,18 @@ func (d DocbankConfigHealthState) Validate() error {
 type DoctorAgentsViewState string
 
 const (
-	DoctorAgentsViewStateNotAgentsView DoctorAgentsViewState = "not_agentsview"
-	DoctorAgentsViewStateOK            DoctorAgentsViewState = "ok"
-	DoctorAgentsViewStateOff           DoctorAgentsViewState = "off"
-	DoctorAgentsViewStateUnauthorized  DoctorAgentsViewState = "unauthorized"
-	DoctorAgentsViewStateUnreachable   DoctorAgentsViewState = "unreachable"
+	DoctorAgentsViewStateNotAgentsView      DoctorAgentsViewState = "not_agentsview"
+	DoctorAgentsViewStateOK                 DoctorAgentsViewState = "ok"
+	DoctorAgentsViewStateOff                DoctorAgentsViewState = "off"
+	DoctorAgentsViewStateUnauthorized       DoctorAgentsViewState = "unauthorized"
+	DoctorAgentsViewStateUnreachable        DoctorAgentsViewState = "unreachable"
+	DoctorAgentsViewStateUnsupportedVersion DoctorAgentsViewState = "unsupported_version"
 )
 
 // Validate checks if the DoctorAgentsViewState value is valid
 func (d DoctorAgentsViewState) Validate() error {
 	switch d {
-	case DoctorAgentsViewStateNotAgentsView, DoctorAgentsViewStateOK, DoctorAgentsViewStateOff, DoctorAgentsViewStateUnauthorized, DoctorAgentsViewStateUnreachable:
+	case DoctorAgentsViewStateNotAgentsView, DoctorAgentsViewStateOK, DoctorAgentsViewStateOff, DoctorAgentsViewStateUnauthorized, DoctorAgentsViewStateUnreachable, DoctorAgentsViewStateUnsupportedVersion:
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid DoctorAgentsViewState value, got: %v", d))
@@ -519,7 +590,7 @@ func (f FederationRootKeyRepinResultStatus) Validate() error {
 	}
 }
 
-// FederationSyncRetryReason refused: the hub rejected the credential (401 or 403); it waits up to 15 minutes between attempts, or longer when the hub also sent Retry-After, and retries at once when the credential or binding changes. unavailable: the hub throttled the request, was unavailable (429, 500, 502, 503, or 504), or gave no answer; it waits up to 5 minutes, or longer when the hub sent Retry-After. relay_cross_project_links: a relay hub refused the project's cross-project issue links.
+// FederationSyncRetryReason refused: the hub rejected the credential (401 or 403); it waits up to 15 minutes between attempts, or longer when the hub also sent Retry-After, and retries at once when the credential or binding changes. unavailable: the hub gave no answer or returned 429, 500, 502, 503, or 504; it waits one sync interval after a refused or reset connection or a 502. After anything else, including a timeout or a 504, the wait grows up to 5 minutes. Either wait is longer when the sync interval or the hub's Retry-After is longer. relay_cross_project_links: a relay hub refused the project's cross-project issue links.
 type FederationSyncRetryReason string
 
 const (
@@ -957,6 +1028,23 @@ func (s ShowIssueOutVerification) Validate() error {
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ShowIssueOutVerification value, got: %v", s))
+	}
+}
+
+type TokenOutAccess string
+
+const (
+	TokenOutAccessRead  TokenOutAccess = "read"
+	TokenOutAccessWrite TokenOutAccess = "write"
+)
+
+// Validate checks if the TokenOutAccess value is valid
+func (t TokenOutAccess) Validate() error {
+	switch t {
+	case TokenOutAccessRead, TokenOutAccessWrite:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid TokenOutAccess value, got: %v", t))
 	}
 }
 
@@ -1419,6 +1507,57 @@ func (r ReadyIssuesGlobalQuerySort) Validate() error {
 		return nil
 	default:
 		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ReadyIssuesGlobalQuerySort value, got: %v", r))
+	}
+}
+
+type SearchAllIssuesQueryMode string
+
+const (
+	SearchAllIssuesQueryModeLexical SearchAllIssuesQueryMode = "lexical"
+)
+
+// Validate checks if the SearchAllIssuesQueryMode value is valid
+func (s SearchAllIssuesQueryMode) Validate() error {
+	switch s {
+	case SearchAllIssuesQueryModeLexical:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid SearchAllIssuesQueryMode value, got: %v", s))
+	}
+}
+
+type SearchAllIssuesQueryStatus string
+
+const (
+	SearchAllIssuesQueryStatusClosed SearchAllIssuesQueryStatus = "closed"
+	SearchAllIssuesQueryStatusOpen   SearchAllIssuesQueryStatus = "open"
+)
+
+// Validate checks if the SearchAllIssuesQueryStatus value is valid
+func (s SearchAllIssuesQueryStatus) Validate() error {
+	switch s {
+	case SearchAllIssuesQueryStatusClosed, SearchAllIssuesQueryStatusOpen:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid SearchAllIssuesQueryStatus value, got: %v", s))
+	}
+}
+
+// ReadUIReferencesQueryStatus Issue status; omit to search open and closed issues
+type ReadUIReferencesQueryStatus string
+
+const (
+	ReadUIReferencesQueryStatusClosed ReadUIReferencesQueryStatus = "closed"
+	ReadUIReferencesQueryStatusOpen   ReadUIReferencesQueryStatus = "open"
+)
+
+// Validate checks if the ReadUIReferencesQueryStatus value is valid
+func (r ReadUIReferencesQueryStatus) Validate() error {
+	switch r {
+	case ReadUIReferencesQueryStatusClosed, ReadUIReferencesQueryStatusOpen:
+		return nil
+	default:
+		return runtime.NewValidationErrorsFromString("Enum", fmt.Sprintf("must be a valid ReadUIReferencesQueryStatus value, got: %v", r))
 	}
 }
 

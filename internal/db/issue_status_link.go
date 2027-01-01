@@ -77,12 +77,9 @@ func (a IssuePublicationSQL) changeIssueStatusLink(ctx context.Context, p IssueS
 		if err := a.RejectSpoke(ctx, tx, p.ProjectID); err != nil {
 			return err
 		}
-		b, err := a.Binding(ctx, tx, p.ProjectID)
+		b, err := a.providerBinding(ctx, tx, p.ProjectID, "roam-research")
 		if err != nil {
 			return err
-		}
-		if b.Provider != "roam-research" {
-			return ErrIssueSyncProjectAlreadyBound
 		}
 		if !unlink && !b.Enabled {
 			return ErrIssueSyncNotEnabled
@@ -90,24 +87,33 @@ func (a IssuePublicationSQL) changeIssueStatusLink(ctx context.Context, p IssueS
 		if _, err := a.guardedIssue(ctx, tx, g); err != nil {
 			return err
 		}
-		owned, err := a.owner(ctx, tx, p.ProjectID, p.IssueID, b.SourceKey)
-		if err != nil {
+		if err := rejectExternalRoot(ctx, tx, p.IssueID); err != nil {
 			return err
 		}
-		if unlink && owned == nil {
+		// Only this provider's mapping is a link. Other providers may map the same issue.
+		var id sql.NullInt64
+		if err := tx.QueryRowContext(ctx, `SELECT MIN(id) FROM import_mappings WHERE project_id=$1 AND issue_id=$2 AND source=$3 AND object_type='issue'`, p.ProjectID, p.IssueID, b.SourceKey).Scan(&id); err != nil {
+			return err
+		}
+		if unlink && !id.Valid {
 			return ErrNotFound
 		}
-		if !unlink && owned != nil {
-			if owned.ExternalID != p.ExternalID {
-				return fmt.Errorf("%w: issue already links to a different block", ErrImportValidation)
+		if id.Valid {
+			mapping, err = a.MappingByID(ctx, tx, id.Int64)
+			if err != nil {
+				return err
 			}
-			mapping = *owned
-			return nil
+			if !unlink {
+				if mapping.ExternalID != p.ExternalID {
+					return fmt.Errorf("%w: issue already links to a different block", ErrImportValidation)
+				}
+				return nil
+			}
 		}
 		// Admission releases its read transaction before dispatch. Serialize with
 		// claim acquisition so a live or retiring write cannot outlast its link.
 		result, err := tx.ExecContext(ctx, `UPDATE issue_sync_status SET sync_started_at=NULL
-   WHERE binding_id=$1 AND (sync_started_at IS NULL OR sync_started_at<$2)`, b.ID, a.Time(p.StaleBefore))
+   WHERE binding_id=$1 AND (sync_started_at IS NULL OR (sync_started_at<$2 AND COALESCE(last_attempt_at,'')<$2))`, b.ID, a.Time(p.StaleBefore))
 		if err != nil {
 			return err
 		}
@@ -119,7 +125,6 @@ func (a IssuePublicationSQL) changeIssueStatusLink(ctx context.Context, p IssueS
 		kind := "issue.sync_linked"
 		if unlink {
 			kind = "issue.sync_unlinked"
-			mapping = *owned
 			if _, err := tx.ExecContext(ctx, `DELETE FROM import_mappings WHERE id=$1`, mapping.ID); err != nil {
 				return err
 			}

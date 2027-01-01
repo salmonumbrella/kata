@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-17
+last_edited: 2027-01-01
 ---
 
 # Data model and durability
@@ -61,6 +61,10 @@ separated:
    `purge_log` row that is intentionally **outside** the cascade so the audit of
    the deletion survives the data it describes.
 
+The `purge_log` row keeps the purged issue's title. Purging a whole project
+writes one row per issue too, so references from other projects still resolve
+as removed, but leaves the titles empty.
+
 Both destructive verbs require an exact confirmation string (or an interactive
 prompt with a TTY), so neither can fire by accident or from a careless script.
 
@@ -95,7 +99,12 @@ Two details make this correct rather than merely plausible:
 - **Resets are scoped per project.** A per-project stream adds the project
   predicate when searching for reset boundaries, so a purge in one project cannot
   invalidate a client following another. The cross-project stream omits the
-  predicate and sees every boundary.
+  predicate and sees every boundary. The exception is a purge that takes a
+  parent, blocker, or related link away from an issue in another project:
+  clients of that project get the same reset cursor, because their cached
+  relationships are stale. This reset is kept apart from the ones federation
+  reads, so losing a link never makes a spoke re-bootstrap or a hub write a new
+  baseline. A spoke still resets when the purge deletes events from its project.
 
 Saving daemon settings with a timezone also sends `sync.reset_required` to active
 streams, including project-filtered streams, so clients refresh dates computed
@@ -138,13 +147,22 @@ mistaken reuse is caught.
 
 **Look-alike soft-block.** Independently, `create` runs a full-text and
 similarity search and refuses when an existing issue is too close, returning the
-candidates so the caller can comment instead. This check is bypassable with
-`force_new`. If fewer than 20 candidates qualify, an exact-title fallback
-checks up to 20 issues, shortest bodies first, when full-text search fills
-its page or the title lacks searchable terms. Non-ASCII title text also
-keeps the fallback because store tokenizers may differ. See
-[issue lifecycle](../reference/cli.md#issue-lifecycle) for matching rules
-and limits.
+candidates so the caller can comment instead. An issue is too close when its
+title is the same as the new title, as the reference linked below defines it,
+or when its weighted title and body overlap reaches 0.7. A title is compared
+without its body in the first case because clients that create issues in code
+write the same fixed body into each one, which makes body overlap say nothing
+about the work. A closed issue needs the overlap as well, because recurring work
+reuses the titles of finished issues. One word alone is too weak a signal, so a
+title with one word needs body overlap unless the caller sends
+`lookalike_body: "ignore"` and scores titles alone. This check
+is bypassable with `force_new`, and a caller that wants the issue and the
+candidates sends `lookalikes: "report"`. If fewer than 20 candidates qualify, an
+exact-title fallback checks up to 20 issues, shortest bodies first, when
+full-text search fills its page or the title lacks searchable terms. Non-ASCII
+title text also keeps the fallback because store tokenizers may differ. See
+[issue lifecycle](../reference/cli.md#issue-lifecycle) for what counts as a
+word, the matching rules, client options, candidate fields, and limits.
 
 Where the two interact, **idempotency wins**: an idempotent reuse never emits a
 duplicate even when `force_new` is set. The retry-safety guarantee takes
@@ -251,10 +269,47 @@ claims at upgrade, and schema 59 rebuilds `cron_runs` without its status check
 constraint and adds `idx_cron_runs_project_skipped`. Schema 60 adds the
 partial indexes `idx_events_cron_summary_v2` and `idx_cron_runs_summary_v2`,
 schema 61 adds the empty `cron_access_policies` and `cron_access_teams` tables,
-schema 62 adds the partial index `idx_events_close_idempotency`, and schema 63
-adds the partial index `idx_events_claim_violated`.
+schema 62 adds the partial index `idx_events_close_idempotency`, schema 63
+adds the partial index `idx_events_claim_violated`, and schema 64 adds `access`
+to `api_tokens`, defaulting to `write`. An unrestricted write token keeps the
+plain SHA-256 of its plaintext as `token_hash`; a restricted token (currently
+`read`) stores a domain-separated v1 digest (`kata:api-token:restricted:v1\0`
+plus the plaintext), so a daemon from before schema 64 cannot authenticate it
+and future token restrictions can share the same two-branch lookup. Schema 65
+adds `idx_issue_claims_issue` and `idx_pending_claim_requests_issue`.
+Schema 68 splits PostgreSQL search text at ASCII punctuation and rebuilds
+issue and comment search data. SQLite needs only the version change.
 
-Changes to existing tables, triggers, or FTS use JSONL cutover. Kata exports the current
+Schema 69 adds the independent FTS5 index `close_messages_fts` for close
+messages. SQLite creates the index and its insert and delete triggers, then
+backfills it from existing `issue.closed` events in the same transaction. The
+index keys each message by event ID, so earlier close messages stay searchable
+after a reopen.
+
+Schema 70 adds `idx_events_link_history` to SQLite for federation link replay.
+
+Schema 71 rebuilds `issue_sync_bindings` in place to allow different
+providers on a project while preserving binding IDs and status rows.
+
+SQLite and PostgreSQL share one schema version. Schema 72 adds the optional
+PostgreSQL comment vector tables and advances only the version in the main
+SQLite database. Older binaries refuse to open that database after the
+upgrade. The SQLite vector sidecar adds its comment tables in place.
+
+Schema 74 indexes folded text in SQLite so `kata search`, the browser's board
+search, and task pickers ignore the same
+[case and accent differences](../reference/cli.md#case-and-accents). SQLite
+recreates its three full-text tables and their triggers and refills the tables
+in one transaction on first start. The triggers call `kata_fold`, a function
+Kata registers on its own connections, so another SQLite client can't add or
+delete issues, comments, or close events, or edit issue or comment text.
+PostgreSQL adds `kata_fold(text)` and stores folded titles, bodies, and comments
+for board search and task pickers while keeping its `unaccent` full-text search.
+
+Schema 75 adds the first event to the unique index on active federation
+quarantines, so a direct spoke can hold several refused groups at once.
+
+Other changes to existing tables, triggers, or FTS indexes generally use JSONL cutover. Kata exports the current
 database to JSONL exactly as stored, imports that JSONL
 into a fresh database at the binary's current schema, applies deterministic fill
 rules for anything an older export version lacked, validates, and atomically

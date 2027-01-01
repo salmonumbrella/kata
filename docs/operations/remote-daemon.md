@@ -1,7 +1,7 @@
 ---
 title: Remote daemon
 description: Serve Kata to trusted private-network clients with explicit authentication and transport settings.
-last_edited: 2026-12-03
+last_edited: 2026-12-29
 ---
 
 # Remote daemon
@@ -67,6 +67,29 @@ an execution trace, capture `/debug/pprof/trace?seconds=5` and open it with
 `go tool trace`.
 
 ## Client setup
+
+### Named HTTPS remote
+
+For a named HTTPS daemon, save the server certificate or private CA bundle
+from your administrator as `daemon.pem`. With `jq`, you can load the PEM
+and configure the entry without putting a token in shell history.
+
+```sh
+jq -n --rawfile certificate daemon.pem \
+  '{version: 1, name: "team", url: "https://kata.example.test",
+    certificate: $certificate, token_env: "EXAMPLE_TOKEN"}' |
+  kata daemon remote configure
+kata daemon remote list
+kata --daemon team health
+```
+
+Set `EXAMPLE_TOKEN` in the client's environment before connecting. For
+short-lived tokens, replace `token_env` with a
+[`credential_provider` argument array](../reference/configuration.md#renewable-daemon-tokens).
+Use [`kata daemon remote select team`](../reference/cli.md#manage-named-remotes)
+to make this entry the default for the CLI, TUI and `kata mcp serve`.
+
+### Temporary URL override
 
 Point your CLI clients at the remote daemon:
 
@@ -156,10 +179,15 @@ never automatically converted or removed.
 
 ## Browser access
 
+By default, even with a shared token, anyone logged in to the daemon host can
+open Kata at its [loopback address](../guide/web-ui.md#browser-authority-and-deployment)
+without the token.
+
 Running `kata ui` with no arguments opens a selected local profile directly;
 otherwise, it starts or discovers the local browser gateway and does not use
 `KATA_SERVER`. When `active_daemon` is configured, the gateway selects it
-initially.
+initially. When it is unset, `kata ui` opens your local tasks, and you can
+reach configured servers from the daemon switcher.
 
 To open a remote daemon directly, add it as a named `[[daemon]]` entry and run
 `kata ui --daemon <name>`. If you configured the remote only through
@@ -177,6 +205,9 @@ different API origin, and do not infer the public origin from forwarded headers.
 When that browser listener is also a configured trusted-proxy listener, Kata
 exchanges the proxy-asserted actor for a browser session automatically instead
 of asking for a daemon token.
+
+If the proxy serves only your own computer, see
+[Use a local hostname](../guide/web-ui.md#use-a-local-hostname) to skip the token.
 
 If the shared TCP listener binds a wildcard address while clients use an
 intentional backend hostname (for example, a container-network alias), add that
@@ -297,6 +328,9 @@ unreadable, stop startup without falling back to a coordinator credential.
 Supply a local workspace binding so the worker does not need project
 initialization on the hub, and revoke the grant during teardown.
 
+To choose between an issue-scoped token, an account token, and an offline copy,
+or to run many workers, see [Give sandbox workers access](sandbox-workers.md).
+
 If a shared token is configured without `require_token_identity = true`,
 `tokens create` refuses before minting. A token created in that legacy mode
 would not be accepted as a bearer credential.
@@ -311,6 +345,9 @@ In identity mode:
 - Attributed writes require a DB-backed token.
 - The daemon derives the actor from the token and ignores body-provided actor
   strings for mutations.
+- A token created with `kata tokens create --read-only` cannot change issues,
+  projects, tokens or settings.
+  See [Read-only tokens](../reference/http-api.md#read-only-tokens).
 
 If you are an administrator, inspect retained credentials with
 `kata tokens list`, press `C` in the TUI, or open **Access** in the Web UI.
@@ -416,7 +453,8 @@ deployment must hold up its end:
   listener, the proxy-asserted actor overwrites a token identity, so running
   direct token-holding clients and the proxy on the same listener discards their
   token identity. Give the proxy a Unix socket and direct clients a separate TCP
-  port.
+  port. A read-only or issue-scoped token keeps its own identity and limits on
+  a trusted listener: the header never replaces it.
 - **A proxy front-end cannot mint or revoke tokens.** Token-admin endpoints stay
   restricted to the bootstrap or loopback path regardless of the header. The
   proxy asserts identity, never token administration.
@@ -440,9 +478,12 @@ To run an unauthenticated read-only experiment on a private network:
 kata daemon start --foreground --listen 100.64.0.5:7777 --insecure-readonly
 ```
 
-This permits GET requests only; mutations and the event stream still require
-authentication. In this development mode, network ACLs, VPNs, or tailnet policy
-are your access boundary.
+Anyone who can reach this address can read your issues without a token, using
+`kata list`, `ready`, `next`, `show`, and `search`.
+
+For them, the daemon refuses changes, the live event stream, semantic search,
+and administration. Use network ACLs, a VPN, or tailnet policy to control who
+can connect.
 
 Clients of a plaintext private-network daemon must opt into the same trust as
 the server, even when no token is configured:
@@ -461,8 +502,9 @@ You cannot combine `require_token_identity = true` with `--insecure-readonly`.
 
 ## What this mode does not provide
 
-Kata provides identity tokens and fixed issue-subtree grants, not per-actor
-roles, project ACLs, impersonation scopes, or an OAuth provider. A reverse proxy
+Kata provides identity tokens with a read or write access level and fixed
+issue-subtree grants, not per-actor roles, project ACLs, impersonation scopes,
+or an OAuth provider. A reverse proxy
 can own user authentication and assert the actor (see
 [Trusted-proxy actor header](#trusted-proxy-actor-header)). Repository, machine,
 and network isolation remain your responsibility.

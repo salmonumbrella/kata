@@ -14,15 +14,14 @@ The shorter `{{TODO}}` and `{{DONE}}` forms keep their spelling too.
 Sync is outbound only. Kata reads individual blocks to verify writes. It never
 scans the graph, creates a block, imports content, or changes an issue because
 someone ticked a block in Roam. Both the CLI and daemon need a build with
-Roam Research sync (HTTP API schema 0.147.0 or later). Use the standalone
+Roam Research sync (HTTP API schema 0.161.0 or later). Use the standalone
 daemon. Embedded hosts running `kata.Run` cannot configure this integration.
 
 ## Configure the daemon
 
 Use the daemon that owns the project. For a federated project this is the
 hub. Running Desktop on a spoke alone cannot give the hub access to the graph.
-Each Kata project can have only one external issue sync binding, even when
-disabled. A daemon can target one Roam graph.
+Each project can sync with Roam alongside other providers. A daemon can target one Roam graph.
 
 1. Open the graph in Roam Desktop. For an encrypted graph, unlock it.
 2. Choose one of the configurations below in `<KATA_HOME>/config.toml`.
@@ -96,10 +95,11 @@ daemon configuration. The project's graph cannot change on re-enable.
 `status` shows the number of pending changes and the latest error. If
 Desktop is unavailable, the graph is locked, or the token lacks permission,
 the daemon stops the current run and keeps the latest change for each block.
-It checks for due projects every 30 seconds. The next automatic attempt is
+It checks for due projects at least every 30 seconds while idle. The next automatic attempt is
 due one configured interval after the last attempt began. The delay stays
-fixed across repeated failures. A failure specific to one block lets the
-daemon continue with the others.
+fixed across repeated failures. If a block read returns a server error, the
+next run continues after that block. A rejected request such as an oversized
+block lets the daemon continue with the others in the same run.
 Open and unlock the graph or fix the daemon's token, then run `once`.
 
 A missing block or a block without a leading marker stays pending with a

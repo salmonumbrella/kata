@@ -13,7 +13,7 @@ import (
 
 func checkIssueStatusLink(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
-	f, err := createIssueFixture(ctx, store, "example-project", "Existing issue", "worker", nil)
+	f, err := CreateIssueFixture(ctx, store, "example-project", "Existing issue", "worker", nil)
 	require.NoError(t, err)
 	b, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
 		ProjectID: f.Project.ID, Provider: "roam-research", SourceKey: "roam-research:notes", RemoteID: "notes",
@@ -77,6 +77,10 @@ func checkIssueStatusLink(t *testing.T, store db.Storage) error {
 	_, _, err = links.UnlinkIssueStatus(ctx, params)
 	require.ErrorIs(t, err, db.ErrIssueSyncAlreadyRunning)
 	require.Equal(t, closeEvent.UID, read().State.PendingEventUID)
+	require.NoError(t, store.RenewIssueSyncClaim(ctx, b.ID, now, now.Add(50*time.Minute)))
+	params.StaleBefore = now.Add(30 * time.Minute)
+	_, _, err = links.UnlinkIssueStatus(ctx, params)
+	require.ErrorIs(t, err, db.ErrIssueSyncAlreadyRunning, "renewal keeps an old claim live")
 	require.NoError(t, store.(db.IssuePublicationStore).ReleaseIssuePublication(ctx, db.IssuePublicationGuard{ProjectID: f.Project.ID, BindingID: b.ID, StartedAt: now}))
 	unlinked, events, err := links.UnlinkIssueStatus(ctx, params)
 	require.NoError(t, err)
@@ -88,12 +92,12 @@ func checkIssueStatusLink(t *testing.T, store db.Storage) error {
 	require.ErrorIs(t, err, db.ErrNotFound)
 	_, _, err = links.UnlinkIssueStatus(ctx, params)
 	require.ErrorIs(t, err, db.ErrNotFound)
-	_, err = store.DisableIssueSyncBinding(ctx, b.ProjectID)
+	_, err = store.DisableIssueSyncBindingByID(ctx, b.ID)
 	require.NoError(t, err)
 	params.ExternalID = m.ExternalID
 	_, _, err = links.LinkIssueStatus(ctx, params)
 	require.ErrorIs(t, err, db.ErrIssueSyncNotEnabled)
-	spoke, err := createIssueFixture(ctx, store, "spoke-project", "On a spoke", "worker", nil)
+	spoke, err := CreateIssueFixture(ctx, store, "spoke-project", "On a spoke", "worker", nil)
 	require.NoError(t, err)
 	params.ProjectID, params.ProjectUID = spoke.Project.ID, spoke.Project.UID
 	params.IssueID, params.IssueUID = spoke.Issue.ID, spoke.Issue.UID
@@ -112,7 +116,7 @@ func checkIssueStatusLinkOwnership(t *testing.T, store db.Storage) error {
 	now := time.Now().UTC()
 	for _, stage := range []string{"before", "legacy", "move"} {
 		t.Run(stage, func(t *testing.T) {
-			f, err := createIssueFixture(ctx, store, "project-"+stage, "Existing issue", "worker", nil)
+			f, err := CreateIssueFixture(ctx, store, "project-"+stage, "Existing issue", "worker", nil)
 			require.NoError(t, err)
 			p := db.UpsertIssueSyncBindingParams{ProjectID: f.Project.ID, Provider: "roam-research", SourceKey: "roam-research:notes", RemoteID: "notes", DisplayName: "Notes", Config: []byte(`{"status_sync":"outbound"}`), IntervalSeconds: 60}
 			if stage == "legacy" {
@@ -129,12 +133,12 @@ func checkIssueStatusLinkOwnership(t *testing.T, store db.Storage) error {
 			if stage == "move" {
 				b, err := store.UpsertIssueSyncBinding(ctx, p)
 				require.NoError(t, err)
-				_, err = createStatusMapping(ctx, store, f, b, "block")
+				_, err = CreateStatusMapping(ctx, store, f, b, "block")
 				require.NoError(t, err)
 				target, err := store.CreateProject(ctx, "target-project")
 				require.NoError(t, err)
 				_, err = store.MoveIssueProject(ctx, db.MoveIssueProjectIn{IssueID: f.Issue.ID, FromProjectID: p.ProjectID, ToProjectID: target.ID, IfMatchRev: f.Issue.Revision, Actor: "worker"})
-				require.ErrorIs(t, err, db.ErrImportValidation)
+				require.ErrorAs(t, err, new(*db.IssueMoveSyncError))
 				return
 			}
 			_, _, err = store.ImportBatch(ctx, db.ImportBatchParams{ProjectID: p.ProjectID, Source: p.SourceKey, Actor: "worker", Items: []db.ImportItem{{ExternalID: "block", Title: "Imported", Author: "worker", Status: "open", CreatedAt: now, UpdatedAt: now}}})
@@ -146,8 +150,8 @@ func checkIssueStatusLinkOwnership(t *testing.T, store db.Storage) error {
 	return nil
 }
 
-// Roam mappings can only be created through an explicit link.
-func createStatusMapping(ctx context.Context, store db.Storage, f issueFixture, b db.IssueSyncBinding, externalID string) (db.ImportMapping, error) {
+// CreateStatusMapping uses an explicit link for Roam and an import mapping for other providers.
+func CreateStatusMapping(ctx context.Context, store db.Storage, f IssueFixture, b db.IssueSyncBinding, externalID string) (db.ImportMapping, error) {
 	if b.Provider == "roam-research" {
 		mapping, _, err := store.(db.IssueStatusLinkStore).LinkIssueStatus(ctx, db.IssueStatusLinkParams{ProjectID: f.Project.ID, ProjectUID: f.Project.UID, IssueID: f.Issue.ID, IssueUID: f.Issue.UID, Actor: "worker", ExternalID: externalID, StaleBefore: time.Now().Add(-time.Hour)})
 		return mapping, err
