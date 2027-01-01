@@ -9,6 +9,13 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Keep a task open when its GitLab issue moves to another project. Sync used to
+  close it as `done`, which released the tasks that waited for it and created
+  the next repeat. Now a comment says where the issue went, and you close the
+  task when the work is finished. Issues closed as duplicates in GitLab now
+  import as `wontfix`, so they don't continue a series. Moved issues that an
+  earlier version closed stay closed. See
+  [Moved issues and duplicates](operations/gitlab-sync.md#moved-issues-and-duplicates).
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.

@@ -1,7 +1,7 @@
 ---
 title: GitLab sync
 description: Mirror GitLab issues, notes, and task parents into Kata, with optional two-way close and reopen, host-scoped credentials, and recovery.
-last_edited: 2026-12-24
+last_edited: 2027-01-01
 ---
 
 # GitLab sync
@@ -132,8 +132,9 @@ Two-way status sends your explicit Kata close and reopen actions as GitLab
 `state_event=close` or `reopen`, then verifies the result with a fresh read.
 Enabling it does not push historical local closures. Pending local intent wins
 until Kata verifies delivery or you record a newer local action. A delivery
-acknowledgement keeps Kata's close reason and evidence. GitLab has no close
-reason, so an upstream closure imports as `done`.
+acknowledgement keeps Kata's close reason and evidence. An upstream closure
+imports as `done`, except for
+[moved issues and duplicates](#moved-issues-and-duplicates).
 
 Each run reads up to 100 mapped issues in one `iids[]` request, and falls back
 to single reads for anything the batch did not return. Status reads need a
@@ -182,14 +183,39 @@ It does not import:
 - epics or any parent outside the bound project, such as an epic parent or a
   cross-project parent. Kata keeps an existing parent link instead of deleting
   it;
-- edited or deleted notes after their first import, deleted or moved issues, or
-  merge requests;
+- edited or deleted notes after their first import, deleted issues, or merge
+  requests;
+- issues moved to another project before Kata first imported them;
 - any Kata title, body, comment, label, or relationship write back to GitLab.
 
 Only the first assignee maps to the Kata owner.
 
 Labels with non-English letters get a short code, as described in
 [Todoist sync](todoist-sync.md#field-ownership-and-completion).
+
+## Moved issues and duplicates
+
+When someone moves an imported issue to another GitLab project, GitLab closes
+the original, but the work isn't finished. The Kata task keeps its current
+status, so an open task still blocks the tasks that wait for it. Sync adds one
+comment that names the new issue, or says "another project" if Kata can't see
+where it went. Closing or reopening the task in Kata then sends nothing to
+GitLab, so close it when the work is finished.
+
+An issue closed as a duplicate in GitLab closes as `wontfix`, so a repeating
+task doesn't create its next one. If the token can't read the other issue,
+GitLab doesn't report the duplicate and the task closes as `done`.
+
+GitLab reports moves from version 12.6 and duplicates from 15.2. On older
+versions, these issues still close as `done`.
+
+Tasks that an earlier Kata version closed as `done`:
+
+- The task of a moved issue stays closed and gets the comment at the next daily
+  rescan, unless `--since` excludes the issue. Reopen the task if the work isn't
+  finished.
+- The task of a duplicate stays `done` with two-way status. With one-way status,
+  it becomes `wontfix` no later than the issue's next update in GitLab.
 
 ## Ownership and hierarchy
 
