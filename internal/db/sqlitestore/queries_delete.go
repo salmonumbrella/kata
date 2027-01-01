@@ -262,7 +262,7 @@ func (d *Store) purgeIssue(ctx context.Context, issueID int64, actor string, rea
 		return db.PurgeLog{}, err
 	}
 
-	syncedWith, err := db.PurgeSyncSources(ctx, conn, issue.ID)
+	syncedWith, err := db.PurgeSyncSource(ctx, conn, issue.ID)
 	if err != nil {
 		return db.PurgeLog{}, err
 	}

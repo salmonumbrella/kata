@@ -9,7 +9,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
-func checkPurgeSyncSources(t *testing.T, store db.Storage) error {
+func checkPurgeSyncSource(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	project, err := store.CreateProject(ctx, "purge-sync")
 	require.NoError(t, err)

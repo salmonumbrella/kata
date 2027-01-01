@@ -1834,10 +1834,10 @@ explicitly asks for that exact operation and ref.
 `purge` keeps an audit record with the issue's title and author, and full
 exports include it. To remove a secret from a title, edit the title first.
 
-`kata purge` removes only Kata's copy and warns you about enabled syncs that
-can import the issue again, including comments if the sync reads them. Remove
-sensitive text in the other app or turn off the sync. `kata delete` prevents
-reimport but keeps the text in Kata.
+`kata purge` removes only Kata's copy and names the active sync that can
+reimport it, including comments it reads. Remove sensitive text in the other
+app. `kata delete` prevents reimport but keeps the text. Edits in the other
+app still update the hidden task.
 
 `delete --reason` records why on the issue's `issue.soft_deleted` event, so
 whoever reads the deleted issue's history before restoring it sees the reason.

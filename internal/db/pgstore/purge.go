@@ -70,7 +70,7 @@ func (s *Store) PurgeIssue(ctx context.Context, issueID int64, actor string, rea
 				return mapSQLError(err, nil)
 			}
 		}
-		syncedWith, err := db.PurgeSyncSources(ctx, tx, issue.ID)
+		syncedWith, err := db.PurgeSyncSource(ctx, tx, issue.ID)
 		if err != nil {
 			return err
 		}

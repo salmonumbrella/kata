@@ -2,26 +2,28 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
+	"errors"
 	"fmt"
 	"time"
 )
 
-// PurgeSyncSources names enabled syncs before the purge deletes their mappings.
-func PurgeSyncSources(ctx context.Context, tx Transaction, issueID int64) (string, error) {
-	var sources string
+// PurgeSyncSource names the enabled sync before the purge deletes its mapping.
+func PurgeSyncSource(ctx context.Context, tx Transaction, issueID int64) (string, error) {
+	var source string
 	err := tx.QueryRowContext(ctx, `
-		SELECT COALESCE(string_agg(provider || ' (' || display_name || ')', ', ' ORDER BY provider), '')
-		FROM (
-			SELECT DISTINCT b.provider, b.display_name
-			FROM import_mappings m
-			JOIN issue_sync_bindings b ON b.project_id = m.project_id AND b.source_key = m.source
-			WHERE m.issue_id = $1 AND m.object_type = 'issue' AND b.enabled = 1
-		) AS sources`, issueID).Scan(&sources)
-	if err != nil {
-		return "", fmt.Errorf("read purge sync sources: %w", err)
+		SELECT b.provider || ' (' || b.display_name || ')'
+		FROM import_mappings m
+		JOIN issue_sync_bindings b ON b.project_id = m.project_id AND b.source_key = m.source
+		WHERE m.issue_id = $1 AND m.object_type = 'issue' AND b.enabled = 1`, issueID).Scan(&source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
 	}
-	return sources, nil
+	if err != nil {
+		return "", fmt.Errorf("read purge sync source: %w", err)
+	}
+	return source, nil
 }
 
 // IssueSyncBinding mirrors issue_sync_bindings, the durable association

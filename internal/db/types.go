@@ -671,7 +671,7 @@ type Evidence struct {
 // every successful issue purge so snapshot readers invalidate cached state;
 // replayed historical purge rows may omit it.
 type PurgeLog struct {
-	// SyncedWith names enabled sources for the purge warning only.
+	// SyncedWith names the enabled sync for the purge warning only.
 	// It is neither persisted nor exposed in the purge audit wire format.
 	SyncedWith string `json:"-"`
 	// ResetProjectIDs carries committed invalidations to the publisher only.
