@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-27
+last_edited: 2027-01-01
 ---
 
 # HTTP API schema
@@ -1753,9 +1753,7 @@ Federation transport uses these routes under `/api/v1/projects/{project_id}/fede
 - `POST /issues/{ref}/links` resolves a file reference unless another holder has an active claim on the issue.
 - `GET /versions/{version_id}/content` streams content from the origin.
 
-An attachment upload or link checks the route's capabilities before forwarding; a read requests content directly. Files attached before sharing stay in their original Docbank. References without `origin` resolve locally. On a spoke (enabled or disabled), a read of such a reference returns `410 attachment_before_sharing` if there is no local Docbank or it returns 404. Ask somebody on the project's hub to attach the file again. Other reads of missing versions return `410 attachment_content_missing`.
-
-The UI attachment capability is enabled when the daemon has a local vault or any enabled spoke. A project without an available route can still show attachment controls; individual requests report route errors.
+An attachment upload or link checks the route's capabilities before forwarding; a read requests content directly. References without an origin resolve in the local vault, including when a standalone project later becomes a hub. On a spoke, even a disabled one, reading such a reference returns `410 attachment_before_sharing` when the local vault is not configured or lacks the version; somebody on the hub must attach the file again. The UI attachment capability is enabled when the daemon has a local vault or any enabled spoke. A project without an available route can still show attachment controls; individual requests report route errors.
 
 ## File Evidence Endpoint
 

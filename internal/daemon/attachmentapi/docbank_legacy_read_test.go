@@ -99,8 +99,8 @@ func TestLegacyAttachmentMissingOnSpoke(t *testing.T) {
 			require.NoError(t, err)
 			status, body := env.Get(t, fmt.Sprintf("/api/v1/projects/%d/issues/%s/attachments/file/content", project.ID, issue.UID))
 			got := daemontest.AssertAPIError(t, status, body, http.StatusGone, "attachment_before_sharing")
-			require.Equal(t, "this file was attached before sharing and needs to be reattached on the hub", got.Error.Message)
-			require.Equal(t, "ask somebody on the project's hub to attach it again", got.Error.Hint)
+			require.Equal(t, "this file was attached before the project was shared; somebody on the hub must attach it again", got.Error.Message)
+			require.Empty(t, got.Error.Hint)
 		})
 	}
 }
