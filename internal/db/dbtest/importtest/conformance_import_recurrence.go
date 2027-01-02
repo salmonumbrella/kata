@@ -21,7 +21,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	const title, body = "Weekly report", "Details"
 	const customTitle = "[GitHub #9] Reference"
 	const customBody = "Details\n---\nImported from GitHub: https://example.org/issues/10"
-	for _, name := range []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "twenty", "custom", "no-snapshot", "duplicate"} {
+	for _, name := range []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "ticktick-no-prefix", "twenty", "custom", "no-snapshot", "duplicate"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			project, err := store.CreateProject(ctx, "repeat-"+name)
@@ -33,7 +33,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			case "duplicate":
 				provider = "github"
 				wantBody += "\n---\nImported from GitHub: https://example.org/issues/1"
-			case "ticktick":
+			case "ticktick-no-prefix":
 				wantTitle = "[TickTick] cleanup"
 			case "todoist":
 				wantTitle = "[Todoist] " + title
@@ -41,9 +41,6 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			batch := repeatBatch(t, provider, wantTitle, wantBody)
 			if name == "no-snapshot" {
 				batch.SourceOwnsContent = false
-			}
-			if name == "ticktick" {
-				wantBody = batch.Items[0].Body
 			}
 			batch.ProjectID = project.ID
 			_, _, err = store.ImportBatch(ctx, batch)
@@ -239,8 +236,8 @@ func repeatBatch(t *testing.T, provider, title, body string) db.ImportBatchParam
 		batch, err = todoistsync.BuildImportBatch(c, []todoistsync.Task{{
 			ID: "789", Content: title, Description: body, Priority: 1, AddedAt: at, UpdatedAt: at,
 		}})
-	case "ticktick":
-		c := tickticksync.Config{ProjectID: "project-1", TitlePrefix: new(false)}
+	case "ticktick", "ticktick-no-prefix":
+		c := tickticksync.Config{ProjectID: "project-1", TitlePrefix: new(provider == "ticktick")}
 		batch, _, err = tickticksync.BuildImportBatch(c, tickticksync.ProjectData{
 			Project: tickticksync.Project{ID: c.ProjectID, Kind: "TASK"},
 			Tasks:   []tickticksync.Task{{ID: "task-1", ProjectID: c.ProjectID, Title: title, Content: body, Status: new(0)}},

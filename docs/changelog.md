@@ -255,8 +255,7 @@ All notable changes to kata, grouped by release. Versioned releases start with
   [Resume a stopped series](reference/cli.md#resume-a-stopped-series).
 - Repeat a synced issue without copying its old number and link. The next tasks no
   longer get a title prefix such as `[GitHub #1]` or the `Imported from` line,
-  which publishing one used to send to the new issue. TickTick repeats still
-  copy the full title and body. To correct a repeat you
+  which publishing one used to send to the new issue. To correct a repeat you
   already have, see [Repeat an issue](reference/cli.md#repeat-an-issue).
 - Read an issue's brief even when its `context.paths` or `context.urls` isn't a
   list of strings. `kata brief` and the MCP `kata_brief` tool used to fail; they

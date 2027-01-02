@@ -2026,7 +2026,7 @@ omit unsupported values for these keys, but the template keeps them.
 When you start a repeat on a synced issue, the template leaves out what the sync
 added: any title prefix such as `[GitHub #1]`, and the `Imported from` line with
 the `---` above it. The synced issue keeps both, and the web form still shows
-them until you save. TickTick repeats still copy the full title and body.
+them until you save.
 
 Repeats started in an earlier version still copy that text. To remove it:
 

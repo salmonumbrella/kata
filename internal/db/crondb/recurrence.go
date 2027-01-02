@@ -20,7 +20,8 @@ var syncTitlePrefix = regexp.MustCompile(`^\[([A-Za-z]+)(?: (?:#[0-9]+|[^\]\n]+-
 // WithoutSyncText removes only presentation copied from the issue into the repeat.
 // Imports can update title and body independently, so find the last write of each.
 func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db.RecurrenceTemplate) (db.RecurrenceTemplate, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT e.payload, m.source_snapshot
+	rows, err := tx.QueryContext(ctx, `SELECT e.payload, m.source_snapshot,
+		EXISTS (SELECT 1 FROM issue_labels WHERE issue_id = $1 AND label = 'ticktick')
 		FROM events e LEFT JOIN import_mappings m ON m.issue_id = e.issue_id AND m.object_type = 'issue'
 		WHERE e.issue_id = $1 AND e.type IN ('issue.created', 'issue.updated')
 		ORDER BY e.id DESC`, issueID)
@@ -32,7 +33,8 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 	for rows.Next() {
 		var payload []byte
 		var rawSnapshot *string
-		if err := rows.Scan(&payload, &rawSnapshot); err != nil {
+		var tickTickLabel bool
+		if err := rows.Scan(&payload, &rawSnapshot, &tickTickLabel); err != nil {
 			return template, err
 		}
 		var event struct {
@@ -45,7 +47,7 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 		}
 		app, _, _ := strings.Cut(event.Source, ":")
 		switch app {
-		case "github", "gitlab", "linear", "plane", "notion", "todoist", "twenty":
+		case "github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "twenty":
 		default:
 			continue
 		}
@@ -57,7 +59,9 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 					return template, err
 				}
 			}
-			template.Title = removeImportPrefix(template.Title, *event.Title, app, snapshot.Title)
+			if app != "ticktick" || !tickTickLabel {
+				template.Title = removeImportPrefix(template.Title, *event.Title, app, snapshot.Title)
+			}
 		}
 		if !haveBody && event.Body != nil {
 			haveBody = true
