@@ -13,31 +13,22 @@ const searchedKey = "searched_missing_tasks"
 
 // An unreadable checkpoint just causes another search.
 func searchedTasks(raw jsontext.Value) []string {
-	var fields, checkpoint map[string]jsontext.Value
-	var ids []string
+	var fields map[string]jsontext.Value
+	var checkpoint map[string][]string
 	if json.Unmarshal(raw, &fields) != nil ||
-		json.Unmarshal(fields[db.IssueSyncProviderCheckpointKey], &checkpoint) != nil ||
-		json.Unmarshal(checkpoint[searchedKey], &ids) != nil {
+		json.Unmarshal(fields[db.IssueSyncProviderCheckpointKey], &checkpoint) != nil {
 		return nil
 	}
-	return ids
+	return checkpoint[searchedKey]
 }
 
 func (a *Adapter) recordSearch(binding db.IssueSyncBinding, startedAt time.Time, ids []string) func(context.Context, db.ImportBatchResult) (db.IssueSyncBinding, error) {
 	return func(ctx context.Context, _ db.ImportBatchResult) (db.IssueSyncBinding, error) {
-		var fields, checkpoint map[string]jsontext.Value
+		var fields map[string]jsontext.Value
 		if err := json.Unmarshal(binding.Config, &fields); err != nil {
 			return binding, err
 		}
-		if json.Unmarshal(fields[db.IssueSyncProviderCheckpointKey], &checkpoint) != nil || checkpoint == nil {
-			checkpoint = map[string]jsontext.Value{}
-		}
-		value, err := json.Marshal(ids)
-		if err != nil {
-			return binding, err
-		}
-		checkpoint[searchedKey] = value
-		raw, err := json.Marshal(checkpoint, json.Deterministic(true))
+		raw, err := json.Marshal(map[string][]string{searchedKey: ids})
 		if err != nil {
 			return binding, err
 		}

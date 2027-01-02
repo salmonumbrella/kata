@@ -772,7 +772,7 @@ func checkMetadataAndAtomicEdit(t *testing.T, store db.Storage) error {
 	return nil
 }
 
-func checkOpenIssueMappings(t *testing.T, store db.Storage) error {
+func checkOpenIssueExternalIDs(t *testing.T, store db.Storage) error {
 	t.Helper()
 	ctx := t.Context()
 	f, err := dbtest.CreateIssueFixture(ctx, store, "mapping-project", "open", "importer", nil)
@@ -803,9 +803,9 @@ func checkOpenIssueMappings(t *testing.T, store db.Storage) error {
 	_, _, _, err = store.SoftDeleteIssue(ctx, deleted.ID, "importer", "removed")
 	require.NoError(t, err)
 
-	got, err := store.OpenIssueMappings(ctx, f.Project.ID, "tracker")
+	got, err := store.OpenIssueExternalIDs(ctx, f.Project.ID, "tracker")
 	require.NoError(t, err)
-	assert.Equal(t, map[string]int64{"open": f.Issue.ID}, got)
+	assert.Equal(t, map[string]bool{"open": true}, got)
 	return nil
 }
 

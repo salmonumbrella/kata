@@ -63,9 +63,9 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 	if err != nil {
 		return prepared, err
 	}
-	var previous, missing []string
+	previous := searchedTasks(binding.Config)
+	var missing []string
 	if c.StatusSync == "one-way" {
-		previous = searchedTasks(binding.Config)
 		tasks, missing, err = a.recoverMissing(ctx, binding, session, c, startedAt, tasks, previous)
 		if err != nil {
 			return prepared, err
@@ -103,13 +103,14 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 }
 
 // recoverMissing searches once per disappearance. A completion can predate
-// task creation, so search from the history floor for all newly missing tasks.
+// task creation, so search from the history floor when any task is newly missing.
+// Apply the results to every missing task with an open issue.
 func (a *Adapter) recoverMissing(ctx context.Context, binding db.IssueSyncBinding, session Session, c Config, startedAt time.Time, tasks []Task, previous []string) ([]Task, []string, error) {
 	visible := make(map[string]bool, len(tasks))
 	for _, task := range tasks {
 		visible["task:"+task.ID] = true
 	}
-	missing, err := a.store.OpenIssueMappings(ctx, binding.ProjectID, binding.SourceKey)
+	missing, err := a.store.OpenIssueExternalIDs(ctx, binding.ProjectID, binding.SourceKey)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -117,10 +118,11 @@ func (a *Adapter) recoverMissing(ctx context.Context, binding db.IssueSyncBindin
 		delete(missing, id)
 	}
 	ids := slices.Sorted(maps.Keys(missing))
+	unsearched := maps.Clone(missing)
 	for _, id := range previous {
-		delete(missing, id)
+		delete(unsearched, id)
 	}
-	if len(missing) == 0 {
+	if len(unsearched) == 0 {
 		return tasks, ids, nil
 	}
 	rows, err := session.Tasks(ctx, c, time.Time{}, startedAt)
@@ -128,7 +130,7 @@ func (a *Adapter) recoverMissing(ctx context.Context, binding db.IssueSyncBindin
 		return nil, nil, err
 	}
 	for _, task := range rows {
-		if _, ok := missing["task:"+task.ID]; !ok {
+		if !missing["task:"+task.ID] {
 			continue
 		}
 		if !task.Checked {

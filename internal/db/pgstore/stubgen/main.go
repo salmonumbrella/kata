@@ -327,7 +327,7 @@ var alreadyImplemented = map[string]bool{
 	"IssuesByUIDs":                         true, // issues.go
 	"ImportMappingBySource":                true, // import_mappings.go
 	"ImportMappingsByProjectSource":        true, // import_mappings.go
-	"OpenIssueMappings":                    true, // import_mappings.go
+	"OpenIssueExternalIDs":                 true, // import_mappings.go
 	"IssueSyncBindingByID":                 true, // issue_sync.go
 	"IssueUIDPrefixMatch":                  true, // issues.go
 	"LatestAliasForProject":                true, // aliases.go

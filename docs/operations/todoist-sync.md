@@ -190,7 +190,8 @@ In one-way sync, if an open issue's task is missing from both lists, Kata
 searches older history once, back to the history floor. This also covers
 tasks already missing when you upgrade. A backdated completion closes the
 issue at the reported time. Deleted or moved tasks leave the issue open.
-Kata searches again if the task returns and later disappears.
+If a sync sees the task active again, Kata searches the next time it goes
+missing.
 
 A failed read prevents a partial content import. Status scans have their own
 durable checkpoints and can make progress even when content reads fail.

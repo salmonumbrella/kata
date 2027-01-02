@@ -397,7 +397,7 @@ type Storage interface {
 	UpsertImportMapping(ctx context.Context, p ImportMappingParams) (ImportMapping, error)
 	ImportMappingBySource(ctx context.Context, projectID int64, source, objectType, externalID string) (ImportMapping, error)
 	ImportMappingsByProjectSource(ctx context.Context, projectID int64, source string) ([]ImportMapping, error)
-	OpenIssueMappings(ctx context.Context, projectID int64, source string) (map[string]int64, error)
+	OpenIssueExternalIDs(ctx context.Context, projectID int64, source string) (map[string]bool, error)
 	ImportCommentMappingsByIssue(ctx context.Context, issueID int64) ([]ImportMapping, error)
 	ImportReplay(ctx context.Context, recs []ImportRecord, opts ImportOptions) error
 

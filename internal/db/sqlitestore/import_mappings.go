@@ -225,10 +225,10 @@ func (d *Store) ImportMappingsByProjectSource(ctx context.Context, projectID int
 	return out, rows.Err()
 }
 
-// OpenIssueMappings maps external IDs to open, undeleted issues in the project.
-func (d *Store) OpenIssueMappings(ctx context.Context, projectID int64, source string) (map[string]int64, error) {
+// OpenIssueExternalIDs returns the external IDs of open, undeleted issues in the project.
+func (d *Store) OpenIssueExternalIDs(ctx context.Context, projectID int64, source string) (map[string]bool, error) {
 	rows, err := d.QueryContext(ctx, `
-SELECT m.external_id, i.id
+SELECT m.external_id
   FROM issues i
   JOIN import_mappings m ON m.issue_id = i.id AND m.project_id = i.project_id
  WHERE i.project_id = ? AND i.status = 'open' AND i.deleted_at IS NULL
@@ -236,7 +236,16 @@ SELECT m.external_id, i.id
 	if err != nil {
 		return nil, fmt.Errorf("list open issue mappings: %w", err)
 	}
-	return scanIssueIDsByUID(rows)
+	defer func() { _ = rows.Close() }()
+	ids := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
 }
 
 // ImportCommentMappingsByIssue lists comment mappings for one issue.

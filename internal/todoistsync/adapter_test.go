@@ -302,27 +302,14 @@ func TestRunnerMissingTaskDoesNotReuseClosedResultForOpenIssue(t *testing.T) {
 	mapping, err := store.ImportMappingBySource(ctx, binding.ProjectID, binding.SourceKey, "issue", "task:"+f.row.ID)
 	require.NoError(t, err)
 
-	setMode := func(mode string) {
-		c, err := DecodeConfig(binding.Config)
-		require.NoError(t, err)
-		c.StatusSync = mode
-		raw, err := EncodeConfig(c)
-		require.NoError(t, err)
-		binding, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
-			ProjectID: binding.ProjectID, Provider: binding.Provider, SourceKey: binding.SourceKey,
-			RemoteID: binding.RemoteID, DisplayName: binding.DisplayName, Config: raw,
-			IntervalSeconds: binding.IntervalSeconds,
-		})
-		require.NoError(t, err)
-	}
-	setMode("one-way")
+	setRunnerMode(t, store, binding, "one-way")
 	_, _, changed, err := store.ReopenIssue(ctx, *mapping.IssueID, "worker")
 	require.NoError(t, err)
 	require.True(t, changed)
 	f.mu.Lock()
 	f.row.Deleted = true
 	f.mu.Unlock()
-	setMode("two-way")
+	setRunnerMode(t, store, binding, "two-way")
 	_, _ = f.runner(store).RunOnce(ctx, binding.ID)
 	issue, err := store.IssueByID(ctx, *mapping.IssueID)
 	require.NoError(t, err)
@@ -535,5 +522,73 @@ func TestRunnerBackdatedCompletionReopensDuringSearch(t *testing.T) {
 			require.Equal(t, "open", f.syncedIssue(t, store, binding).Status)
 		}
 	}
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+}
+
+func setRunnerMode(t *testing.T, store db.Storage, binding db.IssueSyncBinding, mode string) {
+	t.Helper()
+	ctx := t.Context()
+	c, err := DecodeConfig(binding.Config)
+	require.NoError(t, err)
+	c.StatusSync = mode
+	raw, err := EncodeConfig(c)
+	require.NoError(t, err)
+	_, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
+		ProjectID: binding.ProjectID, Provider: binding.Provider, SourceKey: binding.SourceKey,
+		RemoteID: binding.RemoteID, DisplayName: binding.DisplayName, Config: raw,
+		IntervalSeconds: binding.IntervalSeconds,
+	})
+	require.NoError(t, err)
+}
+
+func TestRunnerBackdatedCompletionDuringAnotherSearch(t *testing.T) {
+	for _, name := range []string{"completed", "active during search"} {
+		t.Run(name, func(t *testing.T) {
+			store, binding, f := newRunnerFixture(t, "one-way")
+			run := func() {
+				t.Helper()
+				_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+				require.NoError(t, err)
+			}
+			run()
+			// Only the second task is visible, so the first is searched once.
+			first := f.row
+			f.row.ID = "second"
+			run()
+			// The second disappears, triggering a search that also finds the first.
+			f.row = first
+			f.completeInTodoist()
+			f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+			f.reopenOnHistory = name == "active during search"
+			run()
+			if f.reopenOnHistory {
+				require.Equal(t, "open", f.syncedIssue(t, store, binding).Status)
+				f.reopenOnHistory = false
+				f.completeInTodoist()
+				f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+				run()
+			}
+			require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+		})
+	}
+}
+
+func TestRunnerBackdatedCompletionAfterTwoWaySync(t *testing.T) {
+	store, binding, f := newRunnerFixture(t, "one-way")
+	run := func() {
+		t.Helper()
+		_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+		require.NoError(t, err)
+	}
+	run()
+	f.row.ProjectID = "elsewhere"
+	run()
+	setRunnerMode(t, store, binding, "two-way")
+	f.row.ProjectID = f.cfg().ProjectID
+	run()
+	setRunnerMode(t, store, binding, "one-way")
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	run()
 	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
 }
