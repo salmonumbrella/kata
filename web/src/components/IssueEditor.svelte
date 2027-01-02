@@ -687,9 +687,12 @@
                 class="title-edit"
                 aria-label="Edit title"
                 bind:this={titleInput}
-                bind:value={titleDraft}
+                value={titleDraft}
                 disabled={savingTitle || actionsDisabled}
-                oninput={() => (titleCancelled = false)}
+                oninput={(event) => {
+                  titleCancelled &&= event.currentTarget.value === titleDraft
+                  titleDraft = event.currentTarget.value
+                }}
                 onkeydown={handleTitleKeydown}
                 onblur={(event) => {
                   const discarding =

@@ -103,7 +103,7 @@
   let assignmentTTLDraft = $state('')
   let addingLabel = $state(false)
   let labelDraft = $state('')
-  // Escape cancelled this text, so leaving the field doesn't add it until the user types.
+  // Escape cancelled this text, so leaving the field doesn't add it until the text changes.
   let labelCancelled = false
   let priorityLabelNotice = $state(false)
   let labelInput: HTMLInputElement | null = $state(null)
@@ -635,8 +635,8 @@
             value={labelDraft}
             disabled={actionsDisabled}
             oninput={(event) => {
+              labelCancelled &&= event.currentTarget.value === labelDraft
               labelDraft = event.currentTarget.value
-              labelCancelled = false
               priorityLabelNotice = false
             }}
             onkeydown={handleLabelKeydown}

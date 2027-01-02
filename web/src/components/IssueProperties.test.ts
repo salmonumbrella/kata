@@ -289,9 +289,11 @@ describe('IssueProperties', () => {
       // Browsers can blur a focused field as it leaves the page.
       await fireEvent.blur(await cancel())
       expect(input()).toBeNull()
-      for (let visit = 0; visit < 2; visit++) {
+      for (const pasted of [false, true]) {
         await open()
         expect(input()?.value).toBe('wontdo')
+        // Pasting the same text over it fires input without changing it.
+        if (pasted) await fireEvent.input(input()!, { target: { value: 'wontdo' } })
         await fireEvent.blur(input()!)
         expect(onAddLabel).not.toHaveBeenCalled()
         expect(input()).toBeNull()

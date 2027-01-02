@@ -905,7 +905,7 @@ describe('IssueDetail drafts kept while away', () => {
           await fireEvent.keyDown(input()!, { key: 'Escape' })
         }
 
-        it.each(['reopening', 'a reload while reopened'])(
+        it.each(['reopening', 'a reload while reopened', 'pasting the same text over it'])(
           'is not saved when the field is left after %s',
           async (how) => {
             const onEditIssue = vi.fn(async () => true)
@@ -919,6 +919,9 @@ describe('IssueDetail drafts kept while away', () => {
             }
             await settle()
             expect(input()?.value).toBe('half an idea')
+            if (how === 'pasting the same text over it') {
+              await fireEvent.input(input()!, { target: { value: 'half an idea' } })
+            }
             await fireEvent.blur(input()!)
 
             expect(onEditIssue).not.toHaveBeenCalled()
