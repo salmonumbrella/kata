@@ -2028,7 +2028,10 @@ added: any title prefix such as `[GitHub #1]`, and the `Imported from` line with
 the `---` above it. The synced issue keeps both, and the web form still shows
 them until you save.
 
-Repeats started in an earlier version still copy that text. To remove it:
+Repeats started in an earlier version still copy that text. After a project joins
+a hub, a repeat started on an already synced issue also copies the prefix until
+the sync next changes the issue's title, and the line until it next changes the
+body. To remove the text:
 
 1. In the web UI, open the project and select the repeating-tasks count in its
    header, such as **↻ 1 repeating task**.
