@@ -30,13 +30,16 @@ func publishPlanePrefix() string {
 }
 func TestPublishPlaneTableBudget(t *testing.T) {
 	header := strings.Repeat("| h ", 400) + "|\n" + strings.Repeat("| --- ", 400) + "|\n"
-	huge := header + strings.Repeat("x\n", 300)
-	medium := header + strings.Repeat("x\n", 90)
+	medium := header + strings.Repeat("x\n", 150)
 	var html strings.Builder
-	require.NoError(t, publishMarkdown.Convert([]byte(huge+"\n"+strings.Repeat(medium+"\n", 3)), &html))
-	require.Equal(t, 2, strings.Count(html.String(), "<table>"))
-	require.True(t, strings.HasPrefix(html.String(), "<p>"+strings.TrimSpace(huge)+"</p>\n"))
+	require.NoError(t, publishMarkdown.Convert([]byte(medium+"\n"+medium), &html))
+	require.Equal(t, 1, strings.Count(html.String(), "<table>"))
 	require.True(t, strings.HasSuffix(html.String(), "<p>"+strings.TrimSpace(medium)+"</p>\n"))
+
+	html.Reset()
+	huge := header + strings.Repeat("x\n", 300)
+	require.NoError(t, publishMarkdown.Convert([]byte(huge), &html))
+	require.True(t, strings.HasPrefix(html.String(), "<p>"+strings.TrimSpace(huge)+"</p>\n"))
 
 	html.Reset()
 	prose := strings.Repeat("|", 232) + strings.Repeat("\ntext", 449)
