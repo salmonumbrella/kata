@@ -535,7 +535,7 @@ original close event in the mutation output.
 
 An `already_closed` hint in `hints` means the issue was already closed and the
 call saved neither its message nor its evidence. Unless an earlier close saved
-them, add both as text in one `kata_comment`.
+them, add them as text in one `kata_comment`.
 
 Use `kata_audit_closes` with `issue` to find the sessions that closed an issue
 or with `session` to match an exact session ID across agents. In multi-project
