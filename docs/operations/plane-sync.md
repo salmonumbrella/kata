@@ -134,7 +134,7 @@ ownership protections apply to managed issues.
 | Plane value | Kata issue |
 | --- | --- |
 | Name and sequence | `[Plane EX-12] Original title`; blank names become `(untitled)`. |
-| Description HTML | Markdown with a Plane attribution link; tables, lists, links, and images are retained when convertible. Unsupported or malformed link targets are removed while link text is kept. |
+| Description HTML | Markdown with a Plane attribution link; tables, lists, links, and images are retained when convertible. If any cell in a table has a line break, several paragraphs, a list, a code block, a heading, a quote, a divider, or another table, each row becomes text with a vertical bar between its values. Unsupported or malformed link targets are removed while link text is kept. |
 | Mention tags (`<mention-component>`) | Labels stored in tag attributes are omitted; literal text and surrounding description text are retained. |
 | Priority | `urgent` → P0, `high` → P1, `medium` → P2, `low` → P3, `none` → unassigned. |
 | `backlog`, `unstarted`, `started`, `triage` state groups | `open`. |
@@ -152,6 +152,8 @@ cycles, and modules are outside this import.
 Kata compares the title, body, owner, priority, and one-way status with the last values it saw in Plane. A field you changed only in Kata keeps your value. A local comment or label doesn't block a Plane edit or close. If both sides change the same field, Plane wins, except that a reopen in Kata made after Plane closed the issue keeps the issue open. Changing a Plane priority to `none` clears it in Kata. In one-way mode, editing a completed work item in Plane after you reopen its issue in Kata leaves the issue open, unless the work item moves between the completed and cancelled groups.
 
 After upgrading to schema 67, one sync that finds an issue unchanged saves Plane's current values, so the next Plane update keeps your edits to fields it didn't change. If the first sync already finds a newer version, that version supplies the title, body, owner, priority, and one-way status, and can replace local edits to them. If it has no priority, Kata keeps the issue's current priority.
+
+Kata 0.28.0 and earlier could run the values of a table row together, so 12 and 50 read as `1250`. For work items inside `--since`, Kata repairs these descriptions by the second sync after you upgrade, unless you edited them in Kata or `web_origin` changed since the import. Those keep their text until the description changes in Plane, and Kata can miss the first change if the joined values stay the same, such as 12 and 50 becoming 1 and 250. Once Kata has saved Plane's values, changing `web_origin` replaces any description that has a relative link or image with Plane's, including your Kata edits.
 
 A state-group edit can leave a work item's timestamp unchanged, and
 status alone reconciles through independent workflow observations. Those
