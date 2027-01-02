@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/util"
 	"go.kenn.io/kata/internal/db"
@@ -35,7 +36,7 @@ var publishMarkdown = goldmark.New(goldmark.WithParser(parser.NewParser(
 	parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
 	parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
 	parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
-)))
+)), goldmark.WithExtensions(extension.Table, extension.Strikethrough))
 
 func without(parsers []util.PrioritizedValue, omit any) []util.PrioritizedValue {
 	return slices.DeleteFunc(parsers, func(p util.PrioritizedValue) bool { return p.Value == omit })

@@ -31,6 +31,10 @@ func publishPlanePrefix() string {
 func TestPublishPlaneEscapedBodyAndRecovery(t *testing.T) {
 	for _, tc := range []struct{ body, html, imported string }{
 		{"", "", ""},
+		{"~~Old~~", "<p><del>Old</del></p>\n", "~~Old~~"},
+		{"| Key | Qty |\n| --- | --: |\n| Pen | 2 |",
+			"<table>\n<thead>\n<tr>\n<th>Key</th>\n<th style=\"text-align:right\">Qty</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Pen</td>\n<td style=\"text-align:right\">2</td>\n</tr>\n</tbody>\n</table>\n",
+			"| Key | Qty |\n|-----|-----|\n| Pen | 2   |"},
 		{"# Heading\n\n**bold** and [link](https://example.com)", `<h1>Heading</h1>` + "\n" + `<p><strong>bold</strong> and <a href="https://example.com">link</a></p>` + "\n", "# Heading\n\n**bold** and [link](https://example.com)"},
 		{"Run `x <y>` or kata show <ref> with Vec<String>.\n\n<details>\n**note**\n</details>\n\n<script>alert(1)</script>",
 			"<p>Run <code>x &lt;y&gt;</code> or kata show &lt;ref&gt; with Vec&lt;String&gt;.</p>\n<p>&lt;details&gt;\n<strong>note</strong>\n&lt;/details&gt;</p>\n<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>\n",
