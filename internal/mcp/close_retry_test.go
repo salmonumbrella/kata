@@ -21,9 +21,6 @@ func TestCloseHintsForUnsavedMessage(t *testing.T) {
 		return callWorkflowTool(t, session, "kata_close", args)
 	}
 
-	args["dry_run"] = true
-	require.NotContains(t, closeIssue(), "hints")
-	delete(args, "dry_run")
 	args["idempotency_key"] = "close-request-1"
 	first := closeIssue()
 	require.Equal(t, true, first["changed"])

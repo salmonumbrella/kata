@@ -533,10 +533,9 @@ at most 100 comments. Create and comment calls require idempotency keys, while
 optional `revision` for a conditional close; an exact retry returns the
 original close event in the mutation output.
 
-Closing an already closed issue without an idempotency key succeeds with
-`changed: false` but saves neither the message nor the evidence, as the
-`already_closed` hint in `hints` says. Unless an earlier close saved them, add
-both as text in one `kata_comment`.
+An `already_closed` hint in `hints` means the issue was already closed and the
+call saved neither its message nor its evidence. Unless an earlier close saved
+them, add both as text in one `kata_comment`.
 
 Use `kata_audit_closes` with `issue` to find the sessions that closed an issue
 or with `session` to match an exact session ID across agents. In multi-project
