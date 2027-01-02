@@ -392,6 +392,29 @@ func checkAPITokensAndSystemProject(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func checkUnchangedImpossibleRecurrence(t *testing.T, store db.Storage) error {
+	t.Helper()
+	ctx := t.Context()
+	const created = "2026-07-15T12:00:00.000Z"
+	// Older versions accepted patches that left a series without a first occurrence.
+	series := &db.RecurrenceExport{
+		ID: 1, UID: "01HZZZZZZZZZZZZZZZZZZZZZ15", ProjectID: 5,
+		RRule: "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", DTStart: "2027-01-04", Timezone: "UTC",
+		TemplateTitle: "Annual review", Author: "scheduler", Revision: 2, CreatedAt: created, UpdatedAt: created,
+	}
+	require.NoError(t, store.ImportReplay(ctx, []db.ImportRecord{
+		&db.MetaKV{Key: "instance_uid", Value: ReplayInstanceUID},
+		&db.ProjectExport{ID: series.ProjectID, UID: ReplayProjectUID, Name: "replay-project", CreatedAt: created, Metadata: []byte(`{}`), Revision: 1},
+		series,
+	}, db.ImportOptions{}))
+	_, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: series.ID, IfMatchRev: series.Revision, Actor: "scheduler",
+		Update: db.RecurrenceUpdate{Rule: &series.RRule},
+	})
+	assert.EqualError(t, err, "invalid recurrence: recurrence has no first occurrence")
+	return nil
+}
+
 func checkRecurrences(t *testing.T, store db.Storage) error {
 	t.Helper()
 	ctx := t.Context()

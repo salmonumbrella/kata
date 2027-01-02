@@ -35,12 +35,8 @@ func RecomputeRecurrenceCursor(latest *sql.Row, rule, dtstart, timezone string) 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("load latest recurrence issue: %w", err)
 	}
-	first, err := ValidateRecurrenceCore(rule, dtstart, timezone)
-	if err != nil {
-		return nil, err
-	}
 	if key == "" {
-		return first, nil
+		return ValidateRecurrenceCore(rule, dtstart, timezone)
 	}
 	next, err := NextAfterIssue(rule, dtstart, timezone, key, raw)
 	if err != nil {

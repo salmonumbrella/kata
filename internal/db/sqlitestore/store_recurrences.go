@@ -339,6 +339,28 @@ func (d *Store) patchRecurrence(ctx context.Context, in db.PatchRecurrenceIn) (d
 		}
 	}
 
+	// Validate the effective (rrule, dtstart, timezone) triple if any leg
+	// changes. The current row was valid when written, so unchanged values
+	// don't need re-checking — but the new combination might not parse
+	// (e.g. dtstart format swap that the current rule can't iterate from).
+	if in.Update.Rule != nil || in.Update.DTStart != nil || in.Update.Timezone != nil {
+		nextRule := cur.RRule
+		if in.Update.Rule != nil {
+			nextRule = *in.Update.Rule
+		}
+		nextDTStart := cur.DTStart
+		if in.Update.DTStart != nil {
+			nextDTStart = *in.Update.DTStart
+		}
+		nextTZ := cur.Timezone
+		if in.Update.Timezone != nil {
+			nextTZ = *in.Update.Timezone
+		}
+		if _, err := crondb.ValidateRecurrenceCore(nextRule, nextDTStart, nextTZ); err != nil {
+			return out, err
+		}
+	}
+
 	type diffEntry struct {
 		From jsontext.Value `json:"from"`
 		To   jsontext.Value `json:"to"`

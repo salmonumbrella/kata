@@ -410,6 +410,11 @@ func (s *Store) PatchRecurrence(ctx context.Context, input db.PatchRecurrenceIn)
 		if err := crondb.ValidateRecurrenceTemplatePatch(next.TemplateTitle, jsontext.Value(current.TemplateMetadata), input.Update.TemplateMetadata); err != nil {
 			return err
 		}
+		if input.Update.Rule != nil || input.Update.DTStart != nil || input.Update.Timezone != nil {
+			if _, err := crondb.ValidateRecurrenceCore(next.RRule, next.DTStart, next.Timezone); err != nil {
+				return err
+			}
+		}
 		if len(diff) == 0 {
 			output = db.PatchRecurrenceOut{Recurrence: current, NewRevision: current.Revision}
 			return nil

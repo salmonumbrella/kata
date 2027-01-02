@@ -664,6 +664,11 @@ var storageScenarios = []Scenario{
 		run:     checkReclosingEarlierOccurrence,
 	},
 	{
+		name:    "unchanged impossible recurrence",
+		methods: []string{"ImportReplay", "PatchRecurrence"},
+		run:     checkUnchangedImpossibleRecurrence,
+	},
+	{
 		name: "recurrences",
 		methods: []string{
 			"CloseIssueWithEvents", "CreateIssue", "CreateProject", "CreateRecurrence", "CreateRecurrenceForIssue", "EventsAfter", "GetRecurrenceByID",
