@@ -109,11 +109,12 @@ func (a *Adapter) recoverMissing(ctx context.Context, binding db.IssueSyncBindin
 	for _, task := range tasks {
 		visible["task:"+task.ID] = true
 	}
-	missing, err := issuesync.OpenMissingIssues(ctx, a.store, binding, func(id string) (bool, error) {
-		return visible[id], nil
-	})
+	missing, err := a.store.OpenIssueMappings(ctx, binding.ProjectID, binding.SourceKey)
 	if err != nil {
 		return nil, nil, err
+	}
+	for id := range visible {
+		delete(missing, id)
 	}
 	ids := slices.Sorted(maps.Keys(missing))
 	for _, id := range previous {

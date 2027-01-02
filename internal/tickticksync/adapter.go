@@ -360,16 +360,19 @@ func (a *Adapter) unimportedMissingTasks(ctx context.Context, b db.IssueSyncBind
 // can still change status; closed history is not read again. A task that
 // reappears in the collection is imported again as a new observation.
 func (a *Adapter) openMissingTasks(ctx context.Context, b db.IssueSyncBinding, visible map[string]bool) ([]string, error) {
-	open, err := issuesync.OpenMissingIssues(ctx, a.store, b, func(external string) (bool, error) {
-		id, err := mappingTaskID(external)
-		return visible[id], err
-	})
+	open, err := a.store.OpenIssueMappings(ctx, b.ProjectID, b.SourceKey)
 	if err != nil {
 		return nil, err
 	}
 	missing := make([]string, 0, len(open))
 	for external := range open {
-		missing = append(missing, strings.TrimPrefix(external, "task:"))
+		id, err := mappingTaskID(external)
+		if err != nil {
+			return nil, err
+		}
+		if !visible[id] {
+			missing = append(missing, id)
+		}
 	}
 	sort.Strings(missing)
 	return missing, nil

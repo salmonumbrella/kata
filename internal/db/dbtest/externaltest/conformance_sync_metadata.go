@@ -772,6 +772,43 @@ func checkMetadataAndAtomicEdit(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func checkOpenIssueMappings(t *testing.T, store db.Storage) error {
+	t.Helper()
+	ctx := t.Context()
+	f, err := dbtest.CreateIssueFixture(ctx, store, "mapping-project", "open", "importer", nil)
+	require.NoError(t, err)
+	other, err := dbtest.CreateIssueFixture(ctx, store, "other-project", "other", "importer", nil)
+	require.NoError(t, err)
+	closed, err := dbtest.CreateFixtureIssue(ctx, store, f.Project.ID, "closed", "importer", nil)
+	require.NoError(t, err)
+	deleted, err := dbtest.CreateFixtureIssue(ctx, store, f.Project.ID, "deleted", "importer", nil)
+	require.NoError(t, err)
+	comment, _, err := store.CreateComment(ctx, db.CreateCommentParams{
+		IssueID: f.Issue.ID, Author: "importer", Body: "mapped comment",
+	})
+	require.NoError(t, err)
+	for _, m := range []db.ImportMappingParams{
+		{ProjectID: f.Project.ID, Source: "tracker", ObjectType: "issue", ExternalID: "open", IssueID: &f.Issue.ID},
+		{ProjectID: f.Project.ID, Source: "tracker", ObjectType: "issue", ExternalID: "closed", IssueID: &closed.ID},
+		{ProjectID: f.Project.ID, Source: "tracker", ObjectType: "issue", ExternalID: "deleted", IssueID: &deleted.ID},
+		{ProjectID: f.Project.ID, Source: "tracker", ObjectType: "comment", ExternalID: "comment", IssueID: &f.Issue.ID, CommentID: &comment.ID},
+		{ProjectID: f.Project.ID, Source: "other", ObjectType: "issue", ExternalID: "other-source", IssueID: &f.Issue.ID},
+		{ProjectID: other.Project.ID, Source: "tracker", ObjectType: "issue", ExternalID: "other-project", IssueID: &other.Issue.ID},
+	} {
+		_, err := store.UpsertImportMapping(ctx, m)
+		require.NoError(t, err)
+	}
+	_, _, _, err = store.CloseIssue(ctx, closed.ID, "done", "importer", "Completed", nil)
+	require.NoError(t, err)
+	_, _, _, err = store.SoftDeleteIssue(ctx, deleted.ID, "importer", "removed")
+	require.NoError(t, err)
+
+	got, err := store.OpenIssueMappings(ctx, f.Project.ID, "tracker")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int64{"open": f.Issue.ID}, got)
+	return nil
+}
+
 func checkImportMappings(t *testing.T, store db.Storage) error {
 	t.Helper()
 	ctx := t.Context()
