@@ -664,7 +664,9 @@ prevent duplicates after a rollback that erased a publication or its mapping.
 4. Resolve any retained pending attempts with the
    [publication recovery commands](../reference/cli.md#recover-an-uncertain-result).
    Re-enable bindings only after reconciliation, then resume ordinary sync and
-   new publications.
+   new publications. If the other app's item was already closed when you
+   adopted it, the next one-way sync closes the issue in Kata. Check issues
+   you reopened in Kata after that close, because some apps close them again.
 
 A live unresolved attempt also blocks destructive in-place JSONL replay.
 Resolve that attempt before replay, and do not discard the journal to bypass it.

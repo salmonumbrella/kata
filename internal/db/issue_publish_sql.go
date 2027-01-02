@@ -381,9 +381,8 @@ func (a IssuePublicationSQL) AttachIssuePublication(ctx context.Context, in Issu
 				snapshot.Title, snapshot.Body = &issue.Title, &issue.Body
 				remote.SourceSnapshot = &snapshot
 			}
-			// The object was created open, so its close is a change to import.
-			// Observation-only providers leave the status unobserved below.
-			if p != nil && !remote.ObservationOnly && remote.Status == "closed" && issue.Status == "open" {
+			// A close made before attachment is still a change to import.
+			if !remote.ObservationOnly && remote.Status == "closed" && issue.Status == "open" {
 				snapshot := SourceSnapshot{}
 				if remote.SourceSnapshot != nil {
 					snapshot = *remote.SourceSnapshot

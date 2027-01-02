@@ -277,8 +277,8 @@ type SourceSnapshot struct {
 	DeadlineOn  *string `json:"deadline_on,omitzero"`
 	// KeepPublishedOwner retains the native owner until the tracker assigns someone.
 	KeepPublishedOwner bool `json:"keep_published_owner,omitzero"`
-	// ClosedBeforeAttach marks an object that was closed upstream before its
-	// publication was recorded, so the first import still closes the issue.
+	// ClosedBeforeAttach tells the first import to apply an upstream close
+	// that occurred during publication or before adoption after a restore.
 	ClosedBeforeAttach bool     `json:"closed_before_attach,omitzero"`
 	ImportedTitle      *string  `json:"imported_title,omitzero"`
 	Title              *string  `json:"title,omitzero"`
