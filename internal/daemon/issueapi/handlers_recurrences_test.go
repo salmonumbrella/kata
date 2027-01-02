@@ -119,7 +119,7 @@ func TestPostRecurrence_AttachesInitialIssueAndAdvancesOnClose(t *testing.T) {
 	require.NotNil(t, attached.RecurrenceID)
 	require.NotNil(t, attached.OccurrenceKey)
 	assert.Equal(t, "2026-08-03", *attached.OccurrenceKey)
-	assert.JSONEq(t, `{"scheduled_on":"2026-08-04T01:00:00Z","timezone":"UTC"}`, string(attached.Metadata))
+	assert.JSONEq(t, `{"scheduled_on":"2026-08-03T21:00:00[America/New_York]","timezone":"UTC"}`, string(attached.Metadata))
 
 	_, events, changed, err := env.DB.CloseIssueWithEvents(
 		t.Context(), issue.ID, "done", "user-a", "Completed the scheduled review and recorded its outcome.", nil)
