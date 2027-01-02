@@ -152,6 +152,10 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 			return prepared, err
 		}
 	}
+	issues, err = a.skipUnimportedMoves(ctx, binding, issues, mapped)
+	if err != nil {
+		return prepared, err
+	}
 	iids := make([]int, 0, len(issues)+len(excluded))
 	for _, issue := range slices.Concat(issues, excluded) {
 		iids = append(iids, issue.IID)
@@ -304,11 +308,36 @@ func (a *Adapter) appendParentReconcileItems(ctx context.Context, batch db.Impor
 	return items, nil
 }
 
+// skipUnimportedMoves keeps moved originals only when a local task needs a notice.
+func (a *Adapter) skipUnimportedMoves(ctx context.Context, binding db.IssueSyncBinding, issues []Issue, mapped map[string]*time.Time) ([]Issue, error) {
+	kept := issues[:0]
+	for _, issue := range issues {
+		if issue.MovedToID != nil {
+			id := IssueExternalID(issue.ID)
+			_, imported := mapped[id]
+			if mapped == nil {
+				issuesync.ReportActivity(ctx)
+				m, err := a.store.ImportMappingBySource(ctx, binding.ProjectID, binding.SourceKey, "issue", id)
+				if err != nil && !errors.Is(err, db.ErrNotFound) {
+					return nil, fmt.Errorf("lookup moved gitlab issue %q: %w", id, err)
+				}
+				imported = err == nil && m.IssueID != nil
+			}
+			if !imported {
+				continue
+			}
+		}
+		kept = append(kept, issue)
+	}
+	return kept, nil
+}
+
 // fetchNotes reads notes for commented issues updated after changedSince, for
 // every commented issue when changedSince is nil, and, when a rescan supplies
 // mapped, for any issue newer than its imported version. A page shift can hide
 // an update from the incremental window; the rescan then catches it, whether
 // the issue was never imported or gained comments since its last import.
+// Moved issues are read under the same conditions even without user comments.
 func fetchNotes(ctx context.Context, session Session, issues []Issue, changedSince *time.Time, mapped map[string]*time.Time) (map[int][]Note, error) {
 	var commented []Issue
 	for _, issue := range issues {
@@ -316,7 +345,7 @@ func fetchNotes(ctx context.Context, session Session, issues []Issue, changedSin
 		if !changed && !newerThanImport(issue, mapped) {
 			continue
 		}
-		if issue.UserNotesCount > 0 {
+		if issue.UserNotesCount > 0 || issue.MovedToID != nil {
 			commented = append(commented, issue)
 		}
 	}

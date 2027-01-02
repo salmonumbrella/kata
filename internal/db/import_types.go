@@ -164,7 +164,9 @@ type ImportItem struct {
 	ScheduledOn           *string
 	DeadlineOn            *string
 	ClearAssignmentExpiry bool `json:"-"`
-	ExternalID            string
+	// KeepWorkflow preserves an existing task's status and closure during content import.
+	KeepWorkflow bool `json:"-"`
+	ExternalID   string
 	// LegacyExternalIDs are alternate keys a prior version may have used for
 	// this same object. When no mapping exists under ExternalID, import upsert
 	// adopts a mapping found under one of these and re-keys it onto ExternalID,

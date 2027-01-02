@@ -412,7 +412,7 @@ func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchPar
 
 	var statusPlan db.ImportStatusPlan
 	observation, hasStatusObservation := p.ImportStatusObservations[item.ExternalID]
-	if p.ManageStatusSeparately && !hasStatusObservation {
+	if (p.ManageStatusSeparately || item.KeepWorkflow) && !hasStatusObservation {
 		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
 	}
 	if hasStatusObservation {

@@ -205,6 +205,7 @@ func (f *fakeGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case len(rest) == 2 && rest[1] == "notes" && r.Method == http.MethodGet:
+			f.release(r)
 			f.page(w, r, f.notes[iid])
 		case len(rest) == 1 && r.Method == http.MethodGet:
 			row := f.issues[idx]

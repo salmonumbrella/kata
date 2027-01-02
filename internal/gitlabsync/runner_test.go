@@ -2,6 +2,7 @@ package gitlabsync
 
 import (
 	"context"
+	"encoding/json/v2"
 	"io"
 	"log/slog"
 	"net/http"
@@ -773,4 +774,190 @@ func TestNewerThanImportComparesAtStoredPrecision(t *testing.T) {
 	assert.True(t, newerThanImport(issue, map[string]*time.Time{IssueExternalID(issue.ID): nil}), "an unknown version counts as newer")
 	assert.True(t, newerThanImport(issue, map[string]*time.Time{}), "an unimported issue counts as newer")
 	assert.False(t, newerThanImport(issue, nil), "only rescans compare versions")
+}
+
+func (h *runnerHarness) move(iid int) {
+	h.t.Helper()
+	h.now = h.now.Add(time.Minute)
+	h.fake.update(iid, func(i *Issue) {
+		require.NoError(h.t, json.Unmarshal([]byte(`{"state":"closed","moved_to_id":910005}`), i))
+		i.ClosedAt, i.UpdatedAt = new(h.now), new(h.now)
+	})
+}
+
+func TestMovedIssueKeepsBlocking(t *testing.T) {
+	h := newRunnerHarness(t, true, "one-way")
+	h.fake.addIssue(1, "Report", "opened", h.now)
+	h.fake.addIssue(2, "Publish", "opened", h.now)
+	_, err := h.run()
+	require.NoError(t, err)
+	blocker, waiting := h.issue(1), h.issue(2)
+
+	_, err = h.store.CreateLink(t.Context(), db.CreateLinkParams{
+		FromIssueID: blocker.ID, ToIssueID: waiting.ID, Type: "blocks", Author: "worker",
+	})
+	require.NoError(t, err)
+	h.move(1)
+	h.fake.notes[1] = []Note{
+		{ID: 71, System: true, Body: "moved to example-group/old-project#3"},
+		{ID: 72, System: true, Body: "moved to example-group/other-project#5"},
+	}
+	for _, advance := range []time.Duration{0, ParentRescanInterval} {
+		h.now = h.now.Add(advance)
+		_, err = h.run()
+		require.NoError(t, err)
+		assert.Equal(t, "open", h.issue(1).Status)
+		ready, err := h.store.ReadyIssues(t.Context(), h.project.ID, 0, db.ReadyIssuesFilter{})
+		require.NoError(t, err)
+		for _, issue := range ready {
+			assert.NotEqual(t, waiting.ID, issue.ID)
+		}
+
+		comments, err := h.store.CommentsByIssue(t.Context(), blocker.ID)
+		require.NoError(t, err)
+		require.Len(t, comments, 1)
+		assert.Equal(t, "gitlab-sync", comments[0].Author)
+		assert.Equal(t, "This issue was moved to example-group/other-project#5 in GitLab. While GitLab shows it as moved, this task doesn't follow its GitLab status, and closing or reopening the task sends nothing to GitLab. Close the task when the work is finished, or reopen it if it was closed too early. Old issue: "+h.fake.project.WebURL+"/-/issues/1", comments[0].Body)
+		assert.Empty(t, h.warnings)
+	}
+}
+
+func TestMovedBeforeImportIsSkipped(t *testing.T) {
+	h := newRunnerHarness(t, true, "two-way")
+	h.fake.addIssue(1, "Already moved", "opened", h.now)
+	h.move(1)
+	_, err := h.run()
+	require.NoError(t, err)
+	assert.Zero(t, h.count())
+
+	// Bring the same issue back into the incremental window.
+	h.fake.update(1, func(i *Issue) { i.UpdatedAt = new(h.now.Add(time.Minute)) })
+	_, err = h.run()
+	require.NoError(t, err)
+	assert.Zero(t, h.count())
+	assert.Empty(t, h.fake.requestsTo(http.MethodPost, "/api/graphql"))
+	assert.Empty(t, h.fake.requestsTo(http.MethodGet, "/api/v4/projects/4242/issues/"))
+}
+
+func TestMovedIssueAcceptsLocalStatusWithoutWriting(t *testing.T) {
+	h := newRunnerHarness(t, true, "two-way")
+	h.fake.addIssue(1, "Report", "opened", h.now)
+	_, err := h.run()
+	require.NoError(t, err)
+	h.move(1)
+	_, err = h.run()
+	require.NoError(t, err)
+	issue := h.issue(1)
+	require.Equal(t, "open", issue.Status)
+	_, _, _, err = h.store.CloseIssue(t.Context(), issue.ID, "wontfix", "worker", "local close", nil)
+	require.NoError(t, err)
+	_, _, _, err = h.store.ReopenIssue(t.Context(), issue.ID, "worker")
+	require.NoError(t, err)
+	require.Equal(t, 1, pending(t, h))
+	// Deliver the reopen, then sweep the mapping with no pending event.
+	for range 2 {
+		_, err = h.run()
+		require.NoError(t, err)
+		assert.Zero(t, pending(t, h))
+		assert.Empty(t, h.fake.writes)
+		assert.Empty(t, h.warnings)
+		assert.Equal(t, "open", h.issue(1).Status)
+	}
+}
+
+func TestMovedIssueRescansSkipUnchangedNotesAfterUpgrade(t *testing.T) {
+	h := newRunnerHarness(t, true, "")
+	h.fake.addIssue(1, "Report", "closed", h.now.Add(-time.Hour))
+	_, err := h.run()
+	require.NoError(t, err)
+	id := h.issue(1).ID
+
+	// An older sync imported the closure without recognizing the move.
+	h.fake.update(1, func(i *Issue) { i.MovedToID = new(int64(910005)) })
+	h.fake.notes[1] = []Note{{ID: 71, System: true, Body: "moved to example-group/other-project#5"}}
+	for range 2 {
+		h.now = h.now.Add(ParentRescanInterval)
+		_, err = h.run()
+		require.NoError(t, err)
+		comments, err := h.store.CommentsByIssue(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, comments, 1)
+		assert.Contains(t, comments[0].Body, "another project")
+	}
+	assert.Empty(t, h.fake.requestsTo(http.MethodGet, "/api/v4/projects/4242/issues/1/notes"))
+}
+
+func TestMovedFinishedIssueKeepsClosure(t *testing.T) {
+	h := newRunnerHarness(t, true, "")
+	h.fake.addIssue(1, "Report", "closed", h.now)
+	_, err := h.run()
+	require.NoError(t, err)
+	before := h.issue(1)
+	h.move(1)
+	_, err = h.run()
+	require.NoError(t, err)
+	after := h.issue(1)
+	assert.Equal(t, "closed", after.Status)
+	assert.Equal(t, before.ClosedReason, after.ClosedReason)
+	assert.Equal(t, before.ClosedAt, after.ClosedAt)
+	comments, err := h.store.CommentsByIssue(t.Context(), before.ID)
+	require.NoError(t, err)
+	require.Len(t, comments, 1)
+	assert.Contains(t, comments[0].Body, "moved to another project in GitLab")
+}
+
+func TestDuplicateClosesAsWontfix(t *testing.T) {
+	for _, mode := range []string{"one-way", "two-way"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newRunnerHarness(t, true, mode)
+			h.fake.addIssue(1, "Report", "opened", h.now)
+			_, err := h.run()
+			require.NoError(t, err)
+			h.now = h.now.Add(time.Minute)
+			h.fake.update(1, func(i *Issue) {
+				require.NoError(t, json.Unmarshal([]byte(`{"state":"closed","_links":{"closed_as_duplicate_of":"https://gitlab.example/api/v4/projects/4242/issues/2"}}`), i))
+				i.ClosedAt, i.UpdatedAt = new(h.now), new(h.now)
+			})
+			_, err = h.run()
+			require.NoError(t, err)
+			issue := h.issue(1)
+			assert.Equal(t, "closed", issue.Status)
+			assert.Equal(t, new("wontfix"), issue.ClosedReason)
+		})
+	}
+}
+
+func TestMovedIssueKeepsEditsDuringNotesRead(t *testing.T) {
+	h := newRunnerHarness(t, true, "")
+	h.fake.addIssue(1, "Report", "opened", h.now)
+	_, err := h.run()
+	require.NoError(t, err)
+	id := h.issue(1).ID
+	h.move(1)
+	h.fake.update(1, func(i *Issue) {
+		i.Title = "Updated"
+		i.UserNotesCount = 1
+	})
+	h.fake.notes[1] = []Note{{ID: 71, Body: "moved to example-group/wrong#1"}}
+	h.fake.hold = func(_, path string, r *http.Request) {
+		if path != "/api/v4/projects/4242/issues/1/notes" {
+			return
+		}
+		_, _, _, closeErr := h.store.CloseIssue(r.Context(), id, "wontfix", "worker", "local close", nil)
+		assert.NoError(t, closeErr)
+	}
+	_, err = h.run()
+	require.NoError(t, err)
+	assert.Equal(t, new("wontfix"), h.issue(1).ClosedReason)
+	assert.Equal(t, "[GitLab #1] Updated", h.issue(1).Title)
+	comments, err := h.store.CommentsByIssue(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, comments, 2)
+	for _, comment := range comments {
+		if comment.Author == actorGitLab {
+			assert.Contains(t, comment.Body, "moved to another project in GitLab")
+		} else {
+			assert.Equal(t, "moved to example-group/wrong#1", comment.Body)
+		}
+	}
 }
