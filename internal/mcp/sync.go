@@ -53,10 +53,11 @@ type SyncOnceInput struct {
 
 // SyncOnceOutput reports one completed synchronization pass.
 type SyncOnceOutput struct {
-	Project ProjectIdentity              `json:"project"`
-	Binding SyncBindingSummary           `json:"binding"`
-	Import  generated.ImportBatchResult  `json:"import"`
-	Status  generated.IssueSyncStatusOut `json:"status"`
+	Project       ProjectIdentity              `json:"project"`
+	Binding       SyncBindingSummary           `json:"binding"`
+	Import        generated.ImportBatchResult  `json:"import"`
+	Status        generated.IssueSyncStatusOut `json:"status"`
+	StatusUpdated int64                        `json:"status_updated"`
 }
 
 func registerSyncTools(server *sdkmcp.Server, handlers toolHandlers) {
@@ -116,7 +117,10 @@ func (h toolHandlers) syncOnce(ctx context.Context, _ *sdkmcp.CallToolRequest, i
 	if err != nil {
 		return nil, SyncOnceOutput{}, err
 	}
-	return successResult(), SyncOnceOutput{Project: project, Binding: syncBinding(response.Binding), Import: response.Import, Status: response.Status}, nil
+	return successResult(), SyncOnceOutput{
+		Project: project, Binding: syncBinding(response.Binding), Import: response.Import,
+		Status: response.Status, StatusUpdated: response.StatusUpdated,
+	}, nil
 }
 
 func (h toolHandlers) syncTarget(ctx context.Context, projectName, provider string) (ProjectIdentity, string, error) {
