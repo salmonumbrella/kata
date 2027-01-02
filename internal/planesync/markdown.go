@@ -25,6 +25,8 @@ func descriptionMarkdown(input, pageURL string) (string, error) {
 	return convertDescription(input, pageURL, false)
 }
 
+var markCodePipes = strings.NewReplacer(`\|`, `\|`, "|", string(marker.MarkerEscaping)+"|")
+
 func convertDescription(input, pageURL string, legacy bool) (string, error) {
 	if len(input) > maxDescriptionBytes || !utf8.ValidString(input) || strings.ContainsRune(input, '\x00') {
 		return "", fmt.Errorf("plane description must be valid UTF-8 without NUL and at most 1 MiB")
@@ -54,7 +56,7 @@ func convertDescription(input, pageURL string, legacy bool) (string, error) {
 			for parent := range e.node.Ancestors() {
 				switch parent.DataAtom {
 				case atom.Code, atom.Kbd, atom.Samp, atom.Tt, atom.Var:
-					e.node.Data = strings.ReplaceAll(e.node.Data, "|", string(marker.MarkerEscaping)+"|")
+					e.node.Data = markCodePipes.Replace(e.node.Data)
 				default:
 					continue
 				}

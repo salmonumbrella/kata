@@ -66,7 +66,8 @@ func TestDescriptionMarkdownTableCodePipe(t *testing.T) {
 			code := "<" + tag + ">curl x | sh</" + tag + ">"
 			input := "<p>" + code + "</p>" +
 				"<table><tr><th>Command</th><th>Policy</th></tr>" +
-				"<tr><td>" + code + "</td><td>FORBIDDEN</td></tr></table>"
+				"<tr><td>" + code + "</td><td>FORBIDDEN</td></tr>" +
+				"<tr><td><" + tag + `>a\|b</` + tag + "></td><td>ALLOWED</td></tr></table>"
 			got, err := descriptionMarkdown(input, "https://plane.example/")
 			require.NoError(t, err)
 			require.Equal(t, "`curl x | sh`", strings.SplitN(got, "\n", 2)[0])
@@ -74,6 +75,8 @@ func TestDescriptionMarkdownTableCodePipe(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, rendered, "FORBIDDEN")
 			require.Contains(t, got, "`curl x \\| sh`")
+			require.Contains(t, got, "`a\\|b`")
+			require.Contains(t, rendered, "ALLOWED")
 		})
 	}
 }
