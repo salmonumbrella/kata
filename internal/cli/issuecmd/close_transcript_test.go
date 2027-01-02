@@ -26,8 +26,8 @@ func TestCloseTranscript_ContextAndOptionalLink(t *testing.T) {
 		name, id, thread, session, claude, pi, variables, base, wantID, agent, wantAgent, warning string
 	}{
 		{name: "no context", warning: "current session unavailable"},
-		{name: "conflicting Codex context", thread: transcriptSessionOne, session: transcriptSessionTwo, warning: "ambiguous"},
-		{name: "differently cased IDs for one agent", thread: "00000000-0000-4000-8000-00000000000a", session: "00000000-0000-4000-8000-00000000000A", warning: "ambiguous"},
+		{name: "Codex subagent uses its thread", thread: transcriptSessionOne, session: transcriptSessionTwo, wantAgent: "codex", wantID: transcriptSessionOne},
+		{name: "Codex preserves thread ID case", thread: "00000000-0000-4000-8000-00000000000a", session: "00000000-0000-4000-8000-00000000000A", wantAgent: "codex", wantID: "00000000-0000-4000-8000-00000000000a"},
 		{name: "configured session", variables: `pi = "PI_SESSION_ID"`, pi: transcriptSessionTwo, wantID: transcriptSessionTwo, wantAgent: "pi"},
 		{name: "invalid configured session names variable", variables: `pi = "PI_SESSION_ID"`, pi: "/private/session/chat.jsonl", warning: "PI_SESSION_ID"},
 		{name: "default ignores unconfigured session", pi: transcriptSessionOne, warning: "current session unavailable"},
