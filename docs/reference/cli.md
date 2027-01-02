@@ -2032,11 +2032,9 @@ recurrence's current rule.
 Kata keeps the old rule if the new one has no possible date, such as February 30.
 A rule whose dates have all passed is still valid.
 
-If you move the latest issue forward and restart the repeat on that day, you
-can make the changes in either order. When you close the issue as done, Kata
-counts it as the first occurrence and continues from there.
-If you change the repeat first, the displayed next date stays the same until
-you mark the issue done.
+Marking a task done never creates the next task for the same scheduled day.
+This holds even if you just postponed the task to its next repeat date.
+Until you mark it done, Kata may still show that day as the next date.
 
 Kata sends the rule as written; the daemon is the only validator, and the CLI
 prints its error. Kata picks the timezone from `--timezone` first. If you omit

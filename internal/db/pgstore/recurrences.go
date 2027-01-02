@@ -136,10 +136,6 @@ func (s *Store) CreateRecurrenceForIssue(
 	if err != nil {
 		return db.CreateRecurrenceForIssueOut{}, err
 	}
-	if firstOccurrence == nil {
-		return db.CreateRecurrenceForIssueOut{}, fmt.Errorf(
-			"%w: recurrence has no first occurrence", db.ErrInvalidRecurrence)
-	}
 	labelsJSON, err := json.Marshal(labels)
 	if err != nil {
 		return db.CreateRecurrenceForIssueOut{}, fmt.Errorf("marshal recurrence labels: %w", err)

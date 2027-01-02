@@ -21,6 +21,9 @@ func ValidateRecurrenceCore(rule, dtstart, timezone string) (*string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", db.ErrInvalidRecurrence, err)
 	}
+	if first == nil {
+		return nil, fmt.Errorf("%w: recurrence has no first occurrence", db.ErrInvalidRecurrence)
+	}
 	return first, nil
 }
 
@@ -36,9 +39,6 @@ func RecomputeRecurrenceCursor(latest *sql.Row, rule, dtstart, timezone string) 
 	if err != nil {
 		return nil, err
 	}
-	if first == nil {
-		return nil, fmt.Errorf("%w: recurrence has no first occurrence", db.ErrInvalidRecurrence)
-	}
 	if key == "" {
 		return first, nil
 	}
@@ -49,20 +49,17 @@ func RecomputeRecurrenceCursor(latest *sql.Row, rule, dtstart, timezone string) 
 	return next, nil
 }
 
-// NextAfterIssue counts a task moved forward to the first occurrence of a
-// changed schedule as that occurrence, without changing its original key.
+// NextAfterIssue skips the next occurrence if the task is already scheduled for it.
 func NextAfterIssue(rule, dtstart, timezone, key, raw string) (*string, error) {
-	day, present, err := metadata.CalendarDate(raw, "scheduled_on", nil, timezone)
-	if err == nil && present && day > key {
-		first, err := recurrence.Next(rule, dtstart, timezone)
-		if err != nil {
-			return nil, err
-		}
-		if first != nil && day == *first {
-			key = day
-		}
+	next, err := recurrence.Walk(rule, dtstart, timezone, key)
+	if err != nil || next == nil {
+		return next, err
 	}
-	return recurrence.Walk(rule, dtstart, timezone, key)
+	day, _, err := metadata.CalendarDate(raw, "scheduled_on", nil, timezone)
+	if err == nil && *next == day {
+		return recurrence.Walk(rule, dtstart, timezone, day)
+	}
+	return next, nil
 }
 
 // ValidateRecurrenceTemplate enforces the invariants required when a template

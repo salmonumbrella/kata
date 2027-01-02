@@ -524,17 +524,20 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 
 	current := localSchedule.Recurrence
 	weekly := "FREQ=WEEKLY"
+	friday := "FREQ=WEEKLY;BYDAY=FR"
 	for _, step := range []struct {
-		moveFirst               bool
-		start, saved, successor string
+		moveFirst             bool
+		day, saved, successor string
+		update                db.RecurrenceUpdate
 	}{
-		{true, "2026-08-05", "2026-08-12", "2026-08-12"},
-		{false, "2026-08-14", "2026-08-14", "2026-08-21"},
+		{true, "2026-08-05", "2026-08-12", "2026-08-12", db.RecurrenceUpdate{Rule: &weekly, DTStart: new("2026-08-05")}},
+		{true, "2026-08-14", "2026-08-21", "2026-08-21", db.RecurrenceUpdate{Rule: &friday}},
+		{false, "2026-08-24", "2026-08-24", "2026-08-31", db.RecurrenceUpdate{Rule: &weekly, DTStart: new("2026-08-24")}},
 	} {
 		move := func() {
 			t.Helper()
 			_, err := store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
-				IssueID: linkedIssue.ID, Actor: "scheduler", Patch: map[string]jsontext.Value{"scheduled_on": []byte(`"` + step.start + `"`)},
+				IssueID: linkedIssue.ID, Actor: "scheduler", Patch: map[string]jsontext.Value{"scheduled_on": []byte(`"` + step.day + `"`)},
 			})
 			require.NoError(t, err)
 		}
@@ -543,7 +546,7 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 		}
 		changed, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
 			RecurrenceID: current.ID, IfMatchRev: current.Revision, Actor: "scheduler",
-			Update: db.RecurrenceUpdate{Rule: &weekly, DTStart: &step.start},
+			Update: step.update,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, &step.saved, changed.Recurrence.NextOccurrenceKey)
@@ -570,6 +573,12 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	unchanged, err := store.GetRecurrenceByID(ctx, current.ID)
 	require.NoError(t, err)
 	assert.Equal(t, weekly, unchanged.RRule)
+
+	_, _, err = store.CreateRecurrence(ctx, db.CreateRecurrenceIn{
+		ProjectID: project.ID, Actor: "scheduler", Rule: impossible, DTStart: current.DTStart,
+		Timezone: current.Timezone, Template: db.RecurrenceTemplate{Title: "Impossible repeat"},
+	})
+	assert.EqualError(t, err, "invalid recurrence: recurrence has no first occurrence")
 
 	owner := "alice"
 	priority := int64(2)

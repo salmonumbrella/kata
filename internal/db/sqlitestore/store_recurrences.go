@@ -213,9 +213,6 @@ func (d *Store) createRecurrenceForIssue(
 		return out, err
 	}
 	requireFirst := rec.NextOccurrenceKey
-	if requireFirst == nil {
-		return out, fmt.Errorf("%w: recurrence has no first occurrence", db.ErrInvalidRecurrence)
-	}
 	next, err := recurrence.Walk(rec.RRule, rec.DTStart, rec.Timezone, *requireFirst)
 	if err != nil {
 		return out, fmt.Errorf("walk after initial occurrence: %w", err)
