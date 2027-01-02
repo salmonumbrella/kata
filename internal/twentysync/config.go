@@ -176,7 +176,7 @@ func classifyStatus(c Config, value *string) (string, string, error) {
 type UnmappedStatusError string
 
 func (e UnmappedStatusError) Error() string {
-	return fmt.Sprintf("unmapped Twenty task status %q. Add it to --open-statuses or set --closed-status", string(e))
+	return fmt.Sprintf("unmapped Twenty task status %q. List all open statuses, including it, in --open-statuses, or make it the only closed status with --closed-status", string(e))
 }
 
 // ValidateSchema checks that every live option can be imported.
