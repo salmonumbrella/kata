@@ -597,13 +597,6 @@ func (d *Store) ingestFederationEventsOnce(
 	if err != nil {
 		return db.FederationIngestResult{}, err
 	}
-	project := db.Project{ID: p.ProjectID, UID: projectUID, Name: projectName}
-	reopened, err := db.ReopenCloseLoops(ctx, tx, project, closes, history, federationFoldEventsForIssues,
-		func(ctx context.Context, uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) }, d.reopenIssueTx)
-	if err != nil {
-		return db.FederationIngestResult{}, err
-	}
-	generated = append(generated, reopened...)
 	for _, event := range generated {
 		result.InsertedEventUIDs = append(result.InsertedEventUIDs, event.UID)
 	}
@@ -619,6 +612,18 @@ func (d *Store) ingestFederationEventsOnce(
 			return db.FederationIngestResult{}, err
 		}
 	}
+	project := db.Project{ID: p.ProjectID, UID: projectUID, Name: projectName}
+	// Queue the pushed task’s creation for relays first. Reopening calls insertEventTx,
+	// which queues the reopen immediately.
+	reopened, err := db.ReopenCloseLoops(ctx, tx, project, closes, history, federationFoldEventsForIssues,
+		func(ctx context.Context, uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) }, d.reopenIssueTx)
+	if err != nil {
+		return db.FederationIngestResult{}, err
+	}
+	for _, event := range reopened {
+		result.InsertedEventUIDs = append(result.InsertedEventUIDs, event.UID)
+	}
+	result.Events = append(result.Events, reopened...)
 	if err := feddb.RecordFederationCurrentProjectResets(ctx, tx, result.InsertedEventUIDs, nil); err != nil {
 		return db.FederationIngestResult{}, err
 	}
