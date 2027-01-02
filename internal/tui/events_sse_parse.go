@@ -58,6 +58,13 @@ func decodeEventReceived(event kataclient.Event) eventReceivedMsg {
 		}
 	}
 	switch p.Type {
+	case "issue.closed":
+		var payload struct {
+			ParentUID string `json:"parent_uid"`
+		}
+		if len(p.Payload) > 0 && json.Unmarshal(p.Payload, &payload) == nil && payload.ParentUID != "" {
+			out.link = &linkPayload{Type: "parent", FromIssueUID: out.issueUID, ToIssueUID: payload.ParentUID}
+		}
 	case "issue.commented", "issue.comment_edited":
 		if len(p.Payload) == 0 {
 			break

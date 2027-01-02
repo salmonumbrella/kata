@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -2993,6 +2995,10 @@ func (m Model) populateCache(msg tea.Msg) Model {
 	if err == nil && m.cache != nil {
 		issues, _ = m.list.trimWorkingSet(issues)
 		m.cache.put(m.currentCacheKey(), issues)
+		// Show this answer, but keep changes received since the read began.
+		if m.pendingRefetch {
+			m.cache.markStale()
+		}
 	}
 	m.list = m.list.applyFetched(msg)
 	return m
@@ -3035,11 +3041,6 @@ func cacheKeysEqual(a, b cacheKey) bool {
 // into) a 150ms-debounced refetch when the event affects the current
 // view, refetches the open detail issue when the event names it, and
 // always re-arms the SSE bridge so the next frame is awaited.
-//
-// Affects-view: in single-project scope an event is interesting only
-// when it carries our projectID or is a move; in all-projects scope every
-// event is interesting. Cross-project (projectID == 0) events fall through
-// as "ignore" so an unscoped daemon push cannot churn an unrelated view.
 //
 // Label-cache invalidation runs alongside the list/detail refetch
 // path: a label add/remove on the daemon side may have changed the
@@ -3122,12 +3123,29 @@ func (m Model) eventAffectsView(msg eventReceivedMsg) bool {
 	if msg.projectID == 0 {
 		return false
 	}
-	if m.scope.allProjects {
+	if m.scope.allProjects || msg.projectID == m.scope.projectID {
 		return true
 	}
 	// A move is recorded under its destination, so an issue leaving the
-	// scoped project arrives with another projectID.
-	return msg.projectID == m.scope.projectID || msg.eventType == "issue.moved"
+	// scoped project arrives with another projectID. Reopens, deletes and
+	// restores can change a child count without naming the parent.
+	switch msg.eventType {
+	case "issue.moved", "issue.reopened", "issue.soft_deleted", "issue.restored", "issue.restated":
+		return true
+	case "issue.updated":
+		var fields map[string]jsontext.Value
+		if json.Unmarshal(msg.cronPayload, &fields) == nil {
+			_, changed := fields["status"]
+			return changed
+		}
+	}
+	// Until the first answer arrives we cannot match link endpoints to rows.
+	if m.list.loading && (msg.link != nil || msg.linksChanged != nil) {
+		return true
+	}
+	return slices.ContainsFunc(m.list.issues, func(row tuiclient.Issue) bool {
+		return msg.matchesLinks("", row.UID)
+	})
 }
 
 // maybeRefetchOpenDetail dispatches the four detail fetches (issue +
@@ -3140,7 +3158,8 @@ func (m Model) eventAffectsView(msg eventReceivedMsg) bool {
 //
 // The match normally requires projectID and the watched issue's UID to
 // align with the event's subject — UID is canonical and the
-// authoritative key across short_id cutovers. Comment creation and edit events also
+// authoritative key across short_id cutovers. Listed children and link
+// endpoints match by UID across projects. Comment creation and edit events also
 // refresh when commentUID matches a rendered comment, reply endpoint, or
 // backlink in the open pane. Snapshots refresh open detail in their project
 // because baseline comments can resolve a pending target on another issue.
@@ -3161,9 +3180,15 @@ func (m *Model) maybeRefetchOpenDetail(msg eventReceivedMsg) tea.Cmd {
 	if m.detail.issue == nil {
 		return nil
 	}
+	uid := m.detail.issue.UID
+	if msg.issueUID != "" && slices.ContainsFunc(m.detail.children, func(child tuiclient.Issue) bool {
+		return child.UID == msg.issueUID
+	}) {
+		return m.scheduleDetailRefresh()
+	}
 	commentMatch := msg.matchesCommentInDetail(m.detail.comments)
 	relationLifecycleMatch := msg.matchesRelationLifecycleInDetail(m.detail.comments, m.detail.scopePID)
-	if msg.projectID != m.detail.scopePID && !commentMatch && !relationLifecycleMatch {
+	if msg.projectID != m.detail.scopePID && !commentMatch && !relationLifecycleMatch && !msg.matchesLinks("", uid) {
 		return nil
 	}
 	projectCommentArrival := msg.eventType == "issue.snapshot" || msg.eventType == "issue.restated" || (m.issueScoped && msg.eventType == "issue.commented")
@@ -3171,7 +3196,6 @@ func (m *Model) maybeRefetchOpenDetail(msg eventReceivedMsg) tea.Cmd {
 	recurrenceChange := m.detail.issue.RecurrenceID != nil && strings.HasPrefix(msg.eventType, "recurrence.") &&
 		(m.detail.recurrenceErr != nil || (m.detail.recurrence != nil && msg.recurrenceUID == m.detail.recurrence.UID))
 	ref := m.detail.issue.ShortID
-	uid := m.detail.issue.UID
 	if !msg.matchesIssue(ref, uid) && !commentMatch && !relationLifecycleMatch && !projectCommentArrival && !recurrenceChange {
 		return nil
 	}
@@ -3202,7 +3226,12 @@ func (msg eventReceivedMsg) matchesIssue(ref, uid string) bool {
 	if msg.issueShortID != "" && msg.issueShortID == ref && msg.issueUID == "" {
 		return true
 	}
-	if fromUID, toUID, ok := msg.parentLinkEndpointUIDs(); ok && uid != "" {
+	return msg.matchesLinks(ref, uid)
+}
+
+// Pass an empty ref across projects, where short IDs can collide.
+func (msg eventReceivedMsg) matchesLinks(ref, uid string) bool {
+	if fromUID, toUID, ok := msg.linkEndpointUIDs(); ok && uid != "" {
 		if fromUID == uid || toUID == uid {
 			return true
 		}
@@ -3332,20 +3361,14 @@ func (lc *linksChangedParents) hasAnyUIDs() bool {
 	return len(lc.RefUIDs) > 0
 }
 
-// parentLinkEndpointUIDs returns the (from_uid, to_uid) pair when the
-// event is a parent-link signal: either a direct issue.linked /
-// issue.unlinked frame whose link.Type == "parent", or an
-// issue.created frame whose payload `links` array carries a parent
-// entry (the agent-creates-subissue path). decodeEventReceived
-// normalises the second case onto the same msg.link shape so this
-// consumer doesn't have to branch on event type beyond the allowlist.
-func (msg eventReceivedMsg) parentLinkEndpointUIDs() (fromUID, toUID string, ok bool) {
+// linkEndpointUIDs returns both ends of an event's link.
+func (msg eventReceivedMsg) linkEndpointUIDs() (fromUID, toUID string, ok bool) {
 	switch msg.eventType {
-	case "issue.linked", "issue.unlinked", "issue.created":
+	case "issue.linked", "issue.unlinked", "issue.created", "issue.closed":
 	default:
 		return "", "", false
 	}
-	if msg.link == nil || msg.link.Type != "parent" {
+	if msg.link == nil {
 		return "", "", false
 	}
 	if msg.link.FromIssueUID == "" || msg.link.ToIssueUID == "" {
@@ -3357,6 +3380,10 @@ func (msg eventReceivedMsg) parentLinkEndpointUIDs() (fromUID, toUID string, ok 
 // handleRefetchTick fires after the debounce window. Clears the
 // pending flag and refetches when the cache is stale.
 func (m Model) handleRefetchTick() (tea.Model, tea.Cmd) {
+	// Wait for the first list. Without a scope, the projects table never reads one.
+	if m.pendingRefetch && m.list.loading && (m.scope.allProjects || m.scope.projectID != 0) {
+		return m, debouncedRefetch(refetchDebounce)
+	}
 	m.pendingRefetch = false
 	if !m.cache.isStale() {
 		return m, m.waitForSSE()

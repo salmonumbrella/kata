@@ -9,6 +9,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- In `kata tui`, open tasks now show child changes and new links across
+  projects. The list also updates child counts across projects.
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.
