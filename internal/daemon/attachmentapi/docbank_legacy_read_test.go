@@ -57,6 +57,54 @@ func TestLegacyAttachmentReadDoesNotRequireFormerOrigins(t *testing.T) {
 	}
 }
 
+func TestLegacyAttachmentMissingOnSpoke(t *testing.T) {
+	for _, tc := range []struct {
+		name                                         string
+		enabled, configured, checksum, versionExists bool
+	}{
+		{name: "no Docbank", enabled: true},
+		{name: "missing content on disabled spoke", configured: true},
+		{name: "missing version", enabled: true, configured: true, checksum: true},
+		{name: "missing content after version lookup", enabled: true, configured: true, checksum: true, versionExists: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testenv.New(t, func(cfg *httpd.Config) {
+				if !tc.configured {
+					return
+				}
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if tc.versionExists && r.URL.Path == "/api/v1/versions/"+daemontest.LinkVersion {
+						_ = json.MarshalWrite(w, docbank.Version{ID: uuid.MustParse(daemontest.LinkVersion), Size: 7})
+						return
+					}
+					http.NotFound(w, r)
+				}))
+				t.Cleanup(upstream.Close)
+				cfg.Docbank = docbank.NewClient(upstream.URL, func() (string, error) { return "test-key", nil })
+			})
+			project, issue := daemontest.SeedProjectAndIssue(t, env)
+			shaField := ""
+			if tc.checksum {
+				shaField = fmt.Sprintf(`,"sha256":"%x"`, sha256.Sum256([]byte("fixture")))
+			}
+			ref := fmt.Sprintf(`{"name":"file.pdf","media_type":"application/pdf","size":7,"docbank_version":%q%s}`, daemontest.LinkVersion, shaField)
+			_, err := env.DB.PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{
+				IssueID: issue.ID, Actor: "operator", Patch: map[string]jsontext.Value{"attachment.file": []byte(ref)},
+			})
+			require.NoError(t, err)
+			_, err = env.DB.UpsertFederationBinding(t.Context(), db.FederationBinding{
+				ProjectID: project.ID, Role: db.FederationRoleSpoke, Enabled: tc.enabled,
+				HubURL: "https://hub.example", HubProjectID: 1, HubProjectUID: project.UID,
+			})
+			require.NoError(t, err)
+			status, body := env.Get(t, fmt.Sprintf("/api/v1/projects/%d/issues/%s/attachments/file/content", project.ID, issue.UID))
+			got := daemontest.AssertAPIError(t, status, body, http.StatusGone, "attachment_before_sharing")
+			require.Equal(t, "this file was attached before sharing and needs to be reattached on the hub", got.Error.Message)
+			require.Equal(t, "ask somebody on the project's hub to attach it again", got.Error.Hint)
+		})
+	}
+}
+
 // An origin-marked attachment served from this daemon's own Docbank must prove
 // both the saved size and saved checksum, rejecting same-sized substitutions
 // even when Docbank sends a matching replacement checksum header.

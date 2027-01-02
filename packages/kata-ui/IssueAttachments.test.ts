@@ -372,6 +372,24 @@ it('shows Docbank setup guidance and places Connect beside the failed upload', a
   expect(alerts[1]!.parentElement?.textContent).not.toContain('Connect here')
 })
 
+it('asks the hub to reattach a file from before sharing without offering Connect', async () => {
+  render(IssueAttachments, {
+    attachmentsEnabled: true,
+    attachments: { [id]: entry },
+    baseURL: '/attachments',
+    fetchAttachment: async () => {
+      throw new Error("attachment_before_sharing: ask somebody on the project's hub to attach it again")
+    },
+    docbankMissing,
+  })
+  await fireEvent.click(screen.getByRole('button', { name: 'Download screen.png' }))
+  const failure = await screen.findByRole('alert')
+  expect(failure.textContent).toContain(
+    "This file was attached before the project was shared. Ask somebody on the project's hub to attach it again.",
+  )
+  expect(screen.queryByText('Connect here')).toBeNull()
+})
+
 it('offers Connect under the file whose preview found no Docbank', async () => {
   const view = render(IssueAttachments, {
     attachmentsEnabled: true,

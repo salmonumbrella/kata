@@ -161,7 +161,7 @@ If the daemon cannot read its key, upload, content, and link requests return
 Docbank. Run `kata doctor` on the daemon host, or with a daemon-owner token, to
 see which key source failed and why.
 
-Without Docbank configured, references still appear in lists, and the web UI shows their names and details. Local upload and content requests return `docbank_not_configured`. A relayed project uses its origin's configuration instead, and returns `docbank_hub_not_configured` when the hub has none. If a referenced version is absent from the selected Docbank, reads return `attachment_content_missing`.
+Without Docbank configured, references still appear in lists, and the web UI shows their names and details. Local uploads and reads on standalone projects and hubs return `docbank_not_configured`. A relayed project uses its origin's configuration instead, and returns `docbank_hub_not_configured` when the hub has none. If a referenced version is absent there, reads normally return `attachment_content_missing`.
 
 ## Use attachments through project relays
 
@@ -187,8 +187,11 @@ issue, the replica synchronizes pending project events before forwarding an
 upload or link when its upstream has not seen the issue yet.
 
 Shared-project references carry the root Kata instance UID in `origin`. Every
-replica stores the same value. Standalone references have no origin marker and
-continue to use the serving daemon's local Docbank after sharing or adoption.
+replica stores the same value. Files attached before sharing stay in the Docbank where they were
+attached. Their references have no `origin`, so each computer looks for them
+locally. If a joined computer has no Docbank or lacks the version, even with
+federation disabled, Kata returns `attachment_before_sharing`. Ask somebody
+on the project's hub to attach the file again.
 Restored copies and their existing relays resolve references from former identities in the restored root’s configured Docbank.
 To make those files available on other replicas, copy or link them into the
 root's vault and add new shared references. On a hub, `reuse_existing` creates

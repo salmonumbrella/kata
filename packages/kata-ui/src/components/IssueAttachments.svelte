@@ -44,6 +44,7 @@
   const canUpload = $derived(attachmentsEnabled && Boolean(uploadAttachment))
   const uploadDisabled = $derived(uploading || actionsDisabled)
   const docbankMessages: Record<string, string> = {
+    attachment_before_sharing: 'This file was attached before the project was shared.',
     docbank_not_configured: "Kata isn't connected to Docbank.",
     docbank_hub_not_configured: "The project's hub isn't connected to Docbank.",
     docbank_connected: 'Docbank is connected. Try again.',
