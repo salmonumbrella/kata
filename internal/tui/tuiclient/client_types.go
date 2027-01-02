@@ -562,6 +562,7 @@ func (e *APIError) Error() string {
 // The daemon ships labels as a sibling slice (one IssueLabel per row);
 // showIssueLabel keeps decode tight to the fields the TUI needs.
 type ShowIssueBody struct {
+	CloseSnapshot
 	Issue    Issue              `json:"issue"`
 	Comments []CommentEntry     `json:"comments"`
 	Links    []LinkEntry        `json:"links"`
@@ -572,8 +573,15 @@ type ShowIssueBody struct {
 	Claim    *api.IssueClaimOut `json:"claim,omitempty"`
 }
 
+// CloseSnapshot identifies the effective close before a reopen.
+type CloseSnapshot struct {
+	CloseEventUID string                 `json:"close_event_uid,omitempty"`
+	CloseEvidence []api.RetainedEvidence `json:"close_evidence,omitzero"`
+}
+
 // IssueDetail is the hydrated detail payload used by the TUI detail view.
 type IssueDetail struct {
+	CloseSnapshot
 	Issue    *Issue
 	Comments []CommentEntry
 	Parent   *IssueRef

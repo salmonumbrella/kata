@@ -213,16 +213,19 @@ func renderFilterField(s inputState, idx, innerW int) string {
 // KATA_COLOR_MODE=none we fall back to ASCII so the snapshot
 // fixtures stay deterministic across UTF-8-aware terminals. The
 // active form field gets a bolded label upstream; we don't bold the
-// choices themselves so the row reads like a single statement.
+// choices themselves so the row reads like a single statement. Spaces and
+// hyphens inside a choice are non-breaking, so a long row wraps only
+// between choices.
 func renderRadio(r radioField, _ bool) string {
 	filled, empty := radioGlyphs()
+	nonBreaking := strings.NewReplacer(" ", "\u00a0", "-", "\u2011")
 	parts := make([]string, len(r.choices))
 	for i, c := range r.choices {
 		glyph := empty
 		if i == r.index {
 			glyph = filled
 		}
-		parts[i] = glyph + " " + c
+		parts[i] = nonBreaking.Replace(glyph + " " + c)
 	}
 	return strings.Join(parts, "   ")
 }

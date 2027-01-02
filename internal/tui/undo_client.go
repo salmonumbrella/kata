@@ -198,6 +198,7 @@ func (c *undoClient) edit(ctx context.Context, projectID int64, ref, actor, kind
 		return resp, nil
 	}
 	if kind == "reopen" {
+		entry.close = before.CloseSnapshot
 		if issue.RecurrenceID != nil {
 			attempt.boundary = "reopening a recurring issue cannot be undone"
 			return resp, nil

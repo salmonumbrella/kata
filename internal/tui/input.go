@@ -1007,7 +1007,7 @@ var closeReasonChoices = []string{"done", "wontfix", "duplicate", "superseded", 
 
 var closeEvidenceTypeChoices = []string{
 	"commit", "pr", "test", "reviewed-paths", "external",
-	"no-change-audit", "duplicate-of", "superseded-by",
+	"no-change-audit", "duplicate-of", "superseded-by", "file", "confirmed",
 }
 
 func newCloseForm(target formTarget, attachments []tuiclient.CloseAttachment) inputState {

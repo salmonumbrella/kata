@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
 
@@ -255,6 +257,43 @@ func closeAttachmentChoice(form inputState, reason string) (tuiclient.CloseAttac
 	return form.attachments[f.radio.index-1], true
 }
 
+// The form has room for one typed value and one linked attachment. Name
+// everything else so submitting the form never silently drops old evidence.
+func (s *inputState) prefillUndoClose(in tuiclient.CloseInput, refusal error) {
+	s.field(fieldCloseMessage).setValue(in.Message)
+	var omitted []string
+	for _, e := range in.Evidence {
+		value := cmp.Or(e.SHA, e.URL, e.Command, strings.Join(e.Paths, ", "), e.Account, e.Rationale, e.IssueRef, e.Comment, e.AttachmentID)
+		if e.File != nil {
+			value = e.File.Source + ":" + e.File.Path
+		}
+		if e.Type == api.EvidenceAttachment {
+			idx := slices.IndexFunc(s.attachments, func(a tuiclient.CloseAttachment) bool { return a.ID == e.AttachmentID })
+			if f := s.field(fieldCloseAttachment); f != nil && f.radio.index == 0 && idx >= 0 {
+				f.radio.index = idx + 1
+				continue
+			}
+		} else if s.fieldValue(fieldEvidenceValue) == "" && slices.Contains(closeEvidenceTypeChoices, string(e.Type)) {
+			s.field(fieldEvidenceType).setValue(string(e.Type))
+			s.field(fieldEvidenceValue).setValue(value)
+			if item, err := typedCloseEvidence(e.Type, strings.TrimSpace(s.fieldValue(fieldEvidenceValue))); err == nil && reflect.DeepEqual(item, e) {
+				continue
+			}
+			s.field(fieldEvidenceValue).setValue("")
+		}
+		omitted = append(omitted, evidenceLabel(string(e.Type), value))
+	}
+	if len(omitted) != 0 {
+		s.err = fmt.Sprintf("%d omitted (see history): %s", len(omitted), strings.Join(omitted, ", "))
+	}
+	if refusal != nil {
+		if s.err != "" {
+			s.err += " — "
+		}
+		s.err += refusal.Error()
+	}
+}
+
 func closeInputFromForm(form inputState, actor string) (tuiclient.CloseInput, error) {
 	reason := strings.TrimSpace(form.fieldValue(fieldCloseReason))
 	message := strings.TrimSpace(form.fieldValue(fieldCloseMessage))
@@ -293,6 +332,13 @@ func typedCloseEvidence(typ api.EvidenceType, value string) (api.Evidence, error
 		evidence.URL = value
 	case api.EvidenceTest:
 		evidence.Command = value
+	case api.EvidenceFile:
+		source, path, ok := strings.Cut(value, ":")
+		if !ok {
+			return api.Evidence{}, fmt.Errorf("file evidence requires source:path")
+		}
+		evidence.File = &db.FileEvidenceRef{Source: source, Path: path}
+		return evidence, evidence.File.ValidateRequest()
 	case api.EvidenceReviewedPaths:
 		for path := range strings.SplitSeq(value, ",") {
 			if path = strings.TrimSpace(path); path != "" {
@@ -308,6 +354,8 @@ func typedCloseEvidence(typ api.EvidenceType, value string) (api.Evidence, error
 		evidence.Rationale = value
 	case api.EvidenceDuplicateOf, api.EvidenceSupersededBy:
 		evidence.IssueRef = value
+	case api.EvidenceConfirmed:
+		evidence.Comment = value
 	default:
 		return api.Evidence{}, fmt.Errorf("unsupported evidence type %q", typ)
 	}

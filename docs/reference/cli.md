@@ -3635,7 +3635,9 @@ In the issue list or detail view, press `x` to close an issue at once. When the
 daemon requires evidence for a close, as it does for an issue-scoped credential,
 `x` opens the close form instead. To cite evidence or one of the issue's
 [attachments](../guide/attachments.md#cite-a-document-when-closing-work), press
-`V` to open that form on any daemon.
+`V` to open that form on any daemon. For a file from a configured source,
+choose `file` and enter `source:path`, for example `docs:report.pdf`. For a
+confirmed claim, choose `confirmed` and enter its `c:` handle.
 
 In the issue list or detail view, press `r` to reopen an issue. When the issue
 is the parent of native recurring jobs, the TUI first counts the children that
@@ -3652,8 +3654,16 @@ including close, reopen, owner, priority, label, body, dates, delete, and newly
 added parent, blocker, or related links. Undoing a parent swap restores the
 previous parent. Undo follows the recorded issue across navigation and projects
 rather than targeting whichever row is currently selected. It makes a new attributed change, so the original audit event remains.
-Undoing a reopen may open the normal completion form when the daemon requires
-evidence. There is no redo. If you undo by mistake, repeat the action manually.
+Undoing a reopen normally restores the previous close message and evidence.
+If the close cited a `file:` item or the daemon refuses the evidence, Kata
+opens the completion form. It fills in the old message, one typed value and
+one attachment when available. The form lists what it left out. When you
+submit, Kata rereads any file in the typed field and skips omitted items.
+
+If the daemon doesn't report close evidence, the form opens empty. Look in
+the task's history for the previous message and evidence.
+
+There is no redo. If you undo by mistake, repeat the action manually.
 Issue edits run one at a time, and quick successive edits wait for the current
 edit to finish.
 

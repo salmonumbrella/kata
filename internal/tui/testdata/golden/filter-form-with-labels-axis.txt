@@ -1,7 +1,7 @@
 ╭────────────────────────────────────────────────────────────────────────────────────╮
 │ filter                                                                             │
 │ Status                                                                             │
-│ [ ] all   [X] open   [ ] closed                                                    │
+│ [ ] all   [X] open   [ ] closed                                                    │
 │ Owner                                                                              │
 │ alice                                                                              │
 │ Search                                                                             │
@@ -9,6 +9,6 @@
 │ Labels                                                                             │
 │ bug, prio-1                                                                        │
 │ Date                                                                               │
-│ [X] any   [ ] today   [ ] scheduled                                                │
+│ [X] any   [ ] today   [ ] scheduled                                                │
 │ ctrl+o apply · esc cancel · tab next · ctrl+r reset                                │
 ╰────────────────────────────────────────────────────────────────────────────────────╯

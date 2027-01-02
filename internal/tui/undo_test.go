@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
 
@@ -520,6 +521,24 @@ func TestModelUndoKeySkipsConflictingEntry(t *testing.T) {
 	require.Empty(t, updated.(Model).undoHistory.entries)
 }
 
+func TestModelUndoReopenOldDaemon(t *testing.T) {
+	done := "done"
+	open := tuiclient.Issue{UID: "issue-1", ProjectID: 7, Status: "open", Revision: 5}
+	f := &undoTestAPI{
+		issue:       tuiclient.Issue{UID: open.UID, ProjectID: 7, Status: "closed", ClosedReason: &done, Revision: 4},
+		reopenAfter: &open, writeResp: &tuiclient.MutationResp{Issue: &open, Changed: true},
+	}
+	client := newConnectedUndoClient(t, f)
+	reopened, err := client.Reopen(t.Context(), 7, open.UID, "bob")
+	require.NoError(t, err)
+	m := initialModel(Options{})
+	m.api, m.view = client, viewList
+	m = runUndoKey(t, recordMutation(m, reopened))
+	require.Equal(t, "this daemon doesn't report the previous message and evidence. Find both in the task's history", m.input.err)
+	require.Zero(t, f.closeCalls)
+	require.Equal(t, inputCloseForm, m.input.kind)
+}
+
 func TestModelUndoReopenOpensDoneEvidenceForm(t *testing.T) {
 	done := "done"
 	uid := "01JZ0000000000000000000001"
@@ -529,15 +548,43 @@ func TestModelUndoReopenOpensDoneEvidenceForm(t *testing.T) {
 	m.view = viewList
 	m.closeRequiresEvidence = true
 	m.undoHistory.push(undoEntry{kind: "reopen", uid: uid, projectID: 7, instanceUID: "instance-1", actor: "bob",
+		close:  tuiclient.CloseSnapshot{CloseEvidence: []api.RetainedEvidence{}},
 		before: tuiclient.Issue{Status: "closed", ClosedReason: &done, Revision: 4}, after: f.issue, revision: 5})
-	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'u', Text: "u"})
-	require.NotNil(t, cmd)
-	updated, _ = updated.(Model).Update(cmd())
-	m = updated.(Model)
+	m = runUndoKey(t, m)
 	require.Equal(t, inputCloseForm, m.input.kind)
+	require.Empty(t, m.input.err)
 	require.Equal(t, "done", m.input.fieldValue(fieldCloseReason))
 	require.Equal(t, uid, m.input.target.issueShortID)
 	require.Len(t, m.undoHistory.entries, 1)
+}
+
+func TestModelUndoReopenLateReplyKeepsOpenForm(t *testing.T) {
+	done := "done"
+	uid := "01JZ0000000000000000000001"
+	f := &undoTestAPI{issue: tuiclient.Issue{UID: uid, ProjectID: 7, ShortID: "abc4", Status: "open", Revision: 5}}
+	m := initialModel(Options{})
+	m.api = newConnectedUndoClient(t, f)
+	m.view = viewList
+	m.scope = scope{projectID: 7}
+	m.closeRequiresEvidence = true
+	m.undoHistory.push(undoEntry{kind: "reopen", uid: uid, projectID: 7, instanceUID: "instance-1", actor: "bob",
+		before: tuiclient.Issue{Status: "closed", ClosedReason: &done, Revision: 4}, after: f.issue, revision: 5})
+	updated, undo := m.Update(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	require.NotNil(t, undo)
+	updated, open := updated.(Model).Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	require.NotNil(t, open)
+	updated, _ = updated.(Model).Update(open())
+	updated, _ = updated.(Model).Update(tea.KeyPressMsg{Code: 'x', Text: "typed title"})
+	require.Equal(t, inputNewIssueForm, updated.(Model).input.kind)
+
+	updated, _ = updated.(Model).Update(undo())
+	m = updated.(Model)
+
+	require.Equal(t, inputNewIssueForm, m.input.kind)
+	require.Equal(t, "typed title", m.input.fieldValue(fieldTitle))
+	require.Len(t, m.undoHistory.entries, 1)
+	require.False(t, m.undoInFlight)
+	require.Equal(t, "undo needs the closing form. Close this one, then press u again", m.toast.text)
 }
 
 func TestModelUndoReopenSubmitsExistingEvidenceForm(t *testing.T) {

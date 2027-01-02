@@ -47,6 +47,7 @@ type undoOutcome struct {
 	changed       bool
 	already       bool
 	needsEvidence bool
+	previous      tuiclient.CloseInput
 	backlog       int
 	conflict      string
 	err           error
@@ -59,6 +60,45 @@ type undoOptions struct {
 	evidenceRequired bool
 	evidence         *tuiclient.CloseInput
 	checkBacklog     bool
+}
+
+// Show retains the evidence, including resolved comment handles. Only history
+// has the message, so read it on undo and match the exact pre-reopen close.
+func (c *undoClient) previousClose(ctx context.Context, entry undoEntry) (tuiclient.CloseInput, error) {
+	in := tuiclient.CloseInput{Actor: entry.actor, Reason: "done"}
+	if entry.close.CloseEvidence == nil {
+		return in, errors.New("this daemon doesn't report the previous message and evidence. Find both in the task's history")
+	}
+	var problem error
+	for _, e := range entry.close.CloseEvidence {
+		item := api.Evidence{
+			Type: api.EvidenceType(e.Type), AttachmentID: e.AttachmentID, Comment: e.Comment,
+			SHA: e.SHA, URL: e.URL, Command: e.Command, Paths: e.Paths, Account: e.Account,
+			Rationale: e.Rationale, IssueRef: e.IssueRef,
+		}
+		// The daemon freezes descriptors again. Send only request fields.
+		if e.File != nil {
+			file := *e.File
+			file.Origin, file.SHA256, file.Size = "", "", nil
+			item.File = &file
+			problem = errors.New("a file filled in here is read again")
+		}
+		in.Evidence = append(in.Evidence, item)
+	}
+	if entry.close.CloseEventUID == "" {
+		return in, problem
+	}
+	events, err := c.ListEvents(ctx, entry.projectID, entry.uid)
+	if err != nil {
+		return in, fmt.Errorf("could not read previous close: %w", err)
+	}
+	for _, event := range events {
+		if event.UID == entry.close.CloseEventUID && event.Type == "issue.closed" {
+			in.Message, _ = event.Payload["message"].(string)
+			return in, problem
+		}
+	}
+	return in, errors.New("previous close not found in history")
 }
 
 func (c *undoClient) undo(ctx context.Context, entry undoEntry, opts undoOptions) undoOutcome {
@@ -124,9 +164,15 @@ func (c *undoClient) undo(ctx context.Context, entry undoEntry, opts undoOptions
 			out.conflict = "issue now has recurrence or a live lease"
 			return out
 		}
-		if entry.kind == "reopen" && evidenceRequired && evidence == nil {
-			out.needsEvidence = true
-			return out
+		if entry.kind == "reopen" && evidence == nil {
+			out.previous, out.err = c.previousClose(ctx, entry)
+			if out.err != nil || (evidenceRequired && (out.previous.Message == "" || len(out.previous.Evidence) == 0)) {
+				out.needsEvidence = true
+				return out
+			}
+			if out.previous.Message != "" || len(out.previous.Evidence) != 0 {
+				evidence = &out.previous
+			}
 		}
 		if entry.kind == "close" && opts.checkBacklog {
 			// A failed, slow or skipped lookup must not block undo; only a
@@ -143,15 +189,22 @@ func (c *undoClient) undo(ctx context.Context, entry undoEntry, opts undoOptions
 		}
 		if entry.kind == "close" {
 			out.resp, out.err = c.KataAPI.Reopen(ctx, entry.projectID, entry.uid, entry.actor)
-		} else if evidenceRequired {
+		} else if evidence != nil {
 			closer, ok := c.KataAPI.(evidenceCloseAPI)
-			if !ok || evidence == nil || evidence.Reason != "done" {
+			if !ok || evidence.Reason != "done" {
 				out.err = errors.New("evidence-bearing done close is required")
 				return out
 			}
 			out.resp, out.err = closer.CloseWithEvidence(
 				tuiclient.SuppressIssueActionTelemetry(ctx), entry.projectID, entry.uid, *evidence,
 			)
+			if refusal, ok := errors.AsType[*tuiclient.APIError](out.err); opts.evidence == nil && ok {
+				switch refusal.Code {
+				case "validation", "duplicate_message", "confirmation_required":
+					out.needsEvidence = true
+					return out
+				}
+			}
 		} else {
 			out.resp, out.err = c.KataAPI.Close(
 				tuiclient.SuppressIssueActionTelemetry(ctx), entry.projectID, entry.uid, entry.actor,

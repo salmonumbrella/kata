@@ -66,6 +66,7 @@ type undoEntry struct {
 	instanceUID string
 	auth        tuiclient.AuthInfo
 	before      tuiclient.Issue
+	close       tuiclient.CloseSnapshot
 	after       tuiclient.Issue
 	revision    int64
 	link        *tuiclient.LinkEntry
@@ -158,7 +159,7 @@ func (m Model) handleUndoDone(msg undoDoneMsg) (Model, tea.Cmd) {
 	}
 	switch {
 	case out.needsEvidence:
-		return m.openUndoCloseForm(), nil
+		return m.offerUndoCloseForm(out)
 	case out.backlog > 1:
 		return m.promptReopenBacklog(reopenPrompt{ref: target, count: out.backlog, undoEntryID: entry.id}), nil
 	case out.conflict != "":
@@ -293,6 +294,18 @@ func mergeUndoIssue(current, updated *tuiclient.Issue, entry undoEntry) *tuiclie
 func (m Model) undoNotice(message string, level toastLevel) (Model, tea.Cmd) {
 	m.toast = &toast{text: message, level: level, expiresAt: m.toastNow().Add(toastNoBindingTTL)}
 	return m, toastExpireCmd(toastNoBindingTTL)
+}
+
+// offerUndoCloseForm opens the filled-in close form for an undo reply. A form
+// or modal opened while the undo ran keeps control, and the entry stays so the
+// next undo can ask again.
+func (m Model) offerUndoCloseForm(out undoOutcome) (Model, tea.Cmd) {
+	if !m.canQuit() {
+		return m.undoNotice("undo needs the closing form. Close this one, then press u again", toastInfo)
+	}
+	m = m.openUndoCloseForm()
+	m.input.prefillUndoClose(out.previous, out.err)
+	return m, nil
 }
 
 func (m Model) openUndoCloseForm() Model {

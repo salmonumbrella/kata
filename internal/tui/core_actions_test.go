@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
 
@@ -37,6 +38,7 @@ func TestUndoCloseSuppressesSurface(t *testing.T) {
 		kind: "reopen", uid: "issue-1", projectID: 7, instanceUID: "instance-1", revision: 5,
 		actor: "user-a", before: tuiclient.Issue{Status: "closed", ClosedReason: &done, Revision: 4},
 		after: tuiclient.Issue{Status: "open", Revision: 5},
+		close: tuiclient.CloseSnapshot{CloseEvidence: []api.RetainedEvidence{}},
 	}
 	outcome := undo.undo(t.Context(), entry, undoOptions{})
 	require.NoError(t, outcome.err)

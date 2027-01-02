@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
@@ -34,6 +35,21 @@ func TestCloseInputFromFormBuildsTypedEvidence(t *testing.T) {
 	require.Len(t, got.Evidence, 1)
 	assert.Equal(t, api.EvidenceNoChangeAudit, got.Evidence[0].Type)
 	assert.Equal(t, "The existing implementation already enforces the required invariant.", got.Evidence[0].Rationale)
+}
+
+func TestCloseInputFromFormFileEvidence(t *testing.T) {
+	s := newCloseForm(formTarget{}, nil)
+	s.field(fieldCloseMessage).setValue("Checked the report")
+	s.field(fieldEvidenceType).setValue("file")
+	s.field(fieldEvidenceValue).setValue("report.pdf")
+	_, err := closeInputFromForm(s, "alice")
+	require.ErrorContains(t, err, "source:path")
+	s.field(fieldEvidenceValue).setValue("docs:reports/final.pdf")
+	got, err := closeInputFromForm(s, "alice")
+	require.NoError(t, err)
+	require.Equal(t, []api.Evidence{{
+		Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "reports/final.pdf"},
+	}}, got.Evidence)
 }
 
 func TestCloseInputFromFormBuildsWontfixWithoutEvidence(t *testing.T) {
@@ -194,6 +210,17 @@ func closeFormAttachments() []tuiclient.CloseAttachment {
 func TestCloseFormWithoutAttachmentsHasNoAttachmentField(t *testing.T) {
 	s := newCloseForm(formTarget{projectID: 7, issueShortID: "abc4"}, nil)
 	assert.Nil(t, s.field(fieldCloseAttachment))
+
+	// Radio rows wrap between choices, never inside one.
+	t.Setenv("KATA_COLOR_MODE", "dark")
+	t.Setenv("NO_COLOR", "")
+	applyDefaultColorMode()
+	t.Cleanup(applyDefaultColorMode)
+	view := ansi.Strip(renderCenteredForm(s, 100, 30, time.Time{}))
+	view = strings.NewReplacer("\u00a0", " ", "\u2011", "-").Replace(view)
+	for _, choice := range slices.Concat(closeReasonChoices, closeEvidenceTypeChoices) {
+		assert.Regexp(t, "[◉○] "+choice, view)
+	}
 }
 
 func TestCloseFormReasonKeysToggleAttachmentField(t *testing.T) {
@@ -355,6 +382,26 @@ func TestCloseClearsThePriorityPrefix(t *testing.T) {
 			assert.Empty(t, m.list.status)
 		})
 	}
+}
+
+func TestUndoReopenPrefillsRejectedClose(t *testing.T) {
+	m := initialModel(Options{})
+	m.view = viewList
+	m.undoHistory.push(undoEntry{kind: "reopen", uid: "01TEST-abc4", after: attachmentIssue(t, "report.pdf")})
+	in := tuiclient.CloseInput{Message: "Reviewed the report", Evidence: []api.Evidence{
+		{Type: api.EvidenceTest, Command: "go test ./report"},
+		{Type: api.EvidenceAttachment, AttachmentID: reportAttachmentID},
+		{Type: api.EvidenceCommit, SHA: "abc1234"},
+		{Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "report.pdf"}},
+	}}
+	m, _ = m.handleUndoDone(undoDoneMsg{entryID: 1, outcome: undoOutcome{
+		needsEvidence: true, previous: in, err: fmt.Errorf("message too short"),
+	}})
+	got, err := closeInputFromForm(m.input, "alice")
+	require.NoError(t, err)
+	require.Equal(t, in.Message, got.Message)
+	require.Equal(t, in.Evidence[:2], got.Evidence)
+	require.Equal(t, "2 omitted (see history): commit abc1234, file docs:report.pdf — message too short", m.input.err)
 }
 
 func TestUndoCloseFormOffersTheIssuesAttachments(t *testing.T) {
