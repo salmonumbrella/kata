@@ -22,13 +22,31 @@ func descriptionMarkdown(input, pageURL string) (string, error) {
 	if len(input) > maxDescriptionBytes || !utf8.ValidString(input) || strings.ContainsRune(input, '\x00') {
 		return "", fmt.Errorf("plane description must be valid UTF-8 without NUL and at most 1 MiB")
 	}
+	markdown, err := convertDescription(input, pageURL, table.NewTablePlugin())
+	if err != nil {
+		return "", err
+	}
+	if len(markdown) > maxDescriptionBytes {
+		// Preserve existing imports. Reparse for the retry because conversion mutates the DOM.
+		markdown, err = convertDescription(input, pageURL, table.NewTablePlugin(table.WithCellPaddingBehavior(table.CellPaddingBehaviorMinimal)))
+		if err != nil {
+			return "", err
+		}
+	}
+	if len(markdown) > maxDescriptionBytes || !utf8.Valid(markdown) {
+		return "", fmt.Errorf("plane description Markdown exceeds 1 MiB")
+	}
+	return strings.TrimSpace(string(markdown)), nil
+}
+
+func convertDescription(input, pageURL string, tablePlugin converter.Plugin) ([]byte, error) {
 	doc, err := html.Parse(strings.NewReader(input))
 	if err != nil {
-		return "", fmt.Errorf("cannot parse Plane description HTML")
+		return nil, fmt.Errorf("cannot parse Plane description HTML")
 	}
 	page, err := url.Parse(pageURL)
 	if err != nil {
-		return "", fmt.Errorf("invalid Plane description base URL")
+		return nil, fmt.Errorf("invalid Plane description base URL")
 	}
 	type entry struct {
 		node  *html.Node
@@ -39,7 +57,7 @@ func descriptionMarkdown(input, pageURL string) (string, error) {
 		e := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if e.depth > 256 {
-			return "", fmt.Errorf("plane description HTML nesting exceeds 256 levels")
+			return nil, fmt.Errorf("plane description HTML nesting exceeds 256 levels")
 		}
 		attrs := e.node.Attr[:0]
 		for _, attr := range e.node.Attr {
@@ -65,13 +83,10 @@ func descriptionMarkdown(input, pageURL string) (string, error) {
 			stack = append(stack, entry{child, e.depth + 1})
 		}
 	}
-	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(commonmark.WithLinkEmptyHrefBehavior(commonmark.LinkBehaviorSkip)), strikethrough.NewStrikethroughPlugin(), table.NewTablePlugin()))
+	conv := converter.NewConverter(converter.WithPlugins(base.NewBasePlugin(), commonmark.NewCommonmarkPlugin(commonmark.WithLinkEmptyHrefBehavior(commonmark.LinkBehaviorSkip)), strikethrough.NewStrikethroughPlugin(), tablePlugin))
 	markdown, err := conv.ConvertNode(doc)
 	if err != nil {
-		return "", fmt.Errorf("cannot convert Plane description to Markdown")
+		return nil, fmt.Errorf("cannot convert Plane description to Markdown")
 	}
-	if len(markdown) > maxDescriptionBytes || !utf8.Valid(markdown) {
-		return "", fmt.Errorf("plane description Markdown exceeds 1 MiB")
-	}
-	return strings.TrimSpace(string(markdown)), nil
+	return markdown, nil
 }
