@@ -62,11 +62,14 @@ func (boundedTableTransformer) Transform(p *ast.Paragraph, reader text.Reader, p
 		cols = max(cols, bytes.Count(line.Value(reader.Source()), []byte("|"))+1)
 	}
 	used, _ := pc.Get(tableCellsKey).(int)
-	if lines.Len() > (maxCells-used)/cols {
+	before := lines.Len()
+	if before > (maxCells-used)/cols {
 		return
 	}
-	pc.Set(tableCellsKey, used+lines.Len()*cols)
 	extension.NewTableParagraphTransformer().Transform(p, reader, pc)
+	if tableLines := before - lines.Len(); tableLines > 0 {
+		pc.Set(tableCellsKey, used+tableLines*cols)
+	}
 }
 
 // Goldmark also pairs single tildes, which would strike out text between ranges like 5~10 and 20~30.

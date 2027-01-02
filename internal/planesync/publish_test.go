@@ -37,6 +37,12 @@ func TestPublishPlaneTableBudget(t *testing.T) {
 	require.Equal(t, 2, strings.Count(html.String(), "<table>"))
 	require.True(t, strings.HasPrefix(html.String(), "<p>"+strings.TrimSpace(huge)+"</p>\n"))
 	require.True(t, strings.HasSuffix(html.String(), "<p>"+strings.TrimSpace(medium)+"</p>\n"))
+
+	html.Reset()
+	prose := strings.Repeat("|", 232) + strings.Repeat("\ntext", 449)
+	small := "| Key | Qty |\n| --- | --- |\n| Pen | 2 |"
+	require.NoError(t, publishMarkdown.Convert([]byte(prose+"\n\n"+small), &html))
+	require.Equal(t, 1, strings.Count(html.String(), "<table>"))
 }
 
 func TestPublishPlaneEscapedBodyAndRecovery(t *testing.T) {
