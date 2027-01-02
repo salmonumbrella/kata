@@ -66,15 +66,18 @@ Append [IANA/Zone] to a date or local time to select its zone. Otherwise Kata
 uses the issue timezone, daemon timezone, or UTC when resolving it.
 When it is reached, the owner (or author if unowned) gets an inbox request.
 
---repeat '<rrule>' makes the issue the first occurrence or updates its rule,
-start and zone.
-The daemon validates the rule as written. The first occurrence may fall
-after <date>. It keeps the time only on the scheduled day.
-The zone is --timezone, else the recurrence's own zone when changing, else the
+--repeat '<rrule>' makes the issue the first occurrence of a recurrence that
+starts on <date>, or changes the rule, start and zone of the one it already
+belongs to. The rule is sent as written and the daemon validates it. The
+zone is --timezone, else the recurrence's own zone when changing, else the
 issue's timezone metadata, else the daemon's default timezone, else your
 own IANA zone (TZ, then the /etc/localtime link; an empty TZ means UTC),
 else UTC.
---repeat - stops the recurrence; occurrences already created stay, and
+Starting sets scheduled_on to the first occurrence, so a future date takes
+the issue out of kata ready until then. The rule can put the first
+occurrence after <date>. A saved time is kept only when the first occurrence
+falls on the day already scheduled. Later occurrences have a date without a
+time. --repeat - stops the recurrence; occurrences already created stay, and
 the issue cannot start a new recurrence afterwards: start it from a new issue.
 An issue that parents a recurring cron job (cron.progress.* metadata) is
 refused: closing it as done would pause the job. Use kata cron job create
