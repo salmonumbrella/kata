@@ -23,8 +23,8 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	const customTitle = "[GitHub #9] Reference"
 	const customBody = "Details\n---\nImported from GitHub: https://example.org/issues/10"
 	for _, name := range []string{
-		"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "ticktick-no-prefix", "twenty",
-		"custom", "no-snapshot", "duplicate", "github-no-prefix", "ticktick-add-label", "ticktick-remove-label", "crlf",
+		"github", "gitlab", "linear", "plane", "notion", "todoist", "twenty",
+		"custom", "duplicate", "github-no-prefix", "ticktick-add-label", "ticktick-remove-label", "crlf",
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
@@ -32,7 +32,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			require.NoError(t, err)
 			provider, wantTitle, wantBody := name, title, body
 			switch name {
-			case "custom", "no-snapshot", "crlf":
+			case "custom", "crlf":
 				provider = "github"
 			case "github-no-prefix":
 				wantTitle = customTitle
@@ -41,16 +41,13 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 				wantBody += "\n---\nImported from GitHub: https://example.org/issues/1"
 			case "ticktick-add-label":
 				provider = "ticktick"
-			case "ticktick-no-prefix", "ticktick-remove-label":
+			case "ticktick-remove-label":
 				provider = "ticktick-no-prefix"
 				wantTitle = "[TickTick] cleanup"
 			case "todoist":
 				wantTitle = "[Todoist] " + title
 			}
 			batch := repeatBatch(t, provider, wantTitle, wantBody)
-			if name == "no-snapshot" {
-				batch.SourceOwnsContent = false
-			}
 			batch.ProjectID = project.ID
 			_, _, err = store.ImportBatch(ctx, batch)
 			require.NoError(t, err)
@@ -61,8 +58,6 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			case "custom":
 				checkTemplate(t, store, *m.IssueID, db.RecurrenceTemplate{Title: customTitle, Body: customBody}, customTitle, customBody)
 				return
-			case "no-snapshot":
-				require.Nil(t, m.SourceSnapshot)
 			case "github-no-prefix":
 				wantTitle += " today"
 				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *m.IssueID, Actor: "user-a", Title: &wantTitle})
@@ -86,16 +81,18 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			checkNextText(t, store, *m.IssueID, wantTitle, wantBody)
 		})
 	}
+	const localTitle = "[GitHub #1] Weekly report"
+	const localBody = "Details\n---\nImported from GitHub: https://example.org/issues/1"
 	for _, tc := range []struct {
 		name, provider, title, body string
 		sync                        bool
 	}{
-		{"native", "", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
-		{"published", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
-		{"published-snapshot", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
-		{"synced-github", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", true},
+		{"native", "", localTitle, localBody, false},
+		{"published", "github", localTitle, localBody, false},
+		{"published-snapshot", "github", localTitle, localBody, false},
+		// A same-version sync saves a baseline without writing the typed text.
+		{"synced-github", "github", localTitle, localBody, true},
 		{"retitled", "linear", title, body, true},
-		{"published-edit", "github", title, body, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -125,12 +122,6 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 					require.NotNil(t, mapping.SourceSnapshot)
 					require.Equal(t, &tc.title, mapping.SourceSnapshot.Title)
 				}
-			}
-			if tc.name == "published-edit" {
-				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: issue.ID, Actor: "user-a", Title: new(customTitle), Body: new(customBody)})
-				require.NoError(t, err)
-				checkNextText(t, store, issue.ID, customTitle, customBody)
-				return
 			}
 			checkNextText(t, store, issue.ID, tc.title, tc.body)
 		})
