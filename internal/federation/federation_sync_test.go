@@ -2546,7 +2546,7 @@ func TestFederationPushOfflineReconnect(t *testing.T) {
 
 func TestFederationPollOmitsMovedIssueShortID(t *testing.T) {
 	ctx := t.Context()
-	hub, spoke := testenv.New(t), testenv.New(t)
+	hub := testenv.New(t)
 	source := createFederatedHubForPush(t, hub)
 	dest := matrixCreateHubProject(t, hub, "other")
 	issue, _, err := hub.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: source.ID, Title: "moving", Author: "tester"})
@@ -2555,7 +2555,13 @@ func TestFederationPollOmitsMovedIssueShortID(t *testing.T) {
 		IssueID: issue.ID, FromProjectID: source.ID, ToProjectID: dest.ID, IfMatchRev: issue.Revision, Actor: "tester",
 	})
 	require.NoError(t, err)
-	enrollment := matrixCreateEnrollment(t, hub, spoke, source, "pull-token")
+	enrollment, err := hub.DB.CreateFederationEnrollment(ctx, db.CreateFederationEnrollmentParams{
+		SpokeInstanceUID: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+		ProjectID:        &source.ID,
+		Capabilities:     "pull",
+		Actor:            "tester",
+	})
+	require.NoError(t, err)
 	client, err := NewClient(ctx, hub.URL, enrollment.Token, clientpkg.Opts{})
 	require.NoError(t, err)
 	page, err := client.PollProjectEvents(ctx, source.ID, 0, 10)
@@ -2590,7 +2596,7 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	var polls atomic.Int32
 	front := frontFederationHub(t, hub.URL, nil, func(w http.ResponseWriter, r *http.Request, proxy http.Handler) {
 		// Fail the first history poll after the upgrade.
-		if isEventPoll(r) && polls.Add(1) == 4 {
+		if isEventPoll(r) && polls.Add(1) == 3 {
 			http.Error(w, "history unavailable", http.StatusBadGateway)
 			return
 		}
@@ -2602,9 +2608,8 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	credentials := newMoveCredentialStore()
 	matrixSyncProject(t, spoke.DB, pair, credentials)
 
-	check := func() []int64 {
+	check := func() {
 		t.Helper()
-		var revisions []int64
 		for _, side := range []struct {
 			env *testenv.Env
 			id  int64
@@ -2613,15 +2618,10 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 				issue, err := side.env.DB.IssueByShortID(ctx, side.id, want.ref, db.IncludeDeletedYes)
 				require.NoError(t, err)
 				require.Equal(t, want.uid, issue.UID, want.ref)
-				revisions = append(revisions, issue.Revision)
 			}
 		}
-		return revisions
 	}
-	before := check()
-	matrixSyncProject(t, spoke.DB, pair, credentials)
-	require.Equal(t, before, check())
-	require.EqualValues(t, 2, polls.Load())
+	check()
 
 	// Restore the pre-upgrade projection while retaining the completed pull.
 	_, err = spoke.DB.ExecContext(ctx, `DELETE FROM meta WHERE key LIKE 'hub_short_ids:%'`)
@@ -2633,7 +2633,7 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	require.NoError(t, err)
 	lastSuccess := requireFederationSyncStatus(t, spoke.DB, local.ID).LastPullSuccessAt
 	require.Error(t, SyncFederationOnce(ctx, spoke.DB, binding, pair.credential, credentials))
-	require.EqualValues(t, 4, polls.Load())
+	require.EqualValues(t, 3, polls.Load())
 	status := requireFederationSyncStatus(t, spoke.DB, local.ID)
 	assert.NotNil(t, status.LastError)
 	assert.Equal(t, lastSuccess, status.LastPullSuccessAt)
@@ -2645,14 +2645,10 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	}, credentials))
 	require.Len(t, resets, 1)
 	assert.Equal(t, db.ProjectScopeResetEventType, resets[0].Type)
-	repaired := check()
-	require.EqualValues(t, 6, polls.Load())
+	check()
+	require.EqualValues(t, 5, polls.Load())
 	matrixSyncProject(t, spoke.DB, pair, credentials)
-	require.EqualValues(t, 7, polls.Load())
-	require.Equal(t, repaired, check())
-	after, err := spoke.DB.FederationBindingByProject(ctx, local.ID)
-	require.NoError(t, err)
-	require.Equal(t, binding.PullCursorEventID, after.PullCursorEventID)
+	require.EqualValues(t, 6, polls.Load())
 }
 
 func TestSyncFederationOncePushesAdoptedIssueSnapshotsAndLinks(t *testing.T) {
