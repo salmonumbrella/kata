@@ -1,3 +1,5 @@
+import { SvelteSet } from 'svelte/reactivity'
+import { createULID } from '../ulid'
 import { Drafts, draftKey } from '@kenn-io/kit-ui'
 import { CommentRequestBodyKind } from '../api/generated'
 import type { KataCommentReplyIntent } from './types'
@@ -203,8 +205,48 @@ export class TaskDrafts {
   ) {}
 
   // Keyed by owner, so another account never reads, overwrites, or discards a draft.
-  private key(kind: Kind, uid: string): string {
+  private key(kind: Kind | 'unsent', uid: string): string {
     return draftKey(...this.scope(), this.owner() ?? '', kind, uid)
+  }
+
+  private saving = new SvelteSet<string>()
+
+  unsent(uid: string) {
+    const key = this.key('unsent', uid)
+    type Row = { id: string; text: string }
+    const read = (): Row[] => {
+      const value = parse(this.storage.get(key) ?? 'null')
+      return Array.isArray(value)
+        ? value.filter(
+            (row: Partial<Row> | null): row is Row =>
+              typeof row?.id === 'string' && typeof row.text === 'string',
+          )
+        : []
+    }
+    const store = (rows: Row[]) => {
+      if (rows.length) this.storage.set(key, JSON.stringify(rows))
+      else this.storage.discard(key)
+    }
+    return {
+      send: (text: string) => {
+        const id = createULID()
+        this.saving.add(id)
+        store([...read(), { id, text }])
+        return id
+      },
+      failed: (id: string) => this.saving.delete(id),
+      take: (id: string, instead = '') => {
+        this.saving.delete(id)
+        const rows = read()
+        const row = rows.find((row) => row.id === id)
+        if (!row) return ''
+        const text = row.text
+        if (instead) row.text = instead
+        store(instead ? rows : rows.filter((item) => item !== row))
+        return text
+      },
+      rows: () => read().filter((row) => !this.saving.has(row.id)),
+    }
   }
 
   sync(kind: 'body' | 'comment', uid: string, value: object | undefined): void {

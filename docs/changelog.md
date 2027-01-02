@@ -149,6 +149,11 @@ All notable changes to kata, grouped by release. Versioned releases start with
   it yourself. If you have to sign in again, it comes back for the same account or
   with the server's shared token, but not on a remote daemon. Unposted comments and
   unsaved descriptions from earlier releases don't carry over.
+- Add cards and checklist items, and tick boxes, in the browser without waiting
+  for each one to save. They save in order. Before, quick ticks could be lost, and
+  so could the first letters of the next card or item. If a save fails, the text
+  comes back for you to edit, and what you have typed since stays. See
+  [Manage an issue](guide/web-ui.md#manage-an-issue).
 - When you close an issue as a duplicate or superseded, or preview that close,
   `kata close` names each issue left with no open blocker while the replacement
   is still open, so you can decide whether the issue should wait for the

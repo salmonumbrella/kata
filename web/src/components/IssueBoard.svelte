@@ -51,7 +51,8 @@
   import type { KataTaskCloseRequest, KataTaskSummary } from '../lib/kata/types'
   import CompleteIssueDialog from './CompleteIssueDialog.svelte'
   import type { UIIssueReference } from '../lib/api/generated'
-  import type { TaskDrafts } from '../lib/kata/taskDrafts'
+  import NotAdded from './NotAdded.svelte'
+  import { TaskDrafts } from '../lib/kata/taskDrafts'
   import MatchingTasks, { type MatchingTask } from './MatchingTasks.svelte'
   import Modal from './Modal.svelte'
 
@@ -749,7 +750,11 @@
   // The column whose add-card form is open, its draft, and whether it is saving.
   let addingTo = $state<BoardColumnID | null>(null)
   let addDraft = $state('')
-  let addSaving = $state(false)
+  let adding = $state(0)
+  const cardDraftKey = $derived(`card:${cardDraftUID}`)
+  const cardDrafts = $derived(drafts ?? new TaskDrafts())
+  const unsent = $derived(cardDrafts.unsent(cardDraftKey))
+  const addBlocked = $derived(busy && !adding)
   // Tasks the daemon matched to the refused draft; Add again creates it anyway.
   let addMatches = $state<{ title: string; tasks: MatchingTask[] } | undefined>(undefined)
   $effect(() => {
@@ -758,7 +763,6 @@
   // The last card added that the current filters hide.
   let hiddenAdd = $state<string | null>(null)
 
-  const cardDraftKey = $derived(`card:${cardDraftUID}`)
   let addDraftKey = untrack(() => cardDraftKey)
   // A title stays with the project it was typed for.
   $effect(() => {
@@ -775,7 +779,8 @@
 
   function openAddCard(column: BoardColumn<KataTaskSummary>): void {
     addingTo = column.id
-    addDraft = drafts?.form('task', cardDraftKey)?.text ?? ''
+    const first = unsent.rows()[0]
+    addDraft = drafts?.form('task', cardDraftKey)?.text ?? (first ? unsent.take(first.id) : '')
     queueMicrotask(() => addInput()?.focus())
   }
 
@@ -784,7 +789,7 @@
   }
 
   function closeAddCard(column: BoardColumn<KataTaskSummary>): void {
-    if (addSaving) return
+    if (adding) return
     addingTo = null
     addDraft = ''
     addMatches = undefined
@@ -801,9 +806,15 @@
 
   async function submitAddCard(column: BoardColumn<KataTaskSummary>): Promise<void> {
     const title = addDraft.trim()
-    if (!title || addSaving || busy || !onAddCard) return
+    if (!title || addBlocked || !onAddCard) return
     const draftKey = cardDraftKey
-    addSaving = true
+    const generation = draftFenceGeneration
+    const matches = addMatches
+    const list = unsent
+    const id = list.send(title)
+    adding++
+    addDraft = ''
+    addInput()?.focus()
     // The new card arrives in a refresh before its ID is known, so match its title.
     // That refresh lands before the request returns, so the title is claimed first.
     ownTitles.add(title)
@@ -811,31 +822,34 @@
     try {
       // Add again, with the warning still showing for this title, creates it anyway.
       const result =
-        addMatches?.title === title ? await onAddCard(title, true) : await onAddCard(title)
-      if (typeof result === 'object') {
-        if (draftKey === cardDraftKey) addMatches = { title, tasks: result.candidates }
-        // The warning's own status role announces the match.
-        announcement = ''
-      } else if (result === true) {
+        matches?.title === title ? await onAddCard(title, true) : await onAddCard(title)
+      if (result === true) {
         created = true
-        drafts?.saved('task', draftKey, title)
-        // Stay open so several cards can be added in a row.
-        if (draftKey === cardDraftKey) addDraft = ''
-        addMatches = undefined
+        list.take(id)
         hiddenAdd = newCardHidden?.(title) ? title : null
         // The new card can sort past the cards shown on a large board, so
         // confirm it where everyone sees it. A hidden card has its own note.
         if (!hiddenAdd) showFlash(`Added ${title} to ${column.title}.`)
         announcement = hiddenAdd ? `Added ${title}, but the current filters hide it.` : ''
       } else {
-        announcement = `Could not add ${title}.`
+        list.failed(id)
+        if (
+          generation === draftFenceGeneration &&
+          draftKey === cardDraftKey &&
+          addInput()?.isConnected
+        ) {
+          if (!addDraft) {
+            addDraft = list.take(id)
+            addMatches = result ? { title, tasks: result.candidates } : matches
+          } else if (result) showFlash(`${title} matches an existing task.`)
+        }
+        announcement = result ? '' : `Could not add ${title}.`
       }
     } finally {
       // A refused or failed Add created nothing, so another viewer's card with this title still flashes.
       if (created) setTimeout(() => ownTitles.delete(title), 10_000)
       else ownTitles.delete(title)
-      addSaving = false
-      queueMicrotask(() => addInput()?.focus())
+      adding--
     }
   }
 
@@ -1226,7 +1240,6 @@
                 placeholder="Title"
                 rows="2"
                 bind:value={addDraft}
-                disabled={addSaving}
                 onkeydown={(event) => handleAddKeydown(event, column)}
               ></textarea>
               {#if addMatches}
@@ -1237,25 +1250,33 @@
                   size="sm"
                   tone="info"
                   surface="solid"
-                  label={addSaving ? 'Adding…' : 'Add'}
-                  disabled={addSaving || busy || !addDraft.trim()}
+                  label={adding && !addDraft ? 'Adding…' : 'Add'}
+                  disabled={addBlocked || !addDraft.trim()}
                   onclick={() => void submitAddCard(column)}
                 />
                 {#if addDraft}
                   <Button
                     size="sm"
                     label="Discard"
-                    disabled={addSaving}
+                    disabled={adding > 0}
                     onclick={() => discardCard(column)}
                   />
                 {/if}
                 <Button
                   size="sm"
                   label="Cancel"
-                  disabled={addSaving}
+                  disabled={adding > 0}
                   onclick={() => closeAddCard(column)}
                 />
               </div>
+              <NotAdded
+                rows={unsent.rows()}
+                disabled={addBlocked}
+                onedit={({ id }: { id: string }) => {
+                  addDraft = unsent.take(id, addDraft.trim())
+                  addInput()?.focus()
+                }}
+              />
             </div>
             {#if hiddenAdd}
               <p class="column-more-note">

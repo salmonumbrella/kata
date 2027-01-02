@@ -992,17 +992,54 @@
     )
   }
 
+  const tails = new SvelteMap<string, Promise<unknown>>()
+
+  function inOrder<T>(key: string, write: (previous?: unknown) => Promise<T>): Promise<T | false> {
+    const previous = tails.get(key)
+    const fence = draftFenceGeneration
+    const daemon = activeDaemonID
+    const next = previous
+      ? previous.then<T | false>((result) => {
+          if (result === false || fence !== draftFenceGeneration || daemon !== activeDaemonID)
+            return false
+          return write(result)
+        })
+      : write()
+    const tail = next.finally(() => {
+      if (tails.get(key) === tail) tails.delete(key)
+    })
+    tails.set(key, tail)
+    return tail
+  }
+
   async function patchMetadata(uid: string, patch: Record<string, unknown>): Promise<boolean> {
     const target = selectedMutationTarget(uid)
     const revision = selectedRevision(uid)
     if (!target || !revision) return false
-    return runTaskMutation({ draft: patch, revision }, (context) =>
-      patchIssueMetadata(
-        { projectId: target.project_id, ref: target.ref },
-        context.body({ patch }, requestActor),
-        { headers: context.headers },
-      ),
-    )
+    const startedOn = mutationLocation
+    const result = await inOrder(uid, async (previous) => {
+      // The queued list only includes our own edits, even if a newer snapshot arrived.
+      let next: string | undefined
+      const accepted = await runTaskMutation(
+        {
+          uid,
+          draft: patch,
+          startedOn,
+          revision: typeof previous === 'string' ? previous : revision,
+        },
+        async (context) => {
+          const response = await patchIssueMetadata(
+            { projectId: target.project_id, ref: target.ref },
+            context.body({ patch }, requestActor),
+            { headers: context.headers },
+          )
+          if (response.status === 200) next = `"rev-${response.data.issue.revision}"`
+          return response
+        },
+      )
+      return accepted && next ? next : false
+    })
+    return result !== false
   }
 
   async function attachFile(uid: string, file: File): Promise<void> {
@@ -1458,27 +1495,30 @@
   // A card added from the board's Open column, created in that project.
   let pendingBoardCreate: { identity: string; key: string } | undefined
   async function createBoardIssue(projectID: number, title: string, forceNew?: boolean) {
-    const identity = JSON.stringify([projectID, title])
-    const create =
-      pendingBoardCreate?.identity === identity
-        ? pendingBoardCreate
-        : { identity, key: createULID() }
-    pendingBoardCreate = create
-    const accepted = await runMutation(
-      { draft: title, createKey: create.key, actionKind: 'issue_created' },
-      (context) =>
-        createIssueRequest(
-          { projectId: String(projectID) },
-          context.body({ title, ...(forceNew ? { force_new: true } : {}) }, requestActor),
-          { headers: { 'Idempotency-Key': create.key, 'X-Kata-Surface': 'web' } },
-        ),
-    )
-    if (accepted) {
-      pendingBoardCreate = undefined
-      return true
-    }
-    const duplicate = takeDuplicateCandidates()
-    return duplicate ? { candidates: duplicate.candidates } : false
+    const startedOn = mutationLocation
+    return inOrder(`card:${projectID}`, async () => {
+      const identity = JSON.stringify([projectID, title])
+      const create =
+        pendingBoardCreate?.identity === identity
+          ? pendingBoardCreate
+          : { identity, key: createULID() }
+      pendingBoardCreate = create
+      const accepted = await runMutation(
+        { startedOn, draft: title, createKey: create.key, actionKind: 'issue_created' },
+        (context) =>
+          createIssueRequest(
+            { projectId: String(projectID) },
+            context.body({ title, ...(forceNew ? { force_new: true } : {}) }, requestActor),
+            { headers: { 'Idempotency-Key': create.key, 'X-Kata-Surface': 'web' } },
+          ),
+      )
+      if (accepted) {
+        pendingBoardCreate = undefined
+        return true
+      }
+      const duplicate = takeDuplicateCandidates()
+      return duplicate ? { candidates: duplicate.candidates } : false
+    })
   }
 
   function showMoreBoardDone(): void {
@@ -1511,12 +1551,18 @@
   }
 
   async function runMutation(
-    options: { draft?: unknown; revision?: string; createKey?: string; actionKind?: string },
+    options: {
+      draft?: unknown
+      revision?: string
+      createKey?: string
+      actionKind?: string
+      startedOn?: string
+    },
     mutate: (context: MutationContext) => Promise<MutationResult>,
     controller: MutationController = mutations,
   ): Promise<boolean> {
     mutationPending = true
-    const startedOn = mutationLocation
+    const startedOn = options.startedOn ?? mutationLocation
     try {
       const result = await controller.execute(options, mutate)
       mutationState = { ...controller.state }
@@ -1532,10 +1578,10 @@
 
   // A write to the open task, whose result shows in the task pane.
   function runTaskMutation(
-    options: Parameters<typeof runMutation>[0],
+    options: Parameters<typeof runMutation>[0] & { uid?: string },
     mutate: (context: MutationContext) => Promise<MutationResult>,
   ): Promise<boolean> {
-    const uid = selectedIssue()?.uid
+    const uid = options.uid ?? selectedIssue()?.uid
     const controller = new MutationController({
       authority: mutationAuthority,
       refresh: () => refreshEditedTask(uid),
@@ -1613,7 +1659,10 @@
     // The task's planning days are worked out in this zone.
     if (shown.timeZone) intent.timeZone = shown.timeZone
     const readBack = snapshots.patch(intent, withSelectedTask)
-    return Promise.race([reload, readBack.then((patched) => patched || reload)])
+    return Promise.race([
+      reload,
+      readBack.then((patched) => (patched && authority?.canMutate) || reload),
+    ])
   }
 
   function takeMutationState(): MutationState {
