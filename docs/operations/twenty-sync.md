@@ -123,10 +123,11 @@ Enabling two-way mode requires both write targets to exist in the live schema.
 In one-way mode, a binding may keep removed targets as long as every current
 option stays classified.
 
-The cursor records successful run starts for diagnostics. Changing
-`closed_status`, `open_statuses`, the cutoff, or title presentation resets
-it. Switching back to one-way can also reset it when Kata checks for
-missed closes. Each run reads the entire collection and skips tasks updated at
+Changing `closed_status`, `open_statuses`, the cutoff, or title presentation
+resets the content cursor. Changing only the interval, status direction, or
+`open_status` keeps the cursor intact, unless switching back to one-way finds
+missed closes. The cursor records successful run starts
+for diagnostics. Each run reads the entire collection and skips tasks updated at
 or before the cutoff before inspecting their content, so an older task with
 unsupported rich text cannot block newer imports. Pagination uses eventual
 polling rather than an atomic Twenty snapshot.

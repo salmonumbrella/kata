@@ -1,7 +1,7 @@
 ---
 title: GitLab sync
 description: Mirror GitLab issues, notes, and task parents into Kata, with optional two-way close and reopen, host-scoped credentials, and recovery.
-last_edited: 2027-01-01
+last_edited: 2026-12-24
 ---
 
 # GitLab sync
@@ -144,9 +144,8 @@ blindly. The binding stays claimed until the stale-claim timeout, and the next
 pass re-reads GitLab before deciding to send again.
 
 `disable` pauses imports and status writes and keeps pending intent. Switching
-to `--status-sync=one-way` cancels pending writes and lets the next sync apply
-GitLab closures that Kata missed. Issues with a pending reopen stay open.
-Switching back does not replay historical actions.
+to `--status-sync=one-way` cancels pending intent, and switching back does not
+replay historical actions.
 
 ## Run and inspect
 

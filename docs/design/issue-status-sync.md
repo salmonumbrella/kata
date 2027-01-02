@@ -362,19 +362,12 @@ already come from that field, so Notion leaves `remote_locator` null; the extra
 locator is only for a provider API identifier not already in the mapping.
 
 Pending explicit Kata intent wins until verified acknowledgement. Later
-upstream transitions then flow inward. When you switch back to one-way, Kata
-marks saved closes on open issues without a pending reopen. It keeps the
-source snapshot and resets the content cursor if it marked any closes. It
-then clears pending pointers in the same transaction and preserves a retiring
-claim. A new two-way opt-in creates no pending pointers for historical local
-differences.
-
-The next import checks marked closes against the issue's current status.
-For an unchanged task, it applies only the close and only if the issue is
-still open. A later reopen in Kata wins. If the source supplies only an
-edit time, any recorded reopen wins for a marked task with a saved state.
-A task adopted while closed has the same mark but no saved state, so the
-import still compares the reopen time with the supplied timestamp.
+upstream transitions then flow inward. Returning to one-way clears pending
+pointers transactionally while preserving a retiring claim. It also marks saved
+closes on open issues without a pending reopen and resets the content cursor,
+so the next import applies them. If the source supplies only an edit time, any
+recorded reopen in Kata wins. A new two-way opt-in creates no pending pointers
+for historical local differences.
 
 ## Approved persisted state
 

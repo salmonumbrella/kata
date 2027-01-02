@@ -112,12 +112,12 @@ API and does not use legacy `issues/` endpoints.
 On re-enable, you can omit every option to reuse your saved settings. Pass an
 empty `--since ''` to clear the cutoff, or `--title-prefix=true` to restore
 title prefixes. Dates mean midnight UTC, timestamp offsets normalize to UTC, and
-Kata rejects fractional seconds. The cursor records successful run starts for
-diagnostics. Content settings reset it. Switching back to one-way can also
-reset it when Kata checks for missed closes.
-
-Every run traverses the whole collection and applies the cutoff locally,
-so workflow schema changes and items missed during concurrent
+Kata rejects fractional seconds. Config changes reset the stored cursor, while
+interval-only changes and status-only changes (`--status-sync`,
+`--closed-state`, `--open-state`) preserve it, unless switching back to one-way
+finds missed closes. The cursor records successful run
+starts for diagnostics. Every run traverses the whole collection and applies the
+cutoff locally, so workflow schema changes and items missed during concurrent
 pagination can arrive on a later pass. This is eventual polling rather than an
 atomic Plane snapshot.
 

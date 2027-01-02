@@ -1,7 +1,7 @@
 ---
 title: GitHub sync
 description: Configure GitHub issue synchronization, optional two-way status, credentials, mappings, and operational recovery.
-last_edited: 2027-01-01
+last_edited: 2026-12-24
 ---
 
 # GitHub sync
@@ -164,9 +164,8 @@ status and content requests until the binding's shared cooldown expires.
 Running `disable` pauses both imports and status writes while retaining pending
 intent. Explicit local close and reopen actions you take while paused continue
 to update that intent, and re-enabling resumes delivery. Switching to
-`--status-sync=one-way` cancels pending writes and lets the next sync apply
-GitHub closures that Kata missed. Issues with a pending reopen stay open.
-Switching back to two-way later does not recreate historical actions.
+`--status-sync=one-way` cancels pending outbound intent; switching back to
+two-way later does not recreate historical actions.
 
 By default, Kata prefixes imported issue titles so list views show the upstream
 source:
