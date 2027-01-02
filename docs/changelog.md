@@ -520,6 +520,14 @@ All notable changes to kata, grouped by release. Versioned releases start with
   startup. On PostgreSQL, run `kata storage postgres migrate` before starting the
   new binary. See
   [schema 76](development/postgres-migrations.md#schema-76-issue-status-history-index).
+- Read each value in a Plane table separately. A line break, list, or code block
+  in one cell used to join the values of other rows if their cells held plain
+  text without paragraph tags, so 12 and 50 became `1250`. Each row of such a
+  table is now text with `|` between its values. A `|` in code no longer hides
+  the last cell of its row either. For work items inside `--since`, Kata repairs
+  descriptions by the second sync after you upgrade, unless you edited them in
+  Kata or `web_origin` changed since the import. See
+  [Mapping and local edits](operations/plane-sync.md#mapping-and-local-edits).
 
 ## 0.28.0
 <small>2026-12-23</small>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,4 +282,82 @@ func TestAdapterCutoffAndProgress(t *testing.T) {
 	r, err = runner.RunOnce(ctx, binding.ID)
 	require.NoError(t, err)
 	require.Equal(t, 1, r.Import.Created)
+}
+
+func TestAdapterTableUpgrade(t *testing.T) {
+	const old = "PartQtyPrice\n\nBolts1250\n\nNut\n\nSet"
+	const path = "/example-workspace/projects/" + testProjectID + "/issues/" + testItemID + "/"
+	origin := testConfig().WebOrigin
+	oldBody := old + "\n---\nImported from Plane: " + origin + path
+	for _, tc := range []struct {
+		name, local string
+		noSnapshot  bool
+	}{
+		{"unedited", oldBody, false},
+		{"edited locally", oldBody + "\nCheck quantities", false},
+		{"edited link host", strings.Replace(oldBody, origin, "https://mirror.example", 1), false},
+		{"unedited without snapshot", oldBody, true},
+		{"edited without snapshot", oldBody + "\nCheck quantities", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store := adapterStore(t)
+			c := testConfig()
+			binding := adapterBinding(t, store, c)
+			source := newAdapterSession()
+			row := &source.items[0]
+			row.DescriptionHTML = partsTable + "<p>Nut</p><p>Set</p></td><td></td><td></td></tr></table>"
+			batch, err := BuildImportBatch(binding.SourceKey, c, source.project, source.states, source.items)
+			require.NoError(t, err)
+			batch.ProjectID = binding.ProjectID
+			batch.Items[0].SourceBody = new(old)
+			batch.Items[0].Body = oldBody
+			_, _, err = store.ImportBatch(ctx, batch)
+			require.NoError(t, err)
+
+			runner := NewRunner(RunnerConfig{Store: store, Fetcher: source})
+			syncOnce := func() db.ImportBatchResult {
+				t.Helper()
+				result, err := runner.RunOnce(ctx, binding.ID)
+				require.NoError(t, err)
+				return result.Import
+			}
+			if tc.noSnapshot {
+				_, err = store.ExecContext(ctx, "UPDATE import_mappings SET source_snapshot = NULL")
+				require.NoError(t, err)
+			}
+			if tc.local != oldBody {
+				issue := importedIssue(t, store, binding)
+				_, err = store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{IssueID: issue.ID, Actor: "editor", Body: &tc.local})
+				require.NoError(t, err)
+			}
+			if tc.noSnapshot {
+				require.Equal(t, 1, syncOnce().Unchanged)
+				require.Equal(t, tc.local, importedIssue(t, store, binding).Body)
+			}
+			if tc.local == oldBody {
+				require.Equal(t, 1, syncOnce().Updated)
+				body := importedIssue(t, store, binding).Body
+				require.Contains(t, body, "\n\nBolts | 12 | 50\n\n")
+				require.Contains(t, body, c.WebOrigin+path)
+				require.Equal(t, 1, syncOnce().Unchanged)
+				return
+			}
+
+			for range 2 {
+				syncOnce()
+				require.Equal(t, tc.local, importedIssue(t, store, binding).Body)
+			}
+			row.Priority = new(int64(1))
+			row.UpdatedAt = importedIssue(t, store, binding).UpdatedAt.Add(time.Second)
+			syncOnce()
+			got := importedIssue(t, store, binding)
+			require.Equal(t, row.Priority, got.Priority)
+			require.Equal(t, tc.local, got.Body)
+			row.UpdatedAt = row.UpdatedAt.Add(time.Second)
+			row.DescriptionHTML = strings.Replace(row.DescriptionHTML, "12</td><td>50", "1</td><td>250", 1)
+			syncOnce()
+			require.Contains(t, importedIssue(t, store, binding).Body, "Bolts | 1 | 250")
+		})
+	}
 }
