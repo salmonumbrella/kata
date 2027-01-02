@@ -1,8 +1,10 @@
 package crondb
 
 import (
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -19,19 +21,39 @@ func ValidateRecurrenceCore(rule, dtstart, timezone string) (*string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", db.ErrInvalidRecurrence, err)
 	}
+	if first == nil {
+		return nil, fmt.Errorf("%w: recurrence has no first occurrence", db.ErrInvalidRecurrence)
+	}
 	return first, nil
 }
 
-// RecomputeRecurrenceCursor returns the next occurrence for an effective
-// schedule. Existing recurrences advance from their last materialized issue;
-// recurrences without one start at the schedule's first occurrence.
-func RecomputeRecurrenceCursor(rule, dtstart, timezone string, lastOccurrenceKey *string) (*string, error) {
-	if lastOccurrenceKey == nil {
+// RecomputeRecurrenceCursor starts a changed schedule after its highest issue
+// key. Older releases could leave last_materialized_uid on an earlier issue.
+func RecomputeRecurrenceCursor(latest *sql.Row, rule, dtstart, timezone string) (*string, error) {
+	var key, raw string
+	err := latest.Scan(&key, &raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("load latest recurrence issue: %w", err)
+	}
+	if key == "" {
 		return ValidateRecurrenceCore(rule, dtstart, timezone)
 	}
-	next, err := recurrence.Walk(rule, dtstart, timezone, *lastOccurrenceKey)
+	next, err := NextAfterIssue(rule, dtstart, timezone, key, raw)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", db.ErrInvalidRecurrence, err)
+	}
+	return next, nil
+}
+
+// NextAfterIssue skips the next occurrence if the task is already scheduled for it.
+func NextAfterIssue(rule, dtstart, timezone, key, raw string) (*string, error) {
+	next, err := recurrence.Walk(rule, dtstart, timezone, key)
+	if err != nil || next == nil {
+		return next, err
+	}
+	day, _, err := metadata.CalendarDate(raw, "scheduled_on", nil, timezone)
+	if err == nil && *next == day {
+		return recurrence.Walk(rule, dtstart, timezone, day)
 	}
 	return next, nil
 }

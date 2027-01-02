@@ -3,11 +3,31 @@ package crondb
 import (
 	"encoding/json/jsontext"
 	"testing"
+	_ "time/tzdata"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 )
+
+func TestNextAfterIssue(t *testing.T) {
+	const monday, wednesday = "2027-01-04", "2027-01-06"
+	for _, tc := range []struct {
+		name, key, raw, want string
+	}{
+		{"issue zone", monday, `{"scheduled_on":"2027-01-07T01:00:00Z","timezone":"America/New_York"}`, "2027-01-13"},
+		{"different day", monday, `{"scheduled_on":"2027-01-07"}`, wednesday},
+		{"unreadable", monday, `{"scheduled_on":"bad"}`, wednesday},
+		{"postponed", wednesday, `{"scheduled_on":"2027-01-13"}`, "2027-01-20"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			next, err := NextAfterIssue("FREQ=WEEKLY;BYDAY=WE", monday, "UTC", tc.key, tc.raw)
+			require.NoError(t, err)
+			require.NotNil(t, next)
+			assert.Equal(t, tc.want, *next)
+		})
+	}
+}
 
 func TestValidateRecurrenceTemplateValidatesReservedMetadata(t *testing.T) {
 	err := ValidateRecurrenceTemplate("Review", jsontext.Value(`{"timezone":"Not/AZone"}`))

@@ -392,6 +392,29 @@ func checkAPITokensAndSystemProject(t *testing.T, store db.Storage) error {
 	return nil
 }
 
+func checkUnchangedImpossibleRecurrence(t *testing.T, store db.Storage) error {
+	t.Helper()
+	ctx := t.Context()
+	const created = "2026-07-15T12:00:00.000Z"
+	// Older versions accepted patches that left a series without a first occurrence.
+	series := &db.RecurrenceExport{
+		ID: 1, UID: "01HZZZZZZZZZZZZZZZZZZZZZ15", ProjectID: 5,
+		RRule: "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", DTStart: "2027-01-04", Timezone: "UTC",
+		TemplateTitle: "Annual review", Author: "scheduler", Revision: 2, CreatedAt: created, UpdatedAt: created,
+	}
+	require.NoError(t, store.ImportReplay(ctx, []db.ImportRecord{
+		&db.MetaKV{Key: "instance_uid", Value: ReplayInstanceUID},
+		&db.ProjectExport{ID: series.ProjectID, UID: ReplayProjectUID, Name: "replay-project", CreatedAt: created, Metadata: []byte(`{}`), Revision: 1},
+		series,
+	}, db.ImportOptions{}))
+	_, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: series.ID, IfMatchRev: series.Revision, Actor: "scheduler",
+		Update: db.RecurrenceUpdate{Rule: &series.RRule},
+	})
+	assert.EqualError(t, err, "invalid recurrence: recurrence has no first occurrence")
+	return nil
+}
+
 func checkRecurrences(t *testing.T, store db.Storage) error {
 	t.Helper()
 	ctx := t.Context()
@@ -492,16 +515,27 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	}
 	require.NotNil(t, rescheduled.Recurrence.NextOccurrenceKey)
 	assert.Equal(t, "2026-08-10", *rescheduled.Recurrence.NextOccurrenceKey)
-	untilRule := "FREQ=DAILY;UNTIL=20260810T000000Z"
-	utcSchedule, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+	untilRule := "FREQ=WEEKLY;UNTIL=20260810T000000Z"
+	bounded, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
 		RecurrenceID: attached.Recurrence.ID, IfMatchRev: rescheduled.NewRevision, Actor: "scheduler",
 		Update: db.RecurrenceUpdate{Rule: &untilRule},
+	})
+	require.NoError(t, err)
+	newTimezone := "America/New_York"
+	_, err = store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: attached.Recurrence.ID, IfMatchRev: bounded.NewRevision, Actor: "scheduler",
+		Update: db.RecurrenceUpdate{Timezone: &newTimezone},
+	})
+	assert.EqualError(t, err, "invalid recurrence: recurrence has no first occurrence")
+
+	utcSchedule, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: attached.Recurrence.ID, IfMatchRev: bounded.NewRevision, Actor: "scheduler",
+		Update: db.RecurrenceUpdate{DTStart: linkedIssue.OccurrenceKey},
 	})
 	if err != nil {
 		return fmt.Errorf("bound attached recurrence: %w", err)
 	}
 	require.NotNil(t, utcSchedule.Recurrence.NextOccurrenceKey)
-	newTimezone := "America/New_York"
 	localSchedule, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
 		RecurrenceID: attached.Recurrence.ID, IfMatchRev: utcSchedule.NewRevision, Actor: "scheduler",
 		Update: db.RecurrenceUpdate{Timezone: &newTimezone},
@@ -510,6 +544,65 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 		return fmt.Errorf("retime attached recurrence: %w", err)
 	}
 	assert.Nil(t, localSchedule.Recurrence.NextOccurrenceKey)
+
+	current := localSchedule.Recurrence
+	weekly := "FREQ=WEEKLY"
+	friday := "FREQ=WEEKLY;BYDAY=FR"
+	for _, step := range []struct {
+		moveFirst             bool
+		day, saved, successor string
+		update                db.RecurrenceUpdate
+	}{
+		{true, "2026-08-05", "2026-08-12", "2026-08-12", db.RecurrenceUpdate{Rule: &weekly, DTStart: new("2026-08-05")}},
+		{true, "2026-08-14", "2026-08-21", "2026-08-21", db.RecurrenceUpdate{Rule: &friday}},
+		{false, "2026-08-24", "2026-08-24", "2026-08-31", db.RecurrenceUpdate{Rule: &weekly, DTStart: new("2026-08-24")}},
+	} {
+		move := func() {
+			t.Helper()
+			_, err := store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
+				IssueID: linkedIssue.ID, Actor: "scheduler", Patch: map[string]jsontext.Value{"scheduled_on": []byte(`"` + step.day + `"`)},
+			})
+			require.NoError(t, err)
+		}
+		if step.moveFirst {
+			move()
+		}
+		changed, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+			RecurrenceID: current.ID, IfMatchRev: current.Revision, Actor: "scheduler",
+			Update: step.update,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, &step.saved, changed.Recurrence.NextOccurrenceKey)
+		if !step.moveFirst {
+			move()
+		}
+		_, _, _, err = store.CloseIssueWithEvents(ctx, linkedIssue.ID, "done", "scheduler", "completed", nil)
+		require.NoError(t, err)
+		current, err = store.GetRecurrenceByID(ctx, current.ID)
+		require.NoError(t, err)
+		require.NotNil(t, current.LastMaterializedUID)
+		linkedIssue, err = store.IssueByUID(ctx, *current.LastMaterializedUID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal([]byte(linkedIssue.Metadata), &linkedMetadata))
+		assert.Equal(t, step.successor, linkedMetadata["scheduled_on"])
+	}
+
+	impossible := "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"
+	_, err = store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: current.ID, IfMatchRev: current.Revision, Actor: "scheduler",
+		Update: db.RecurrenceUpdate{Rule: &impossible},
+	})
+	assert.EqualError(t, err, "invalid recurrence: recurrence has no first occurrence")
+	unchanged, err := store.GetRecurrenceByID(ctx, current.ID)
+	require.NoError(t, err)
+	assert.Equal(t, weekly, unchanged.RRule)
+
+	_, _, err = store.CreateRecurrence(ctx, db.CreateRecurrenceIn{
+		ProjectID: project.ID, Actor: "scheduler", Rule: impossible, DTStart: current.DTStart,
+		Timezone: current.Timezone, Template: db.RecurrenceTemplate{Title: "Impossible repeat"},
+	})
+	assert.EqualError(t, err, "invalid recurrence: recurrence has no first occurrence")
+
 	owner := "alice"
 	priority := int64(2)
 	_, _, err = store.CreateRecurrence(ctx, db.CreateRecurrenceIn{
@@ -1002,6 +1095,13 @@ func checkReclosingEarlierOccurrence(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	require.Len(t, snapshot.Recurrences, 1)
 	assert.Equal(t, &latest.UID, snapshot.Recurrences[0].LastMaterializedUID)
+	start := "2027-01-11"
+	changed, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: before.ID, Actor: "scheduler", IfMatchRev: listed[0].Revision, Update: db.RecurrenceUpdate{DTStart: &start},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, changed.Recurrence.NextOccurrenceKey)
+	assert.Equal(t, "2027-01-25", *changed.Recurrence.NextOccurrenceKey)
 	before = complete(latest.ID)
 	count++
 	assert.Equal(t, count, tasks())
