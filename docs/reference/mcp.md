@@ -1,7 +1,7 @@
 ---
 title: Model Context Protocol server
 description: Configure Kata's MCP server and use its typed issue, administration, and event tools.
-last_edited: 2026-12-30
+last_edited: 2027-01-01
 ---
 
 # Model Context Protocol server
@@ -1105,6 +1105,13 @@ daemon's configured GitHub credentials read, `kata_sync_update` with
 `action: "enable"` requires the `--all` daemon-wide scope. Scoped servers can
 still disable an operator-configured binding and run `kata_sync_once` against
 it.
+
+With two-way status sync, `status_updated` in the `kata_sync_once` result counts
+issues that this call's status check closed or reopened, even if `import` lists
+them as `unchanged`. With one-way sync it is always `0`, and `import.updated`
+includes those issues. The daemon also syncs on its own schedule, so an earlier
+run may have closed an issue even when this call returns `0`. Read an issue
+again before you continue work on it.
 
 Federation leave exposes `preflight`, `prepare`, `abort`, and `commit` phases
 so an operator can keep the normal revoke-before-local-teardown order, and the

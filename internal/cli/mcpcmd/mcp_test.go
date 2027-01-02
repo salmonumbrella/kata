@@ -669,6 +669,8 @@ func TestMCPServeSyncOutlivesHandshakeTimeout(t *testing.T) {
 	cli.SSEHandshakeTimeout = 500 * time.Millisecond
 	t.Cleanup(func() { cli.SSEHandshakeTimeout = savedHandshake })
 	workspace := t.TempDir()
+	var statusUpdated atomic.Int64
+	statusUpdated.Store(5)
 	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if realdaemon.ServeMCPTestHealth(writer, request) {
 			return
@@ -681,19 +683,23 @@ func TestMCPServeSyncOutlivesHandshakeTimeout(t *testing.T) {
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = writer.Write([]byte(`{"projects":[{"id":42,"uid":"01HAAAAAAAAAAAAAAAAAAAAAAA","name":"spoke-project","metadata":{},"revision":1,"created_at":"2026-08-11T00:00:00Z"}]}`))
 		case "/api/v1/projects/42/issue-sync/github/once":
+			updated := statusUpdated.Swap(0)
 			// A sync pass writes nothing, headers included, until it
 			// completes; hold past the SSE handshake and request timeouts.
-			select {
-			case <-request.Context().Done():
-				return
-			case <-time.After(time.Second):
+			if updated != 0 {
+				select {
+				case <-request.Context().Done():
+					return
+				case <-time.After(time.Second):
+				}
 			}
 			writer.Header().Set("Content-Type", "application/json")
-			_, _ = writer.Write([]byte(`{
+			_, _ = fmt.Fprintf(writer, `{
+				"status_updated": %d,
 				"binding": {"id": 1, "project_id": 42, "provider": "github", "source_key": "github:node", "remote_id": "node", "display_name": "example/repo", "enabled": true, "interval_seconds": 900, "created_at": "2026-08-11T00:00:00Z", "updated_at": "2026-08-11T00:00:00Z"},
 				"import": {"source": "github", "created": 0, "updated": 0, "unchanged": 0, "comments": 0, "links": 0, "errors": [], "items": []},
 				"status": {"binding_id": 1, "project_id": 42, "provider": "github", "state": "idle", "enabled": true, "last_created": 0, "last_updated": 0, "last_unchanged": 0, "last_comments": 0}
-			}`))
+			}`, updated)
 		default:
 			http.NotFound(writer, request)
 		}
@@ -736,6 +742,11 @@ func TestMCPServeSyncOutlivesHandshakeTimeout(t *testing.T) {
 		"a sync pass whose headers arrive late must not be aborted by a response-header timeout: %v", result)
 	structured := result["structuredContent"].(map[string]any)
 	require.Equal(t, "idle", structured["status"].(map[string]any)["state"])
+	assert.Equal(t, float64(5), structured["status_updated"])
+
+	result = send(4, "tools/call", map[string]any{"name": "kata_sync_once", "arguments": map[string]any{}})
+	require.NotEqual(t, true, result["isError"], "%v", result)
+	assert.Equal(t, float64(0), result["structuredContent"].(map[string]any)["status_updated"])
 
 	require.NoError(t, inputWriter.Close())
 	require.NoError(t, <-done)
