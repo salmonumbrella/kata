@@ -167,6 +167,13 @@ func TestTwentyEnableCustomStatusMappings(t *testing.T) {
 	require.Equal(t, 200, resp.StatusCode, string(raw))
 	resp, raw = daemontest.PostJSON(t, server, issueSyncEndpoint(p.ID, "twenty", "enable"), map[string]any{"status_sync": "two-way"})
 	require.Equal(t, 400, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), "READY")
+	require.Contains(t, string(raw), "--open-status")
+	f.schema.StatusOptions = []string{"READY", "ACTIVE"}
+	resp, raw = daemontest.PostJSON(t, server, issueSyncEndpoint(p.ID, "twenty", "enable"), map[string]any{"status_sync": "two-way"})
+	require.Equal(t, 400, resp.StatusCode, string(raw))
+	require.Contains(t, string(raw), "COMPLETE")
+	require.Contains(t, string(raw), "--closed-status")
 }
 
 func TestTwentyEnableRejectsEmptyStatusMappings(t *testing.T) {

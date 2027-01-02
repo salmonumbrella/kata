@@ -190,6 +190,9 @@ func verifyTwentySyncSource(ctx context.Context, cfg httpd.Config, resolved twen
 	if _, err := twentysync.BuildImportBatch(resolved.SourceKey(), resolved, schema, nil); err != nil {
 		return resolved, "", twentySyncValidation(err.Error())
 	}
+	if err := twentysync.ValidateStatusTargets(resolved, schema); err != nil {
+		return resolved, "", twentySyncValidation(err.Error())
+	}
 	name := verified.DisplayName
 	if strings.TrimSpace(name) == "" {
 		name = "Twenty workspace " + id

@@ -172,7 +172,7 @@ func classifyStatus(c Config, value *string) (string, string, error) {
 	return "", "", fmt.Errorf("unmapped Twenty task status; configure open_statuses or closed_status")
 }
 
-// ValidateSchema prevents unclassified live options and unsafe write targets.
+// ValidateSchema checks that every live option can be imported.
 func ValidateSchema(c Config, schema Schema) error {
 	c, err := normalizeConfig(c)
 	if err != nil {
@@ -191,8 +191,29 @@ func ValidateSchema(c Config, schema Schema) error {
 			return err
 		}
 	}
-	if c.StatusSync == "two-way" && (!seen[c.OpenStatus] || !seen[c.ClosedStatus]) {
-		return fmt.Errorf("twenty two-way write targets are missing from the live status schema")
-	}
 	return nil
+}
+
+// ValidateStatusTargets requires both write targets when enabling two-way sync.
+func ValidateStatusTargets(c Config, schema Schema) error {
+	c, err := normalizeConfig(c)
+	if err != nil || c.StatusSync != "two-way" {
+		return err
+	}
+	if _, err := schema.target(c, "open"); err != nil {
+		return err
+	}
+	_, err = schema.target(c, "closed")
+	return err
+}
+
+func (schema Schema) target(c Config, desired string) (string, error) {
+	target := c.ClosedStatus
+	if desired == "open" {
+		target = c.OpenStatus
+	}
+	if !slices.Contains(schema.StatusOptions, target) {
+		return "", blockedStatus(fmt.Sprintf("Twenty status %q is missing from the live schema; update --%s-status", target, desired))
+	}
+	return target, nil
 }

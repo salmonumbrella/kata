@@ -83,7 +83,7 @@ func TestStatusClassification(t *testing.T) {
 	require.NoError(t, ValidateSchema(c, Schema{StatusOptions: []string{"READY", "WORKING", "COMPLETE"}}))
 	require.NoError(t, ValidateSchema(c, Schema{StatusOptions: []string{"WORKING", "COMPLETE"}}))
 	c.StatusSync = "two-way"
-	require.Error(t, ValidateSchema(c, Schema{StatusOptions: []string{"WORKING", "COMPLETE"}}))
+	require.NoError(t, ValidateSchema(c, Schema{StatusOptions: []string{"WORKING", "COMPLETE"}}))
 }
 
 func TestBindingConfigRejectsSecretsAndAcceptsRunnerProgress(t *testing.T) {
