@@ -2024,9 +2024,11 @@ and `work.pr_state` even when Kata no longer accepts those values. New occurrenc
 omit unsupported values for these keys, but the template keeps them.
 
 When you start a repeat on a synced issue, the template leaves out what the sync
-added: any title prefix such as `[GitHub #1]`, and the `Imported from` line with
+added: a title prefix such as `[GitHub #1]`, and the `Imported from` line with
 the `---` above it. The synced issue keeps both, and the web form still shows
-them until you save.
+them until you save. A TickTick title keeps `[TickTick]` when the sync has added
+the `ticktick` label to the task, for example after you edit an imported task in
+Kata and then turn title prefixes off; edit the repeat to remove it from its title.
 
 Repeats started in an earlier version still copy that text. After a project joins
 a hub, a repeat started on an already synced issue also copies the prefix until
