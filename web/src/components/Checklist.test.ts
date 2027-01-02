@@ -36,6 +36,7 @@ function makeIssue(
 describe('Checklist', () => {
   afterEach(() => {
     cleanup()
+    sessionStorage.clear()
   })
 
   it('reveals the add field when requested', async () => {
@@ -43,6 +44,72 @@ describe('Checklist', () => {
     expect(screen.queryByRole('textbox', { name: 'New checklist item' })).toBeNull()
     await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
     expect(screen.getByRole('textbox', { name: 'New checklist item' })).toBeTruthy()
+  })
+
+  it('keeps text typed during a save', async () => {
+    const first = Promise.withResolvers<boolean>()
+    const props = { issue: makeIssue(), onPatchMetadata: () => first.promise }
+    const { rerender } = render(Checklist, { props })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    const input = screen.getByLabelText<HTMLInputElement>('New checklist item')
+    await fireEvent.input(input, { target: { value: 'Buy milk' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await rerender({ ...props, disabled: true })
+    expect(input.disabled).toBe(false)
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+    await fireEvent.input(input, { target: { value: 'Call Ann' } })
+    first.resolve(true)
+    await rerender({
+      ...props,
+      issue: makeIssue([{ id: 'milk', text: 'Buy milk', done: false }]),
+      disabled: false,
+    })
+    expect(input.value).toBe('Call Ann')
+  })
+
+  it('keeps a failed item beside newer text and swaps them on Edit', async () => {
+    const first = Promise.withResolvers<boolean>()
+    render(Checklist, { props: { issue: makeIssue(), onPatchMetadata: () => first.promise } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    const input = screen.getByLabelText<HTMLInputElement>('New checklist item')
+    await fireEvent.input(input, { target: { value: 'Buy milk' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await fireEvent.input(input, { target: { value: 'Call Ann' } })
+    first.resolve(false)
+    const edit = await screen.findByRole('button', { name: 'Edit Buy milk' })
+    expect(screen.getByRole('status').textContent).toContain('Not added: Buy milk')
+    expect(input.value).toBe('Call Ann')
+
+    await fireEvent.click(edit)
+    expect(input.value).toBe('Buy milk')
+    expect(document.activeElement).toBe(input)
+    expect(screen.getByRole('status').textContent).toContain('Not added: Call Ann')
+
+    await fireEvent.input(input, { target: { value: '' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit Call Ann' }))
+    expect(input.value).toBe('Call Ann')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('undoes failed and waiting ticks', async () => {
+    const first = Promise.withResolvers<boolean>()
+    const onPatchMetadata = vi.fn(() => first.promise)
+    const issue = makeIssue(['One', 'Two'].map((text) => ({ id: text, text, done: false })))
+    const view = render(Checklist, { props: { issue, onPatchMetadata } })
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox')
+    await fireEvent.click(boxes[0]!)
+    await view.rerender({ disabled: true })
+    await fireEvent.click(boxes[1]!)
+    expect(screen.getByText('2 of 2 done')).toBeTruthy()
+    first.resolve(false)
+    await waitFor(() =>
+      expect(screen.getAllByRole<HTMLInputElement>('checkbox').map((box) => box.checked)).toEqual([
+        false,
+        false,
+      ]),
+    )
+    expect(onPatchMetadata).toHaveBeenCalledTimes(2)
   })
 
   it('full-replaces checklist metadata for add, toggle, and remove', async () => {
@@ -70,14 +137,13 @@ describe('Checklist', () => {
         { id: expect.any(String) as unknown, text: 'Confirm', done: false },
       ],
     })
-    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('Confirm')
+    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
 
     await rerender({
       issue: makeIssue([
         { id: 'item-1', text: 'Send', done: false },
         { id: 'item-2', text: 'Confirm', done: false },
       ]),
-      draftResetGeneration: 1,
       onPatchMetadata,
     })
     expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
@@ -137,26 +203,6 @@ describe('Checklist', () => {
     expect(screen.queryByRole('textbox', { name: 'Rename checklist item' })).toBeNull()
   })
 
-  it('clears the add-item draft when the selected task changes', async () => {
-    const { rerender } = render(Checklist, {
-      props: {
-        issue: makeIssue(),
-        onPatchMetadata: vi.fn(async () => true),
-      },
-    })
-
-    await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
-    await fireEvent.input(screen.getByLabelText('New checklist item'), {
-      target: { value: 'Leaked draft' },
-    })
-    await rerender({
-      issue: makeIssue([], { uid: 'issue-2', short_id: 'I-2', qualified_id: 'example-project#2' }),
-      onPatchMetadata: vi.fn(async () => true),
-    })
-
-    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
-  })
-
   it('preserves the add-item draft when the mutation transport fails', async () => {
     const onPatchMetadata = vi.fn(async () => false)
     render(Checklist, {
@@ -173,9 +219,8 @@ describe('Checklist', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
     await waitFor(() => expect(onPatchMetadata).toHaveBeenCalledOnce())
-    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe(
-      'Keep this draft',
-    )
+    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
+    expect(await screen.findByRole('button', { name: 'Edit Keep this draft' })).toBeTruthy()
   })
 
   it('resets the add-item draft after authentication authority changes', async () => {

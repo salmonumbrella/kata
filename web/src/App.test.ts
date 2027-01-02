@@ -36,6 +36,7 @@ async function settingsCategory(name: string) {
 describe('App', () => {
   beforeEach(() => {
     localStorage.clear()
+    sessionStorage.clear()
     document.documentElement.classList.remove('dark')
     history.replaceState(null, '', '/kata')
     // Browsers omit randomUUID on plain HTTP origins other than loopback.
@@ -183,6 +184,191 @@ describe('App', () => {
       name: target === 'history' ? 'All open' : 'other-project',
     })
   })
+
+  it.each([false, true])(
+    'saves four quick ticks in order with each returned revision (close pane: %s)',
+    async (close) => {
+      const checklist = ['One', 'Two', 'Three', 'Four'].map((text) => ({
+        id: text,
+        text,
+        done: false,
+      }))
+      const first = Promise.withResolvers<void>()
+      const server = stubTaskEdits({
+        path: '/kata?scope=01J00000000000000000000002&layout=board&issue=01J00000000000000000000001',
+        fields: { metadata: { checklist } },
+        write: () => first.promise,
+      })
+      render(App)
+      for (const { text } of checklist) await fireEvent.click(await screen.findByLabelText(text))
+      expect(server.writes).toHaveLength(1)
+      if (close) {
+        await fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        await waitFor(() => expect(screen.queryByLabelText('One')).toBeNull())
+      }
+      first.resolve()
+      server.releaseList()
+      await waitFor(() => expect(server.writes).toHaveLength(4))
+      for (const [index, request] of server.writes.entries()) {
+        expect(request.headers.get('If-Match')).toBe(`"rev-${index + 1}"`)
+        expect(await jsonRecord(request.clone())).toMatchObject({
+          patch: { checklist: checklist.map((item, i) => ({ ...item, done: i <= index })) },
+        })
+      }
+    },
+  )
+
+  function refused(message: string) {
+    return Response.json({ error: { code: 'validation', message } }, { status: 400 })
+  }
+
+  async function switchTask(name: string) {
+    await fireEvent.click(screen.getByRole('button', { name: new RegExp(name) }))
+    await screen.findByRole('heading', { name })
+  }
+
+  it.each(['ticks', 'items'])('keeps failed checklist edits on their task (%s)', async (edit) => {
+    const first = Promise.withResolvers<Response | void>()
+    const checklist = ['One', 'Two'].map((text) => ({ id: text, text, done: false }))
+    const server = stubTaskEdits({
+      fields: { metadata: { checklist } },
+      write: vi
+        .fn<() => Promise<Response | void>>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue(refused('Edit refused')),
+    })
+    render(App)
+    if (edit === 'ticks') {
+      for (const { text } of checklist) await fireEvent.click(await screen.findByLabelText(text))
+    } else {
+      await fireEvent.click(await screen.findByRole('button', { name: 'Add item' }))
+      const input = screen.getByLabelText('New checklist item')
+      for (const value of ['Buy milk', 'Call Ann']) {
+        await fireEvent.input(input, { target: { value } })
+        await fireEvent.keyDown(input, { key: 'Enter' })
+      }
+    }
+    await switchTask('Second issue')
+    server.releaseList()
+    first.resolve(edit === 'items' ? refused('Edit refused') : undefined)
+    await waitFor(() => expect(server.writes).toHaveLength(edit === 'ticks' ? 2 : 1))
+    await waitFor(() => expect(screen.getByLabelText('One')).toHaveProperty('disabled', false))
+    expect(screen.queryByText(/Edit refused/)).toBeNull()
+    expect(screen.queryByLabelText('New checklist item')).toBeNull()
+    await switchTask('Example issue')
+    await screen.findByText(/Edit refused/)
+    if (edit === 'items')
+      for (const name of ['Edit Buy milk', 'Edit Call Ann'])
+        expect(screen.getByRole('button', { name })).toBeTruthy()
+  })
+
+  it('clears the add-item draft when the selected task changes', async () => {
+    stubTaskEdits()
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add item' }))
+    await fireEvent.input(screen.getByLabelText('New checklist item'), {
+      target: { value: 'Leaked draft' },
+    })
+    await switchTask('Second issue')
+    await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
+  })
+
+  it('rejects a queued tick when another writer added an item before the first reply', async () => {
+    const first = Promise.withResolvers<Response>()
+    const checklist = ['One', 'Two'].map((text) => ({ id: text, text, done: false }))
+    const server = stubTaskEdits({
+      fields: { metadata: { checklist } },
+      write: async () => {
+        if (server.writes.length === 1) return first.promise
+        if (server.writes[1]!.headers.get('If-Match') !== '"rev-3"')
+          return Response.json(
+            { error: { code: 'revision_conflict', message: 'stale revision' } },
+            { status: 412 },
+          )
+        return undefined
+      },
+    })
+    render(App)
+    for (const { text } of checklist) await fireEvent.click(await screen.findByLabelText(text))
+    checklist[0]!.done = true
+    server.task.revision++
+    const reply = Response.json({ changed: true, issue: server.task })
+    checklist.push({ id: 'r', text: 'Remote item', done: false })
+    server.task.revision++
+    await switchTask('Second issue')
+    await switchTask('Example issue')
+    await screen.findByLabelText('Remote item')
+    server.releaseList()
+    first.resolve(reply)
+    await screen.findByText(/stale revision/)
+    expect(server.writes[1]!.headers.get('If-Match')).toBe('"rev-2"')
+    expect(screen.getByLabelText('Remote item')).toBeTruthy()
+  })
+
+  it.each([false, true])(
+    'keeps waiting cards with their project and account (renew: %s)',
+    async (renew) => {
+      const first = Promise.withResolvers<Response | void>()
+      const server = stubTaskEdits({
+        path: '/kata?scope=01J00000000000000000000002&layout=board',
+        write: vi
+          .fn<() => Promise<Response | void>>()
+          .mockReturnValueOnce(first.promise)
+          .mockResolvedValue(refused('Card refused')),
+      })
+      const project = server.catalog[0]!
+      server.catalog.push({
+        ...project,
+        project: {
+          ...project.project,
+          id: 8,
+          uid: '01J00000000000000000000009',
+          name: 'beta-project',
+        },
+      })
+      render(App)
+      const open = async () => {
+        await fireEvent.click(await screen.findByRole('button', { name: 'Add card to Open' }))
+        return screen.getByLabelText<HTMLTextAreaElement>('New card in Open')
+      }
+      const input = await open()
+      for (const value of renew ? ['First', 'Second', 'Third'] : ['First', 'Second']) {
+        await fireEvent.input(input, { target: { value } })
+        await fireEvent.keyDown(input, { key: 'Enter' })
+      }
+      expect(server.writes).toHaveLength(1)
+      server.releaseList()
+      if (renew) {
+        server.task.title = 'Updated while signing in'
+        first.resolve(
+          new Response('', { status: 401, headers: { 'X-Kata-Web-Authentication': 'loopback' } }),
+        )
+        await waitFor(() =>
+          expect(sessionStorage.getItem('kata.web.session.v1')).toContain('renewed-session'),
+        )
+        await screen.findByRole('button', { name: 'Updated while signing in' })
+        expect((await open()).value).toBe('First')
+        for (const name of ['Edit Second', 'Edit Third'])
+          expect(screen.getByRole('button', { name })).toBeTruthy()
+        expect(server.writes).toHaveLength(1)
+      } else {
+        await fireEvent.click(screen.getByRole('button', { name: /beta-project/ }))
+        await waitFor(() => expect(input.isConnected).toBe(false))
+        first.resolve()
+        await waitFor(() => expect(server.writes).toHaveLength(2))
+        await waitFor(() =>
+          expect(
+            screen.getByRole('button', { name: 'New task' }).getAttribute('aria-disabled'),
+          ).not.toBe('true'),
+        )
+        expect(screen.queryByText(/Card refused/)).toBeNull()
+        await fireEvent.click(screen.getByRole('button', { name: /example-project/ }))
+        await screen.findByText(/Card refused/)
+        expect((await open()).value).toBe('Second')
+      }
+    },
+  )
 
   it('takes further edits, with the new revision, while the task list is still reloading', async () => {
     const server = stubTaskEdits()
@@ -8149,6 +8335,15 @@ function stubTaskEdits(
       if (target.pathname.endsWith('/api/v1/ui/telemetry')) return telemetryAccepted()
       if (target.pathname.endsWith('/api/v1/ui/references'))
         return Response.json({ issues: [], labels: [], owners: [], projects: [] })
+      if (target.pathname.endsWith('/api/v1/ui/session/local'))
+        return Response.json({
+          session: 'renewed-session',
+          csrf: 'renewed-csrf',
+          return_path: hooks.path,
+          writable: true,
+          updates: 'poll',
+          actor_policy: 'identity',
+        })
       if (request.method !== 'GET') {
         writes.push(request)
         const failure = await hooks.write?.()
@@ -8199,6 +8394,8 @@ function stubTaskEdits(
     }),
   )
   return {
+    task,
+    catalog: data.catalog,
     capabilities: data.capabilities,
     writes,
     taskReads,

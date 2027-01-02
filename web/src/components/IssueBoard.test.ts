@@ -133,6 +133,7 @@ function dragTo(cardTitle: string, target: string, uid: string): Promise<void> {
 afterEach(() => {
   cleanup()
   dismissFlash()
+  sessionStorage.clear()
 })
 
 describe('IssueBoard columns', () => {
@@ -1438,6 +1439,65 @@ describe('IssueBoard remote changes', () => {
 })
 
 describe('IssueBoard add card', () => {
+  it('keeps text typed during a save', async () => {
+    const first = Promise.withResolvers<boolean>()
+    const onAddCard = vi.fn(async () => true).mockReturnValueOnce(first.promise)
+    const view = render(IssueBoard, { props: baseProps({ onAddCard }) })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add card to Open' }))
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New card in Open' })
+    await fireEvent.input(input, { target: { value: 'Buy milk' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await view.rerender({ busy: true })
+    expect(input.disabled).toBe(false)
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+    await fireEvent.input(input, { target: { value: 'Call Ann' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await fireEvent.input(input, { target: { value: 'Fix the door' } })
+    first.resolve(true)
+    await waitFor(() => expect(onAddCard.mock.calls).toEqual([['Buy milk'], ['Call Ann']]))
+    expect(input.value).toBe('Fix the door')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', false),
+    )
+  })
+
+  it.each(['failure', 'match'])(
+    'restores a card after a %s without losing later edits',
+    async (reason) => {
+      const candidates = [{ uid: 'u1', short_id: 'k-1', title: 'Order oat milk' }]
+      const first = Promise.withResolvers<boolean | { candidates: typeof candidates }>()
+      const onAddCard = vi
+        .fn<() => typeof first.promise>()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValue(first.promise.then(() => true))
+      renderBoard({ onAddCard })
+      await fireEvent.click(screen.getByRole('button', { name: 'Add card to Open' }))
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New card in Open' })
+      await fireEvent.input(input, { target: { value: 'Buy milk' } })
+      await fireEvent.keyDown(input, { key: 'Enter' })
+      await fireEvent.input(input, { target: { value: 'Call Ann' } })
+      if (reason === 'match') {
+        await fireEvent.keyDown(input, { key: 'Enter' })
+        first.resolve({ candidates })
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', false),
+        )
+        expect(screen.getByText('Matches 1 existing task')).toBeTruthy()
+        expect(onAddCard).toHaveBeenLastCalledWith('Call Ann')
+      } else {
+        first.resolve(false)
+        const edit = await screen.findByRole('button', { name: 'Edit Buy milk' })
+        expect(edit.closest('[role="status"]')?.textContent).toContain('Not added: Buy milk')
+        expect(input.value).toBe('Call Ann')
+        await fireEvent.click(edit)
+        expect(document.activeElement).toBe(input)
+        expect(screen.getByRole('button', { name: 'Edit Call Ann' })).toBeTruthy()
+      }
+      expect(input.value).toBe('Buy milk')
+    },
+  )
+
   it('adds a card from the Open column and stays open for the next one', async () => {
     const onAddCard = vi.fn(async () => true)
     renderBoard({ onAddCard })
@@ -1556,8 +1616,12 @@ describe('IssueBoard drafts', () => {
       await press(submit)
       expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', true)
       await fireEvent.keyDown(input()!, { key: 'Escape' })
-      expect(input()?.value).toBe('Typed text')
+      expect(input()?.value).toBe(submit === 'Add' ? '' : 'Typed text')
       save.resolve(true)
+      if (submit === 'Add')
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', false),
+        )
       await waitFor(() => expect(input()?.value ?? '').toBe(''))
       first.unmount()
       board()

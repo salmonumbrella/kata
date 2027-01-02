@@ -885,13 +885,15 @@
         {/if}
       </DetailSection>
 
-      <Checklist
-        {issue}
-        disabled={actionsDisabled}
-        {draftResetGeneration}
-        {draftFenceGeneration}
-        {onPatchMetadata}
-      />
+      {#key issue.issue.uid}
+        <Checklist
+          {issue}
+          disabled={actionsDisabled}
+          {drafts}
+          {draftFenceGeneration}
+          {onPatchMetadata}
+        />
+      {/key}
     </fieldset>
 
     {#key issue.issue.uid}

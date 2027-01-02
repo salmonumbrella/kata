@@ -7,6 +7,23 @@ const login = () => 'login'
 const take = () => false
 
 describe('task draft storage', () => {
+  it('keeps unsent text through reload and renewal for the same account only', () => {
+    let owner = 'one'
+    const drafts = new TaskDrafts(scope, () => owner)
+    const list = drafts.unsent('card:p')
+    const id = list.send('First')
+    const second = list.send('Second')
+    expect(list.rows()).toEqual([])
+    drafts.renewed()
+    owner = 'two'
+    expect(drafts.unsent('card:p').rows()).toEqual([])
+    list.take(second)
+    owner = 'one'
+    const restored = new TaskDrafts(scope, () => owner).unsent('card:p')
+    expect(restored.rows()).toEqual([{ id, text: 'First' }])
+    expect(restored.take(id)).toBe('First')
+  })
+
   it.each(['{', 'null'])('completes a save with an unreadable stored draft: %s', (raw) => {
     const drafts = new TaskDrafts(scope, login)
     const token = {}

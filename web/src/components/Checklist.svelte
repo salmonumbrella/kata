@@ -1,5 +1,7 @@
 <script lang="ts">
   import { Checkbox, Disclosure, InlineRename, isComposingKey, IconButton } from '@kenn-io/kit-ui'
+  import { TaskDrafts } from '../lib/kata/taskDrafts'
+  import NotAdded from './NotAdded.svelte'
   import DetailSection from './DetailSection.svelte'
   import PlusIcon from '@lucide/svelte/icons/plus'
   import PencilIcon from '@lucide/svelte/icons/pencil'
@@ -11,7 +13,7 @@
   interface Props {
     issue: KataTaskDetail
     disabled?: boolean
-    draftResetGeneration?: number
+    drafts?: TaskDrafts
     draftFenceGeneration?: number
     onPatchMetadata: (uid: string, patch: Record<string, unknown>) => boolean | Promise<boolean>
   }
@@ -19,39 +21,25 @@
   let {
     issue,
     disabled = false,
-    draftResetGeneration = 0,
+    drafts = new TaskDrafts(),
     draftFenceGeneration = 0,
     onPatchMetadata,
   }: Props = $props()
 
-  let checklistPending = $state(false)
-  let checklistDraft = $state('')
+  let edited = $state.raw<KataTaskChecklistItem[]>()
+  let pending = $state(0)
+  const blocked = $derived(disabled && pending === 0)
+  const unsent = $derived(drafts.unsent(issue.issue.uid))
+  const rows = $derived(unsent.rows())
   let addingItem = $state(false)
+  const showInput = $derived(addingItem || rows.length > 0)
+  let checklistDraft = $state('')
   let renamingID = $state<string | null>(null)
   let checklistInput: HTMLInputElement | null = $state(null)
-  let trackedUID = $state<string | null>(null)
-  let lastDraftResetGeneration = $state<number | null>(null)
   let lastDraftFenceGeneration = $state<number | null>(null)
-  let pendingDraftResetUID = $state<string | null>(null)
-  let pendingDraftResetGeneration = $state<number | null>(null)
 
   const doneItems = $derived(checklistItems().filter((item) => item.done))
   const openItems = $derived(checklistItems().filter((item) => !item.done))
-
-  $effect(() => {
-    const uid = issue.issue.uid
-    if (trackedUID === null) {
-      trackedUID = uid
-      return
-    }
-    if (uid === trackedUID) return
-    trackedUID = uid
-    checklistDraft = ''
-    renamingID = null
-    checklistPending = false
-    pendingDraftResetUID = null
-    pendingDraftResetGeneration = null
-  })
 
   $effect(() => {
     const nextGeneration = draftFenceGeneration
@@ -61,71 +49,42 @@
     }
     if (nextGeneration === lastDraftFenceGeneration) return
     lastDraftFenceGeneration = nextGeneration
-    resetChecklistDraft()
-  })
-
-  $effect(() => {
-    const nextGeneration = draftResetGeneration
-    if (lastDraftResetGeneration === null) {
-      lastDraftResetGeneration = nextGeneration
-      return
-    }
-    if (nextGeneration === lastDraftResetGeneration) return
-    lastDraftResetGeneration = nextGeneration
-    if (
-      pendingDraftResetUID === issue.issue.uid &&
-      pendingDraftResetGeneration !== nextGeneration
-    ) {
-      resetChecklistDraft()
-    }
-  })
-
-  function checklistItems(): KataTaskChecklistItem[] {
-    return issue.issue.metadata.checklist ?? []
-  }
-
-  function resetChecklistDraft(): void {
     checklistDraft = ''
     renamingID = null
-    pendingDraftResetUID = null
-    pendingDraftResetGeneration = null
-    queueMicrotask(() => checklistInput?.focus())
+    queueMicrotask(focusInput)
+  })
+
+  function focusInput() {
+    checklistInput?.focus()
   }
 
-  async function guarded(work: () => boolean | Promise<boolean>): Promise<boolean> {
-    if (disabled || checklistPending) return false
-    checklistPending = true
+  function checklistItems(): KataTaskChecklistItem[] {
+    return edited ?? issue.issue.metadata.checklist ?? []
+  }
+
+  async function save(checklist: KataTaskChecklistItem[]): Promise<boolean> {
+    if (blocked) return false
+    edited = checklist
+    pending++
     try {
-      return await work()
+      return await onPatchMetadata(issue.issue.uid, { checklist })
     } finally {
-      checklistPending = false
+      if (--pending === 0) edited = undefined
     }
   }
 
-  async function toggleChecklistItem(id: string, done: boolean): Promise<void> {
-    const uid = issue.issue.uid
-    await guarded(() =>
-      onPatchMetadata(uid, {
-        checklist: checklistItems().map((item) => (item.id === id ? { ...item, done } : item)),
-      }),
-    )
+  function toggleChecklistItem(id: string, done: boolean) {
+    return save(checklistItems().map((item) => (item.id === id ? { ...item, done } : item)))
   }
 
-  async function removeChecklistItem(id: string): Promise<void> {
-    const uid = issue.issue.uid
-    await guarded(() =>
-      onPatchMetadata(uid, { checklist: checklistItems().filter((item) => item.id !== id) }),
-    )
+  function removeChecklistItem(id: string) {
+    return save(checklistItems().filter((item) => item.id !== id))
   }
 
-  // The issue view reports a failure, so the field gets no message.
   async function renameChecklistItem(id: string, text: string): Promise<false | void> {
     if (!text) return false
-    const uid = issue.issue.uid
-    const changed = await guarded(() =>
-      onPatchMetadata(uid, {
-        checklist: checklistItems().map((item) => (item.id === id ? { ...item, text } : item)),
-      }),
+    const changed = await save(
+      checklistItems().map((item) => (item.id === id ? { ...item, text } : item)),
     )
     if (!changed) return false
   }
@@ -136,21 +95,13 @@
 
   async function addChecklistItem(): Promise<void> {
     const text = checklistDraft.trim()
-    if (!text) return
-    const mutationUID = issue.issue.uid
-    const resetGeneration = draftResetGeneration
-    const changed = await guarded(() =>
-      onPatchMetadata(mutationUID, {
-        checklist: [...checklistItems(), { id: createULID(), text, done: false }],
-      }),
-    )
-    if (!changed || issue.issue.uid !== mutationUID) return
-    if (draftResetGeneration !== resetGeneration) {
-      resetChecklistDraft()
-    } else {
-      pendingDraftResetUID = mutationUID
-      pendingDraftResetGeneration = resetGeneration
-    }
+    if (!text || blocked) return
+    const list = unsent
+    const id = list.send(text)
+    checklistDraft = ''
+    checklistInput?.focus()
+    if (await save([...checklistItems(), { id: createULID(), text, done: false }])) list.take(id)
+    else list.failed(id)
   }
 
   function handleChecklistKeydown(event: KeyboardEvent): void {
@@ -167,7 +118,7 @@
       <InlineRename
         name={item.text}
         ariaLabel="Rename checklist item"
-        {disabled}
+        disabled={blocked}
         onsave={(text) => renameChecklistItem(item.id, text)}
         onclose={() => (renamingID = null)}
         returnFocus={() => renameButton(item.id)}
@@ -176,7 +127,7 @@
       <Checkbox
         class="checklist-item"
         checked={item.done}
-        disabled={disabled || checklistPending}
+        disabled={blocked}
         label={item.text}
         onchange={(done) => void toggleChecklistItem(item.id, done)}
       />
@@ -184,7 +135,7 @@
         size="sm"
         class="row-remove row-rename"
         ariaLabel={`Rename ${item.text}`}
-        disabled={disabled || checklistPending}
+        disabled={blocked}
         onclick={() => {
           renamingID = item.id
         }}><PencilIcon size={13} aria-hidden="true" /></IconButton
@@ -195,7 +146,7 @@
       tone="danger"
       class="row-remove"
       ariaLabel={`Remove ${item.text}`}
-      disabled={disabled || checklistPending}
+      disabled={blocked}
       onclick={() => void removeChecklistItem(item.id)}
       ><XIcon size={13} strokeWidth={1.9} /></IconButton
     >
@@ -206,17 +157,17 @@
   count={checklistItems().length > 0
     ? `${doneItems.length} of ${checklistItems().length} done`
     : undefined}
-  hideBody={checklistItems().length === 0 && !addingItem}
+  hideBody={checklistItems().length === 0 && !showInput}
 >
   {#snippet actions()}
-    {#if checklistItems().length === 0 && !addingItem}
+    {#if checklistItems().length === 0 && !showInput}
       <button
         type="button"
         class="section-action"
-        disabled={disabled || checklistPending}
+        disabled={blocked}
         onclick={() => {
           addingItem = true
-          queueMicrotask(() => checklistInput?.focus())
+          queueMicrotask(focusInput)
         }}>Add item</button
       >
     {/if}
@@ -224,30 +175,40 @@
   {#if openItems.length}<div class="checklist-items">
       {#each openItems as item (item.id)}{@render checklistRow(item)}{/each}
     </div>{/if}
-  {#if addingItem}<div class="checklist-add">
+  {#if showInput}<div class="checklist-add">
       <PlusIcon size={14} aria-hidden="true" />
       <input
         bind:this={checklistInput}
         aria-label="New checklist item"
         placeholder="Add item"
         bind:value={checklistDraft}
-        disabled={disabled || checklistPending}
+        disabled={blocked}
         onkeydown={handleChecklistKeydown}
       />
       <button
         type="button"
         class="add-checklist-button"
-        disabled={disabled || checklistPending || checklistDraft.trim() === ''}
+        disabled={blocked || checklistDraft.trim() === ''}
         onclick={() => void addChecklistItem()}>Add</button
       >
-    </div>{:else}
+    </div>
+    <NotAdded
+      {rows}
+      disabled={blocked}
+      onedit={({ id }: { id: string }) => {
+        addingItem = true
+        checklistDraft = unsent.take(id, checklistDraft.trim())
+        checklistInput?.focus()
+      }}
+    />
+  {:else}
     <button
       type="button"
       class="checklist-add add-item"
-      disabled={disabled || checklistPending}
+      disabled={blocked}
       onclick={() => {
         addingItem = true
-        queueMicrotask(() => checklistInput?.focus())
+        queueMicrotask(focusInput)
       }}><PlusIcon size={14} aria-hidden="true" />Add item</button
     >
   {/if}
