@@ -2769,14 +2769,14 @@ Link mutations check both materialized endpoints in the compatible federation
 group, expire timed leases in each endpoint's owning project, and record any
 violation in that owning project.
 
-Any close ends the task's lease on the hub, including a close by a provider's
-sync. A close by a sync or `kata import` running on the hub is not a violation.
+Closing a task in Kata, on the hub or a joined computer, ends its lease. So does
+a close by a sync or `kata import` running on the hub, without a violation. Sync
+and import closes pushed from a joined computer do not.
 
-When anyone but the holder closes a leased task, `kata federation status` and
-`kata show` on the hub list the close with the time the hub recorded it. For an
-offline close, that is later than the close itself. It counts as unresolved
-until somebody leases the task again. To clear it on a finished task, lease the
-task and release it:
+When anyone but the holder closes a leased task in Kata,
+`kata federation status` and `kata show` on the hub list the close with the time
+the hub recorded it, later for an offline close. It stays listed until a later
+lease on the task ends. To clear it, lease and release the task:
 
 ```sh
 kata federation lease acquire abc4
