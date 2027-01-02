@@ -202,9 +202,15 @@ comment that names the new issue, or says "another project" if Kata can't see
 where it went. Closing or reopening the task in Kata then sends nothing to
 GitLab, so close it when the work is finished.
 
+If the new issue or its project is later deleted, GitLab no longer shows the old
+issue as moved. With two-way status, the next sync then closes an open task as
+`done`. Reopen the task if the work isn't finished. This also reopens the old
+issue in GitLab.
+
 An issue closed as a duplicate in GitLab closes as `wontfix`, so a repeating
-task doesn't create its next one. If the token can't read the other issue,
-GitLab doesn't report the duplicate and the task closes as `done`.
+task doesn't create its next one. Like any close, this releases the tasks that
+wait for it. If the token can't read the other issue, GitLab doesn't report the
+duplicate and the task closes as `done`.
 
 GitLab reports moves from version 12.6 and duplicates from 15.2. On older
 versions, these issues still close as `done`.
