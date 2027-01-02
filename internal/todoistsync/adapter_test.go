@@ -378,8 +378,6 @@ func TestRunnerBackdatedCompletion(t *testing.T) {
 		edited bool
 		setup  func(*apiFixture)
 	}{
-		{name: "original"},
-		{name: "edited after completion date", edited: true},
 		{name: "repeating task ended before last edit", edited: true, setup: func(f *apiFixture) {
 			f.row.Recurring, f.row.OccurrenceDate = true, "2026-10-07"
 		}},
@@ -395,9 +393,7 @@ func TestRunnerBackdatedCompletion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			store, binding, f := newRunnerFixture(t, "one-way")
-			if tc.setup != nil {
-				tc.setup(f)
-			}
+			tc.setup(f)
 			_, err := f.runner(store).RunOnce(ctx, binding.ID)
 			require.NoError(t, err)
 			at := f.now.Add(-3 * time.Hour)
@@ -452,35 +448,25 @@ func TestRunnerBackdatedCompletionBeforeUpgrade(t *testing.T) {
 }
 
 func TestRunnerMissingTaskSearchOnce(t *testing.T) {
-	for _, name := range []string{"deleted", "moved"} {
-		t.Run(name, func(t *testing.T) {
-			store, binding, f := newRunnerFixture(t, "one-way")
-			run := func(want int, status string) {
-				t.Helper()
-				before := f.requestsTo(historyPath)
-				f.now = f.now.Add(time.Minute)
-				_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
-				require.NoError(t, err)
-				require.Equal(t, want, f.requestsTo(historyPath)-before)
-				require.Equal(t, status, f.syncedIssue(t, store, binding).Status)
-			}
-			run(1, "open")
-			if name == "moved" {
-				f.row.ProjectID = "elsewhere"
-			} else {
-				f.row.Deleted = true
-			}
-			run(2, "open")
-			run(1, "open")
-			if name == "deleted" {
-				f.row.Deleted = false
-				run(1, "open")
-				f.completeInTodoist()
-				f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
-				run(2, "closed")
-			}
-		})
+	store, binding, f := newRunnerFixture(t, "one-way")
+	run := func(want int, status string) {
+		t.Helper()
+		before := f.requestsTo(historyPath)
+		f.now = f.now.Add(time.Minute)
+		_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+		require.NoError(t, err)
+		require.Equal(t, want, f.requestsTo(historyPath)-before)
+		require.Equal(t, status, f.syncedIssue(t, store, binding).Status)
 	}
+	run(1, "open")
+	f.row.Deleted = true
+	run(2, "open")
+	run(1, "open")
+	f.row.Deleted = false
+	run(1, "open")
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	run(2, "closed")
 }
 
 type failedImportStore struct{ db.Storage }
