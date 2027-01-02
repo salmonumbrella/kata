@@ -1372,13 +1372,6 @@ func (d *Store) annotateClaimWorkMutationTx(
 	}
 	if (in.RequireClaim || claimWorkMutationRequiresClaim(in.EventType)) &&
 		!claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
-		if in.OffendingEventUID == "" {
-			uid, err := latestClaimOffendingEventUIDTx(ctx, tx, in.ProjectID, in.IssueUID, in.EventType, in.Actor)
-			if err != nil && !errors.Is(err, db.ErrNotFound) {
-				return nil, err
-			}
-			in.OffendingEventUID = uid
-		}
 		offendingOrigin := in.OffendingOriginInstanceUID
 		if offendingOrigin == "" {
 			offendingOrigin = in.HolderInstanceUID
@@ -1481,33 +1474,6 @@ func issueForClaimAuditInGroupTx(
 		return federationClaimAuditTarget{}, fmt.Errorf("lookup claim audit issue: %w", err)
 	}
 	return target, nil
-}
-
-func latestClaimOffendingEventUIDTx(
-	ctx context.Context,
-	tx claimStore,
-	projectID int64,
-	issueUID string,
-	eventType string,
-	actor string,
-) (string, error) {
-	var uid string
-	err := tx.QueryRowContext(ctx, `
-		SELECT uid
-		  FROM events
-		 WHERE project_id = ?
-		   AND issue_uid = ?
-		   AND type = ?
-		   AND actor = ?
-		 ORDER BY id DESC
-		 LIMIT 1`, projectID, issueUID, eventType, actor).Scan(&uid)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", db.ErrNotFound
-	}
-	if err != nil {
-		return "", fmt.Errorf("lookup claim violation offender event: %w", err)
-	}
-	return uid, nil
 }
 
 type claimEventInput struct {

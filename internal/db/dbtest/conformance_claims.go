@@ -301,7 +301,7 @@ func checkClaimLeaseLifecycle(t *testing.T, store db.Storage) error {
 		return err
 	}
 	_, closeEvents, changed, err := store.CloseIssueWithEvents(
-		ctx, claimedIssue.ID, "done", "worker", "completed", nil,
+		ctx, claimedIssue.ID, "done", "Example User", "completed", nil,
 	)
 	if err != nil {
 		return err
@@ -315,29 +315,6 @@ func checkClaimLeaseLifecycle(t *testing.T, store db.Storage) error {
 		return err
 	}
 	assert.False(t, claimStatus.Held)
-
-	hostIssue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
-		ProjectID: hubProject.ID, Title: "close with a distinct actor name", Author: "worker",
-	})
-	if err != nil {
-		return err
-	}
-	if _, err := store.AcquireClaim(ctx, db.AcquireClaimParams{
-		ProjectID: hubProject.ID, IssueRef: hostIssue.UID, Principal: localPrincipal,
-		ClaimKind: "hard", Now: now.Add(23 * time.Hour),
-	}); err != nil {
-		return err
-	}
-	_, releaseEvents, changed, err := store.CloseIssueWithEvents(
-		ctx, hostIssue.ID, "done", "Example User", "completed", nil,
-	)
-	if err != nil {
-		return err
-	}
-	assert.True(t, changed)
-	require.Len(t, releaseEvents, 2)
-	assert.Equal(t, []string{"issue.closed", "claim.released"},
-		[]string{releaseEvents[0].Type, releaseEvents[1].Type})
 	return nil
 }
 
