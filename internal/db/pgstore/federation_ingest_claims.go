@@ -106,7 +106,7 @@ func federationIngestClaimAuditIssueUIDs(
 }
 
 type claimWorkMutationInput struct {
-	ImportedClose              bool
+	ReleaseOnly                bool
 	Project                    db.Project
 	Issue                      db.Issue
 	OffendingEventUID          string
@@ -139,14 +139,14 @@ func (s *Store) annotateClaimWorkMutationTx(
 		return nil, err
 	}
 	// Release first so the close does not clear its own violation.
-	if input.EventType == "issue.closed" || input.ImportedClose {
+	if input.EventType == "issue.closed" || input.ReleaseOnly {
 		_, released, err := s.releaseClaimTx(ctx, tx, input.Project, input.Issue, live,
 			"claim.released", input.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
 		events = append(events, released)
-		if input.ImportedClose {
+		if input.ReleaseOnly {
 			return events, nil
 		}
 	}

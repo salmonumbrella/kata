@@ -370,6 +370,31 @@ func TestServiceAccessControllerDeniesCrossProjectAuthorRewriteBeforeMutation(t 
 	assert.Equal(t, "Example User", shown.Links[0].Author)
 }
 
+func TestServiceAccessControllerLeaseHolderClosesIssue(t *testing.T) {
+	_, server := newAccessTestServer(t, &recordingAccessController{})
+	project := createProject(t, server.URL, "example-project")
+	base := server.URL + "/api/v1/projects/" + strconv.FormatInt(project.Project.ID, 10)
+	postJSON(t, server.Client(), base+"/federation/enable", `{"actor":"ignored"}`, nil)
+	issue := createAccessIssue(t, server, project.Project.ID, "leased issue")
+	path := base + "/issues/" + issue.Issue.ShortID
+	postJSON(t, server.Client(), path+"/lease/actions/acquire",
+		`{"holder":"ignored","client_kind":"cli","claim_kind":"hard"}`, nil)
+	postJSON(t, server.Client(), path+"/actions/close",
+		`{"reason":"wontfix","message":"Reviewed this task and recorded why the requested work should stop here."}`, nil)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+	require.NoError(t, err)
+	resp, err := server.Client().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var shown struct {
+		Violations int64 `json:"lease_violation_count"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&shown))
+	assert.Zero(t, shown.Violations)
+}
+
 func TestServiceAccessControllerDerivesLeaseHolderFromSubject(t *testing.T) {
 	controller := &recordingAccessController{}
 	service, err := kata.New(t.Context(), kata.Config{

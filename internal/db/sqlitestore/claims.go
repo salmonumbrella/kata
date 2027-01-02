@@ -1214,7 +1214,7 @@ func (d *Store) releaseClaimTx(
 }
 
 type claimWorkMutationInput struct {
-	ImportedClose              bool
+	ReleaseOnly                bool
 	ProjectID                  int64
 	ProjectName                string
 	IssueID                    int64
@@ -1347,14 +1347,6 @@ func (d *Store) annotateClaimWorkMutationTx(
 	if err != nil {
 		return nil, err
 	}
-	if in.OffendingEventUID == "" {
-		uid, err := latestClaimOffendingEventUIDTx(ctx, tx, in.ProjectID, in.IssueUID, in.EventType, in.Actor)
-		if err != nil && !errors.Is(err, db.ErrNotFound) {
-			return nil, err
-		}
-		in.OffendingEventUID = uid
-	}
-	shouldAuditClaim := in.RequireClaim || claimWorkMutationRequiresClaim(in.EventType)
 	live, err := liveClaimForIssueTx(ctx, tx, in.IssueUID)
 	if errors.Is(err, db.ErrNotFound) {
 		return events, nil
@@ -1362,18 +1354,15 @@ func (d *Store) annotateClaimWorkMutationTx(
 	if err != nil {
 		return nil, err
 	}
-	if !shouldAuditClaim {
-		return events, nil
-	}
 	// Release first so the close does not clear its own violation.
-	if in.EventType == "issue.closed" || in.ImportedClose {
+	if in.EventType == "issue.closed" || in.ReleaseOnly {
 		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
 			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
 		events = append(events, evt)
-		if in.ImportedClose {
+		if in.ReleaseOnly {
 			return events, nil
 		}
 	}
@@ -1381,7 +1370,15 @@ func (d *Store) annotateClaimWorkMutationTx(
 	if holderActor == "" {
 		holderActor = in.Actor
 	}
-	if !claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
+	if (in.RequireClaim || claimWorkMutationRequiresClaim(in.EventType)) &&
+		!claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
+		if in.OffendingEventUID == "" {
+			uid, err := latestClaimOffendingEventUIDTx(ctx, tx, in.ProjectID, in.IssueUID, in.EventType, in.Actor)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return nil, err
+			}
+			in.OffendingEventUID = uid
+		}
 		offendingOrigin := in.OffendingOriginInstanceUID
 		if offendingOrigin == "" {
 			offendingOrigin = in.HolderInstanceUID

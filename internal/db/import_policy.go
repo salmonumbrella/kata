@@ -190,11 +190,9 @@ func ImportClosedIssue(before, after Issue) bool {
 	return before.Status == "open" && after.Status == "closed"
 }
 
-// ImportFinishedIssue reports whether an import closed an open issue as done,
-// which advances a recurrence as closing it in Kata does. Imports also update
-// deleted issues, but Kata cannot close those, so they advance nothing.
-func ImportFinishedIssue(before, after Issue) bool {
-	return after.DeletedAt == nil && ImportClosedIssue(before, after) && after.ClosedReason != nil && *after.ClosedReason == "done"
+// ImportCloseAdvancesRecurrence excludes deleted issues, which imports can still update.
+func ImportCloseAdvancesRecurrence(issue Issue) bool {
+	return issue.DeletedAt == nil && issue.ClosedReason != nil && *issue.ClosedReason == "done"
 }
 
 // ImportOwnsSameSourceVersionTitle reports whether an importer may correct a

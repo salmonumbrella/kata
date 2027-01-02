@@ -123,7 +123,7 @@ func (s *Store) observeIssueStatusTx(ctx context.Context, tx *sql.Tx, p db.Issue
 	if p.Status == "closed" {
 		audit, err := s.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
 			ProjectID: project.ID, ProjectName: project.Name, IssueID: issue.ID, IssueUID: issue.UID,
-			EventType: event.Type, Actor: event.Actor, OffendingEventUID: event.UID, ImportedClose: true,
+			Actor: event.Actor, ReleaseOnly: true,
 		})
 		if err != nil {
 			return false, nil, err
