@@ -24,7 +24,8 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	const customBody = "Details\n---\nImported from GitHub: https://example.org/issues/10"
 	for _, name := range []string{
 		"github", "gitlab", "linear", "plane", "notion", "todoist", "twenty",
-		"custom", "duplicate", "github-no-prefix", "ticktick-add-label", "ticktick-remove-label", "crlf",
+		"custom", "duplicate", "github-no-prefix", "github-disable-prefix",
+		"ticktick-add-label", "ticktick-remove-label", "crlf", "crlf-mixed",
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
@@ -32,8 +33,11 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			require.NoError(t, err)
 			provider, wantTitle, wantBody := name, title, body
 			switch name {
-			case "custom", "crlf":
+			case "custom", "github-disable-prefix":
 				provider = "github"
+			case "crlf", "crlf-mixed":
+				provider = "github"
+				wantBody = "First\r\nSecond"
 			case "github-no-prefix":
 				wantTitle = customTitle
 			case "duplicate":
@@ -58,11 +62,17 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			case "custom":
 				checkTemplate(t, store, *m.IssueID, db.RecurrenceTemplate{Title: customTitle, Body: customBody}, customTitle, customBody)
 				return
-			case "github-no-prefix":
+			case "github-no-prefix", "github-disable-prefix":
 				wantTitle += " today"
-				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *m.IssueID, Actor: "user-a", Title: &wantTitle})
+				edited := batch.Items[0].Title + " today"
+				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *m.IssueID, Actor: "user-a", Title: &edited})
 				require.NoError(t, err)
-				batch = repeatBatch(t, provider, wantTitle, wantBody)
+				sourceTitle := wantTitle
+				if name == "github-disable-prefix" {
+					sourceTitle = title
+					wantBody = "Updated details"
+				}
+				batch = repeatBatch(t, "github-no-prefix", sourceTitle, wantBody)
 				batch.ProjectID = project.ID
 				batch.Items[0].UpdatedAt = batch.Items[0].UpdatedAt.Add(time.Hour)
 				_, _, err = store.ImportBatch(ctx, batch)
@@ -74,7 +84,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 				_, err = store.RemoveLabelAndEvent(ctx, *m.IssueID, db.LabelEventParams{EventType: "issue.unlabeled", Label: "ticktick", Actor: "user-a"})
 				require.NoError(t, err)
 			case "crlf":
-				edited := strings.ReplaceAll(batch.Items[0].Body, "\n", "\r\n")
+				edited := strings.ReplaceAll(strings.ReplaceAll(batch.Items[0].Body, "\r\n", "\n"), "\n", "\r\n")
 				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *m.IssueID, Actor: "user-a", Body: &edited})
 				require.NoError(t, err)
 			}

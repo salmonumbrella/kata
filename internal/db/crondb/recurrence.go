@@ -76,21 +76,24 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 }
 
 func removeImportPrefix(title, recorded, app string, snapshot db.SourceSnapshot) string {
-	// A Kata edit that matches the source records no event, so prefer the saved pair.
-	if snapshot.ImportedTitle != nil {
-		recorded = *snapshot.ImportedTitle
+	// A Kata edit that matches the source records no event, so prefer a saved prefixed title.
+	if saved := snapshot.ImportedTitle; saved != nil && syncPrefix(*saved, app) != "" {
+		recorded = *saved
 	}
 	if snapshot.Title != nil && strings.TrimSpace(*snapshot.Title) == strings.TrimSpace(recorded) {
 		return title
 	}
-	match := syncTitlePrefix.FindStringSubmatch(recorded)
-	if match == nil || !strings.EqualFold(match[1], app) {
-		return title
-	}
-	if plain := strings.TrimPrefix(title, match[0]); strings.TrimSpace(plain) != "" {
+	if plain := strings.TrimPrefix(title, syncPrefix(recorded, app)); strings.TrimSpace(plain) != "" {
 		return plain
 	}
 	return title
+}
+
+func syncPrefix(title, app string) string {
+	if match := syncTitlePrefix.FindStringSubmatch(title); match != nil && strings.EqualFold(match[1], app) {
+		return match[0]
+	}
+	return ""
 }
 
 func removeImportLine(body, recorded, app string) string {
@@ -104,16 +107,14 @@ func removeImportLine(body, recorded, app string) string {
 	if !ok || !strings.EqualFold(name, app) {
 		return body
 	}
-	footer := recorded[i+1:]
-	plain := strings.ReplaceAll(body, "\r\n", "\n")
-	start := strings.LastIndex("\n"+plain+"\n", "\n"+footer+"\n")
-	if start < 0 {
+	footer := strings.ReplaceAll(regexp.QuoteMeta(recorded[i+1:]), "\n", "\r?\n")
+	parts := regexp.MustCompile(`(?ms)\A(.*)^` + footer + `(\r?$.*)`).FindStringSubmatch(body)
+	if parts == nil {
 		return body
 	}
-	before := strings.TrimRight(plain[:start], "\n")
-	after := plain[start+len(footer):]
+	before, after := strings.TrimRight(parts[1], "\r\n"), parts[2]
 	if before == "" {
-		return strings.TrimPrefix(after, "\n")
+		return strings.TrimPrefix(strings.TrimPrefix(after, "\r"), "\n")
 	}
 	return before + after
 }
