@@ -3381,7 +3381,8 @@ func (msg eventReceivedMsg) linkEndpointUIDs() (fromUID, toUID string, ok bool) 
 
 // handleRefetchTick waits for the first list before consuming a pending refresh.
 func (m Model) handleRefetchTick() (tea.Model, tea.Cmd) {
-	if m.pendingRefetch && m.list.loading {
+	// Without a scope, the projects table never starts a list read.
+	if m.pendingRefetch && m.list.loading && (m.scope.allProjects || m.scope.projectID != 0) {
 		return m, debouncedRefetch(refetchDebounce)
 	}
 	m.pendingRefetch = false

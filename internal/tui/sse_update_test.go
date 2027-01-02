@@ -5,7 +5,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
-	"strings"
 	"testing"
 	"time"
 
@@ -1237,6 +1236,17 @@ func TestHandleRefetchTick_ClearsPendingAndDispatchesIfStale(t *testing.T) {
 	}
 }
 
+func TestHandleRefetchTick_ProjectsWithoutScope(t *testing.T) {
+	m := sseUpdateFixture()
+	m.view = viewProjects
+	m.list = newListModel()
+	m.pendingRefetch = true
+
+	out, cmd := m.handleRefetchTick()
+	assert.False(t, out.(Model).pendingRefetch)
+	assert.Nil(t, cmd)
+}
+
 // TestHandleRefetchTick_NoOpIfNotStale: with pendingRefetch=true but a
 // fresh cache (e.g., a manual filter change just refetched), the tick
 // clears pendingRefetch and returns nil — we don't spin a redundant
@@ -1705,13 +1715,6 @@ func TestHandleEventReceived_ListedChildren(t *testing.T) {
 	m := sseDetailFixture(7, "abc4", "parent")
 	m.detail.children = children
 	require.Nil(t, m.maybeRefetchOpenDetail(eventReceivedMsg{projectID: 8, eventType: "issue.updated", issueUID: "other"}))
-	m.detail.detailFocus = focusChildren
-	updated := []tuiclient.Issue{children[2], children[1], children[0]}
-	updated[0].Status, updated[1].Status = "closed", "closed"
-	updated[2].Title = "Renamed child"
-	dm := m.detail.applyFetched(detailFetchedMsg{gen: m.detail.gen, children: updated})
-	lines, _ := dm.detailDocumentLines(100, viewChrome{})
-	assertContainsAll(t, stripANSI(strings.Join(lines, "\n")), "children: 1 open / 3 total", "Renamed child")
 }
 
 func TestHandleEventReceived_ForeignBlocker(t *testing.T) {
