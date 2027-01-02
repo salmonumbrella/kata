@@ -1614,19 +1614,6 @@ func TestHandleEventReceived_ForeignChildCloses(t *testing.T) {
 	require.Equal(t, "0/4", childCountCell(rows[0].ChildCounts))
 }
 
-func TestEscRefetchesSavedParent(t *testing.T) {
-	m := sseDetailFixture(7, "ch01", "child")
-	m.keymap = newKeymap()
-	m.api = &inboxTestAPI{}
-	parent := sseDetailFixture(7, "abc4", "parent").detail
-	parent.children = []tuiclient.Issue{*m.detail.issue}
-	m.detail.navStack = []detailModel{parent}
-	m, cmd := updateModel(m, tea.KeyPressMsg{Code: tea.KeyEsc})
-	require.Equal(t, "parent", m.detail.issue.UID)
-	assertDetailRefetchBatch(t, &m, cmd)
-	m.detail.cancelReads()
-}
-
 func TestForeignChildClosesDuringListRead(t *testing.T) {
 	useInstantTicks(t)
 	for _, phase := range []string{"initial", "refresh"} {

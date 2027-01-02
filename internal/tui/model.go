@@ -447,19 +447,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the capability only when one of them disagrees with it.
 		m.detail = m.detail.withAttachmentsEnabled(m.attachmentsEnabled)
 	}
-	back := len(m.detail.navStack) < previousDetailNavDepth
 	if rows := m.connectionHeaderRows(); rows != m.connectionRows {
 		m.connectionRows = rows
 		m.detail = m.applyDetailViewportCache(m.detail)
 		m = m.applyListViewportCache()
-	} else if back {
+	} else if len(m.detail.navStack) < previousDetailNavDepth {
 		// Back restores a saved detail model whose viewport cache may
 		// predate connection or terminal changes made while its child was open.
 		m.detail = m.applyDetailViewportCache(m.detail)
-	}
-	// Saved pages miss events. Detail Back may already have started fresh reads.
-	if back && (m.detail.reads == nil || m.detail.reads.remaining == 0) {
-		cmd = combineCmds(cmd, m.refetchOpenDetail())
 	}
 	query := strings.TrimSpace(m.list.filter.Search)
 	if query != m.searchQuery {
