@@ -85,7 +85,7 @@ func issuePublishAdapter(cfg httpd.Config, provider string) issuesync.PublishAda
 }
 func issuePublishError(err error, provider, attempt string) error {
 	publication, ok := errors.AsType[*issuesync.PublishError](err)
-	if ok && publication.Code == "publication_attempt_mismatch" && (publication.Pending == nil || publication.Pending.Phase != db.IssuePublicationCreated) {
+	if ok && publication.Code == "publication_attempt_mismatch" {
 		return issuePublicationAttemptMismatchError(attempt, publication.Pending)
 	}
 	if pending, found := errors.AsType[*db.IssuePublicationPendingError](err); found {
@@ -120,6 +120,11 @@ func issuePublishError(err error, provider, attempt string) error {
 func issuePublicationAttemptMismatchError(attempt string, p *db.IssuePublicationPendingError) error {
 	if p == nil {
 		return api.NewError(http.StatusConflict, "publication_attempt_mismatch", fmt.Sprintf("Attempt %s is not pending; nothing needs resolving.", attempt), "Inspect sync status before retrying.", nil)
+	}
+	if p.Phase == db.IssuePublicationCreated {
+		answer := httpd.IssuePublicationPendingError(p)
+		answer.Code = "publication_attempt_mismatch"
+		return answer
 	}
 	return api.NewError(http.StatusConflict, "publication_attempt_mismatch",
 		fmt.Sprintf("Attempt %s is not the pending publication (%s, %s).", attempt, p.AttemptUID, p.Phase),

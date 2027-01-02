@@ -2531,7 +2531,8 @@ If Kata asks you to try again later, wait. After an unknown result, recovery
 can take up to 30 minutes to become available.
 
 1. For `created`, rerun `kata sync <provider> publish <ref>` to finish linking.
-   If retries keep failing because the item is gone from the other app,
+   If the item moved out of the connected source, move it back before rerunning.
+   If the item no longer exists in the other app,
    get the attempt ID from `status` and follow step 3.
 2. For `dispatching`, inspect the provider. If you find the object, use
    `--adopt` with its ID. GitHub takes an issue number; Notion,
