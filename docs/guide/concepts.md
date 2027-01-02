@@ -1,7 +1,7 @@
 ---
 title: Concepts
 description: Learn Kata's core model for projects, issues, relationships, workspaces, and output modes.
-last_edited: 2026-11-20
+last_edited: 2027-01-01
 ---
 
 # Concepts
@@ -55,9 +55,17 @@ You can refer to an issue in three ways:
 
 Legacy numeric refs such as `#12` and `12` no longer resolve.
 
-Qualified short IDs are useful in cross-project notes, commit messages, and
-discussion with teammates. Inside a workspace bound to one project, the bare
-short ID is usually enough.
+Inside a workspace bound to one project, the bare short ID is usually enough.
+Use a qualified short ID to tell teammates which project you mean.
+
+When you sync directly with a hub and both have an `abc4`, the hub's issue
+keeps it. Yours gets a longer ID without notice, whether the clash arose
+before joining or between syncs. If you purged your `abc4`, that ID stays
+reserved and the hub's issue has a longer one on your computer. If you moved
+yours to another project before joining, `abc4` can select the hub's issue.
+
+Share the full ULID before both computers have synced, when sharing through
+a project relay, and in permanent records such as commit messages.
 
 ## Issue state
 

@@ -140,6 +140,7 @@ purging that history or merging the former project can end compatibility. The
 move returns the current reference, and the stable issue UID stays unchanged.
 If a spoke previously assigned a longer short ID to avoid a local collision,
 that former reference also stays reserved while its move history remains.
+On a spoke joined directly to a hub, the hub's short ID wins over it.
 
 If a spoke joins the destination after the hub moved an issue, it may receive
 only the destination's baseline rather than the move. When that baseline places

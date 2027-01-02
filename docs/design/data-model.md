@@ -19,6 +19,7 @@ Every issue (and project) has a stable ULID `uid` that never changes. The
 across instances, and it is what event payloads and links reference. Agents and
 humans, however, work with a `short_id`, derived from the lowercased suffix of
 the ULID and extended only as far as needed to stay unique within the project.
+In a project joined directly to a hub, the hub's short ID wins a clash.
 The short ID is a display label, not the identity; legacy numeric references no
 longer resolve. See [issue identity](../guide/concepts.md#issue-identity) for the
 reference forms.

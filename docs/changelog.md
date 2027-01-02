@@ -9,6 +9,9 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- When two issues clash after a direct sync with a hub, the hub's now keeps
+  the short ID and yours gets a longer one, including in projects you
+  joined before upgrading. See [Issue identity](guide/concepts.md#issue-identity).
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.
