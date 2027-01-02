@@ -50,7 +50,7 @@ func TestComposeExistingRecurrenceIssueMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			value, err := ComposeExistingRecurrenceIssueMetadata(
 				jsontext.Value(`{"scheduled_on":`+tc.saved+`,"timezone":"Asia/Tokyo"}`),
-				"2026-05-18", "America/New_York",
+				"2026-05-18", "America/New_York", "UTC",
 			)
 			require.NoError(t, err)
 			assert.JSONEq(t, `{"scheduled_on":"`+tc.want+`","timezone":"America/New_York"}`, string(value))

@@ -164,6 +164,7 @@ func createRecurrenceHandler(cfg httpd.Config) func(context.Context, *api.Create
 			}
 			created, createErr := cfg.DB.CreateRecurrenceForIssue(ctx, db.CreateRecurrenceForIssueIn{
 				IssueID: issue.ID, IfMatchRev: ifMatchRev, Recurrence: createInput,
+				DefaultTimezone: cfg.EffectiveTimezone(),
 			})
 			if rce, ok := errors.AsType[*db.RevisionConflictError](createErr); ok {
 				return nil, api.NewError(412, "revision_conflict",

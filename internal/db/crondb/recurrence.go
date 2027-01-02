@@ -71,32 +71,31 @@ func ComposeRecurrenceIssueMetadata(
 	occurrenceKey string,
 	timezone string,
 ) (jsontext.Value, error) {
-	return composeRecurrenceIssueMetadata(templateMetadata, occurrenceKey, timezone, true)
+	return composeRecurrenceIssueMetadata(templateMetadata, occurrenceKey, timezone, "", true)
 }
 
 // ComposeExistingRecurrenceIssueMetadata updates recurrence fields on an
 // existing issue while preserving its native recurring delivery metadata.
 func ComposeExistingRecurrenceIssueMetadata(
 	issueMetadata jsontext.Value,
-	occurrenceKey string,
-	timezone string,
+	occurrenceKey, timezone, defaultTimezone string,
 ) (jsontext.Value, error) {
-	return composeRecurrenceIssueMetadata(issueMetadata, occurrenceKey, timezone, false)
+	return composeRecurrenceIssueMetadata(issueMetadata, occurrenceKey, timezone, defaultTimezone, false)
 }
 
 func composeRecurrenceIssueMetadata(
-	metadataValue jsontext.Value,
-	occurrenceKey string,
-	timezone string,
+	metadataValue jsontext.Value, occurrenceKey, timezone, defaultTimezone string,
 	template bool,
 ) (jsontext.Value, error) {
 	object, err := decodeRecurrenceTemplateMetadata(metadataValue)
 	if err != nil {
 		return nil, err
 	}
-	day, present, err := metadata.CalendarDate(string(metadataValue), "scheduled_on", nil, timezone)
-	keepSchedule := !template && err == nil && present && day == occurrenceKey &&
-		strings.Contains(string(object["scheduled_on"]), ":")
+	keepSchedule := false
+	if !template && strings.Contains(string(object["scheduled_on"]), ":") {
+		day, present, err := metadata.CalendarDate(string(metadataValue), "scheduled_on", nil, defaultTimezone)
+		keepSchedule = err == nil && present && day == occurrenceKey
+	}
 	if !keepSchedule {
 		scheduledOn, err := json.Marshal(occurrenceKey)
 		if err != nil {

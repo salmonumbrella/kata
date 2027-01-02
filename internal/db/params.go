@@ -835,8 +835,9 @@ type CreateRecurrenceForIssueIn struct {
 	IssueID int64
 	// IfMatchRev, when set, is the issue revision the caller read; the
 	// attachment fails with RevisionConflictError if the issue moved on.
-	IfMatchRev *int64
-	Recurrence CreateRecurrenceIn
+	IfMatchRev      *int64
+	Recurrence      CreateRecurrenceIn
+	DefaultTimezone string
 }
 
 // CreateRecurrenceForIssueOut carries the recurrence and its committed

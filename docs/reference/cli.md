@@ -2010,9 +2010,9 @@ For all reserved and standard keys, see the
 ### Repeat an issue
 
 `kata schedule <ref> <date> --repeat '<rrule>'` makes the issue the first
-occurrence of a recurrence starting on `<date>`, where `<date>` is `YYYY-MM-DD`.
-The first occurrence keeps the time in `scheduled_on` if `<date>` matches
-the date shown in `scheduled_on_date`. Starting on another day drops the time.
+occurrence on or after `<date>` (`YYYY-MM-DD`). The rule can move it to a
+later day. It keeps the time in `scheduled_on` only if it falls on
+`scheduled_on_date`.
 Later occurrences have a date without a time. The issue stays out of
 `ready` until its scheduled date or time.
 The command prints the issue's `scheduled_on` and `timezone` along with the rule as
