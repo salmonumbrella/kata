@@ -92,7 +92,7 @@ func composeRecurrenceIssueMetadata(
 		return nil, err
 	}
 	keepSchedule := false
-	if !template && strings.Contains(string(object["scheduled_on"]), ":") {
+	if saved := ""; !template && json.Unmarshal(object["scheduled_on"], &saved) == nil && strings.Contains(saved, ":") {
 		day, present, err := metadata.CalendarDate(string(metadataValue), "scheduled_on", nil, defaultTimezone)
 		keepSchedule = err == nil && present && day == occurrenceKey
 	}

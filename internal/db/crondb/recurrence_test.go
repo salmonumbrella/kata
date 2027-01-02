@@ -39,6 +39,7 @@ func TestComposeRecurrenceIssueMetadataStampsScheduleTimezone(t *testing.T) {
 func TestComposeExistingRecurrenceIssueMetadata(t *testing.T) {
 	for _, tc := range []struct{ name, saved, want string }{
 		{"same day", `"2026-05-18T08:00"`, "2026-05-18T08:00"},
+		{"escaped colon", `"2026-05-18T08\u003a00"`, "2026-05-18T08:00"},
 		{"another day", `"2026-05-19T17:00"`, "2026-05-18"},
 		{"UTC next day", `"2026-05-19T01:00:00Z"`, "2026-05-18"},
 		{"previous day in New York", `"2026-05-18T01:00[Europe/Paris]"`, "2026-05-18T01:00[Europe/Paris]"},
