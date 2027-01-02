@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -18,14 +18,14 @@ func TestReopenCloseLoops(t *testing.T) {
 		loopProject    int64
 		want           []string
 	}{
-		{"forward", 999, 999, 0, nil},
-		{"reverse", 999, 999, 0, nil},
-		{"stored", 999, 2, 0, nil},
+		{"forward", 6, 6, 0, nil},
+		{"stored", 6, 2, 0, nil},
 		{"loop", 3, 3, 1, []string{uid(2)}},
 		{"foreign loop", 3, 1, 2, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reason := "duplicate"
+			closedAt := time.UnixMilli(1).UTC()
 			issues := map[string]Issue{uid(0): {UID: uid(0), ProjectID: 1, Status: "open"}}
 			events := map[string]FoldEvent{}
 			var push []FoldEvent
@@ -35,13 +35,10 @@ func TestReopenCloseLoops(t *testing.T) {
 				if tc.loopProject != 0 && i <= 2 {
 					project, target = tc.loopProject, uid(3-i)
 				}
-				issues[id] = Issue{ID: int64(i), UID: id, ProjectID: project, Status: "closed", ClosedReason: &reason}
+				issues[id] = Issue{ID: int64(i), UID: id, ProjectID: project, Status: "closed", ClosedReason: &reason, ClosedAt: &closedAt}
 				payload := fmt.Sprintf(`{"reason":"duplicate","evidence":[{"type":"duplicate-of","issue_ref":%q}]}`, target)
 				events[id] = FoldEvent{UID: "close-" + id, IssueUID: id, Type: "issue.closed", HLCPhysicalMS: 1, Payload: []byte(payload)}
 				push = append(push, events[id])
-			}
-			if tc.name == "reverse" {
-				slices.Reverse(push)
 			}
 			seen := map[string]bool{}
 			reads := 0

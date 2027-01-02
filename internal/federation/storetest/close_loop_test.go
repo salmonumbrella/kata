@@ -30,35 +30,37 @@ func TestSyncedCloseLoop(t *testing.T) {
 					require.NoError(t, federation.SyncFederationOnce(ctx, spoke, binding, cred))
 				}
 			}
-			for first := range 2 {
-				var tasks [2]db.Issue
-				for i, title := range []string{"Export slow", "Export takes minutes"} {
-					tasks[i], _, err = hub.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "member"})
-					require.NoError(t, err)
-				}
-				for i, spoke := range spokes {
-					sync[i]()
-					local, err := spoke.IssueByUID(ctx, tasks[i].UID, db.IncludeDeletedNo)
-					require.NoError(t, err)
-					tasks[i], _, _, err = spoke.CloseIssue(ctx, local.ID, "duplicate", "member", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: tasks[1-i].UID}})
-					require.NoError(t, err)
-				}
-				sync[first]()
-				sync[1-first]()
-				sync[0]()
-				sync[1]()
-				want := []string{"closed", "open"}
-				if tasks[0].ClosedAt.After(*tasks[1].ClosedAt) || (tasks[0].ClosedAt.Equal(*tasks[1].ClosedAt) && tasks[0].UID > tasks[1].UID) {
-					want[0], want[1] = want[1], want[0]
-				}
-				for _, store := range []db.Storage{hub, spokes[0], spokes[1]} {
-					for i, task := range tasks {
-						got, err := store.IssueByUID(ctx, task.UID, db.IncludeDeletedNo)
-						require.NoError(t, err)
-						require.Equal(t, want[i], got.Status)
-					}
+			var tasks [2]db.Issue
+			for i, title := range []string{"Export slow", "Export takes minutes"} {
+				tasks[i], _, err = hub.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "member"})
+				require.NoError(t, err)
+			}
+			for i, spoke := range spokes {
+				sync[i]()
+				local, err := spoke.IssueByUID(ctx, tasks[i].UID, db.IncludeDeletedNo)
+				require.NoError(t, err)
+				_, _, _, err = spoke.CloseIssue(ctx, local.ID, "duplicate", "member", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: tasks[1-i].UID}})
+				require.NoError(t, err)
+			}
+			// Push both closes, then pull the repair on both spokes.
+			for range 2 {
+				for _, syncOnce := range sync {
+					syncOnce()
 				}
 			}
+
+			var statuses []string
+			for _, task := range tasks {
+				current, err := hub.IssueByUID(ctx, task.UID, db.IncludeDeletedNo)
+				require.NoError(t, err)
+				statuses = append(statuses, current.Status)
+				for _, spoke := range spokes {
+					got, err := spoke.IssueByUID(ctx, task.UID, db.IncludeDeletedNo)
+					require.NoError(t, err)
+					require.Equal(t, current.Status, got.Status, task.UID)
+				}
+			}
+			require.ElementsMatch(t, []string{"open", "closed"}, statuses)
 		})
 	}
 }

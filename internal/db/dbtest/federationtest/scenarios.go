@@ -114,7 +114,7 @@ var Scenarios = []dbtest.Scenario{
 	dbtest.CheckWithBackend("federation adoption rejoin reclosed", checkAdoptionRejoin(false), "LeaveFederationReplica"),
 	dbtest.CheckWithBackend("federation adoption close loop", func(t *testing.T, source db.Storage, backend dbtest.Backend) error {
 		return adoption.CloseLoop(t, source, adoptionHelpers(backend).Push)
-	}, "AdoptProjectIntoFederation", "IngestFederationEvents", "LeaveFederationReplica"),
+	}, "AdoptProjectIntoFederation", "IngestFederationEvents"),
 	dbtest.CheckWithBackend("federation adoption close rejoin", func(t *testing.T, source db.Storage, backend dbtest.Backend) error {
 		return adoption.CloseRejoin(t, source, adoptionHelpers(backend).Push)
 	}, "AdoptProjectIntoFederation", "IngestFederationEvents", "LeaveFederationReplica"),

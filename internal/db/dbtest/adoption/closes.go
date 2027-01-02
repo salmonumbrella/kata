@@ -56,7 +56,7 @@ func (h Helpers) Push(t *testing.T, source db.Storage, project db.Project) (db.S
 // OlderCopy enrolls a second spoke with older copies of the same issues.
 type OlderCopy func(*testing.T, db.Storage, db.Project, []db.Event) (string, int64, []db.RemoteEvent)
 
-func rejoinTasks(t *testing.T, source db.Storage) (db.Project, [2]db.Issue) {
+func closeTasks(t *testing.T, source db.Storage) (db.Project, [2]db.Issue) {
 	t.Helper()
 	ctx := t.Context()
 	project, err := source.CreateProject(ctx, "spoke-project")
@@ -69,20 +69,10 @@ func rejoinTasks(t *testing.T, source db.Storage) (db.Project, [2]db.Issue) {
 	return project, tasks
 }
 
-func adoptAndLeave(t *testing.T, source db.Storage, project db.Project) {
-	t.Helper()
-	ctx := t.Context()
-	_, err := source.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{ProjectID: project.ID, HubURL: "https://first.example", HubProjectID: 42, HubProjectUID: "01HZZZZZZZZZZZZZZZZZZZZZ01", HubEventFeatures: db.SupportedEventFeatures, Actor: "operator"})
-	require.NoError(t, err)
-	_, err = source.LeaveFederationReplica(ctx, project.ID)
-	require.NoError(t, err)
-}
-
-// CloseLoop checks that closes imported after a leave can complete a loop.
+// CloseLoop checks that closes imported on the first join can complete a loop.
 func CloseLoop(t *testing.T, source db.Storage, push Push) error {
 	ctx := t.Context()
-	project, tasks := rejoinTasks(t, source)
-	adoptAndLeave(t, source, project)
+	project, tasks := closeTasks(t, source)
 	for i, task := range tasks {
 		_, _, _, err := source.CloseIssue(ctx, task.ID, "duplicate", "operator", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: tasks[1-i].UID}})
 		require.NoError(t, err)
@@ -101,7 +91,7 @@ func CloseLoop(t *testing.T, source db.Storage, push Push) error {
 // CloseRejoin checks that leaving before upload preserves close order on rejoin.
 func CloseRejoin(t *testing.T, source db.Storage, push Push) error {
 	ctx := t.Context()
-	project, tasks := rejoinTasks(t, source)
+	project, tasks := closeTasks(t, source)
 	first := tasks[0]
 	var want []*db.Event
 	for _, issue := range tasks {
@@ -125,7 +115,10 @@ func CloseRejoin(t *testing.T, source db.Storage, push Push) error {
 	_, err = q.ExecContext(ctx, `UPDATE events SET hlc_physical_ms=1700000000101, hlc_counter=0 WHERE uid=$1`, ev.UID)
 	require.NoError(t, err)
 
-	adoptAndLeave(t, source, project)
+	_, err = source.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{ProjectID: project.ID, HubURL: "https://first.example", HubProjectID: 42, HubProjectUID: "01HZZZZZZZZZZZZZZZZZZZZZ01", HubEventFeatures: db.SupportedEventFeatures, Actor: "operator"})
+	require.NoError(t, err)
+	_, err = source.LeaveFederationReplica(ctx, project.ID)
+	require.NoError(t, err)
 	hub, _, _, _ := push(t, source, project)
 	for _, store := range []db.Storage{hub, source} {
 		issue, err := store.IssueByUID(ctx, first.UID, db.IncludeDeletedNo)
