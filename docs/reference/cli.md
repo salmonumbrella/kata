@@ -1783,9 +1783,11 @@ A as a duplicate of B. `--dry-run` reports the same error.
 
 Two computers that share a project can still create such a loop if each closes
 one of the issues before they sync. The hub, the daemon they sync through, then
-reopens the issue closed last, and its history names `system` as the actor.
-Upgrade the hub to get this. To fix a loop that already exists, run
-`kata reopen <ref>` on one of its issues.
+reopens the issue closed last, and its history names `system` as the actor. If
+the issues are in different projects, it reopens the one in the project whose
+close reached the hub last. Upgrade the hub to get this; with relays, that is
+the root hub. To fix a loop that already exists, run `kata reopen <ref>` on one
+of its issues.
 
 Setting `verify.required` to JSON `true` (`kata meta set <ref> verify.required true --json-value`)
 requires at least one `--confirmed` citation on `--done`. Cite the claim

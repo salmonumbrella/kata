@@ -11,9 +11,10 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 - Keep one task open when two computers close two tasks as duplicates of each
   other before they sync. Both used to stay closed, so the work could be
-  forgotten. The hub, the daemon they sync through, now reopens the one closed
-  last. Upgrade the hub. To fix an older loop, run `kata reopen` on one of its
-  tasks. See [Issue lifecycle](reference/cli.md#issue-lifecycle).
+  forgotten. The hub, the daemon they sync through, now reopens one of them.
+  Upgrade the hub; with relays, that is the root hub. To fix an older loop, run
+  `kata reopen` on one of its tasks. See
+  [Issue lifecycle](reference/cli.md#issue-lifecycle).
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.
