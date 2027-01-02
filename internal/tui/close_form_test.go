@@ -390,7 +390,7 @@ func TestUndoReopenPrefillsRejectedClose(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, in.Message, got.Message)
 	require.Equal(t, in.Evidence[:2], got.Evidence)
-	require.Equal(t, "2 omitted (see history): commit abc1234, file docs:report.pdf message too short", m.input.err)
+	require.Equal(t, "2 omitted (see history): commit abc1234, file docs:report.pdf — message too short", m.input.err)
 }
 
 func TestUndoCloseFormOffersTheIssuesAttachments(t *testing.T) {
