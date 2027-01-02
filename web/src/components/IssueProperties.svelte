@@ -103,6 +103,8 @@
   let assignmentTTLDraft = $state('')
   let addingLabel = $state(false)
   let labelDraft = $state('')
+  // Escape cancelled this text, so leaving the field doesn't add it until the text changes.
+  let labelCancelled = false
   let priorityLabelNotice = $state(false)
   let labelInput: HTMLInputElement | null = $state(null)
   let priorityMenuOpen = $state(false)
@@ -377,14 +379,21 @@
     if (ok) scheduleAcceptedReset('label', mutationUID, generation)
   }
 
+  function leaveLabel(): void {
+    if (labelCancelled) addingLabel = false
+    else void submitLabel()
+  }
+
   function handleLabelKeydown(event: KeyboardEvent): void {
     if (isComposingKey(event)) return
     if (event.key === 'Enter') {
       event.preventDefault()
+      labelCancelled = false
       void submitLabel()
     } else if (event.key === 'Escape') {
       event.preventDefault()
-      // The text stays for the next Add label; leaving the closed field must not save it.
+      // The text stays for the next Add label.
+      labelCancelled = true
       addingLabel = false
     }
   }
@@ -626,11 +635,12 @@
             value={labelDraft}
             disabled={actionsDisabled}
             oninput={(event) => {
+              labelCancelled &&= event.currentTarget.value === labelDraft
               labelDraft = event.currentTarget.value
               priorityLabelNotice = false
             }}
             onkeydown={handleLabelKeydown}
-            onblur={() => void submitLabel()}
+            onblur={leaveLabel}
           />
           {#if priorityLabelNotice}
             <span class="value-note" role="status"

@@ -897,6 +897,59 @@ describe('IssueDetail drafts kept while away', () => {
         removeLayer()
       }
     })
+
+    if (field === 'title') {
+      describe('cancelled with Escape', () => {
+        async function cancel() {
+          await type('half an idea')
+          await fireEvent.keyDown(input()!, { key: 'Escape' })
+        }
+
+        it.each(['reopening', 'a reload while reopened', 'pasting the same text over it'])(
+          'is not saved when the field is left after %s',
+          async (how) => {
+            const onEditIssue = vi.fn(async () => true)
+            const props = () => ({ issue: taskA(), drafts: new TaskDrafts(), onEditIssue })
+            const view = renderDetail(props())
+            await cancel()
+            await open()
+            if (how === 'a reload while reopened') {
+              view.unmount()
+              renderDetail(props())
+            }
+            await settle()
+            expect(input()?.value).toBe('half an idea')
+            if (how === 'pasting the same text over it') {
+              await fireEvent.input(input()!, { target: { value: 'half an idea' } })
+            }
+            await fireEvent.blur(input()!)
+
+            expect(onEditIssue).not.toHaveBeenCalled()
+            expect(input()).toBeNull()
+            await open()
+            expect(input()?.value).toBe('half an idea')
+          },
+        )
+
+        it.each(['pressing Enter', 'changing it and leaving'])('is saved after %s', async (how) => {
+          const onEditIssue = vi.fn(async () => true)
+          renderDetail({ issue: taskA(), drafts: new TaskDrafts(), onEditIssue })
+          await cancel()
+          await open()
+          if (how === 'pressing Enter') {
+            await fireEvent.keyDown(input()!, { key: 'Enter' })
+          } else {
+            await fireEvent.input(input()!, { target: { value: 'a whole idea' } })
+            await fireEvent.blur(input()!)
+          }
+
+          expect(onEditIssue).toHaveBeenCalledExactlyOnceWith('issue-1', {
+            title: how === 'pressing Enter' ? 'half an idea' : 'a whole idea',
+            expected_content_revision: 1,
+          })
+        })
+      })
+    }
   })
 
   it('closes an unchanged title when the user clicks elsewhere', async () => {

@@ -272,20 +272,51 @@ describe('IssueProperties', () => {
     expect(onRemoveLabel).toHaveBeenCalledWith('issue-1', 'review')
   })
 
-  it('keeps a typed label after Escape without adding it', async () => {
-    const onAddLabel = vi.fn(async () => true)
-    renderProperties({ onAddLabel })
-    await fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
-    const label = screen.getByLabelText('New label')
-    await fireEvent.input(label, { target: { value: 'blocked' } })
-    await fireEvent.keyDown(label, { key: 'Escape' })
-    // Browsers can blur a focused field as it leaves the page.
-    await fireEvent.blur(label)
-    expect(screen.queryByLabelText('New label')).toBeNull()
-    expect(onAddLabel).not.toHaveBeenCalled()
+  describe('a label cancelled with Escape', () => {
+    const input = () => screen.queryByLabelText<HTMLInputElement>('New label')
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
+    async function cancel() {
+      await open()
+      const field = input()!
+      await fireEvent.input(field, { target: { value: 'wontdo' } })
+      await fireEvent.keyDown(field, { key: 'Escape' })
+      return field
+    }
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Add label' }))
-    expect(screen.getByLabelText<HTMLInputElement>('New label').value).toBe('blocked')
+    it('is kept, and not added when the field is left', async () => {
+      const onAddLabel = vi.fn(async () => true)
+      renderProperties({ onAddLabel })
+      // Browsers can blur a focused field as it leaves the page.
+      await fireEvent.blur(await cancel())
+      expect(input()).toBeNull()
+      for (const pasted of [false, true]) {
+        await open()
+        expect(input()?.value).toBe('wontdo')
+        // Pasting the same text over it fires input without changing it.
+        if (pasted) await fireEvent.input(input()!, { target: { value: 'wontdo' } })
+        await fireEvent.blur(input()!)
+        expect(onAddLabel).not.toHaveBeenCalled()
+        expect(input()).toBeNull()
+      }
+    })
+
+    it.each(['pressing Enter', 'changing it and leaving'])('is added after %s', async (how) => {
+      const onAddLabel = vi.fn(async () => true)
+      renderProperties({ onAddLabel })
+      await cancel()
+      await open()
+      if (how === 'pressing Enter') {
+        await fireEvent.keyDown(input()!, { key: 'Enter' })
+      } else {
+        await fireEvent.input(input()!, { target: { value: 'wontfix' } })
+        await fireEvent.blur(input()!)
+      }
+
+      expect(onAddLabel).toHaveBeenCalledExactlyOnceWith(
+        'issue-1',
+        how === 'pressing Enter' ? 'wontdo' : 'wontfix',
+      )
+    })
   })
 
   it('adds a natural label as a lowercase hyphenated label', async () => {
