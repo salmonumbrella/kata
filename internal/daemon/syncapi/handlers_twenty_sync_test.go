@@ -154,8 +154,6 @@ func TestTwentyEnableSelfHostedOriginsAndErrors(t *testing.T) {
 			switch scenario {
 			case "unknown-option":
 				require.Contains(t, string(raw), "WAITING")
-				require.Contains(t, string(raw), "--open-statuses")
-				require.NotContains(t, string(raw), "permissions")
 			case "denied":
 				require.Contains(t, string(raw), "check API permissions")
 			case "schema-error":

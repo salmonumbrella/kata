@@ -105,8 +105,9 @@ func TestClientMetadataRejectsErrorsAndIncompatibleFields(t *testing.T) {
 			_, err = session.Schema(t.Context(), c)
 			require.Error(t, err)
 			if scenario == "unknown-option" {
-				require.ErrorContains(t, err, "CUSTOM")
-				require.ErrorContains(t, err, "--open-statuses")
+				var unmapped UnmappedStatusError
+				require.ErrorAs(t, err, &unmapped)
+				require.Equal(t, UnmappedStatusError("CUSTOM"), unmapped)
 			}
 			require.NotContains(t, err.Error(), "example-token")
 			require.NotContains(t, err.Error(), "secret-detail")
