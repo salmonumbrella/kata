@@ -94,16 +94,27 @@ func composeRecurrenceIssueMetadata(
 	if err != nil {
 		return nil, err
 	}
-	scheduledOn, err := json.Marshal(occurrenceKey)
-	if err != nil {
-		return nil, fmt.Errorf("marshal recurrence scheduled_on: %w", err)
-	}
 	timezoneValue, err := json.Marshal(timezone)
 	if err != nil {
 		return nil, fmt.Errorf("marshal recurrence timezone: %w", err)
 	}
-	object["scheduled_on"] = scheduledOn
 	object["timezone"] = timezoneValue
+	keepSchedule := false
+	if !template && object["scheduled_on"] != nil {
+		raw, err := json.Marshal(object)
+		if err != nil {
+			return nil, fmt.Errorf("marshal recurrence issue metadata: %w", err)
+		}
+		day, present, err := metadata.CalendarDate(string(raw), "scheduled_on", &timezone, timezone)
+		keepSchedule = err == nil && present && day == occurrenceKey
+	}
+	if !keepSchedule {
+		scheduledOn, err := json.Marshal(occurrenceKey)
+		if err != nil {
+			return nil, fmt.Errorf("marshal recurrence scheduled_on: %w", err)
+		}
+		object["scheduled_on"] = scheduledOn
+	}
 	if template {
 		err = validateRecurrenceTemplateMetadataObject(object, inheritedTemplate)
 	} else {

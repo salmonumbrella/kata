@@ -2011,9 +2011,11 @@ For all reserved and standard keys, see the
 
 `kata schedule <ref> <date> --repeat '<rrule>'` makes the issue the first
 occurrence of a recurrence starting on `<date>`, where `<date>` is `YYYY-MM-DD`.
-Starting a recurrence rewrites the issue's `scheduled_on` to the first
-occurrence, so a future date takes the issue out of `ready` until then. The
-command prints the issue's `scheduled_on` and `timezone` along with the rule as
+The first occurrence keeps the time in `scheduled_on` if it falls on the day
+already scheduled in the recurrence's time zone. Starting on another day drops
+the time. Later occurrences have a date without a time. The issue stays out of
+`ready` until its scheduled date or time.
+The command prints the issue's `scheduled_on` and `timezone` along with the rule as
 it now stands. The recurrence template copies the issue's title, body, priority,
 labels, and checklist, with every checklist item unticked, and never its owner or
 other metadata. Later edits to an issue's checklist don't change the template. To
@@ -3767,8 +3769,8 @@ changing: `YYYY-MM-DD`, `today`, `tomorrow`, `+Nd`, or `+Nw`. **Zone** starts as
 the recurrence's zone, then falls back to the issue's `timezone` metadata. Leave
 it blank to use the daemon's default timezone, or else your own IANA zone from
 `TZ` and then the `/etc/localtime` link. It is never `Local`.
-Starting a recurrence rewrites the issue's `scheduled_on` to
-the first occurrence.
+The first occurrence keeps the saved time only if it falls on the
+[day already scheduled](#repeat-an-issue).
 
 Press `Ctrl+o` to save and `Esc` to cancel. A change or stop is guarded by
 `If-Match` on the revision the form read, and a start is guarded on the issue's
