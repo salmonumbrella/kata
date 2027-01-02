@@ -64,9 +64,10 @@ type undoOptions struct {
 
 // Show retains the evidence, including resolved comment handles. Only history
 // has the message, so read it on undo and match the exact pre-reopen close.
-func (c *undoClient) previousClose(ctx context.Context, entry undoEntry, current *tuiclient.Issue) (tuiclient.CloseInput, error) {
+func (c *undoClient) previousClose(ctx context.Context, entry undoEntry) (tuiclient.CloseInput, error) {
 	in := tuiclient.CloseInput{Actor: entry.actor, Reason: "done"}
 	var problem error
+	var fileIndex int64
 	for _, e := range entry.close.CloseEvidence {
 		item := api.Evidence{
 			Type: api.EvidenceType(e.Type), AttachmentID: e.AttachmentID, Comment: e.Comment,
@@ -78,14 +79,20 @@ func (c *undoClient) previousClose(ctx context.Context, entry undoEntry, current
 			file := *e.File
 			file.Origin, file.SHA256, file.Size = "", "", nil
 			item.File = &file
-		}
-		if e.Attachment != nil && !reflect.DeepEqual(current.AttachmentRefs()[e.AttachmentID], *e.Attachment) {
-			problem = fmt.Errorf("previous attachment %s changed or was removed", e.Attachment.Name)
+			status, err := c.FileEvidenceStatus(ctx, entry.projectID, entry.uid, entry.close.CloseEventUID, fileIndex)
+			fileIndex++
+			if err != nil {
+				problem = fmt.Errorf("could not check %s:%s: %w", file.Source, file.Path, err)
+			} else if status != "unchanged" && status != "unverified" {
+				problem = fmt.Errorf("previous file %s:%s is %s", file.Source, file.Path, status)
+			}
 		}
 		in.Evidence = append(in.Evidence, item)
 	}
-	if entry.close.CloseEventUID == "" && len(in.Evidence) == 0 {
-		return in, nil
+	// Older daemons omit both fields. A missing list cannot confirm that
+	// there was no evidence to restore.
+	if entry.close.CloseEvidence != nil && entry.close.CloseEventUID == "" {
+		return in, problem
 	}
 	events, err := c.ListEvents(ctx, entry.projectID, entry.uid)
 	if err != nil {
@@ -164,7 +171,7 @@ func (c *undoClient) undo(ctx context.Context, entry undoEntry, opts undoOptions
 			return out
 		}
 		if entry.kind == "reopen" && evidence == nil {
-			out.previous, out.err = c.previousClose(ctx, entry, current)
+			out.previous, out.err = c.previousClose(ctx, entry)
 			if out.err != nil || (evidenceRequired && (out.previous.Message == "" || len(out.previous.Evidence) == 0)) {
 				out.needsEvidence = true
 				return out

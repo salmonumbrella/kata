@@ -520,6 +520,22 @@ func TestModelUndoKeySkipsConflictingEntry(t *testing.T) {
 	require.Empty(t, updated.(Model).undoHistory.entries)
 }
 
+func (f *undoTestAPI) ListEvents(context.Context, int64, string) ([]tuiclient.EventLogEntry, error) {
+	return nil, nil
+}
+
+func TestModelUndoReopenOldDaemon(t *testing.T) {
+	f := &undoTestAPI{issue: tuiclient.Issue{UID: "issue-1", ProjectID: 7, Status: "open", Revision: 5}}
+	m := initialModel(Options{})
+	m.api = newConnectedUndoClient(t, f)
+	m.view = viewList
+	m.undoHistory.push(undoEntry{kind: "reopen", uid: f.issue.UID, projectID: 7, instanceUID: "instance-1",
+		before: tuiclient.Issue{Status: "closed"}, after: f.issue, revision: 5})
+	m = runUndoKey(t, m)
+	require.Zero(t, f.closeCalls)
+	require.Equal(t, inputCloseForm, m.input.kind)
+}
+
 func TestModelUndoReopenOpensDoneEvidenceForm(t *testing.T) {
 	done := "done"
 	uid := "01JZ0000000000000000000001"

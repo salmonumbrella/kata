@@ -36,6 +36,21 @@ func TestCloseInputFromFormBuildsTypedEvidence(t *testing.T) {
 	assert.Equal(t, "The existing implementation already enforces the required invariant.", got.Evidence[0].Rationale)
 }
 
+func TestCloseInputFromFormFileEvidence(t *testing.T) {
+	s := newCloseForm(formTarget{}, nil)
+	s.field(fieldCloseMessage).setValue("Checked the report")
+	s.field(fieldEvidenceType).setValue("file")
+	s.field(fieldEvidenceValue).setValue("report.pdf")
+	_, err := closeInputFromForm(s, "alice")
+	require.ErrorContains(t, err, "source:path")
+	s.field(fieldEvidenceValue).setValue("docs:reports/final.pdf")
+	got, err := closeInputFromForm(s, "alice")
+	require.NoError(t, err)
+	require.Equal(t, api.EvidenceFile, got.Evidence[0].Type)
+	require.Equal(t, "docs", got.Evidence[0].File.Source)
+	require.Equal(t, "reports/final.pdf", got.Evidence[0].File.Path)
+}
+
 func TestCloseInputFromFormBuildsWontfixWithoutEvidence(t *testing.T) {
 	s := newCloseForm(formTarget{projectID: 7, issueShortID: "abc4", origin: "detail"}, nil)
 	s.field(fieldCloseReason).radio.set("wontfix")
@@ -359,12 +374,15 @@ func TestCloseClearsThePriorityPrefix(t *testing.T) {
 
 func TestUndoReopenPrefillsRejectedClose(t *testing.T) {
 	m := initialModel(Options{})
+	m.view = viewList
+	m, _ = stepModel(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.undoHistory.push(undoEntry{kind: "reopen", uid: "01TEST-abc4", after: attachmentIssue(t, "report.pdf")})
 	in := tuiclient.CloseInput{Message: "Reviewed the report", Evidence: []api.Evidence{
 		{Type: api.EvidenceTest, Command: "go test ./report"},
 		{Type: api.EvidenceAttachment, AttachmentID: reportAttachmentID},
 		{Type: api.EvidenceCommit, SHA: "abc1234"},
 		{Type: api.EvidenceConfirmed, Comment: "c:abc4"},
+		{Type: api.EvidenceTest, Command: strings.Repeat("long command ", 40)},
 	}}
 	m, _ = m.handleUndoDone(undoDoneMsg{entryID: 1, outcome: undoOutcome{
 		needsEvidence: true, previous: in, err: fmt.Errorf("message too short"),
@@ -376,6 +394,9 @@ func TestUndoReopenPrefillsRejectedClose(t *testing.T) {
 	require.Contains(t, m.input.err, "abc1234")
 	require.Contains(t, m.input.err, "c:abc4")
 	require.Contains(t, m.input.err, "message too short")
+	rendered := stripANSI(m.View().Content)
+	require.Contains(t, rendered, "3 omitted (see history)")
+	require.Contains(t, rendered, "message too short")
 }
 
 func TestUndoCloseFormOffersTheIssuesAttachments(t *testing.T) {

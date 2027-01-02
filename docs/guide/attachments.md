@@ -324,9 +324,10 @@ combine with `--dry-run` (or `--dry`), `--if-match`, or
 the list or detail view to open the form on any daemon. `x` closes at once and
 shows the form only when the daemon requires evidence for a close (for example
 with an issue-scoped credential). Undoing a reopen reuses the previous
-message and evidence. If a cited attachment changed or was removed, Kata
+message and evidence. If a cited attachment was removed, Kata
 opens the form for review. While the reason is `done` and the issue has valid
-attachment references, use the **Attachment evidence** row. Press
+attachment references, use the **Attachment evidence** row. It starts at
+`none` for an ordinary close. Press
 left and right to step through the attachments, showing the name and size in
 bytes. Kata cites the chosen file next to any typed evidence, or alone when the
 evidence value is left empty. Other reasons do not show the choice. The events

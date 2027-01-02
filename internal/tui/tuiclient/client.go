@@ -393,6 +393,22 @@ func (c *Client) ReadIssue(ctx context.Context, projectID int64, ref string) (*I
 	}, nil
 }
 
+// FileEvidenceStatus checks the file at a file-only index in a past close.
+func (c *Client) FileEvidenceStatus(ctx context.Context, projectID int64, ref, eventUID string, index int64) (string, error) {
+	client, err := c.GeneratedClient()
+	if err != nil {
+		return "", err
+	}
+	result, err := client.ReadFileEvidence(ctx, &generated.ReadFileEvidenceRequestOptions{
+		PathParams: &generated.ReadFileEvidencePath{ProjectID: projectID, Ref: ref},
+		Query:      &generated.ReadFileEvidenceQuery{EventUID: &eventUID, Index: &index},
+	})
+	if err != nil {
+		return "", err
+	}
+	return result.Status, nil
+}
+
 // readRecurrence reads the live recurrence while preserving a daemon refusal.
 func (c *Client) readRecurrence(ctx context.Context, projectID int64, id *int64) (*recurrenceclient.View, error) {
 	apiClient, err := c.GeneratedClient()

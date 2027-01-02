@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +16,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/config"
+	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/testenv"
@@ -167,7 +171,70 @@ func TestTypedReplyPreflightFailurePreservesUndo(t *testing.T) {
 	}
 }
 
+func TestUndoReopenFileEvidence(t *testing.T) {
+	for _, state := range []string{"unchanged", "changed", "removed", "unverified", "second changed"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := t.Context()
+			root := t.TempDir()
+			path := filepath.Join(root, "report.pdf")
+			require.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
+			env := testenv.New(t, func(cfg *httpd.Config) {
+				cfg.FileEvidence.Sources = map[string]config.FileEvidenceSource{"docs": {Root: root, SHA256: state != "unverified"}}
+			})
+			base := tuiclient.NewClient(env.URL, env.HTTP)
+			project, err := base.EnsureProject(ctx, "example:project", "alice")
+			require.NoError(t, err)
+			issue, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Report", Author: "alice"})
+			require.NoError(t, err)
+			in := tuiclient.CloseInput{Actor: "alice", Reason: "done", Message: "Completed the report and checked the exported document.",
+				Evidence: []api.Evidence{{Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "report.pdf"}}}}
+			if state == "second changed" {
+				require.NoError(t, os.WriteFile(filepath.Join(root, "first.pdf"), []byte("first"), 0o600))
+				in.Evidence = append([]api.Evidence{
+					{Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "first.pdf"}},
+					{Type: api.EvidenceTest, Command: "go test ./report"},
+				}, in.Evidence...)
+			}
+			_, err = base.CloseWithEvidence(ctx, project.ID, issue.UID, in)
+			require.NoError(t, err)
+			switch state {
+			case "changed", "second changed":
+				require.NoError(t, os.WriteFile(path, []byte("modified"), 0o600))
+			case "removed":
+				require.NoError(t, os.Rename(path, path+".old"))
+			}
+			client := newConnectedUndoClient(t, base)
+			reopened, err := client.Reopen(ctx, project.ID, issue.UID, "alice")
+			require.NoError(t, err)
+			m := initialModel(Options{})
+			m.api, m.view = client, viewList
+			m = runUndoKey(t, recordMutation(m, reopened))
+			detail, err := base.ReadIssue(ctx, project.ID, issue.UID)
+			require.NoError(t, err)
+			if state == "unchanged" || state == "unverified" {
+				require.Equal(t, "closed", detail.Issue.Status)
+				require.Equal(t, undoAttemptOf(reopened).entry.close.CloseEvidence, detail.CloseEvidence)
+				return
+			}
+			require.Equal(t, "open", detail.Issue.Status)
+			require.Equal(t, inputCloseForm, m.input.kind)
+			got, err := closeInputFromForm(m.input, "alice")
+			require.NoError(t, err)
+			if state == "second changed" {
+				require.Contains(t, m.input.err, "docs:report.pdf")
+				in.Evidence = in.Evidence[:1]
+			}
+			require.Equal(t, in, got)
+		})
+	}
+}
+
 func TestUndoReopenRestoresClose(t *testing.T) {
+	t.Run("linked", func(t *testing.T) { testUndoReopenAttachment(t, false) })
+	t.Run("removed", func(t *testing.T) { testUndoReopenAttachment(t, true) })
+}
+
+func testUndoReopenAttachment(t *testing.T, removed bool) {
 	ctx := t.Context()
 	env := testenv.New(t)
 	project, err := env.DB.CreateProject(ctx, "example-project")
@@ -187,9 +254,28 @@ func TestUndoReopenRestoresClose(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	if removed {
+		_, err = env.DB.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "alice", Patch: map[string]jsontext.Value{
+			metadata.AttachmentPrefix + reportAttachmentID: jsontext.Value("null"),
+		}})
+		require.NoError(t, err)
+	}
 	client := newConnectedUndoClient(t, base)
 	reopened, err := client.Reopen(ctx, project.ID, issue.UID, "alice")
 	require.NoError(t, err)
+	if removed {
+		m := initialModel(Options{})
+		m.api, m.view = client, viewList
+		m = runUndoKey(t, recordMutation(m, reopened))
+		require.Equal(t, inputCloseForm, m.input.kind)
+		got, err := closeInputFromForm(m.input, "alice")
+		require.NoError(t, err)
+		require.Equal(t, message, got.Message)
+		require.Equal(t, []api.Evidence{{Type: api.EvidenceTest, Command: "go test ./report"}}, got.Evidence)
+		require.Contains(t, m.input.err, "1 omitted")
+		require.Contains(t, m.input.err, reportAttachmentID)
+		return
+	}
 	attempt := undoAttemptOf(reopened)
 	attempt.complete()
 	out := client.undo(ctx, *attempt.entry, undoOptions{})

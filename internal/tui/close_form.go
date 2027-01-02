@@ -13,6 +13,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
 
@@ -283,10 +284,13 @@ func (s *inputState) prefillUndoClose(in tuiclient.CloseInput, refusal error) {
 		omitted = append(omitted, evidenceLabel(string(e.Type), value))
 	}
 	if len(omitted) != 0 {
-		s.err = fmt.Sprintf("%d omitted (see history): %s", len(omitted), strings.Join(omitted, ", "))
+		s.err = fmt.Sprintf("%d omitted (see history)", len(omitted))
 	}
 	if refusal != nil {
 		s.err = strings.TrimSpace(s.err + " " + refusal.Error())
+	}
+	if len(omitted) != 0 {
+		s.err += ": " + strings.Join(omitted, ", ")
 	}
 }
 
@@ -328,6 +332,15 @@ func typedCloseEvidence(typ api.EvidenceType, value string) (api.Evidence, error
 		evidence.URL = value
 	case api.EvidenceTest:
 		evidence.Command = value
+	case api.EvidenceFile:
+		source, path, ok := strings.Cut(value, ":")
+		if !ok {
+			return api.Evidence{}, fmt.Errorf("file evidence requires source:path")
+		}
+		evidence.File = &db.FileEvidenceRef{Source: source, Path: path}
+		if err := evidence.File.ValidateRequest(); err != nil {
+			return api.Evidence{}, err
+		}
 	case api.EvidenceReviewedPaths:
 		for path := range strings.SplitSeq(value, ",") {
 			if path = strings.TrimSpace(path); path != "" {
