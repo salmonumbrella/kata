@@ -332,16 +332,17 @@ func (a *Adapter) skipUnimportedMoves(ctx context.Context, binding db.IssueSyncB
 	return kept, nil
 }
 
-// fetchNotes always reads moved issues' notes, even without user comments or
-// a new timestamp. An earlier sync may have missed the move destination.
-// Otherwise it reads user comments on the initial sync and on issues updated
-// after changedSince. Rescans also fetch comments for issues newer than their
-// imported version, catching updates hidden by a page shift.
+// fetchNotes reads notes for commented issues updated after changedSince, for
+// every commented issue when changedSince is nil, and, when a rescan supplies
+// mapped, for any issue newer than its imported version. A page shift can hide
+// an update from the incremental window; the rescan then catches it, whether
+// the issue was never imported or gained comments since its last import.
+// Moved issues are read under the same conditions even without user comments.
 func fetchNotes(ctx context.Context, session Session, issues []Issue, changedSince *time.Time, mapped map[string]*time.Time) (map[int][]Note, error) {
 	var commented []Issue
 	for _, issue := range issues {
 		changed := changedSince == nil || (issue.UpdatedAt != nil && issue.UpdatedAt.After(*changedSince))
-		if issue.MovedToID == nil && !changed && !newerThanImport(issue, mapped) {
+		if !changed && !newerThanImport(issue, mapped) {
 			continue
 		}
 		if issue.UserNotesCount > 0 || issue.MovedToID != nil {

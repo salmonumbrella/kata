@@ -875,7 +875,7 @@ func TestMovedIssueAcceptsLocalStatusWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestMovedIssueRescanFindsDestinationAfterUpgrade(t *testing.T) {
+func TestMovedIssueRescansSkipUnchangedNotesAfterUpgrade(t *testing.T) {
 	h := newRunnerHarness(t, true, "")
 	h.fake.addIssue(1, "Report", "closed", h.now.Add(-time.Hour))
 	_, err := h.run()
@@ -885,13 +885,19 @@ func TestMovedIssueRescanFindsDestinationAfterUpgrade(t *testing.T) {
 	// An older sync imported the closure without recognizing the move.
 	h.fake.update(1, func(i *Issue) { i.MovedToID = new(int64(910005)) })
 	h.fake.notes[1] = []Note{{ID: 71, System: true, Body: "moved to example-group/other-project#5"}}
-	h.now = h.now.Add(ParentRescanInterval)
-	_, err = h.run()
-	require.NoError(t, err)
-	comments, err := h.store.CommentsByIssue(t.Context(), id)
-	require.NoError(t, err)
-	require.Len(t, comments, 1)
-	assert.Contains(t, comments[0].Body, "example-group/other-project#5")
+	for range 2 {
+		h.now = h.now.Add(ParentRescanInterval)
+		_, err = h.run()
+		require.NoError(t, err)
+		issue := h.issue(1)
+		assert.Equal(t, "closed", issue.Status)
+		assert.Equal(t, new("done"), issue.ClosedReason)
+		comments, err := h.store.CommentsByIssue(t.Context(), id)
+		require.NoError(t, err)
+		require.Len(t, comments, 1)
+		assert.Contains(t, comments[0].Body, "another project")
+	}
+	assert.Empty(t, h.fake.requestsTo(http.MethodGet, "/api/v4/projects/4242/issues/1/notes"))
 }
 
 func TestMovedFinishedIssueKeepsClosure(t *testing.T) {
