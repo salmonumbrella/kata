@@ -191,8 +191,9 @@ replica stores the same value. Standalone references have no origin marker and
 continue to use the serving daemon's local Docbank after sharing or adoption.
 On a spoke, even a disabled one, reading such a file returns
 `attachment_before_sharing` when that Docbank is not configured or lacks the
-version; the file must be attached again where it was first attached, usually on
-the hub.
+version. If the file was attached on this computer, connect the Docbank that
+holds it; otherwise it must be attached again where it was first attached,
+usually on the hub.
 Restored copies and their existing relays resolve references from former identities in the restored root’s configured Docbank.
 To make those files available on other replicas, copy or link them into the
 root's vault and add new shared references. On a hub, `reuse_existing` creates

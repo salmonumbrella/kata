@@ -58,30 +58,49 @@ func TestLegacyAttachmentReadDoesNotRequireFormerOrigins(t *testing.T) {
 }
 
 func TestLegacyAttachmentMissingOnSpoke(t *testing.T) {
+	const lookup = "GET /api/v1/versions/" + daemontest.LinkVersion
+	const content = lookup + "/content"
 	for _, tc := range []struct {
-		name                                         string
-		enabled, configured, checksum, versionExists bool
+		name              string
+		enabled, checksum bool
+		requests          []string
 	}{
 		{name: "no Docbank", enabled: true},
-		{name: "missing content on disabled spoke", configured: true},
-		{name: "missing version", enabled: true, configured: true, checksum: true},
-		{name: "missing content after version lookup", enabled: true, configured: true, checksum: true, versionExists: true},
+		{name: "missing content on disabled spoke", requests: []string{content}},
+		{name: "missing version", enabled: true, checksum: true, requests: []string{lookup}},
+		{name: "missing content after version lookup", enabled: true, checksum: true, requests: []string{lookup, content}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := testenv.New(t, func(cfg *httpd.Config) {
-				if !tc.configured {
-					return
-				}
+			var env *testenv.Env
+			requests := func() []string { return nil }
+			switch len(tc.requests) {
+			case 0:
+				env = testenv.New(t)
+			case 1:
+				var vault *docbanktest.Fake
+				env, vault = daemontest.AttachmentEnv(t)
+				requests = vault.Requests
+			default:
+				// The shared fake cannot hold a version whose content is missing.
+				var seen []string
+				requests = func() []string { return seen }
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if tc.versionExists && r.URL.Path == "/api/v1/versions/"+daemontest.LinkVersion {
+					request := r.Method + " " + r.URL.Path
+					seen = append(seen, request)
+					switch request {
+					case lookup:
 						_ = json.MarshalWrite(w, docbank.Version{ID: uuid.MustParse(daemontest.LinkVersion), Size: 7})
-						return
+					case content:
+						http.NotFound(w, r)
+					default:
+						t.Errorf("unexpected Docbank request %s", request)
 					}
-					http.NotFound(w, r)
 				}))
 				t.Cleanup(upstream.Close)
-				cfg.Docbank = docbank.NewClient(upstream.URL, func() (string, error) { return "test-key", nil })
-			})
+				env = testenv.New(t, func(cfg *httpd.Config) {
+					cfg.Docbank = docbank.NewClient(upstream.URL, func() (string, error) { return "test-key", nil })
+				})
+			}
 			project, issue := daemontest.SeedProjectAndIssue(t, env)
 			shaField := ""
 			if tc.checksum {
@@ -99,8 +118,9 @@ func TestLegacyAttachmentMissingOnSpoke(t *testing.T) {
 			require.NoError(t, err)
 			status, body := env.Get(t, fmt.Sprintf("/api/v1/projects/%d/issues/%s/attachments/file/content", project.ID, issue.UID))
 			got := daemontest.AssertAPIError(t, status, body, http.StatusGone, "attachment_before_sharing")
-			require.Equal(t, "this file was attached before the project was shared; it must be attached again where it was first attached, usually on the hub", got.Error.Message)
+			require.Equal(t, "this file was attached before the project was shared; if it was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub", got.Error.Message)
 			require.Empty(t, got.Error.Hint)
+			require.Equal(t, tc.requests, requests())
 		})
 	}
 }

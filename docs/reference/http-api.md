@@ -1753,7 +1753,7 @@ Federation transport uses these routes under `/api/v1/projects/{project_id}/fede
 - `POST /issues/{ref}/links` resolves a file reference unless another holder has an active claim on the issue.
 - `GET /versions/{version_id}/content` streams content from the origin.
 
-An attachment upload or link checks the route's capabilities before forwarding; a read requests content directly. References without an origin resolve in the local vault, including when a standalone project later becomes a hub. On a spoke, even a disabled one, reading such a reference returns `410 attachment_before_sharing` when the local vault is not configured or lacks the version; the file must be attached again where it was first attached, usually on the hub. The UI attachment capability is enabled when the daemon has a local vault or any enabled spoke. A project without an available route can still show attachment controls; individual requests report route errors.
+An attachment upload or link checks the route's capabilities before forwarding; a read requests content directly. References without an origin resolve in the local vault, including when a standalone project later becomes a hub. On a spoke, even a disabled one, reading such a reference returns `410 attachment_before_sharing` when the local vault is not configured or lacks the version. If the file was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub. The UI attachment capability is enabled when the daemon has a local vault or any enabled spoke. A project without an available route can still show attachment controls; individual requests report route errors.
 
 ## File Evidence Endpoint
 

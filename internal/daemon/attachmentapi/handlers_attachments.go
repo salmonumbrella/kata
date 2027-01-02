@@ -92,7 +92,7 @@ func localAttachmentReadError(ctx context.Context, cfg httpd.Config, projectID i
 	}
 	if lookupErr == nil && binding.Role == db.FederationRoleSpoke {
 		return api.NewError(http.StatusGone, "attachment_before_sharing",
-			"this file was attached before the project was shared; it must be attached again where it was first attached, usually on the hub", "", nil)
+			"this file was attached before the project was shared; if it was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub", "", nil)
 	}
 	return err
 }
