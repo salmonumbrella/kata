@@ -565,6 +565,35 @@ func TestModelUndoReopenOpensDoneEvidenceForm(t *testing.T) {
 	require.Len(t, m.undoHistory.entries, 1)
 }
 
+func TestModelUndoReopenLateReplyKeepsOpenForm(t *testing.T) {
+	done := "done"
+	uid := "01JZ0000000000000000000001"
+	f := &undoTestAPI{issue: tuiclient.Issue{UID: uid, ProjectID: 7, ShortID: "abc4", Status: "open", Revision: 5}}
+	m := initialModel(Options{})
+	m.api = newConnectedUndoClient(t, f)
+	m.view = viewList
+	m.scope = scope{projectID: 7}
+	m.closeRequiresEvidence = true
+	m.undoHistory.push(undoEntry{kind: "reopen", uid: uid, projectID: 7, instanceUID: "instance-1", actor: "bob",
+		before: tuiclient.Issue{Status: "closed", ClosedReason: &done, Revision: 4}, after: f.issue, revision: 5})
+	updated, undo := m.Update(tea.KeyPressMsg{Code: 'u', Text: "u"})
+	require.NotNil(t, undo)
+	updated, open := updated.(Model).Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	require.NotNil(t, open)
+	updated, _ = updated.(Model).Update(open())
+	updated, _ = updated.(Model).Update(tea.KeyPressMsg{Code: 'x', Text: "typed title"})
+	require.Equal(t, inputNewIssueForm, updated.(Model).input.kind)
+
+	updated, _ = updated.(Model).Update(undo())
+	m = updated.(Model)
+
+	require.Equal(t, inputNewIssueForm, m.input.kind)
+	require.Equal(t, "typed title", m.input.fieldValue(fieldTitle))
+	require.Len(t, m.undoHistory.entries, 1)
+	require.False(t, m.undoInFlight)
+	require.Equal(t, "undo needs the closing form. Close this one, then press u again", m.toast.text)
+}
+
 func TestModelUndoReopenSubmitsExistingEvidenceForm(t *testing.T) {
 	done := "done"
 	uid := "01JZ0000000000000000000001"
