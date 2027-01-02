@@ -34,7 +34,7 @@ export function httpURL(value: unknown): string | undefined {
   return undefined
 }
 
-function issueDate(value: string | undefined): string | undefined {
+export function issueDate(value: string | undefined): string | undefined {
   return value?.slice(0, 10)
 }
 

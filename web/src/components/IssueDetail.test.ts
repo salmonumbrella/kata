@@ -544,7 +544,21 @@ describe('IssueDetail', () => {
     { schedule: { metadata: { scheduled_on: '2030-03-15' } }, start: '2030-03-15' },
     {
       schedule: {
+        metadata: { scheduled_on: '2027-03-01T17:00' },
+        scheduled_on_date: '2027-03-02',
+      },
+      start: '2027-03-01',
+    },
+    {
+      schedule: {
         metadata: { scheduled_on: '2027-05-12T08:30[Asia/Tokyo]' },
+        scheduled_on_date: '2027-05-11',
+      },
+      start: '2027-05-12',
+    },
+    {
+      schedule: {
+        metadata: { scheduled_on: '2027-05-12T00:30Z' },
         scheduled_on_date: '2027-05-11',
       },
       start: '2027-05-11',
