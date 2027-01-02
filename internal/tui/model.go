@@ -3126,8 +3126,9 @@ func (m Model) eventAffectsView(msg eventReceivedMsg) bool {
 	if m.scope.allProjects || msg.projectID == m.scope.projectID {
 		return true
 	}
-	// Moves are recorded at the destination. Reopens, deletes and restores
-	// can change a child count without identifying the parent.
+	// A move is recorded under its destination, so an issue leaving the
+	// scoped project arrives with another projectID. Reopens, deletes and
+	// restores can change a child count without naming the parent.
 	switch msg.eventType {
 	case "issue.moved", "issue.reopened", "issue.soft_deleted", "issue.restored", "issue.restated":
 		return true
@@ -3155,9 +3156,10 @@ func (m Model) eventAffectsView(msg eventReceivedMsg) bool {
 // touches the body header. Coalescing all four keeps every tab fresh
 // without overlapping batches or restarting useful in-flight reads.
 //
-// Listed children and link endpoints match by UID across projects.
-// Short IDs only match within the displayed project.
-// Comment creation and edit events also
+// The match normally requires projectID and the watched issue's UID to
+// align with the event's subject — UID is canonical and the
+// authoritative key across short_id cutovers. Listed children and link
+// endpoints match by UID across projects. Comment creation and edit events also
 // refresh when commentUID matches a rendered comment, reply endpoint, or
 // backlink in the open pane. Snapshots refresh open detail in their project
 // because baseline comments can resolve a pending target on another issue.
@@ -3184,13 +3186,9 @@ func (m *Model) maybeRefetchOpenDetail(msg eventReceivedMsg) tea.Cmd {
 	}) {
 		return m.scheduleDetailRefresh()
 	}
-	if msg.matchesCommentInDetail(m.detail.comments) || msg.matchesRelationLifecycleInDetail(m.detail.comments, m.detail.scopePID) {
-		return m.scheduleDetailRefresh()
-	}
-	if msg.projectID != m.detail.scopePID {
-		if msg.matchesLinks("", uid) {
-			return m.scheduleDetailRefresh()
-		}
+	commentMatch := msg.matchesCommentInDetail(m.detail.comments)
+	relationLifecycleMatch := msg.matchesRelationLifecycleInDetail(m.detail.comments, m.detail.scopePID)
+	if msg.projectID != m.detail.scopePID && !commentMatch && !relationLifecycleMatch && !msg.matchesLinks("", uid) {
 		return nil
 	}
 	projectCommentArrival := msg.eventType == "issue.snapshot" || msg.eventType == "issue.restated" || (m.issueScoped && msg.eventType == "issue.commented")
@@ -3198,7 +3196,7 @@ func (m *Model) maybeRefetchOpenDetail(msg eventReceivedMsg) tea.Cmd {
 	recurrenceChange := m.detail.issue.RecurrenceID != nil && strings.HasPrefix(msg.eventType, "recurrence.") &&
 		(m.detail.recurrenceErr != nil || (m.detail.recurrence != nil && msg.recurrenceUID == m.detail.recurrence.UID))
 	ref := m.detail.issue.ShortID
-	if !msg.matchesIssue(ref, uid) && !projectCommentArrival && !recurrenceChange {
+	if !msg.matchesIssue(ref, uid) && !commentMatch && !relationLifecycleMatch && !projectCommentArrival && !recurrenceChange {
 		return nil
 	}
 	return m.scheduleDetailRefresh()
@@ -3379,9 +3377,10 @@ func (msg eventReceivedMsg) linkEndpointUIDs() (fromUID, toUID string, ok bool) 
 	return msg.link.FromIssueUID, msg.link.ToIssueUID, true
 }
 
-// handleRefetchTick waits for the first list before consuming a pending refresh.
+// handleRefetchTick fires after the debounce window. Clears the
+// pending flag and refetches when the cache is stale.
 func (m Model) handleRefetchTick() (tea.Model, tea.Cmd) {
-	// Without a scope, the projects table never starts a list read.
+	// Wait for the first list. Without a scope, the projects table never reads one.
 	if m.pendingRefetch && m.list.loading && (m.scope.allProjects || m.scope.projectID != 0) {
 		return m, debouncedRefetch(refetchDebounce)
 	}

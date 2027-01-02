@@ -108,8 +108,9 @@ func decodeEventReceived(event kataclient.Event) eventReceivedMsg {
 	}
 	if p.Type == "issue.created" && len(p.Payload) > 0 {
 		out.link = parentLinkFromCreatedPayload(p.Payload, out.issueShortID, out.issueUID)
-		// Besides the parent in out.link, issue.created may reference
-		// other peers via --blocks / --blocked-by /
+		// Beyond the first parent link (rendered into out.link for the
+		// parent-specific refetch path), the issue.created payload may
+		// reference non-parent peers via --blocks / --blocked-by /
 		// --related. Surface every peer through the same linksChanged.Refs
 		// slice issue.links_changed uses, so an open detail pane on a
 		// peer issue refetches when someone else creates an issue that
@@ -126,7 +127,8 @@ func decodeEventReceived(event kataclient.Event) eventReceivedMsg {
 
 // createdPeerRefsFromPayload walks the `links` array of an issue.created
 // payload and returns every referenced peer (short_id + UID). Unlike
-// parentLinkFromCreatedPayload, this also picks up
+// parentLinkFromCreatedPayload (which extracts only the first parent
+// for the dedicated parent-pane refresh path), this picks up
 // blocks / blocked_by / related peers so any open detail pane on
 // the OTHER end of a create-time link refetches promptly.
 //
