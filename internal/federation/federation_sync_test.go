@@ -2624,8 +2624,12 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	check()
 
 	// Restore the pre-upgrade projection while retaining the completed pull.
-	_, err = spoke.DB.ExecContext(ctx, `DELETE FROM meta WHERE key LIKE 'hub_short_ids:%'`)
-	require.NoError(t, err)
+	clearRepair := func(t *testing.T) {
+		t.Helper()
+		_, err := spoke.DB.ExecContext(ctx, `DELETE FROM meta WHERE key LIKE 'hub_short_ids:%'`)
+		require.NoError(t, err)
+	}
+	clearRepair(t)
 	require.NoError(t, spoke.DB.ApplyHubShortIDs(ctx, local.ID, map[string]string{
 		original.UID: "a2sj1", adopted.UID: "2sj1",
 	}))
@@ -2649,6 +2653,33 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	require.EqualValues(t, 5, polls.Load())
 	matrixSyncProject(t, spoke.DB, pair, credentials)
 	require.EqualValues(t, 6, polls.Load())
+
+	t.Run("unrelated purge leaves the cursor beyond the feed", func(t *testing.T) {
+		other, err := hub.DB.CreateProject(ctx, "unrelated")
+		require.NoError(t, err)
+		issue := create(hub, other, "01ARZ3NDEKTSV4RRFFQ69B2SJ1")
+		matrixSyncProject(t, spoke.DB, pair, credentials)
+		_, err = hub.DB.PurgeIssue(ctx, issue.ID, "tester", nil)
+		require.NoError(t, err)
+		clearRepair(t)
+		matrixSyncProject(t, spoke.DB, pair, credentials)
+	})
+
+	t.Run("hub move removes evidence of the clash", func(t *testing.T) {
+		other := matrixCreateHubProject(t, hub, "other")
+		_, err := hub.DB.MoveIssueProject(ctx, db.MoveIssueProjectIn{
+			IssueID: original.ID, FromProjectID: project.ID, ToProjectID: other.ID,
+			IfMatchRev: original.Revision, Actor: "tester",
+		})
+		require.NoError(t, err)
+		matrixSyncProject(t, spoke.DB, pair, credentials)
+		require.NoError(t, spoke.DB.ApplyHubShortIDs(ctx, local.ID, map[string]string{adopted.UID: "2sj1"}))
+		clearRepair(t)
+		matrixSyncProject(t, spoke.DB, pair, credentials)
+		got, err := spoke.DB.IssueByUID(ctx, adopted.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		require.Equal(t, "f2sj1", got.ShortID)
+	})
 }
 
 func TestSyncFederationOncePushesAdoptedIssueSnapshotsAndLinks(t *testing.T) {

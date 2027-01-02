@@ -25,10 +25,10 @@ func checkHubShortIDs(t *testing.T, store db.Storage) error {
 	first := create("01ARZ3NDEKTSV4RRFFQ69F2SJ1")
 	binding := db.FederationBinding{ProjectID: project.ID, HubProjectUID: project.UID, CreatedAt: time.Now()}
 	interrupt := func() error { return context.Canceled }
-	require.NoError(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt))
+	// Even without an extended ID, replay must succeed before the binding is marked done.
+	require.ErrorIs(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt), context.Canceled)
+	require.NoError(t, store.ReconcileHubShortIDHistory(ctx, binding, func() error { return nil }))
 	second := create("01ARZ3NDEKTSV4RRFFQ68F2SJ1")
-	// No extended ID existed on the first check. Only another binding
-	// needs to check again, and an interrupted replay must be retried.
 	require.NoError(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt))
 	binding.CreatedAt = binding.CreatedAt.Add(time.Second)
 	require.ErrorIs(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt), context.Canceled)

@@ -1340,8 +1340,11 @@ func pullDirectSpoke(
 			if err != nil {
 				return err
 			}
-			if page.ResetRequired || page.NextAfterID <= after {
+			if page.ResetRequired {
 				return ErrFederationResetRequired
+			}
+			if page.NextAfterID <= after {
+				break
 			}
 			if err := validateFederationRunnerLease(ctx, validateLease); err != nil {
 				return err
