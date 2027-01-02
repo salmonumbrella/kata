@@ -287,14 +287,15 @@ func TestAdapterCutoffAndProgress(t *testing.T) {
 func TestAdapterTableUpgrade(t *testing.T) {
 	const old = "PartQtyPrice\n\nBolts1250\n\nNut\n\nSet"
 	const path = "/example-workspace/projects/" + testProjectID + "/issues/" + testItemID + "/"
-	const oldBody = old + "\n---\nImported from Plane: https://old.example" + path
+	origin := testConfig().WebOrigin
+	oldBody := old + "\n---\nImported from Plane: " + origin + path
 	for _, tc := range []struct {
 		name, local string
 		noSnapshot  bool
 	}{
 		{"unedited", oldBody, false},
 		{"edited locally", oldBody + "\nCheck quantities", false},
-		{"edited attribution", strings.Replace(oldBody, "https://", "reviewed by Sam https://", 1), false},
+		{"edited link host", strings.Replace(oldBody, origin, "https://mirror.example", 1), false},
 		{"unedited without snapshot", oldBody, true},
 		{"edited without snapshot", oldBody + "\nCheck quantities", true},
 	} {

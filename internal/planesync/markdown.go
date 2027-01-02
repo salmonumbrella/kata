@@ -116,7 +116,7 @@ func renderTableFallback(ctx converter.Context, w converter.Writer, n *html.Node
 		ctx.RenderNodes(ctx, &buf, cell)
 		content := bytes.TrimSpace(buf.Bytes())
 		// Keep block content such as code fences on its own lines.
-		if bytes.ContainsRune(content, '\n') {
+		if bytes.ContainsRune(content, '\n') || hasBlockElement(cell) {
 			_, _ = w.WriteString("\n\n")
 			_, _ = w.Write(content)
 			_, _ = w.WriteString("\n\n")
@@ -126,4 +126,14 @@ func renderTableFallback(ctx converter.Context, w converter.Writer, n *html.Node
 	}
 	_, _ = w.WriteString("\n\n")
 	return converter.RenderSuccess
+}
+
+func hasBlockElement(cell *html.Node) bool {
+	for node := range cell.Descendants() {
+		switch node.DataAtom {
+		case atom.Ul, atom.Ol, atom.Blockquote, atom.Hr, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+			return true
+		}
+	}
+	return false
 }

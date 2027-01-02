@@ -43,12 +43,19 @@ func TestDescriptionMarkdownTableCells(t *testing.T) {
 		{"break", "Nut<br>Set", "Nut  \nSet"},
 		{"paragraphs", "<p>Nut</p><p>Set</p>", "Nut\n\nSet"},
 		{"list", "<ul><li>Nut</li><li>Set</li></ul>", "- Nut\n- Set"},
+		{"one-item list", "<ul><li>Nut</li></ul>", "- Nut"},
+		{"heading", "<h2>Nut</h2>", "## Nut"},
+		{"quote", "<blockquote>Nut</blockquote>", "> Nut"},
 		{"block", "<pre><code>Nut</code></pre>", "```\nNut\n```"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := descriptionMarkdown(wrapped+tc.cell+"</td><td></td><td>30</td></tr></table>", "https://plane.example/")
+			input := wrapped + tc.cell + "</td><td></td><td>30</td></tr>" +
+				"<tr><td>Set</td><td>" + tc.cell + "</td><td>40</td></tr></table>"
+			got, err := descriptionMarkdown(input, "https://plane.example/")
 			require.NoError(t, err)
-			require.Equal(t, "Part | Qty | Price\n\nBolts | 12 | 50\n\n"+tc.want+"\n\n |  | 30", got)
+			want := "Part | Qty | Price\n\nBolts | 12 | 50\n\n" + tc.want + "\n\n |  | 30\n\n" +
+				"Set | \n\n" + tc.want + "\n\n | 40"
+			require.Equal(t, want, got)
 		})
 	}
 }
