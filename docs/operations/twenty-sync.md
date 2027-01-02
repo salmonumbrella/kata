@@ -186,12 +186,17 @@ current state before writing again. Missing or deleted tasks, a mismatched
 workspace identity, or unsupported metadata block delivery and keep the pending
 intent.
 
-If a write target is deleted in Twenty, new tasks, edits, and completed tasks
-still arrive from Twenty. Only closes or reopens that need the deleted status
-wait. The error names that status and the option to change: `--closed-status`
-for closes, `--open-status` for reopens. Run `kata sync twenty enable` with that
-option set to an existing status, and the next sync tries the waiting changes
-again. A new reopen status must also be listed in `--open-statuses`.
+If a write target is deleted in Twenty, tasks and edits still arrive, and Kata
+follows the status Twenty now reports for each task. If Twenty moves tasks from
+a deleted closed status to an open or empty one, their Kata issues reopen,
+without a warning unless a close is waiting.
+
+Closes or reopens that need the deleted status wait, and the error names that
+status and the option to change. Run `kata sync twenty enable` with
+`--closed-status` (for closes) or `--open-status` (for reopens) set to an
+existing status. If needed, also pass the full `--open-statuses` list, with the
+reopen status and without the closed one. The next sync tries the waiting
+changes again. Then close any reopened issues again in Kata.
 
 Run `kata sync twenty status` to see the mode, pending count, and sanitized
 error. `kata sync twenty once` reports incoming status updates separately from
