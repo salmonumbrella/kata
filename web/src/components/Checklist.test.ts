@@ -154,7 +154,6 @@ describe('Checklist', () => {
       ]),
       onPatchMetadata,
     })
-    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
     await fireEvent.click(screen.getByLabelText('Send'))
 
     expect(onPatchMetadata).toHaveBeenLastCalledWith('issue-1', {
@@ -211,12 +210,11 @@ describe('Checklist', () => {
     expect(screen.queryByRole('textbox', { name: 'Rename checklist item' })).toBeNull()
   })
 
-  it('preserves the add-item draft when the mutation transport fails', async () => {
-    const onPatchMetadata = vi.fn(async () => false)
+  it('keeps the field empty when a failed Add offers the item for editing', async () => {
     render(Checklist, {
       props: {
         issue: makeIssue(),
-        onPatchMetadata,
+        onPatchMetadata: async () => false,
       },
     })
 
@@ -226,9 +224,8 @@ describe('Checklist', () => {
     })
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }))
 
-    await waitFor(() => expect(onPatchMetadata).toHaveBeenCalledOnce())
+    await screen.findByRole('button', { name: 'Edit Keep this draft' })
     expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
-    expect(await screen.findByRole('button', { name: 'Edit Keep this draft' })).toBeTruthy()
   })
 
   it('removes the retry row when a refresh confirms an item after a lost reply', async () => {

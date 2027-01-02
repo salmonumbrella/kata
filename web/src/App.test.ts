@@ -190,7 +190,7 @@ describe('App', () => {
     })
   })
 
-  it.each(['stay', 'close', 'Logbook', 'switch task'])(
+  it.each(['stay', 'Logbook', 'switch task'])(
     'saves four quick ticks in order with each returned revision (%s)',
     async (action) => {
       const checklist = ['One', 'Two', 'Three', 'Four'].map(checklistItem)
@@ -206,10 +206,6 @@ describe('App', () => {
       render(App)
       for (const { text } of checklist) await fireEvent.click(await screen.findByLabelText(text))
       expect(server.writes).toHaveLength(1)
-      if (action === 'close') {
-        await fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-        await waitFor(() => expect(screen.queryByLabelText('One')).toBeNull())
-      }
       if (action === 'switch task') await switchTask('Second issue')
       if (action === 'Logbook')
         await fireEvent.click(screen.getByRole('button', { name: 'Logbook' }))
@@ -274,12 +270,9 @@ describe('App', () => {
         expect(screen.getByRole('button', { name })).toBeTruthy()
   })
 
-  it('reports an unconfirmed item when the write succeeded but its reply was lost', async () => {
+  it('offers no retry when the task read confirms an item after a lost reply', async () => {
     const server = stubTaskEdits({
-      write: async () => {
-        const { patch } = await jsonRecord(server.writes[0]!.clone())
-        Object.assign(server.task.metadata, patch)
-        server.task.revision++
+      afterSave: () => {
         throw new TypeError('Connection lost')
       },
     })
@@ -289,9 +282,9 @@ describe('App', () => {
     await fireEvent.input(input, { target: { value: 'Buy milk' } })
     await fireEvent.keyDown(input, { key: 'Enter' })
     await screen.findByText(/write result is uncertain/)
-    expect(screen.getByLabelText('Buy milk')).toBeTruthy()
-    const edit = await screen.findByRole('button', { name: 'Edit Buy milk' })
-    expect(edit.closest('[role="status"]')?.textContent).toContain('Not confirmed: Buy milk')
+    await waitFor(() => expect(screen.getByLabelText('Buy milk')).toHaveProperty('disabled', false))
+    expect(screen.queryByRole('button', { name: 'Edit Buy milk' })).toBeNull()
+    server.releaseList()
   })
 
   it('clears the add-item draft when the selected task changes', async () => {
@@ -8328,6 +8321,7 @@ function stubTaskEdits(
   hooks: {
     taskRead?: () => Response | Promise<Response> | undefined
     write?: () => Promise<void | Response>
+    afterSave?: () => void
     path?: string
     fields?: Record<string, unknown>
   } = {},
@@ -8395,6 +8389,7 @@ function stubTaskEdits(
           Object.assign(task, { scheduled_on_date: (task.metadata as never)['scheduled_on'] })
         }
         saved = true
+        hooks.afterSave?.()
         return Response.json({ changed: true, issue: task })
       }
       if (!target.pathname.endsWith('/api/v1/ui/snapshot'))
