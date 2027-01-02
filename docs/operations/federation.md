@@ -2770,8 +2770,8 @@ group, expire timed leases in each endpoint's owning project, and record any
 violation in that owning project.
 
 Closing a task in Kata, on the hub or a joined computer, ends its lease. So does
-a close by a sync or `kata import` running on the hub, without a violation. Sync
-and import closes pushed from a joined computer do not.
+a close by a sync or `kata import` running on the hub, without a violation. An
+import close pushed from a joined computer does not.
 
 On the hub, only the holder can close a leased task in Kata. Anyone else's close
 pushed from a joined computer is a violation, unresolved until a later lease on
