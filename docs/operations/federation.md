@@ -2769,6 +2769,28 @@ Link mutations check both materialized endpoints in the compatible federation
 group, expire timed leases in each endpoint's owning project, and record any
 violation in that owning project.
 
+Any close ends the task's lease on the hub, including a close by a provider's
+sync. A close by a sync or `kata import` running on the hub is not a violation.
+
+When anyone but the holder closes a leased task, `kata federation status` and
+`kata show` on the hub list the close with the time the hub recorded it. For an
+offline close, that is later than the close itself. It counts as unresolved
+until somebody leases the task again. To clear it on a finished task, lease the
+task and release it:
+
+```sh
+kata federation lease acquire abc4
+kata federation lease release abc4
+```
+
+After an upgrade, closes recorded earlier stay out of the list. A lease that a
+sync's close left behind before the upgrade ends when the task is next closed or
+its holder releases it. An administrator can also end it on the hub:
+
+```sh
+kata --as <actor> federation lease force-release abc4 --reason "left by a sync"
+```
+
 Ingest audits current lease state, not authority at the time an offline edit
 was made. An edit covered by a lease locally can arrive after another holder
 acquires a lease and be recorded as a violation.
