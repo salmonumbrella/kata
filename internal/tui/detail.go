@@ -373,6 +373,15 @@ func (dm detailModel) applyFetchedIfFresh(msg tea.Msg) (detailModel, bool) {
 			}
 		}
 		dm.parent = m.parent
+		// Children are ordered by last change. Keep Enter on the same task.
+		if dm.childCursor >= 0 && dm.childCursor < len(dm.children) {
+			uid := dm.children[dm.childCursor].UID
+			if uid != "" {
+				if index := slices.IndexFunc(m.children, func(child tuiclient.Issue) bool { return child.UID == uid }); index >= 0 {
+					dm.childCursor = index
+				}
+			}
+		}
 		dm.children = m.children
 		dm = dm.clampChildFocus().keepAttachmentCursor(selectedAttachment)
 		dm.bodyLoadErr = m.err != nil
