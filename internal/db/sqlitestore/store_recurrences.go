@@ -208,6 +208,10 @@ func (d *Store) createRecurrenceForIssue(
 		return out, fmt.Errorf("%w: issue is already part of a recurrence", db.ErrInvalidRecurrence)
 	}
 
+	in.Recurrence.Template, err = crondb.WithoutSyncText(ctx, tx, in.IssueID, in.Recurrence.Template)
+	if err != nil {
+		return out, err
+	}
 	rec, created, err := d.createRecurrenceTx(ctx, tx, in.Recurrence)
 	if err != nil {
 		return out, err

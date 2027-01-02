@@ -2022,6 +2022,30 @@ project header, then **Edit > More options > Metadata**.
 The issue keeps its `work.attention`
 and `work.pr_state` even when Kata no longer accepts those values. New occurrences
 omit unsupported values for these keys, but the template keeps them.
+
+When you start a repeat on a synced issue, the template leaves out what the sync
+added: a title prefix such as `[GitHub #1]`, and the `Imported from` line with
+the `---` above it. The synced issue keeps both, and the web form still shows
+them until you save. A TickTick title keeps `[TickTick]` when the sync has added
+the `ticktick` label to the task, for example after you edit an imported task in
+Kata and then turn title prefixes off; edit the repeat to remove it from its title.
+
+Repeats started in an earlier version still copy that text. After a project joins
+a hub, a repeat started on an already synced issue also copies the prefix until
+the sync next changes the issue's title, and the line until it next changes the
+body. To remove the text:
+
+1. In the web UI, open the project and select the repeating-tasks count in its
+   header, such as **↻ 1 repeating task**.
+2. Select **Edit** under the repeat.
+3. Remove any prefix from **Title**.
+4. Open **More options** and remove the `---` and `Imported from` lines from
+   **Body**.
+5. Select **Save**.
+
+This changes only future tasks. Edit the ones the repeat already created
+yourself, before you publish them.
+
 If the issue already belongs to a
 recurrence, the same command changes its rule, start, and zone, printing the new
 rule, start, and zone and noting that the issue's own date and zone did not

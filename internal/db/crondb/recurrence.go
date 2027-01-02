@@ -1,9 +1,14 @@
 package crondb
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,6 +16,108 @@ import (
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/recurrence"
 )
+
+var syncTitlePrefix = regexp.MustCompile(`^\[([A-Za-z]+)(?: (?:#[0-9]+|[^\]\n]+-[0-9]+|[0-9a-fA-F]{8}))?\] `)
+
+var syncApps = []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "twenty"}
+
+// WithoutSyncText removes only presentation copied from the issue into the repeat.
+// Imports can update title and body independently, so find the last write of each.
+func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db.RecurrenceTemplate) (db.RecurrenceTemplate, error) {
+	var source string
+	var snapshot sql.Null[db.SourceSnapshot]
+	var tickTickLabel bool // Only labels the sync added have a mapping.
+	err := tx.QueryRowContext(ctx, `SELECT source, source_snapshot,
+		EXISTS (SELECT 1 FROM import_mappings WHERE issue_id = $1 AND object_type = 'label' AND label = 'ticktick')
+		FROM import_mappings WHERE issue_id = $1 AND object_type = 'issue'`, issueID).Scan(&source, &snapshot, &tickTickLabel)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return template, err
+	}
+	app, _, _ := strings.Cut(source, ":")
+	if !slices.Contains(syncApps, app) { // No mapping leaves app empty.
+		return template, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT payload FROM events
+		WHERE issue_id = $1 AND type IN ('issue.created', 'issue.updated')
+		ORDER BY id DESC`, issueID)
+	if err != nil {
+		return template, err
+	}
+	defer func() { _ = rows.Close() }()
+	var haveTitle, haveBody bool
+	for (!haveTitle || !haveBody) && rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			return template, err
+		}
+		var event struct {
+			Source string  `json:"source"`
+			Title  *string `json:"title"`
+			Body   *string `json:"body"`
+		}
+		if err := json.Unmarshal(payload, &event); err != nil {
+			return template, err
+		}
+		if !strings.HasPrefix(event.Source, app+":") {
+			continue
+		}
+		if !haveTitle && event.Title != nil {
+			haveTitle = true
+			if app != "ticktick" || !tickTickLabel {
+				template.Title = removeImportPrefix(template.Title, *event.Title, app, snapshot.V)
+			}
+		}
+		if !haveBody && event.Body != nil {
+			haveBody = true
+			template.Body = removeImportLine(template.Body, *event.Body, app)
+		}
+	}
+	return template, rows.Err()
+}
+
+func removeImportPrefix(title, recorded, app string, snapshot db.SourceSnapshot) string {
+	// A Kata edit that matches the source records no event, so prefer a saved prefixed title.
+	if saved := snapshot.ImportedTitle; saved != nil && syncPrefix(*saved, app) != "" {
+		recorded = *saved
+	}
+	if snapshot.Title != nil && strings.TrimSpace(*snapshot.Title) == strings.TrimSpace(recorded) {
+		return title
+	}
+	if plain := strings.TrimPrefix(title, syncPrefix(recorded, app)); strings.TrimSpace(plain) != "" {
+		return plain
+	}
+	return title
+}
+
+func syncPrefix(title, app string) string {
+	if match := syncTitlePrefix.FindStringSubmatch(title); match != nil && strings.EqualFold(match[1], app) {
+		return match[0]
+	}
+	return ""
+}
+
+func removeImportLine(body, recorded, app string) string {
+	const marker = "\n---\nImported from "
+	recorded = strings.ReplaceAll(recorded, "\r\n", "\n")
+	i := strings.LastIndex(recorded, marker)
+	if i < 0 {
+		return body
+	}
+	name, _, ok := strings.Cut(recorded[i+len(marker):], ": ")
+	if !ok || !strings.EqualFold(name, app) {
+		return body
+	}
+	footer := strings.ReplaceAll(regexp.QuoteMeta(recorded[i+1:]), "\n", "\r?\n")
+	parts := regexp.MustCompile(`(?ms)\A(.*)^` + footer + `(\r?$.*)`).FindStringSubmatch(body)
+	if parts == nil {
+		return body
+	}
+	before, after := strings.TrimRight(parts[1], "\r\n"), parts[2]
+	if before == "" {
+		return strings.TrimPrefix(strings.TrimPrefix(after, "\r"), "\n")
+	}
+	return before + after
+}
 
 // ValidateRecurrenceCore validates a rule, start date, and timezone together
 // and returns the first occurrence used to initialize the recurrence cursor.
