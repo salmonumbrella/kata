@@ -31,7 +31,9 @@ func publishPlanePrefix() string {
 func TestPublishPlaneEscapedBodyAndRecovery(t *testing.T) {
 	for _, tc := range []struct{ body, html, imported string }{
 		{"", "", ""},
-		{"~~Old~~", "<p><del>Old</del></p>\n", "~~Old~~"},
+		{"~~Old~~ Retries wait 5~10 s, then 20~30 s.",
+			"<p><del>Old</del> Retries wait 5~10 s, then 20~30 s.</p>\n",
+			`~~Old~~ Retries wait 5\~10 s, then 20\~30 s.`},
 		{"| Key | Qty |\n| --- | --: |\n| Pen | 2 |",
 			"<table>\n<thead>\n<tr>\n<th>Key</th>\n<th style=\"text-align:right\">Qty</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Pen</td>\n<td style=\"text-align:right\">2</td>\n</tr>\n</tbody>\n</table>\n",
 			"| Key | Qty |\n|-----|-----|\n| Pen | 2   |"},
