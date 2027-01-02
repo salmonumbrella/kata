@@ -42,10 +42,17 @@ func TestPublishPlaneTableBudget(t *testing.T) {
 	require.True(t, strings.HasPrefix(html.String(), "<p>"+strings.TrimSpace(huge)+"</p>\n"))
 
 	html.Reset()
-	prose := strings.Repeat("|", 232) + strings.Repeat("\ntext", 449)
+	// Charging this paragraph as 408 columns by 257 lines would leave just one cell.
+	prose := strings.Repeat("x|", 407) + "x" + strings.Repeat("\ntext", 256)
 	small := "| Key | Qty |\n| --- | --- |\n| Pen | 2 |"
 	require.NoError(t, publishMarkdown.Convert([]byte(prose+"\n\n"+small), &html))
 	require.Equal(t, 1, strings.Count(html.String(), "<table>"))
+
+	html.Reset()
+	five := "|a|b|c|d|e|\n|---|---|---|---|---|\n" + strings.Repeat("|1|2|3|4|5|\n", 15000)
+	require.NoError(t, publishMarkdown.Convert([]byte(five), &html))
+	require.LessOrEqual(t, html.Len(), maxDescriptionBytes)
+	require.Equal(t, 15000*5, strings.Count(html.String(), "<td>"))
 }
 
 func TestPublishPlaneEscapedBodyAndRecovery(t *testing.T) {

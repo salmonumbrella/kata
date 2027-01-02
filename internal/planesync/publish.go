@@ -51,15 +51,16 @@ type boundedTableTransformer struct{}
 
 var tableCellsKey = parser.NewContextKey()
 
-// Goldmark pads short rows. Bound every line by the widest possible row,
-// including one column for tables without pipes.
+// Goldmark pads short rows to the delimiter's width. The delimiter is among
+// the lines counted here and cannot contain empty cells, so outer pipes are safe to trim.
 func (boundedTableTransformer) Transform(p *ast.Paragraph, reader text.Reader, pc parser.Context) {
 	const maxCells = maxDescriptionBytes / len("<td></td>\n")
 	lines := p.Lines()
 	cols := 1
 	for i := range lines.Len() {
 		line := lines.At(i)
-		cols = max(cols, bytes.Count(line.Value(reader.Source()), []byte("|"))+1)
+		row := bytes.Trim(bytes.TrimSpace(line.Value(reader.Source())), "|")
+		cols = max(cols, bytes.Count(row, []byte("|"))+1)
 	}
 	used, _ := pc.Get(tableCellsKey).(int)
 	before := lines.Len()
