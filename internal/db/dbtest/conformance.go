@@ -137,6 +137,8 @@ var storageScenarios = []Scenario{
 	{name: "IssuePublishTransitions", runWithBackend: checkIssuePublishTransitions},
 	{name: "adopted recurrence", methods: []string{"UpsertFederationBinding", "CloseIssueWithEvents", "SoftDeleteRecurrence"}, run: checkAdoptedRecurrence},
 	{name: "relayed recurrence", methods: []string{"AcceptRelayDeliveries", "CreateRelayEnrollment"}, run: checkRelayedRecurrence},
+	{name: "relayed loops", methods: []string{"AcceptRelayDeliveries"}, run: checkRelayedLoops},
+	{name: "pushed loops", methods: []string{"IngestFederationEvents"}, run: checkPushedLoops},
 	{name: "pushed recurrence", methods: []string{"IngestFederationEvents", "MaterializeNext"}, run: checkPushedRecurrence},
 	{name: "pushed recurrence close before snapshot", methods: []string{"IngestFederationEvents", "EnableProjectFederation"}, run: checkPushedCloseBeforeSnapshot},
 	{name: "provider closed recurrence", methods: []string{"CreateRecurrenceForIssue", "ImportBatch", "RestoreIssue", "SoftDeleteIssue", "UpsertIssueSyncBinding"}, run: checkProviderClosedRecurrence},

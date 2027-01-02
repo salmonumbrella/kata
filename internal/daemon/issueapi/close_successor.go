@@ -2,7 +2,6 @@ package issueapi
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,7 +10,6 @@ import (
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
-	"go.kenn.io/kata/internal/shortid"
 )
 
 // closeSuccessor resolves the issue named by the effective close of a
@@ -34,10 +32,7 @@ func closeSuccessor(ctx context.Context, store db.Storage, names *projectNames, 
 }
 
 func visibleSuccessor(ctx context.Context, store db.Storage, names *projectNames, issue db.Issue) (*db.Issue, error) {
-	if issue.Status != "closed" || issue.ClosedReason == nil {
-		return nil, nil
-	}
-	if reason := *issue.ClosedReason; reason != "duplicate" && reason != "superseded" {
+	if !db.HasCloseSuccessor(issue) {
 		return nil, nil
 	}
 	if httpd.IssueScopeFromContext(ctx) != nil {
@@ -78,23 +73,11 @@ func visibleSuccessor(ctx context.Context, store db.Storage, names *projectNames
 }
 
 func successorFromEvent(ctx context.Context, store db.Storage, event *db.Event, deleted db.IncludeDeleted) (*db.Issue, error) {
-	var payload struct {
-		Evidence []db.Evidence `json:"evidence"`
-	}
-	if json.Unmarshal([]byte(event.Payload), &payload) != nil {
+	uid := db.SuccessorUID([]byte(event.Payload))
+	if uid == "" {
 		return nil, nil
 	}
-	idx := slices.IndexFunc(payload.Evidence, func(e db.Evidence) bool {
-		return (e.Type == "duplicate-of" || e.Type == "superseded-by") && e.IssueRef != ""
-	})
-	if idx < 0 {
-		return nil, nil
-	}
-	parsed, err := shortid.Parse(payload.Evidence[idx].IssueRef)
-	if err != nil || parsed.ULID == "" {
-		return nil, nil
-	}
-	target, err := store.IssueByUID(ctx, parsed.ULID, deleted)
+	target, err := store.IssueByUID(ctx, uid, deleted)
 	if errors.Is(err, db.ErrNotFound) {
 		return nil, nil
 	}
@@ -143,8 +126,7 @@ func checkSuccessorLoop(ctx context.Context, store db.Storage, closing, target d
 			return message, nil, err
 		}
 		chain = append(chain, db.IssueRevision{IssueID: current.ID, Revision: current.Revision})
-		if current.Status != "closed" || current.ClosedReason == nil ||
-			(*current.ClosedReason != "duplicate" && *current.ClosedReason != "superseded") {
+		if !db.HasCloseSuccessor(*current) {
 			break
 		}
 		seen[current.ID] = true

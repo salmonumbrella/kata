@@ -2051,39 +2051,10 @@ func (d *Store) reopenIssue(
 	if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, issue.ID); err != nil {
 		return db.Issue{}, nil, false, err
 	}
-	reopenedAt := time.Now().UTC().Format(sqliteTimeFormat)
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE issues
-		 SET status        = 'open',
-		     revision      = revision + 1,
-		     closed_reason = NULL,
-		     closed_at     = NULL,
-		     updated_at    = ?
-		 WHERE id = ?`, reopenedAt, p.IssueID); err != nil {
-		return db.Issue{}, nil, false, fmt.Errorf("reopen: %w", err)
-	}
-	payloadBytes, err := json.Marshal(struct {
-		ReopenedAt string `json:"reopened_at"`
-		UpdatedAt  string `json:"updated_at"`
-	}{ReopenedAt: reopenedAt, UpdatedAt: reopenedAt})
-	if err != nil {
-		return db.Issue{}, nil, false, fmt.Errorf("reopen payload: %w", err)
-	}
-	evt, err := d.insertEventTx(ctx, tx, eventInsert{
-		ProjectID:   issue.ProjectID,
-		ProjectName: projectName,
-		IssueID:     &issue.ID,
-		Type:        "issue.reopened",
-		Actor:       p.Actor,
-		Payload:     string(payloadBytes),
-	})
+	evt, err := d.reopenIssueTx(ctx, tx, issue, db.Project{Name: projectName}, p.Actor, nil)
 	if err != nil {
 		return db.Issue{}, nil, false, err
 	}
-	if err := enqueueIssueStatusIntentTx(ctx, tx, evt); err != nil {
-		return db.Issue{}, nil, false, err
-	}
-
 	updated, err := issueByIDTx(ctx, tx, p.IssueID)
 	if err != nil {
 		return db.Issue{}, nil, false, err
@@ -2092,6 +2063,40 @@ func (d *Store) reopenIssue(
 		return db.Issue{}, nil, false, err
 	}
 	return updated, &evt, true, nil
+}
+
+func (d *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, issue db.Issue, project db.Project, actor string, hlc *db.EventHLCTimestamp) (db.Event, error) {
+	reopenedAt := time.Now().UTC().Format(sqliteTimeFormat)
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE issues
+		 SET status        = 'open',
+		     revision      = revision + 1,
+		     closed_reason = NULL,
+		     closed_at     = NULL,
+		     updated_at    = ?
+		 WHERE id = ?`, reopenedAt, issue.ID); err != nil {
+		return db.Event{}, fmt.Errorf("reopen: %w", err)
+	}
+	payloadBytes, err := json.Marshal(struct {
+		ReopenedAt string `json:"reopened_at"`
+		UpdatedAt  string `json:"updated_at"`
+	}{ReopenedAt: reopenedAt, UpdatedAt: reopenedAt})
+	if err != nil {
+		return db.Event{}, fmt.Errorf("reopen payload: %w", err)
+	}
+	evt, err := d.insertEventTx(ctx, tx, eventInsert{
+		ProjectID:   issue.ProjectID,
+		ProjectName: project.Name,
+		IssueID:     &issue.ID,
+		HLC:         hlc,
+		Type:        "issue.reopened",
+		Actor:       actor,
+		Payload:     string(payloadBytes),
+	})
+	if err != nil {
+		return db.Event{}, err
+	}
+	return evt, enqueueIssueStatusIntentTx(ctx, tx, evt)
 }
 
 // EditIssue mutates title/body/owner. ErrNoFields if none are set.

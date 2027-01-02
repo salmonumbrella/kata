@@ -56,24 +56,50 @@ func (h Helpers) Push(t *testing.T, source db.Storage, project db.Project) (db.S
 // OlderCopy enrolls a second spoke with older copies of the same issues.
 type OlderCopy func(*testing.T, db.Storage, db.Project, []db.Event) (string, int64, []db.RemoteEvent)
 
-// CloseRejoin checks that leaving before upload preserves close order on rejoin.
-func CloseRejoin(t *testing.T, source db.Storage, push Push) error {
+func closeTasks(t *testing.T, source db.Storage) (db.Project, [2]db.Issue) {
+	t.Helper()
 	ctx := t.Context()
 	project, err := source.CreateProject(ctx, "spoke-project")
 	require.NoError(t, err)
-	var want []*db.Event
-	var first db.Issue
-	for _, title := range []string{"First", "Second"} {
-		issue, _, err := source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "operator"})
+	var tasks [2]db.Issue
+	for i, title := range []string{"First", "Second"} {
+		tasks[i], _, err = source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "operator"})
 		require.NoError(t, err)
-		if title == "First" {
-			first = issue
-		}
-		_, ev, _, err := source.CloseIssue(ctx, issue.ID, "done", "alice", title, []db.Evidence{{Type: "commit", SHA: "abc1234"}})
+	}
+	return project, tasks
+}
+
+// CloseLoop checks that closes imported on the first join can complete a loop.
+func CloseLoop(t *testing.T, source db.Storage, push Push) error {
+	ctx := t.Context()
+	project, tasks := closeTasks(t, source)
+	for i, task := range tasks {
+		_, _, _, err := source.CloseIssue(ctx, task.ID, "duplicate", "operator", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: tasks[1-i].UID}})
+		require.NoError(t, err)
+	}
+	hub, _, _, _ := push(t, source, project)
+	var statuses []string
+	for _, task := range tasks {
+		got, err := hub.IssueByUID(ctx, task.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		statuses = append(statuses, got.Status)
+	}
+	require.ElementsMatch(t, []string{"closed", "open"}, statuses)
+	return nil
+}
+
+// CloseRejoin checks that leaving before upload preserves close order on rejoin.
+func CloseRejoin(t *testing.T, source db.Storage, push Push) error {
+	ctx := t.Context()
+	project, tasks := closeTasks(t, source)
+	first := tasks[0]
+	var want []*db.Event
+	for _, issue := range tasks {
+		_, ev, _, err := source.CloseIssue(ctx, issue.ID, "done", "alice", issue.Title, []db.Evidence{{Type: "commit", SHA: "abc1234"}})
 		require.NoError(t, err)
 		want = append(want, ev)
 	}
-	_, _, _, err = source.ReopenIssue(ctx, first.ID, "alice")
+	_, _, _, err := source.ReopenIssue(ctx, first.ID, "alice")
 	require.NoError(t, err)
 	_, ev, _, err := source.CloseIssue(ctx, first.ID, "done", "alice", "Fixed again", []db.Evidence{{Type: "test", Command: "make test"}})
 	require.NoError(t, err)

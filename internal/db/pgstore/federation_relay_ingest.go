@@ -3,6 +3,7 @@ package pgstore
 import (
 	"context"
 	"database/sql"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -303,7 +304,7 @@ func (d *Store) AcceptRelayDeliveries(ctx context.Context, bindingUID string, ba
 				if pin.AuthorityUID == d.instanceUID {
 					for _, event := range result.InsertedEvents {
 						if event.Type == "issue.closed" {
-							closes = append(closes, db.FoldEvent{UID: event.UID, IssueUID: db.EventIssueUID(event.IssueUID), Actor: event.Actor})
+							closes = append(closes, db.FoldEvent{UID: event.UID, IssueUID: db.EventIssueUID(event.IssueUID), Actor: event.Actor, Payload: jsontext.Value(event.Payload)})
 						}
 					}
 				}
@@ -314,6 +315,13 @@ func (d *Store) AcceptRelayDeliveries(ctx context.Context, bindingUID string, ba
 				if err != nil {
 					return err
 				}
+				project := db.Project{ID: projectID, UID: projectUID, Name: projectName}
+				reopened, err := db.ReopenCloseLoops(ctx, tx, project, closes, nil, federationFoldEventsForIssues,
+					func(ctx context.Context, uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) }, d.reopenIssueTx)
+				if err != nil {
+					return err
+				}
+				generated = append(generated, reopened...)
 				for _, event := range generated {
 					result.InsertedEventUIDs = append(result.InsertedEventUIDs, event.UID)
 				}
