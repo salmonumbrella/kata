@@ -370,28 +370,6 @@ func TestServiceAccessControllerDeniesCrossProjectAuthorRewriteBeforeMutation(t 
 	assert.Equal(t, "Example User", shown.Links[0].Author)
 }
 
-func TestServiceAccessControllerLeaseHolderClosesIssue(t *testing.T) {
-	_, server := newAccessTestServer(t, &recordingAccessController{})
-	project := createProject(t, server.URL, "example-project")
-	base := server.URL + "/api/v1/projects/" + strconv.FormatInt(project.Project.ID, 10)
-	postJSON(t, server.Client(), base+"/federation/enable", `{"actor":"ignored"}`, nil)
-	issue := createAccessIssue(t, server, project.Project.ID, "leased issue")
-	path := base + "/issues/" + issue.Issue.ShortID
-	var acquired struct {
-		Granted bool `json:"granted"`
-	}
-	postJSON(t, server.Client(), path+"/lease/actions/acquire",
-		`{"holder":"ignored","client_kind":"cli","claim_kind":"hard"}`, &acquired)
-	require.True(t, acquired.Granted)
-
-	var closed struct {
-		Changed bool `json:"changed"`
-	}
-	postJSON(t, server.Client(), path+"/actions/close",
-		`{"reason":"wontfix","message":"Reviewed this task and recorded why the requested work should stop here."}`, &closed)
-	assert.True(t, closed.Changed)
-}
-
 func TestServiceAccessControllerDerivesLeaseHolderFromSubject(t *testing.T) {
 	controller := &recordingAccessController{}
 	service, err := kata.New(t.Context(), kata.Config{

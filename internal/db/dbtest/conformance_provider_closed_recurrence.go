@@ -83,12 +83,7 @@ func checkProviderClosedRecurrence(t *testing.T, store db.Storage) error {
 			leasedClose := func(reason string) []string {
 				t.Helper()
 				leaseTask(t, store, issue, db.ClaimPrincipal{HolderInstanceUID: MustUID(t), Holder: "alice"})
-				events := observe("closed", reason)
-				types := make([]string, 0, len(events))
-				for _, event := range events {
-					types = append(types, event.Type)
-				}
-				return types
+				return EventTypeNames(observe("closed", reason))
 			}
 
 			// Another reason stops the series and still releases the lease.
