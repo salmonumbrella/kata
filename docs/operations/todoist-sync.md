@@ -187,15 +187,10 @@ Todoist allows per completion-date request:
   two-minute overlap. A failed run does not advance that checkpoint.
 
 In one-way sync, if an open issue's task is missing from both lists, Kata
-searches older history once, back to the issue's creation or the history
-floor, whichever is later. This also covers tasks already missing when you
-upgrade. A backdated completion closes the issue at the reported time.
-Deleted or moved tasks leave the issue open. Kata searches again if the task
-returns and later disappears.
-
-For a repeating task, Kata ignores older occurrences in this search. If you
-end the series with a completion date at or before the last update Kata saw,
-the issue stays open.
+searches older history once, back to the history floor. This also covers
+tasks already missing when you upgrade. A backdated completion closes the
+issue at the reported time. Deleted or moved tasks leave the issue open.
+Kata searches again if the task returns and later disappears.
 
 A failed read prevents a partial content import. Status scans have their own
 durable checkpoints and can make progress even when content reads fail.

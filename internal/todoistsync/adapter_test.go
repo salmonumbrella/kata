@@ -386,18 +386,35 @@ func TestRunnerReopensIssueWhenRepeatingTaskMovesOn(t *testing.T) {
 }
 
 func TestRunnerBackdatedCompletion(t *testing.T) {
-	for _, edited := range []bool{false, true} {
-		name := "original"
-		if edited {
-			name = "edited after completion date"
-		}
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		edited bool
+		setup  func(*apiFixture)
+	}{
+		{name: "original"},
+		{name: "edited after completion date", edited: true},
+		{name: "repeating task ended before last edit", edited: true, setup: func(f *apiFixture) {
+			f.row.Recurring, f.row.OccurrenceDate = true, "2026-10-07"
+		}},
+		{name: "completion before added_at", setup: func(f *apiFixture) {
+			f.row.AddedAt = f.now.Add(-time.Hour)
+			f.row.UpdatedAt = f.row.AddedAt
+		}},
+		{name: "null added_at", setup: func(f *apiFixture) {
+			f.nullFields = []string{"added_at"}
+			f.row.UpdatedAt = f.now.Add(-time.Hour)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			store, binding, f := newRunnerFixture(t, "one-way")
+			if tc.setup != nil {
+				tc.setup(f)
+			}
 			_, err := f.runner(store).RunOnce(ctx, binding.ID)
 			require.NoError(t, err)
 			at := f.now.Add(-3 * time.Hour)
-			if edited {
+			if tc.edited {
 				f.row.Content = "Edited task"
 				f.row.UpdatedAt = f.now.Add(-time.Hour)
 				_, err = f.runner(store).RunOnce(ctx, binding.ID)
@@ -448,7 +465,7 @@ func TestRunnerBackdatedCompletionBeforeUpgrade(t *testing.T) {
 }
 
 func TestRunnerMissingTaskSearchOnce(t *testing.T) {
-	for _, name := range []string{"deleted", "moved", "deleted repeating task"} {
+	for _, name := range []string{"deleted", "moved"} {
 		t.Run(name, func(t *testing.T) {
 			store, binding, f := newRunnerFixture(t, "one-way")
 			run := func(want int, status string) {
@@ -460,21 +477,10 @@ func TestRunnerMissingTaskSearchOnce(t *testing.T) {
 				require.Equal(t, want, f.requestsTo(historyPath)-before)
 				require.Equal(t, status, f.syncedIssue(t, store, binding).Status)
 			}
-			if name == "deleted repeating task" {
-				f.row.Recurring, f.row.OccurrenceDate = true, "2026-10-07"
-				f.row.UpdatedAt = f.now
-			}
 			run(1, "open")
 			if name == "moved" {
 				f.row.ProjectID = "elsewhere"
 			} else {
-				if f.row.Recurring {
-					old := f.row
-					old.Checked = true
-					old.CompletedAt = new(f.now.Add(-24 * time.Hour))
-					old.OccurrenceDate = "2026-10-06"
-					f.occurrence = &old
-				}
 				f.row.Deleted = true
 			}
 			run(2, "open")

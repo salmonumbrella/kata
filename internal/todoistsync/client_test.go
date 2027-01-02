@@ -34,7 +34,6 @@ type apiFixture struct {
 	sectionArchived bool
 	lost            bool
 	wrong           bool
-	occurrence      *Task
 	reopenOnHistory bool
 	nullFields      []string
 	// empty answers these paths with HTTP 200 and no body.
@@ -121,9 +120,6 @@ func (f *apiFixture) serve(w http.ResponseWriter, r *http.Request) {
 		items := []any{}
 		if f.row.Checked && inProject && !f.row.CompletedAt.Before(since) && f.row.CompletedAt.Before(until) {
 			items = append(items, taskJSON(f.row, f.nullFields...))
-		}
-		if old := f.occurrence; old != nil && !old.CompletedAt.Before(since) && old.CompletedAt.Before(until) {
-			items = append(items, taskJSON(*old))
 		}
 		// The spec omits next_cursor on the last page.
 		reply(map[string]any{"items": items})

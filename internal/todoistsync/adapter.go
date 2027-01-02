@@ -103,7 +103,7 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 }
 
 // recoverMissing searches once per disappearance. A completion can predate
-// the last edit, so search from creation for all newly missing tasks together.
+// task creation, so search from the history floor for all newly missing tasks.
 func (a *Adapter) recoverMissing(ctx context.Context, binding db.IssueSyncBinding, session Session, c Config, startedAt time.Time, tasks []Task, previous []string) ([]Task, []string, error) {
 	visible := make(map[string]bool, len(tasks))
 	for _, task := range tasks {
@@ -116,31 +116,18 @@ func (a *Adapter) recoverMissing(ctx context.Context, binding db.IssueSyncBindin
 		return nil, nil, err
 	}
 	ids := slices.Sorted(maps.Keys(missing))
-	var since time.Time
-	for _, id := range ids {
-		if _, searched := slices.BinarySearch(previous, id); searched {
-			delete(missing, id)
-			continue
-		}
-		if created := missing[id].Issue.CreatedAt; since.IsZero() || created.Before(since) {
-			since = created
-		}
+	for _, id := range previous {
+		delete(missing, id)
 	}
 	if len(missing) == 0 {
 		return tasks, ids, nil
 	}
-	rows, err := session.Tasks(ctx, c, since, startedAt)
+	rows, err := session.Tasks(ctx, c, time.Time{}, startedAt)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, task := range rows {
-		item, ok := missing["task:"+task.ID]
-		if !ok {
-			continue
-		}
-		// An older occurrence doesn't establish that the series ended.
-		last := item.Mapping.SourceUpdatedAt
-		if task.Recurring && task.Checked && (task.CompletedAt == nil || last == nil || !task.CompletedAt.After(*last)) {
+		if _, ok := missing["task:"+task.ID]; !ok {
 			continue
 		}
 		if !task.Checked {
