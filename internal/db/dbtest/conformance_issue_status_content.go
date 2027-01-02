@@ -96,6 +96,22 @@ func checkIssueStatusContentIsolation(t *testing.T, store db.Storage) error {
 	current, err = reader.IssueStatusMappingByID(ctx, guard, mapping.ID)
 	require.NoError(t, err)
 	require.Equal(t, reopenEvent.UID, current.State.PendingEventUID)
+
+	// A single item can preserve workflow even when the batch imports status.
+	item.KeepWorkflow = true
+	item.Title = "Updated content only"
+	item.UpdatedAt = item.UpdatedAt.Add(time.Minute)
+	_, events, err = store.ImportBatch(ctx, db.ImportBatchParams{
+		ProjectID: fixture.Project.ID, Source: binding.SourceKey, Actor: "notion-sync",
+		IssueSyncGuard: &guard, Items: []db.ImportItem{item},
+	})
+	require.NoError(t, err)
+	updated, err = store.IssueByID(ctx, fixture.Issue.ID)
+	require.NoError(t, err)
+	require.Equal(t, item.Title, updated.Title)
+	require.Equal(t, "open", updated.Status)
+	assertContentOnly(events)
+
 	batch.IssueSyncGuard = nil
 	_, _, err = store.ImportBatch(ctx, batch)
 	require.ErrorIs(t, err, db.ErrImportValidation, "only claimed internal provider imports can opt into status isolation")

@@ -875,6 +875,25 @@ func TestMovedIssueAcceptsLocalStatusWithoutWriting(t *testing.T) {
 	}
 }
 
+func TestMovedIssueRescanFindsDestinationAfterUpgrade(t *testing.T) {
+	h := newRunnerHarness(t, true, "")
+	h.fake.addIssue(1, "Report", "closed", h.now.Add(-time.Hour))
+	_, err := h.run()
+	require.NoError(t, err)
+	id := h.issue(1).ID
+
+	// An older sync imported the closure without recognizing the move.
+	h.fake.update(1, func(i *Issue) { i.MovedToID = new(int64(910005)) })
+	h.fake.notes[1] = []Note{{ID: 71, System: true, Body: "moved to example-group/other-project#5"}}
+	h.now = h.now.Add(ParentRescanInterval)
+	_, err = h.run()
+	require.NoError(t, err)
+	comments, err := h.store.CommentsByIssue(t.Context(), id)
+	require.NoError(t, err)
+	require.Len(t, comments, 1)
+	assert.Contains(t, comments[0].Body, "example-group/other-project#5")
+}
+
 func TestMovedFinishedIssueKeepsClosure(t *testing.T) {
 	h := newRunnerHarness(t, true, "")
 	h.fake.addIssue(1, "Report", "closed", h.now)
