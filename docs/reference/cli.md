@@ -3636,7 +3636,8 @@ daemon requires evidence for a close, as it does for an issue-scoped credential,
 `x` opens the close form instead. To cite evidence or one of the issue's
 [attachments](../guide/attachments.md#cite-a-document-when-closing-work), press
 `V` to open that form on any daemon. For a file from a configured source,
-choose `file` and enter `source:path`, for example `docs:report.pdf`.
+choose `file` and enter `source:path`, for example `docs:report.pdf`. For a
+confirmed claim, choose `confirmed` and enter its `c:` handle.
 
 In the issue list or detail view, press `r` to reopen an issue. When the issue
 is the parent of native recurring jobs, the TUI first counts the children that

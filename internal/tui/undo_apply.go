@@ -81,7 +81,7 @@ func (c *undoClient) previousClose(ctx context.Context, entry undoEntry) (tuicli
 			file := *e.File
 			file.Origin, file.SHA256, file.Size = "", "", nil
 			item.File = &file
-			problem = errors.New("a file filled in here is read again and omitted files aren't cited")
+			problem = errors.New("a file filled in here is read again")
 		}
 		in.Evidence = append(in.Evidence, item)
 	}
@@ -198,9 +198,9 @@ func (c *undoClient) undo(ctx context.Context, entry undoEntry, opts undoOptions
 			out.resp, out.err = closer.CloseWithEvidence(
 				tuiclient.SuppressIssueActionTelemetry(ctx), entry.projectID, entry.uid, *evidence,
 			)
-			if refusal, ok := errors.AsType[*tuiclient.APIError](out.err); opts.evidence == nil && ok && !ambiguousWriteError(out.err) {
+			if refusal, ok := errors.AsType[*tuiclient.APIError](out.err); opts.evidence == nil && ok {
 				switch refusal.Code {
-				case "validation", "file_evidence_unavailable", "duplicate_message", "confirmation_required":
+				case "validation", "duplicate_message", "confirmation_required":
 					out.needsEvidence = true
 					return out
 				}

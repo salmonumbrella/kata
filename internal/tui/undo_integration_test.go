@@ -172,7 +172,7 @@ func TestTypedReplyPreflightFailurePreservesUndo(t *testing.T) {
 }
 
 func TestUndoReopenFileEvidence(t *testing.T) {
-	for _, state := range []string{"file first", "file omitted"} {
+	for _, state := range []string{"file first", "file omitted", "confirmed first"} {
 		t.Run(state, func(t *testing.T) {
 			ctx := t.Context()
 			root := t.TempDir()
@@ -191,6 +191,20 @@ func TestUndoReopenFileEvidence(t *testing.T) {
 			if state == "file omitted" {
 				in.Evidence = append([]api.Evidence{{Type: api.EvidenceTest, Command: "go test ./report"}}, in.Evidence...)
 			}
+			if state == "confirmed first" {
+				_, err = env.DB.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "alice",
+					Patch: map[string]jsontext.Value{"verify.required": jsontext.Value("true")}})
+				require.NoError(t, err)
+				_, err = base.AddComment(ctx, project.ID, issue.UID, "The exported report matches the source figures.", "alice")
+				require.NoError(t, err)
+				comments, err := base.ListComments(ctx, project.ID, issue.UID)
+				require.NoError(t, err)
+				require.Len(t, comments, 1)
+				_, err = base.AddCommentReply(ctx, project.ID, issue.UID, "I rechecked every figure in the report against the ledger.",
+					"bob", comments[0].Handle, "confirm", false, "confirm-report")
+				require.NoError(t, err)
+				in.Evidence = append([]api.Evidence{{Type: api.EvidenceConfirmed, Comment: comments[0].Handle}}, in.Evidence...)
+			}
 			_, err = base.CloseWithEvidence(ctx, project.ID, issue.UID, in)
 			require.NoError(t, err)
 			client := newConnectedUndoClient(t, base)
@@ -205,11 +219,18 @@ func TestUndoReopenFileEvidence(t *testing.T) {
 			require.Equal(t, inputCloseForm, m.input.kind)
 			got, err := closeInputFromForm(m.input, "alice")
 			require.NoError(t, err)
-			require.Contains(t, m.input.err, "a file filled in here is read again and omitted files aren't cited")
-			if state == "file omitted" {
+			require.Contains(t, m.input.err, "a file filled in here is read again")
+			if state != "file first" {
 				in.Evidence = in.Evidence[:1]
 			}
 			require.Equal(t, in, got)
+			m, cmd := m.commitFormInput(inputCloseForm)
+			require.NotNil(t, cmd)
+			m, _ = updateModel(m, cmd())
+			require.Equal(t, inputNone, m.input.kind)
+			detail, err = base.ReadIssue(ctx, project.ID, issue.UID)
+			require.NoError(t, err)
+			require.Equal(t, "closed", detail.Issue.Status)
 		})
 	}
 }

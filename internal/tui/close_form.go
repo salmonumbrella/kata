@@ -338,9 +338,7 @@ func typedCloseEvidence(typ api.EvidenceType, value string) (api.Evidence, error
 			return api.Evidence{}, fmt.Errorf("file evidence requires source:path")
 		}
 		evidence.File = &db.FileEvidenceRef{Source: source, Path: path}
-		if err := evidence.File.ValidateRequest(); err != nil {
-			return api.Evidence{}, err
-		}
+		return evidence, evidence.File.ValidateRequest()
 	case api.EvidenceReviewedPaths:
 		for path := range strings.SplitSeq(value, ",") {
 			if path = strings.TrimSpace(path); path != "" {
@@ -356,6 +354,8 @@ func typedCloseEvidence(typ api.EvidenceType, value string) (api.Evidence, error
 		evidence.Rationale = value
 	case api.EvidenceDuplicateOf, api.EvidenceSupersededBy:
 		evidence.IssueRef = value
+	case api.EvidenceConfirmed:
+		evidence.Comment = value
 	default:
 		return api.Evidence{}, fmt.Errorf("unsupported evidence type %q", typ)
 	}
