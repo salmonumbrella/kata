@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
+	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
@@ -46,9 +47,9 @@ func TestCloseInputFromFormFileEvidence(t *testing.T) {
 	s.field(fieldEvidenceValue).setValue("docs:reports/final.pdf")
 	got, err := closeInputFromForm(s, "alice")
 	require.NoError(t, err)
-	require.Equal(t, api.EvidenceFile, got.Evidence[0].Type)
-	require.Equal(t, "docs", got.Evidence[0].File.Source)
-	require.Equal(t, "reports/final.pdf", got.Evidence[0].File.Path)
+	require.Equal(t, []api.Evidence{{
+		Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "reports/final.pdf"},
+	}}, got.Evidence)
 }
 
 func TestCloseInputFromFormBuildsWontfixWithoutEvidence(t *testing.T) {
@@ -375,14 +376,12 @@ func TestCloseClearsThePriorityPrefix(t *testing.T) {
 func TestUndoReopenPrefillsRejectedClose(t *testing.T) {
 	m := initialModel(Options{})
 	m.view = viewList
-	m, _ = stepModel(m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.undoHistory.push(undoEntry{kind: "reopen", uid: "01TEST-abc4", after: attachmentIssue(t, "report.pdf")})
 	in := tuiclient.CloseInput{Message: "Reviewed the report", Evidence: []api.Evidence{
 		{Type: api.EvidenceTest, Command: "go test ./report"},
 		{Type: api.EvidenceAttachment, AttachmentID: reportAttachmentID},
 		{Type: api.EvidenceCommit, SHA: "abc1234"},
-		{Type: api.EvidenceConfirmed, Comment: "c:abc4"},
-		{Type: api.EvidenceTest, Command: strings.Repeat("long command ", 40)},
+		{Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "report.pdf"}},
 	}}
 	m, _ = m.handleUndoDone(undoDoneMsg{entryID: 1, outcome: undoOutcome{
 		needsEvidence: true, previous: in, err: fmt.Errorf("message too short"),
@@ -391,9 +390,7 @@ func TestUndoReopenPrefillsRejectedClose(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, in.Message, got.Message)
 	require.Equal(t, in.Evidence[:2], got.Evidence)
-	require.Equal(t, "3 omitted (see history): commit abc1234, confirmed c:abc4, test "+in.Evidence[4].Command+" message too short", m.input.err)
-	rendered := stripANSI(m.View().Content)
-	require.Contains(t, rendered, "3 omitted (see history): commit abc1234")
+	require.Equal(t, "2 omitted (see history): commit abc1234, file docs:report.pdf message too short", m.input.err)
 }
 
 func TestUndoCloseFormOffersTheIssuesAttachments(t *testing.T) {

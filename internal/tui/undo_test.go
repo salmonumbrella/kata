@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
 
@@ -19,7 +20,6 @@ type undoTestAPI struct {
 	closeResp     *tuiclient.MutationResp
 	closeErr      error
 	linkResp      *tuiclient.MutationResp
-	eventCalls    int
 	closeCalls    int
 	priorities    []*int64
 	writeResp     *tuiclient.MutationResp
@@ -521,11 +521,6 @@ func TestModelUndoKeySkipsConflictingEntry(t *testing.T) {
 	require.Empty(t, updated.(Model).undoHistory.entries)
 }
 
-func (f *undoTestAPI) ListEvents(context.Context, int64, string) ([]tuiclient.EventLogEntry, error) {
-	f.eventCalls++
-	return nil, nil
-}
-
 func TestModelUndoReopenOldDaemon(t *testing.T) {
 	done := "done"
 	open := tuiclient.Issue{UID: "issue-1", ProjectID: 7, Status: "open", Revision: 5}
@@ -539,7 +534,6 @@ func TestModelUndoReopenOldDaemon(t *testing.T) {
 	m := initialModel(Options{})
 	m.api, m.view = client, viewList
 	m = runUndoKey(t, recordMutation(m, reopened))
-	require.Zero(t, f.eventCalls)
 	require.Equal(t, "this daemon doesn't report the previous message and evidence. Find both in the task's history", m.input.err)
 	require.Zero(t, f.closeCalls)
 	require.Equal(t, inputCloseForm, m.input.kind)
@@ -554,12 +548,11 @@ func TestModelUndoReopenOpensDoneEvidenceForm(t *testing.T) {
 	m.view = viewList
 	m.closeRequiresEvidence = true
 	m.undoHistory.push(undoEntry{kind: "reopen", uid: uid, projectID: 7, instanceUID: "instance-1", actor: "bob",
+		close:  tuiclient.CloseSnapshot{CloseEvidence: []api.RetainedEvidence{}},
 		before: tuiclient.Issue{Status: "closed", ClosedReason: &done, Revision: 4}, after: f.issue, revision: 5})
-	updated, cmd := m.Update(tea.KeyPressMsg{Code: 'u', Text: "u"})
-	require.NotNil(t, cmd)
-	updated, _ = updated.(Model).Update(cmd())
-	m = updated.(Model)
+	m = runUndoKey(t, m)
 	require.Equal(t, inputCloseForm, m.input.kind)
+	require.Empty(t, m.input.err)
 	require.Equal(t, "done", m.input.fieldValue(fieldCloseReason))
 	require.Equal(t, uid, m.input.target.issueShortID)
 	require.Len(t, m.undoHistory.entries, 1)

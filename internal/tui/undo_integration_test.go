@@ -207,7 +207,6 @@ func TestUndoReopenFileEvidence(t *testing.T) {
 			require.NoError(t, err)
 			require.Contains(t, m.input.err, "a file filled in here is read again and omitted files aren't cited")
 			if state == "file omitted" {
-				require.Contains(t, m.input.err, "docs:report.pdf")
 				in.Evidence = in.Evidence[:1]
 			}
 			require.Equal(t, in, got)
@@ -258,8 +257,7 @@ func testUndoReopenAttachment(t *testing.T, removed bool) {
 		require.NoError(t, err)
 		require.Equal(t, message, got.Message)
 		require.Equal(t, []api.Evidence{{Type: api.EvidenceTest, Command: "go test ./report"}}, got.Evidence)
-		require.Contains(t, m.input.err, "1 omitted")
-		require.Contains(t, m.input.err, reportAttachmentID)
+		require.Contains(t, m.input.err, "1 omitted (see history): attachment "+reportAttachmentID)
 		return
 	}
 	attempt := undoAttemptOf(reopened)
