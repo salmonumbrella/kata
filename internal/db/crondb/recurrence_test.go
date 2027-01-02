@@ -10,25 +10,22 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
-func TestShouldMoveOccurrence(t *testing.T) {
+func TestNextAfterIssue(t *testing.T) {
 	const monday, wednesday = "2027-01-04", "2027-01-06"
-	const scheduled = `{"scheduled_on":"2027-01-06"}`
 	for _, tc := range []struct {
-		name, key, latest, raw string
-		want                   bool
+		name, key, raw, want string
 	}{
-		{"local time", monday, monday, `{"scheduled_on":"2027-01-06T10:00"}`, true},
-		{"instant in new zone", monday, monday, `{"scheduled_on":"2027-01-07T01:00:00Z"}`, true},
-		{"different day", monday, monday, `{"scheduled_on":"2027-01-07"}`, false},
-		{"missing", monday, monday, `{}`, false},
-		{"unreadable", monday, monday, `{"scheduled_on":"bad"}`, false},
-		{"already there", wednesday, wednesday, scheduled, false},
-		{"would move backward", "2027-01-08", "2027-01-08", scheduled, false},
-		{"day taken", monday, wednesday, scheduled, false},
-		{"later task", monday, "2027-01-08", scheduled, false},
+		{"issue zone", monday, `{"scheduled_on":"2027-01-07T01:00:00Z","timezone":"America/New_York"}`, "2027-01-13"},
+		{"different day", monday, `{"scheduled_on":"2027-01-07"}`, wednesday},
+		{"missing", monday, `{}`, wednesday},
+		{"unreadable", monday, `{"scheduled_on":"bad"}`, wednesday},
+		{"later key", "2027-01-13", `{"scheduled_on":"2027-01-06"}`, "2027-01-20"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, shouldMoveOccurrence(tc.key, tc.latest, wednesday, tc.raw, "America/New_York"))
+			next, err := NextAfterIssue("FREQ=WEEKLY;BYDAY=WE", monday, "UTC", tc.key, tc.raw)
+			require.NoError(t, err)
+			require.NotNil(t, next)
+			assert.Equal(t, tc.want, *next)
 		})
 	}
 }

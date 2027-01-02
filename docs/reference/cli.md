@@ -2030,9 +2030,13 @@ changed after the CLI read it, Kata writes nothing and the error reports the
 recurrence's current rule.
 
 Kata keeps the old rule if the new one has no possible date, such as February 30.
-A rule whose dates have all passed is still valid. If you move the latest issue
-forward and then change the repeat so its first occurrence falls on that day,
-the issue counts as that occurrence. Closing it as done gives you the next date.
+A rule whose dates have all passed is still valid.
+
+If you move the latest issue forward and restart the repeat on that day, you
+can make the changes in either order. When you close the issue as done, Kata
+counts it as the first occurrence and continues from there.
+If you change the repeat first, the displayed next date stays the same until
+you mark the issue done.
 
 Kata sends the rule as written; the daemon is the only validator, and the CLI
 prints its error. Kata picks the timezone from `--timezone` first. If you omit

@@ -10,8 +10,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 ## Unreleased
 
 - Changing a repeat now rejects impossible dates such as February 30. If you
-  move the current task forward and restart the repeat on that day, closing
-  the task as done no longer gives you the same day twice.
+  move the latest task forward and restart the repeat on that day, in either
+  order, marking it done no longer creates another task for the same day.
   See [Repeat an issue](reference/cli.md#repeat-an-issue).
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who

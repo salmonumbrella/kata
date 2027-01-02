@@ -1,10 +1,10 @@
 package crondb
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -24,10 +24,14 @@ func ValidateRecurrenceCore(rule, dtstart, timezone string) (*string, error) {
 	return first, nil
 }
 
-// RecomputeRecurrenceCursor validates a changed schedule and aligns the last
-// issue's key with it in the same transaction. Closing that issue walks from
-// its own key, independently of the saved cursor.
-func RecomputeRecurrenceCursor(ctx context.Context, tx *sql.Tx, current db.Recurrence, rule, dtstart, timezone string) (*string, error) {
+// RecomputeRecurrenceCursor starts a changed schedule after its highest issue
+// key. Older releases could leave last_materialized_uid on an earlier issue.
+func RecomputeRecurrenceCursor(latest *sql.Row, rule, dtstart, timezone string) (*string, error) {
+	var key, raw string
+	err := latest.Scan(&key, &raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("load latest recurrence issue: %w", err)
+	}
 	first, err := ValidateRecurrenceCore(rule, dtstart, timezone)
 	if err != nil {
 		return nil, err
@@ -35,39 +39,30 @@ func RecomputeRecurrenceCursor(ctx context.Context, tx *sql.Tx, current db.Recur
 	if first == nil {
 		return nil, fmt.Errorf("%w: recurrence has no first occurrence", db.ErrInvalidRecurrence)
 	}
-	if current.LastMaterializedUID == nil {
+	if key == "" {
 		return first, nil
 	}
-
-	// Older releases could leave last_materialized_uid pointing to an earlier issue.
-	var key, latest, raw string
-	if err := tx.QueryRowContext(ctx, `SELECT occurrence_key,
-		(SELECT MAX(occurrence_key) FROM issues WHERE recurrence_id = i.recurrence_id), metadata
-		FROM issues i WHERE uid = $1 AND recurrence_id = $2`,
-		*current.LastMaterializedUID, current.ID,
-	).Scan(&key, &latest, &raw); err != nil {
-		return nil, fmt.Errorf("load last materialized recurrence issue: %w", err)
-	}
-	if shouldMoveOccurrence(key, latest, *first, raw, timezone) {
-		if _, err := tx.ExecContext(ctx, `UPDATE issues SET occurrence_key = $1 WHERE uid = $2 AND recurrence_id = $3`,
-			*first, *current.LastMaterializedUID, current.ID); err != nil {
-			return nil, fmt.Errorf("move recurrence occurrence: %w", err)
-		}
-		key = *first
-	}
-	next, err := recurrence.Walk(rule, dtstart, timezone, key)
+	next, err := NextAfterIssue(rule, dtstart, timezone, key, raw)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", db.ErrInvalidRecurrence, err)
 	}
 	return next, nil
 }
 
-func shouldMoveOccurrence(key, latest, first, raw, timezone string) bool {
-	if key != latest || first <= key {
-		return false
+// NextAfterIssue counts a task moved forward to the first occurrence of a
+// changed schedule as that occurrence, without changing its original key.
+func NextAfterIssue(rule, dtstart, timezone, key, raw string) (*string, error) {
+	day, present, err := metadata.CalendarDate(raw, "scheduled_on", nil, timezone)
+	if err == nil && present && day > key {
+		first, err := recurrence.Next(rule, dtstart, timezone)
+		if err != nil {
+			return nil, err
+		}
+		if first != nil && day == *first {
+			key = day
+		}
 	}
-	day, present, err := metadata.ScheduledOnCalendarDate(raw, timezone, timezone)
-	return err == nil && present && day == first
+	return recurrence.Walk(rule, dtstart, timezone, key)
 }
 
 // ValidateRecurrenceTemplate enforces the invariants required when a template

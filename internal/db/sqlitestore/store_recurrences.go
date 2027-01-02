@@ -450,9 +450,8 @@ func (d *Store) patchRecurrence(ctx context.Context, in db.PatchRecurrenceIn) (d
 		if in.Update.Timezone != nil {
 			nextTimezone = *in.Update.Timezone
 		}
-		nextCursor, err := crondb.RecomputeRecurrenceCursor(
-			ctx, tx, cur, nextRule, nextDTStart, nextTimezone,
-		)
+		latest := tx.QueryRowContext(ctx, latestRecurrenceIssueSQL, cur.ID)
+		nextCursor, err := crondb.RecomputeRecurrenceCursor(latest, nextRule, nextDTStart, nextTimezone)
 		if err != nil {
 			return out, err
 		}
@@ -661,6 +660,10 @@ func (d *Store) ListRecurrencesByProject(ctx context.Context, projectID int64) (
 	return out, rows.Err()
 }
 
+const latestRecurrenceIssueSQL = `SELECT occurrence_key, metadata FROM issues
+WHERE recurrence_id = $1 AND occurrence_key IS NOT NULL
+ORDER BY occurrence_key DESC LIMIT 1`
+
 // MaterializeNext opens a transaction, materializes the recurrence's next
 // instance past afterKey, and commits. CloseIssue uses the private
 // materializeNextTx helper instead so the close and the materialization commit
@@ -749,12 +752,11 @@ func (d *Store) materializeNextTx(
 	}
 	// Only the latest task advances the series. last_materialized_uid can name an
 	// earlier one, because older releases moved it back when that task closed again.
+	var closedMetadata string
 	if latestOnly {
-		var superseded bool
-		if err := tx.QueryRowContext(ctx,
-			`SELECT EXISTS(SELECT 1 FROM issues WHERE recurrence_id = ? AND occurrence_key > ?)`,
-			recurrenceID, afterKey,
-		).Scan(&superseded); err != nil || superseded {
+		var latestKey string
+		latest := tx.QueryRowContext(ctx, latestRecurrenceIssueSQL, recurrenceID)
+		if err := latest.Scan(&latestKey, &closedMetadata); err != nil || latestKey > afterKey {
 			return out, err
 		}
 	}
@@ -766,7 +768,12 @@ func (d *Store) materializeNextTx(
 	if err != nil {
 		return out, err
 	}
-	next, err := recurrence.Walk(r.RRule, r.DTStart, r.Timezone, afterKey)
+	var next *string
+	if latestOnly {
+		next, err = crondb.NextAfterIssue(r.RRule, r.DTStart, r.Timezone, afterKey, closedMetadata)
+	} else {
+		next, err = recurrence.Walk(r.RRule, r.DTStart, r.Timezone, afterKey)
+	}
 	if err != nil {
 		return out, fmt.Errorf("walk rrule: %w", err)
 	}

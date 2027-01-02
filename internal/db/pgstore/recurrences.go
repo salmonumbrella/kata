@@ -423,9 +423,8 @@ func (s *Store) PatchRecurrence(ctx context.Context, input db.PatchRecurrenceIn)
 		_, dtstartChanged := diff["dtstart"]
 		_, timezoneChanged := diff["timezone"]
 		if ruleChanged || dtstartChanged || timezoneChanged {
-			nextCursor, err := crondb.RecomputeRecurrenceCursor(
-				ctx, tx, current, next.RRule, next.DTStart, next.Timezone,
-			)
+			latest := tx.QueryRowContext(ctx, latestRecurrenceIssueSQL, current.ID)
+			nextCursor, err := crondb.RecomputeRecurrenceCursor(latest, next.RRule, next.DTStart, next.Timezone)
 			if err != nil {
 				return err
 			}
@@ -513,6 +512,10 @@ SET deleted_at=$1, revision=revision+1, updated_at=$1 WHERE id=$2`, storedTime(t
 	return event, err
 }
 
+const latestRecurrenceIssueSQL = `SELECT occurrence_key, metadata FROM issues
+WHERE recurrence_id = $1 AND occurrence_key IS NOT NULL
+ORDER BY occurrence_key COLLATE "C" DESC LIMIT 1`
+
 // MaterializeNext creates the first recurrence occurrence strictly after the
 // supplied key, or reports the already-existing occurrence.
 func (s *Store) MaterializeNext(
@@ -578,12 +581,11 @@ WHERE r.id = $1 FOR UPDATE OF r`, recurrenceID).Scan(destinations...)
 	}
 	// Only the latest task advances the series. last_materialized_uid can name an
 	// earlier one, because older releases moved it back when that task closed again.
+	var closedMetadata string
 	if latestOnly {
-		var superseded bool
-		if err := tx.QueryRowContext(ctx,
-			`SELECT EXISTS(SELECT 1 FROM issues WHERE recurrence_id = $1 AND occurrence_key COLLATE "C" > $2)`,
-			recurrenceID, afterKey,
-		).Scan(&superseded); err != nil || superseded {
+		var latestKey string
+		latest := tx.QueryRowContext(ctx, latestRecurrenceIssueSQL, recurrenceID)
+		if err := latest.Scan(&latestKey, &closedMetadata); err != nil || latestKey > afterKey {
 			return db.MaterializeNextOut{}, mapSQLError(err, nil)
 		}
 	}
@@ -594,7 +596,12 @@ WHERE r.id = $1 FOR UPDATE OF r`, recurrenceID).Scan(destinations...)
 	if err != nil {
 		return db.MaterializeNextOut{}, err
 	}
-	next, err := recurrence.Walk(current.RRule, current.DTStart, current.Timezone, afterKey)
+	var next *string
+	if latestOnly {
+		next, err = crondb.NextAfterIssue(current.RRule, current.DTStart, current.Timezone, afterKey, closedMetadata)
+	} else {
+		next, err = recurrence.Walk(current.RRule, current.DTStart, current.Timezone, afterKey)
+	}
 	if err != nil {
 		return db.MaterializeNextOut{}, fmt.Errorf("walk rrule: %w", err)
 	}
