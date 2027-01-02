@@ -186,9 +186,9 @@ func observeAdoptedClose(t *testing.T, store db.Storage, claim db.IssuePublicati
 // close the issue. Local edits and a later reopen in Kata stand.
 func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) error {
 	for _, tc := range []struct {
-		name, adoptConfig          string
-		snapshot, editing, open    bool
-		reopen, remoteEdit, twoWay bool
+		name, adoptConfig                 string
+		snapshot, editing, open           bool
+		reopenBefore, reopenAfter, twoWay bool
 	}{
 		{name: "snapshot", snapshot: true},
 		{name: "timestamp only"},
@@ -196,8 +196,9 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 		{name: "edited, timestamp only", editing: true},
 		{name: "adopt snapshot", adoptConfig: `{}`, snapshot: true},
 		{name: "adopt timestamp only", adoptConfig: `{}`},
-		{name: "adopt then reopen before import", adoptConfig: `{}`, reopen: true},
-		{name: "adopt then reopen then remote edit before import", adoptConfig: `{}`, snapshot: true, reopen: true, remoteEdit: true},
+		{name: "adopt then reopen before import", adoptConfig: `{}`, reopenAfter: true},
+		{name: "reopen before adopt", adoptConfig: `{}`, snapshot: true, reopenBefore: true},
+		{name: "reopen before publish", snapshot: true, reopenBefore: true},
 		{name: "adopt two-way", adoptConfig: `{"status_sync":"two-way"}`, snapshot: true, twoWay: true},
 		{name: "adopt two-way then enable one-way", adoptConfig: `{"status_sync":"two-way"}`, snapshot: true},
 		{name: "adopt open", adoptConfig: `{}`, snapshot: true, open: true},
@@ -224,7 +225,17 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 			_, err := store.AddLabel(ctx, claim.Issue.ID, "local", "worker")
 			require.NoError(t, err)
 			at := time.Now().UTC().Truncate(time.Millisecond)
-			if tc.reopen {
+			reopen := func() {
+				_, _, _, err := store.CloseIssue(ctx, claim.Issue.ID, "done", "worker", "Closed locally", nil)
+				require.NoError(t, err)
+				_, _, _, err = store.ReopenIssue(ctx, claim.Issue.ID, "worker")
+				require.NoError(t, err)
+			}
+			if tc.reopenBefore {
+				reopen()
+				at = at.Add(time.Minute)
+			}
+			if tc.reopenAfter {
 				at = at.Add(-time.Minute)
 			}
 			remote := publicationRemote()
@@ -236,6 +247,7 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 			if !tc.open {
 				remote.Status, remote.RawStatus = "closed", new("done")
 				item.Status, item.ClosedReason, item.ClosedAt = remote.Status, remote.RawStatus, &at
+				item.ClosedAtFromEdit = tc.reopenBefore
 			}
 			batch := db.ImportBatchParams{ProjectID: claim.Issue.ProjectID, Source: claim.Binding.SourceKey, Actor: "notion-sync", SourceOwnsContent: true, Items: []db.ImportItem{item}}
 			if tc.snapshot {
@@ -248,17 +260,8 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 				batch.IssueSyncGuard = observeAdoptedClose(t, store, claim, mapping, remote)
 				batch.ManageStatusSeparately = true
 			}
-			if tc.reopen {
-				_, _, _, err = store.CloseIssue(ctx, claim.Issue.ID, "done", "worker", "Closed after adoption", nil)
-				require.NoError(t, err)
-				_, _, _, err = store.ReopenIssue(ctx, claim.Issue.ID, "worker")
-				require.NoError(t, err)
-			}
-			if tc.remoteEdit {
-				edited := time.Now().UTC().Add(time.Minute)
-				task := &batch.Items[0]
-				task.Title, task.UpdatedAt = "Edited task", edited
-				task.ClosedAt, task.ClosedAtFromEdit = &edited, true
+			if tc.reopenAfter {
+				reopen()
 			}
 			pull := func() db.Issue {
 				_, _, err := store.ImportBatch(ctx, batch)
@@ -268,11 +271,8 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 				return issue
 			}
 			issue := pull()
-			if tc.reopen {
+			if tc.reopenAfter {
 				require.Equal(t, "open", issue.Status)
-				if tc.remoteEdit {
-					require.Equal(t, batch.Items[0].Title, issue.Title)
-				}
 				return
 			}
 			require.Equal(t, item.Status, issue.Status)

@@ -212,9 +212,10 @@ func importReopenWins(previous *SourceSnapshot, item ImportItem, reopenedAt time
 	if item.Status != "closed" || reopenedAt.IsZero() {
 		return false
 	}
-	// An edit time cannot establish a second close after a local reopen.
+	// Publish and adopt marks have no saved state. Kata saw the close after
+	// any earlier reopen, so the timestamps decide.
 	return reopenedAt.After(*item.ClosedAt) ||
-		(item.ClosedAtFromEdit && previous.ClosedBeforeAttach)
+		(item.ClosedAtFromEdit && previous.ClosedBeforeAttach && previous.State != nil)
 }
 
 // ImportOwnsSameSourceVersionStatus permits derived workflow changes only
