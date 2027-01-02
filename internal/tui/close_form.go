@@ -284,13 +284,10 @@ func (s *inputState) prefillUndoClose(in tuiclient.CloseInput, refusal error) {
 		omitted = append(omitted, evidenceLabel(string(e.Type), value))
 	}
 	if len(omitted) != 0 {
-		s.err = fmt.Sprintf("%d omitted (see history)", len(omitted))
+		s.err = fmt.Sprintf("%d omitted (see history): %s", len(omitted), strings.Join(omitted, ", "))
 	}
 	if refusal != nil {
 		s.err = strings.TrimSpace(s.err + " " + refusal.Error())
-	}
-	if len(omitted) != 0 {
-		s.err += ": " + strings.Join(omitted, ", ")
 	}
 }
 

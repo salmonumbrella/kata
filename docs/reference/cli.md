@@ -3653,13 +3653,15 @@ including close, reopen, owner, priority, label, body, dates, delete, and newly
 added parent, blocker, or related links. Undoing a parent swap restores the
 previous parent. Undo follows the recorded issue across navigation and projects
 rather than targeting whichever row is currently selected. It makes a new attributed change, so the original audit event remains.
-Undoing a reopen reuses the previous close message and evidence. Kata checks
-each cited file against the previous close. It reuses unchanged files and
-files recorded without a digest. If a file changed, is missing, or can't be
-checked, or the daemon refuses the evidence, Kata opens the completion form
-with the old message, one typed value and one attachment when available.
-The form flags evidence that didn't fit. On older daemons that don't report
-close evidence, the form can open empty.
+Undoing a reopen normally restores the previous close message and evidence.
+If the close cited a `file:` item or the daemon refuses the evidence, Kata
+opens the completion form. It fills in the old message, one typed value and
+one attachment when available. The form lists what it left out. When you
+submit, Kata rereads any file in the typed field and skips omitted items.
+
+If the daemon doesn't report close evidence, the form opens empty. Look in
+the task's history for the previous message and evidence.
+
 There is no redo. If you undo by mistake, repeat the action manually.
 Issue edits run one at a time, and quick successive edits wait for the current
 edit to finish.

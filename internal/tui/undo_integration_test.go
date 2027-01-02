@@ -172,14 +172,14 @@ func TestTypedReplyPreflightFailurePreservesUndo(t *testing.T) {
 }
 
 func TestUndoReopenFileEvidence(t *testing.T) {
-	for _, state := range []string{"unchanged", "changed", "removed", "unverified", "second changed"} {
+	for _, state := range []string{"file first", "file omitted"} {
 		t.Run(state, func(t *testing.T) {
 			ctx := t.Context()
 			root := t.TempDir()
 			path := filepath.Join(root, "report.pdf")
 			require.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
 			env := testenv.New(t, func(cfg *httpd.Config) {
-				cfg.FileEvidence.Sources = map[string]config.FileEvidenceSource{"docs": {Root: root, SHA256: state != "unverified"}}
+				cfg.FileEvidence.Sources = map[string]config.FileEvidenceSource{"docs": {Root: root, SHA256: true}}
 			})
 			base := tuiclient.NewClient(env.URL, env.HTTP)
 			project, err := base.EnsureProject(ctx, "example:project", "alice")
@@ -188,21 +188,11 @@ func TestUndoReopenFileEvidence(t *testing.T) {
 			require.NoError(t, err)
 			in := tuiclient.CloseInput{Actor: "alice", Reason: "done", Message: "Completed the report and checked the exported document.",
 				Evidence: []api.Evidence{{Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "report.pdf"}}}}
-			if state == "second changed" {
-				require.NoError(t, os.WriteFile(filepath.Join(root, "first.pdf"), []byte("first"), 0o600))
-				in.Evidence = append([]api.Evidence{
-					{Type: api.EvidenceFile, File: &db.FileEvidenceRef{Source: "docs", Path: "first.pdf"}},
-					{Type: api.EvidenceTest, Command: "go test ./report"},
-				}, in.Evidence...)
+			if state == "file omitted" {
+				in.Evidence = append([]api.Evidence{{Type: api.EvidenceTest, Command: "go test ./report"}}, in.Evidence...)
 			}
 			_, err = base.CloseWithEvidence(ctx, project.ID, issue.UID, in)
 			require.NoError(t, err)
-			switch state {
-			case "changed", "second changed":
-				require.NoError(t, os.WriteFile(path, []byte("modified"), 0o600))
-			case "removed":
-				require.NoError(t, os.Rename(path, path+".old"))
-			}
 			client := newConnectedUndoClient(t, base)
 			reopened, err := client.Reopen(ctx, project.ID, issue.UID, "alice")
 			require.NoError(t, err)
@@ -211,16 +201,12 @@ func TestUndoReopenFileEvidence(t *testing.T) {
 			m = runUndoKey(t, recordMutation(m, reopened))
 			detail, err := base.ReadIssue(ctx, project.ID, issue.UID)
 			require.NoError(t, err)
-			if state == "unchanged" || state == "unverified" {
-				require.Equal(t, "closed", detail.Issue.Status)
-				require.Equal(t, undoAttemptOf(reopened).entry.close.CloseEvidence, detail.CloseEvidence)
-				return
-			}
 			require.Equal(t, "open", detail.Issue.Status)
 			require.Equal(t, inputCloseForm, m.input.kind)
 			got, err := closeInputFromForm(m.input, "alice")
 			require.NoError(t, err)
-			if state == "second changed" {
+			require.Contains(t, m.input.err, "a file filled in here is read again and omitted files aren't cited")
+			if state == "file omitted" {
 				require.Contains(t, m.input.err, "docs:report.pdf")
 				in.Evidence = in.Evidence[:1]
 			}

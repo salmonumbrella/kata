@@ -28,7 +28,6 @@ type KataAPI interface {
 	federationSpokeAPI
 	federationHubSpokesAPI
 	ReadIssue(ctx context.Context, projectID int64, ref string) (*tuiclient.IssueDetail, error)
-	FileEvidenceStatus(ctx context.Context, projectID int64, ref, eventUID string, index int64) (string, error)
 
 	Reopen(ctx context.Context, projectID int64, ref, actor string) (*tuiclient.MutationResp, error)
 	ListProjectsWithStats(ctx context.Context) ([]tuiclient.ProjectSummaryWithStats, error)

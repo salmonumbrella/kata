@@ -19,6 +19,7 @@ type undoTestAPI struct {
 	closeResp     *tuiclient.MutationResp
 	closeErr      error
 	linkResp      *tuiclient.MutationResp
+	eventCalls    int
 	closeCalls    int
 	priorities    []*int64
 	writeResp     *tuiclient.MutationResp
@@ -521,17 +522,25 @@ func TestModelUndoKeySkipsConflictingEntry(t *testing.T) {
 }
 
 func (f *undoTestAPI) ListEvents(context.Context, int64, string) ([]tuiclient.EventLogEntry, error) {
+	f.eventCalls++
 	return nil, nil
 }
 
 func TestModelUndoReopenOldDaemon(t *testing.T) {
-	f := &undoTestAPI{issue: tuiclient.Issue{UID: "issue-1", ProjectID: 7, Status: "open", Revision: 5}}
+	done := "done"
+	open := tuiclient.Issue{UID: "issue-1", ProjectID: 7, Status: "open", Revision: 5}
+	f := &undoTestAPI{
+		issue:       tuiclient.Issue{UID: open.UID, ProjectID: 7, Status: "closed", ClosedReason: &done, Revision: 4},
+		reopenAfter: &open, writeResp: &tuiclient.MutationResp{Issue: &open, Changed: true},
+	}
+	client := newConnectedUndoClient(t, f)
+	reopened, err := client.Reopen(t.Context(), 7, open.UID, "bob")
+	require.NoError(t, err)
 	m := initialModel(Options{})
-	m.api = newConnectedUndoClient(t, f)
-	m.view = viewList
-	m.undoHistory.push(undoEntry{kind: "reopen", uid: f.issue.UID, projectID: 7, instanceUID: "instance-1",
-		before: tuiclient.Issue{Status: "closed"}, after: f.issue, revision: 5})
-	m = runUndoKey(t, m)
+	m.api, m.view = client, viewList
+	m = runUndoKey(t, recordMutation(m, reopened))
+	require.Zero(t, f.eventCalls)
+	require.Equal(t, "this daemon doesn't report the previous message and evidence. Find both in the task's history", m.input.err)
 	require.Zero(t, f.closeCalls)
 	require.Equal(t, inputCloseForm, m.input.kind)
 }
