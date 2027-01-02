@@ -1909,13 +1909,8 @@ func (d *Store) closeIssueGuarded(
 
 	events := []db.Event{evt}
 	auditEvents, err := d.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
-		ProjectID:         issue.ProjectID,
-		ProjectName:       projectName,
-		IssueID:           issue.ID,
-		IssueUID:          issue.UID,
-		EventType:         "issue.closed",
-		Actor:             p.Actor,
-		HolderInstanceUID: d.InstanceUID(),
+		ProjectID: issue.ProjectID, ProjectName: projectName, IssueID: issue.ID, IssueUID: issue.UID,
+		Actor: p.Actor, ReleaseOnly: true,
 	})
 	if err != nil {
 		return db.Issue{}, nil, false, err

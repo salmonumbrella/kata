@@ -139,7 +139,7 @@ var storageScenarios = []Scenario{
 	{name: "relayed recurrence", methods: []string{"AcceptRelayDeliveries", "CreateRelayEnrollment"}, run: checkRelayedRecurrence},
 	{name: "pushed recurrence", methods: []string{"IngestFederationEvents", "MaterializeNext"}, run: checkPushedRecurrence},
 	{name: "pushed recurrence close before snapshot", methods: []string{"IngestFederationEvents", "EnableProjectFederation"}, run: checkPushedCloseBeforeSnapshot},
-	{name: "provider closed recurrence", methods: []string{"CreateRecurrenceForIssue", "ImportBatch", "RestoreIssue", "SoftDeleteIssue", "UpsertIssueSyncBinding"}, run: checkProviderClosedRecurrence},
+	{name: "provider closed recurrence", methods: []string{"AcquireClaim", "CheckClaimGate", "CreateRecurrenceForIssue", "ImportBatch", "RestoreIssue", "SoftDeleteIssue", "UpsertIssueSyncBinding"}, run: checkProviderClosedRecurrence},
 	{name: "close transcript", run: checkCloseTranscript},
 	{name: "close removes needs review", methods: []string{"CreateProject", "CreateIssue", "AddLabelAndEvent", "CloseIssueWithEvents", "HasLabel", "EventsAfter"}, run: checkCloseRemovesNeedsReview},
 	{name: "comment notifications", methods: []string{"CreateComment", "PatchIssueMetadata"}, run: checkCommentNotifications},
@@ -749,6 +749,11 @@ var storageScenarios = []Scenario{
 		name:           "external root local publish frontier",
 		methods:        []string{"CreateComment", "CreateExternalRootBinding", "CreateIssue", "CreateProject", "ImportCommentMappingsByIssue"},
 		runWithBackend: checkExternalRootLocalPublishFrontier,
+	},
+	{
+		name:    "closing claim violation",
+		methods: []string{"IngestFederationEvents", "UnresolvedClaimViolationsForIssue", "UnresolvedClaimViolationsForProject"},
+		run:     checkClosingClaimViolation,
 	},
 	{
 		name: "claim lease lifecycle",

@@ -23,7 +23,7 @@ type importIssueState struct {
 	presentationUpdated bool
 	sourceCurrent       bool
 	revisionBumped      bool
-	finished            bool
+	closed              bool
 	changedLabels       map[string]bool
 }
 
@@ -89,8 +89,18 @@ func (d *Store) importBatch(ctx context.Context, p db.ImportBatchParams) (db.Imp
 		}
 		if evt != nil {
 			events = append(events, *evt)
-			if state.finished {
-				generated, err := d.advanceRecurrenceTx(ctx, tx, state.issue, p.Actor, evt.ID)
+			if state.closed {
+				audit, err := d.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
+					ProjectID: p.ProjectID, ProjectName: projectName, IssueID: state.issue.ID, IssueUID: state.issue.UID,
+					Actor: evt.Actor, ReleaseOnly: true,
+				})
+				if err != nil {
+					return db.ImportBatchResult{}, nil, err
+				}
+				events = append(events, audit...)
+			}
+			if state.closed && db.ImportCloseAdvancesRecurrence(state.issue) {
+				generated, err := d.advanceRecurrenceTx(ctx, tx, state.issue, p.Actor, events[len(events)-1].ID)
 				if err != nil {
 					return db.ImportBatchResult{}, nil, err
 				}
@@ -456,7 +466,7 @@ func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchPar
 		if err := updateMapping(updated.ID); err != nil {
 			return nil, nil, err
 		}
-		return &importIssueState{item: item, issue: updated, presentationUpdated: true, sourceCurrent: sourceCurrent, revisionBumped: updated.Revision != existing.Revision, finished: db.ImportFinishedIssue(existing, updated)}, &evt, nil
+		return &importIssueState{item: item, issue: updated, presentationUpdated: true, sourceCurrent: sourceCurrent, revisionBumped: updated.Revision != existing.Revision, closed: db.ImportClosedIssue(existing, updated)}, &evt, nil
 	}
 	if content, newer := db.ImportedContent(p, mapping, existing, item, incoming, reopenedAt); newer {
 		record = incoming
@@ -468,7 +478,7 @@ func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchPar
 		if err != nil {
 			return nil, nil, err
 		}
-		return &importIssueState{item: item, issue: updated, sourceNewer: true, revisionBumped: updated.Revision != existing.Revision, finished: db.ImportFinishedIssue(existing, updated), changedLabels: db.ImportChangedLabels(mapping.SourceSnapshot, incoming, presentationLabels)}, &evt, nil
+		return &importIssueState{item: item, issue: updated, sourceNewer: true, revisionBumped: updated.Revision != existing.Revision, closed: db.ImportClosedIssue(existing, updated), changedLabels: db.ImportChangedLabels(mapping.SourceSnapshot, incoming, presentationLabels)}, &evt, nil
 	}
 	if db.ImportOwnsSameSourceVersionStatus(p, mapping, existing, item, reopenedAt) {
 		updated, evt, err := d.updateImportedIssue(ctx, tx, p, db.ImportedStatusOnlyItem(existing, item), existing, projectName)
@@ -483,7 +493,7 @@ func (d *Store) importIssue(ctx context.Context, tx *sql.Tx, p db.ImportBatchPar
 				return nil, nil, err
 			}
 		}
-		return &importIssueState{item: item, issue: updated, presentationUpdated: true, sourceCurrent: sourceCurrent, revisionBumped: updated.Revision != existing.Revision, finished: db.ImportFinishedIssue(existing, updated)}, &evt, nil
+		return &importIssueState{item: item, issue: updated, presentationUpdated: true, sourceCurrent: sourceCurrent, revisionBumped: updated.Revision != existing.Revision, closed: db.ImportClosedIssue(existing, updated)}, &evt, nil
 	}
 	// The source is not newer overall, but a corrected earlier created_at must
 	// still heal a row whose stored created_at was synthesized late by an older

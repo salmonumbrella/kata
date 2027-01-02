@@ -1214,6 +1214,7 @@ func (d *Store) releaseClaimTx(
 }
 
 type claimWorkMutationInput struct {
+	ReleaseOnly                bool
 	ProjectID                  int64
 	ProjectName                string
 	IssueID                    int64
@@ -1346,14 +1347,6 @@ func (d *Store) annotateClaimWorkMutationTx(
 	if err != nil {
 		return nil, err
 	}
-	if in.OffendingEventUID == "" {
-		uid, err := latestClaimOffendingEventUIDTx(ctx, tx, in.ProjectID, in.IssueUID, in.EventType, in.Actor)
-		if err != nil && !errors.Is(err, db.ErrNotFound) {
-			return nil, err
-		}
-		in.OffendingEventUID = uid
-	}
-	shouldAuditClaim := in.RequireClaim || claimWorkMutationRequiresClaim(in.EventType)
 	live, err := liveClaimForIssueTx(ctx, tx, in.IssueUID)
 	if errors.Is(err, db.ErrNotFound) {
 		return events, nil
@@ -1361,14 +1354,24 @@ func (d *Store) annotateClaimWorkMutationTx(
 	if err != nil {
 		return nil, err
 	}
-	if !shouldAuditClaim {
-		return events, nil
+	// Release first so the close does not clear its own violation.
+	if in.EventType == "issue.closed" || in.ReleaseOnly {
+		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
+			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, evt)
+		if in.ReleaseOnly {
+			return events, nil
+		}
 	}
 	holderActor := in.HolderActor
 	if holderActor == "" {
 		holderActor = in.Actor
 	}
-	if !claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
+	if (in.RequireClaim || claimWorkMutationRequiresClaim(in.EventType)) &&
+		!claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
 		offendingOrigin := in.OffendingOriginInstanceUID
 		if offendingOrigin == "" {
 			offendingOrigin = in.HolderInstanceUID
@@ -1379,14 +1382,6 @@ func (d *Store) annotateClaimWorkMutationTx(
 			OffendingEventUID: in.OffendingEventUID, OffendingEventType: in.EventType,
 			OffendingOriginInstanceUID: offendingOrigin,
 		})
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, evt)
-	}
-	if in.EventType == "issue.closed" {
-		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
-			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
@@ -1479,33 +1474,6 @@ func issueForClaimAuditInGroupTx(
 		return federationClaimAuditTarget{}, fmt.Errorf("lookup claim audit issue: %w", err)
 	}
 	return target, nil
-}
-
-func latestClaimOffendingEventUIDTx(
-	ctx context.Context,
-	tx claimStore,
-	projectID int64,
-	issueUID string,
-	eventType string,
-	actor string,
-) (string, error) {
-	var uid string
-	err := tx.QueryRowContext(ctx, `
-		SELECT uid
-		  FROM events
-		 WHERE project_id = ?
-		   AND issue_uid = ?
-		   AND type = ?
-		   AND actor = ?
-		 ORDER BY id DESC
-		 LIMIT 1`, projectID, issueUID, eventType, actor).Scan(&uid)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", db.ErrNotFound
-	}
-	if err != nil {
-		return "", fmt.Errorf("lookup claim violation offender event: %w", err)
-	}
-	return uid, nil
 }
 
 type claimEventInput struct {

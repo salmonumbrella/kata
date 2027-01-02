@@ -78,10 +78,22 @@ func checkProviderClosedRecurrence(t *testing.T, store db.Storage) error {
 				return keys
 			}
 
-			// Another reason stops the series, as it does in Kata.
-			require.Len(t, observe("closed", "wontfix"), 1)
+			_, err = store.EnableProjectFederation(ctx, project.ID, "user-a")
+			require.NoError(t, err)
+			leasedClose := func(reason string) []string {
+				t.Helper()
+				leaseTask(t, store, issue, db.ClaimPrincipal{HolderInstanceUID: MustUID(t), Holder: "alice"})
+				return EventTypeNames(observe("closed", reason))
+			}
+
+			// Another reason stops the series and still releases the lease.
+			require.Equal(t, []string{"issue.updated", "claim.released"}, leasedClose("wontfix"))
 			require.Equal(t, []string{"2026-10-12"}, occurrences())
 			observe("open", "")
+			require.NoError(t, store.CheckClaimGate(ctx, db.ClaimGateParams{
+				ProjectID: project.ID, IssueRef: issue.UID,
+				Principal: db.ClaimPrincipal{HolderInstanceUID: store.InstanceUID(), Holder: "bob"},
+			}))
 
 			// Imports still update a deleted task, but closing it advances nothing.
 			if mode == "one-way" {
@@ -93,12 +105,7 @@ func checkProviderClosedRecurrence(t *testing.T, store db.Storage) error {
 				require.NoError(t, err)
 				observe("open", "")
 			}
-			events := observe("closed", "done")
-			types := make([]string, 0, len(events))
-			for _, event := range events {
-				types = append(types, event.Type)
-			}
-			require.Equal(t, []string{"issue.updated", "issue.created", "recurrence.materialized"}, types)
+			require.Equal(t, []string{"issue.updated", "claim.released", "issue.created", "recurrence.materialized"}, leasedClose("done"))
 			want := []string{"2026-10-12", "2026-10-19"}
 			require.ElementsMatch(t, want, occurrences())
 

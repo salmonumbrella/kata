@@ -340,28 +340,6 @@ func TestClaimCloseByHolderReleasesClaimAndEmitsEvent(t *testing.T) {
 	assertEventCount(t, d, "claim.violated", 0)
 }
 
-func TestClaimCloseByNonHolderEmitsViolationAndReleasesClaim(t *testing.T) {
-	t.Parallel()
-	d, ctx, p, issue := setupTestIssue(t)
-	upsertTestHubFederationBinding(ctx, t, d, p, true)
-	_, err := d.AcquireClaim(ctx, db.AcquireClaimParams{
-		ProjectID: p.ID,
-		IssueRef:  issue.ShortID,
-		Principal: localClaimPrincipal(d, "alice"),
-		ClaimKind: "hard",
-		Now:       time.Now().UTC(),
-	})
-	require.NoError(t, err)
-
-	_, _, changed, err := d.CloseIssue(ctx, issue.ID, "done", "bob", "", nil)
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assertLiveClaimCount(t, d, issue.UID, 0)
-	assertEventCount(t, d, "claim.violated", 1)
-	assertEventCount(t, d, "claim.released", 1)
-}
-
 func TestIngestClaimViolationPayloadIncludesCanonicalOffenderFields(t *testing.T) {
 	t.Parallel()
 	d, ctx, p, spokeUID, issue, _ := setupIngestClaimIssue(t)
@@ -620,25 +598,6 @@ func TestClaimCloseIdempotentRetryDoesNotDuplicateReleaseEvent(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, changed)
 	assertEventCount(t, d, "claim.released", 1)
-}
-
-func TestClaimCloseNonFederatedDoesNotEmitViolation(t *testing.T) {
-	t.Parallel()
-	d, ctx, p, issue := setupTestIssue(t)
-	_, err := d.AcquireClaim(ctx, db.AcquireClaimParams{
-		ProjectID: p.ID,
-		IssueRef:  issue.ShortID,
-		Principal: localClaimPrincipal(d, "alice"),
-		ClaimKind: "hard",
-		Now:       time.Now().UTC(),
-	})
-	require.NoError(t, err)
-
-	_, _, changed, err := d.CloseIssue(ctx, issue.ID, "done", "bob", "", nil)
-
-	require.NoError(t, err)
-	assert.True(t, changed)
-	assertEventCount(t, d, "claim.violated", 0)
 }
 
 func TestRenewClaimExpiredTimedClaimPersistsExpiry(t *testing.T) {
