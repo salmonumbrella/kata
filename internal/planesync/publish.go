@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -50,39 +49,24 @@ var publishMarkdown = goldmark.New(goldmark.WithParser(parser.NewParser(
 
 type boundedTableTransformer struct{}
 
-// Match goldmark's first delimiter row, including optional outer pipes.
-const tableColumn = `[ \t\r\n]*:?-+:?[ \t\r\n]*`
-
-var tableDelimiter = regexp.MustCompile(`^\|?` + tableColumn + `(\|` + tableColumn + `)*\|?$`)
 var tableCellsKey = parser.NewContextKey()
 
-// Goldmark pads every row to the delimiter width. Count the header and body
-// before allocating those cells, leaving oversized tables as paragraph text.
+// Goldmark pads short rows. Bound every line by the widest possible row,
+// including one column for tables without pipes.
 func (boundedTableTransformer) Transform(p *ast.Paragraph, reader text.Reader, pc parser.Context) {
 	const maxCells = maxDescriptionBytes / len("<td></td>\n")
 	lines := p.Lines()
-	for i := 1; i < lines.Len(); i++ {
-		segment := lines.At(i)
-		line := segment.Value(reader.Source())
-		if indent, _ := util.IndentWidth(line, 0); indent > 3 || len(bytes.Trim(line, "-")) == 0 {
-			continue
-		}
-		line = bytes.Trim(line, " \t\r\n")
-		if !tableDelimiter.Match(line) {
-			continue
-		}
-		used, _ := pc.Get(tableCellsKey).(int)
-		rows := lines.Len() - i
-		cols := bytes.Count(bytes.Trim(line, "|"), []byte("|")) + 1
-		if cols > (maxCells-used)/rows {
-			return
-		}
-		extension.NewTableParagraphTransformer().Transform(p, reader, pc)
-		if lines.Len() < i { // Goldmark accepted the header and removed the table lines.
-			pc.Set(tableCellsKey, used+rows*cols)
-		}
+	cols := 1
+	for i := range lines.Len() {
+		line := lines.At(i)
+		cols = max(cols, bytes.Count(line.Value(reader.Source()), []byte("|"))+1)
+	}
+	used, _ := pc.Get(tableCellsKey).(int)
+	if lines.Len() > (maxCells-used)/cols {
 		return
 	}
+	pc.Set(tableCellsKey, used+lines.Len()*cols)
+	extension.NewTableParagraphTransformer().Transform(p, reader, pc)
 }
 
 // Goldmark also pairs single tildes, which would strike out text between ranges like 5~10 and 20~30.
