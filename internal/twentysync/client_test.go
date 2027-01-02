@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/config"
+	"go.kenn.io/kata/internal/issuesync"
 )
 
 // Test the real client against HTTP fixtures; the clock only avoids real pacing.
@@ -114,20 +115,35 @@ func TestClientWorkspaceMismatchStopsTaskRequests(t *testing.T) {
 }
 
 func TestClientNeverFollowsRedirectOrLeaksResponseErrors(t *testing.T) {
-	for _, status := range []int{302, 401, 500} {
-		t.Run(fmt.Sprint(status), func(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		auth   bool
+	}{
+		{302, false},
+		{401, true},
+		{403, true},
+		{500, false},
+		{200, true}, // GraphQL FORBIDDEN
+	} {
+		t.Run(fmt.Sprint(tc.status), func(t *testing.T) {
 			var external atomic.Int32
 			target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { external.Add(1) }))
 			defer target.Close()
 			client, c, _ := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Location", target.URL)
-				w.WriteHeader(status)
+				w.WriteHeader(tc.status)
+				if tc.status == http.StatusOK {
+					_, _ = w.Write([]byte(`{"errors":[{"message":"remote-secret example-token","extensions":{"code":"FORBIDDEN"}}]}`))
+					return
+				}
 				_, _ = w.Write([]byte("remote-secret example-token"))
 			})
 			session, err := client.ForRun(t.Context(), c)
 			require.NoError(t, err)
 			_, err = session.Workspace(t.Context(), c)
-			require.Error(t, err)
+			var failure *issuesync.StatusError
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, tc.auth, failure.AuthFailure)
 			require.NotContains(t, err.Error(), "remote-secret")
 			require.NotContains(t, err.Error(), "example-token")
 			require.Zero(t, external.Load())

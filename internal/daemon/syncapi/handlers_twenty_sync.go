@@ -185,9 +185,19 @@ func verifyTwentySyncSource(ctx context.Context, cfg httpd.Config, resolved twen
 	}
 	schema, err := session.Schema(ctx, resolved)
 	if err != nil {
-		return resolved, "", twentySyncEnableRemoteError(err, "cannot access Twenty task status schema; check API permissions and status mappings")
+		if unmapped, ok := errors.AsType[twentysync.UnmappedStatusError](err); ok {
+			return resolved, "", twentySyncValidation(unmapped.Error())
+		}
+		message := "cannot read Twenty task status schema"
+		if status, ok := errors.AsType[*issuesync.StatusError](err); ok && status.AuthFailure {
+			message = "cannot access Twenty task status schema; check API permissions"
+		}
+		return resolved, "", twentySyncEnableRemoteError(err, message)
 	}
 	if _, err := twentysync.BuildImportBatch(resolved.SourceKey(), resolved, schema, nil); err != nil {
+		return resolved, "", twentySyncValidation(err.Error())
+	}
+	if err := twentysync.ValidateStatusTargets(resolved, schema); err != nil {
 		return resolved, "", twentySyncValidation(err.Error())
 	}
 	name := verified.DisplayName

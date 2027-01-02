@@ -225,7 +225,12 @@ func (s *clientSession) read(ctx context.Context, method, path string, payload [
 		}
 		if response.StatusCode != http.StatusOK {
 			_ = response.Body.Close()
-			return nil, &issuesync.StatusError{Message: fmt.Sprintf("Twenty API read failed (HTTP %d)", response.StatusCode), HTTPStatus: response.StatusCode, Blocked: response.StatusCode >= 300 && response.StatusCode < 500 && response.StatusCode != 409}
+			return nil, &issuesync.StatusError{
+				Message:     fmt.Sprintf("Twenty API read failed (HTTP %d)", response.StatusCode),
+				HTTPStatus:  response.StatusCode,
+				AuthFailure: response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden,
+				Blocked:     response.StatusCode >= 300 && response.StatusCode < 500 && response.StatusCode != 409,
+			}
 		}
 		raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 		_ = response.Body.Close()

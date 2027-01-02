@@ -114,12 +114,9 @@ func (s *clientSession) WriteStatus(ctx context.Context, c Config, id, desired s
 	if err != nil || observed.Status == desired {
 		return observed, err
 	}
-	target := c.ClosedStatus
-	if desired == "open" {
-		target = c.OpenStatus
-	}
-	if !slices.Contains(schema.StatusOptions, target) {
-		return zero, blockedStatus("Twenty status write target is missing from the live schema")
+	target, err := schema.target(c, desired)
+	if err != nil {
+		return zero, err
 	}
 	payload, err := json.Marshal(map[string]string{"status": target})
 	if err != nil {

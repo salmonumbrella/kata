@@ -76,14 +76,16 @@ func TestStatusClassification(t *testing.T) {
 			require.Empty(t, reason)
 		}
 	}
-	require.Error(t, ValidateSchema(c, Schema{StatusOptions: []string{"TODO", "DONE", "CUSTOM"}}))
+	err := ValidateSchema(c, Schema{StatusOptions: []string{"TODO", "DONE", "CUSTOM"}})
+	require.ErrorContains(t, err, "CUSTOM")
+	require.ErrorContains(t, err, "--open-statuses")
 	c.ClosedStatus = "COMPLETE"
 	c.OpenStatus = "READY"
 	c.OpenStatuses = []string{"READY", "WORKING"}
 	require.NoError(t, ValidateSchema(c, Schema{StatusOptions: []string{"READY", "WORKING", "COMPLETE"}}))
 	require.NoError(t, ValidateSchema(c, Schema{StatusOptions: []string{"WORKING", "COMPLETE"}}))
 	c.StatusSync = "two-way"
-	require.Error(t, ValidateSchema(c, Schema{StatusOptions: []string{"WORKING", "COMPLETE"}}))
+	require.NoError(t, ValidateSchema(c, Schema{StatusOptions: []string{"WORKING", "COMPLETE"}}))
 }
 
 func TestBindingConfigRejectsSecretsAndAcceptsRunnerProgress(t *testing.T) {

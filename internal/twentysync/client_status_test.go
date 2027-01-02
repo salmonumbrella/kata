@@ -29,6 +29,63 @@ func standardMetadata(t *testing.T, w http.ResponseWriter, r *http.Request, work
 	}
 }
 
+func TestRunnerMissingOpenTarget(t *testing.T) {
+	var phase atomic.Int32
+	client, c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		step := phase.Load()
+		if r.URL.Path == "/metadata" {
+			fields := defaultFields()
+			if step > 0 {
+				fields[2]["options"] = []map[string]any{{"value": "IN_PROGRESS"}, {"value": "DONE"}}
+			}
+			standardMetadata(t, w, r, workspaceID, fields)
+			return
+		}
+		require.Equal(t, http.MethodGet, r.Method)
+		row := taskWire(taskID)
+		if step > 0 {
+			row["status"], row["title"], row["updatedAt"] = "DONE", "Completed task", "2026-10-05T01:00:00Z"
+		}
+		if step == 2 {
+			row["title"], row["updatedAt"] = "Updated title", "2026-10-06T01:00:00Z"
+		}
+		if r.URL.Path == "/rest/tasks/"+taskID {
+			writeJSON(t, w, map[string]any{"data": map[string]any{"task": row}})
+			return
+		}
+		require.Equal(t, "/rest/tasks", r.URL.Path)
+		writeJSON(t, w, map[string]any{"data": map[string]any{"tasks": []any{row}}, "pageInfo": map[string]any{"hasNextPage": false}})
+	})
+	c.StatusSync = "two-way"
+	store := adapterStore(t)
+	b := adapterBinding(t, store, c)
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	runner := NewRunner(RunnerConfig{Store: store, Fetcher: client, Clock: func() time.Time { return at }})
+	_, err := runner.RunOnce(t.Context(), b.ID)
+	require.NoError(t, err)
+
+	phase.Store(1)
+	at = at.Add(time.Minute)
+	_, err = runner.RunOnce(t.Context(), b.ID)
+	require.NoError(t, err)
+	issue := importedIssue(t, store, b)
+	require.Equal(t, "closed", issue.Status)
+	require.Contains(t, issue.Title, "Completed task")
+
+	_, _, _, err = store.ReopenIssue(t.Context(), issue.ID, "worker")
+	require.NoError(t, err)
+	phase.Store(2)
+	at = at.Add(time.Minute)
+	_, err = runner.RunOnce(t.Context(), b.ID)
+	require.ErrorContains(t, err, "TODO")
+	require.ErrorContains(t, err, "--open-status")
+	require.True(t, issuesync.IsBlockedStatusWarning(err))
+	require.Contains(t, importedIssue(t, store, b).Title, "Updated title")
+	count, err := store.CountPendingIssueStatuses(t.Context(), b.ID)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+}
+
 func TestClientStatusReadIsIndependentOfContent(t *testing.T) {
 	for _, status := range []any{nil, "IN_PROGRESS", "DONE"} {
 		client, c, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
