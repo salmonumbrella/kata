@@ -84,13 +84,18 @@ func issuePublishAdapter(cfg httpd.Config, provider string) issuesync.PublishAda
 	}
 }
 func issuePublishError(err error, provider, attempt string) error {
-	if publication, ok := errors.AsType[*issuesync.PublishError](err); ok && publication.Code == "publication_attempt_mismatch" {
+	publication, ok := errors.AsType[*issuesync.PublishError](err)
+	if ok && publication.Code == "publication_attempt_mismatch" {
 		return issuePublicationAttemptMismatchError(attempt, publication.Pending)
 	}
-	if pending, ok := errors.AsType[*db.IssuePublicationPendingError](err); ok {
-		return httpd.IssuePublicationPendingError(pending)
+	if pending, found := errors.AsType[*db.IssuePublicationPendingError](err); found {
+		answer := httpd.IssuePublicationPendingError(pending)
+		if ok {
+			answer.Message = err.Error()
+		}
+		return answer
 	}
-	if publication, ok := errors.AsType[*issuesync.PublishError](err); ok {
+	if ok {
 		if publication.Code == "restore_adoption_requires_disabled_binding" {
 			return api.NewError(http.StatusConflict, publication.Code, "Disable sync before adopting a restored issue with --adopt.", "", nil)
 		}
@@ -104,7 +109,8 @@ func issuePublishError(err error, provider, attempt string) error {
 		return api.NewError(status, publication.Code, strings.ReplaceAll(publication.Code, "_", " "), "Check the binding and provider access; inspect sync status before retrying.", nil)
 	}
 	if errors.Is(err, db.ErrIssueSyncAlreadyRunning) {
-		return issueSyncRunError(err)
+		return api.NewError(http.StatusConflict, "issue_sync_already_running",
+			"Another publish or sync may still be running. Try again later. If the result is unknown, Kata may wait up to 30 minutes.", "", nil)
 	}
 	return issueSyncStorageError(err, provider)
 }
@@ -114,6 +120,12 @@ func issuePublishError(err error, provider, attempt string) error {
 func issuePublicationAttemptMismatchError(attempt string, p *db.IssuePublicationPendingError) error {
 	if p == nil {
 		return api.NewError(http.StatusConflict, "publication_attempt_mismatch", fmt.Sprintf("Attempt %s is not pending; nothing needs resolving.", attempt), "Inspect sync status before retrying.", nil)
+	}
+	if p.Phase == db.IssuePublicationCreated {
+		answer := httpd.IssuePublicationPendingError(p)
+		answer.Code = "publication_attempt_mismatch"
+		answer.Message = fmt.Sprintf("Attempt %s is not pending; %s", attempt, answer.Message)
+		return answer
 	}
 	return api.NewError(http.StatusConflict, "publication_attempt_mismatch",
 		fmt.Sprintf("Attempt %s is not the pending publication (%s, %s).", attempt, p.AttemptUID, p.Phase),

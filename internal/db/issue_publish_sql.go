@@ -175,6 +175,24 @@ func (a IssuePublicationSQL) guardedIssue(ctx context.Context, tx *sql.Tx, g Iss
 	return issue, nil
 }
 
+// Both the claim update and the pending binding check use $2 as the stale cutoff.
+const publicationClaimAvailable = `(sync_started_at IS NULL OR (sync_started_at<$2 AND COALESCE(last_attempt_at,'')<$2))`
+
+// A competing publish can appear before we claim or during provider preflight.
+// During preflight, a competing claim is new, so a zero cutoff treats it as live.
+func (a IssuePublicationSQL) publishConflict(ctx context.Context, tx Transaction, p *IssuePublication, staleBefore time.Time) error {
+	var live bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM issue_sync_status WHERE binding_id=$1 AND NOT `+publicationClaimAvailable+`)`,
+		p.BindingID, a.Time(staleBefore)).Scan(&live)
+	if err != nil {
+		return err
+	}
+	if live {
+		return ErrIssueSyncAlreadyRunning
+	}
+	return a.pendingError(ctx, tx, p)
+}
+
 // ClaimIssuePublication takes the binding's sync claim for one issue, or
 // reports the mapping of an issue that is already published.
 func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in IssuePublicationClaimParams) (IssuePublicationClaim, error) {
@@ -213,7 +231,7 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 			return nil
 		}
 		if pending != nil && (pending.IssueUID != issue.UID || pending.BindingID != b.ID) {
-			return a.pendingError(ctx, tx, pending)
+			return a.publishConflict(ctx, tx, pending, in.StaleBefore)
 		}
 		recovery := in.Recovery || pending != nil
 		if !recovery && !b.Enabled {
@@ -223,7 +241,8 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 			return fmt.Errorf("%w: only open issues can be published", ErrImportValidation)
 		}
 		// Publishing is not a sync attempt: moving last_attempt_at would delay the next sync.
-		res, err := tx.ExecContext(ctx, `UPDATE issue_sync_status SET sync_started_at=$1 WHERE binding_id=$2 AND (sync_started_at IS NULL OR (sync_started_at<$3 AND COALESCE(last_attempt_at,'')<$3))`, a.Time(in.Now), b.ID, a.Time(in.StaleBefore))
+		res, err := tx.ExecContext(ctx, `UPDATE issue_sync_status SET sync_started_at=$1 WHERE `+publicationClaimAvailable+` AND binding_id=$3`,
+			a.Time(in.Now), a.Time(in.StaleBefore), b.ID)
 		if err != nil {
 			return err
 		}
@@ -263,7 +282,7 @@ func (a IssuePublicationSQL) BeginIssuePublication(ctx context.Context, g IssueP
 			return err
 		}
 		if old != nil {
-			return a.pendingError(ctx, tx, old)
+			return a.publishConflict(ctx, tx, old, time.Time{})
 		}
 		issue, err := a.guardedIssue(ctx, tx, g)
 		if err != nil {

@@ -72,8 +72,9 @@ func checkIssuePublishLifecycleFence(t *testing.T, _ db.Storage, backend Backend
 				target, err := store.CreateProject(ctx, "target-project")
 				require.NoError(t, err)
 				err = action(ctx, backend.OpenSame(t, store), c, target.ID)
-				require.Error(t, err)
-				require.Contains(t, err.Error(), pending.AttemptUID, "refusal must identify recoverable pending attempt")
+				var blocked *db.IssuePublicationPendingError
+				require.ErrorAs(t, err, &blocked)
+				require.Equal(t, pending.AttemptUID, blocked.AttemptUID, "refusal must identify recoverable pending attempt")
 				require.Contains(t, err.Error(), "example-project#"+c.Issue.ShortID, "recovery guidance must retain the pending issue's project scope")
 				saved, err := p.PendingIssuePublication(ctx, c.Issue.ProjectID)
 				require.NoError(t, err)
@@ -236,8 +237,9 @@ func checkIssuePublishKnownRemoteMappingFence(t *testing.T, store db.Storage, _ 
 	remote := publicationRemote()
 	require.NoError(t, p.RecordIssuePublicationCreated(ctx, c.Guard, pending.AttemptUID, remote))
 	_, err = store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: c.Issue.ProjectID, Source: c.Binding.SourceKey, ObjectType: "issue", ExternalID: remote.ExternalID, IssueID: &other.ID})
-	require.Error(t, err)
-	require.Contains(t, err.Error(), pending.AttemptUID)
+	var blocked *db.IssuePublicationPendingError
+	require.ErrorAs(t, err, &blocked)
+	require.Equal(t, pending.AttemptUID, blocked.AttemptUID)
 	_, _, err = p.AttachIssuePublication(ctx, db.IssuePublicationAttach{Guard: c.Guard, AttemptUID: pending.AttemptUID, Remote: remote, Actor: "worker"})
 	require.NoError(t, err)
 	return nil

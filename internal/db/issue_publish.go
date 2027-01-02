@@ -157,5 +157,8 @@ func (e *IssuePublicationPendingError) Error() string {
 	if issueRef == "" {
 		issueRef = e.IssueUID
 	}
+	if e.Phase == IssuePublicationCreated {
+		return fmt.Sprintf("unresolved publication (%s); run kata sync %s publish %s again", e.Phase, e.Provider, issueRef)
+	}
 	return fmt.Sprintf("unresolved publication (%s); recover with kata sync %s publish %s --adopt <remote-id> or --resolve-not-created --attempt %s --message '<inspection evidence>'", e.Phase, e.Provider, issueRef, e.AttemptUID)
 }

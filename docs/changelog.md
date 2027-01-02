@@ -9,6 +9,10 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Publish errors suggest waiting if another publish or sync may be running.
+  If Kata saved the item's ID, they suggest only plain publish, even for a
+  stale attempt ID. Failed retries include the error code. See
+  [Recover an uncertain result](reference/cli.md#recover-an-uncertain-result).
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.

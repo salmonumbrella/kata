@@ -54,6 +54,13 @@ func TestIssuePublishStatusConflictAndResolution(t *testing.T) {
 	require.NoError(t, err)
 	_, err = h.store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{ProjectID: h.project.ID, Provider: "todoist", SourceKey: "todoist:source", RemoteID: "source", DisplayName: "Other source", Config: []byte(`{}`), IntervalSeconds: 300})
 	require.NoError(t, err)
+	// A create with an unknown result also leaves the claim held.
+	t.Run("live claim", func(t *testing.T) {
+		resp, raw := daemontest.PostJSON(t, h.server, issueSyncEndpoint(h.project.ID, "github", "publish"), map[string]any{"issue_ref": i.ShortID, "actor": "worker", "adopt": "123"})
+		out := daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "issue_sync_already_running")
+		require.Equal(t, "Another publish or sync may still be running. Try again later. If the result is unknown, Kata may wait up to 30 minutes.", out.Error.Message)
+		require.Empty(t, out.Error.Hint)
+	})
 	require.NoError(t, s.ReleaseIssuePublication(t.Context(), claim.Guard))
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, h.server.URL+issueSyncEndpoint(h.project.ID, "github", "status"), nil)
 	require.NoError(t, err)
@@ -108,6 +115,26 @@ func TestIssuePublishStatusConflictAndResolution(t *testing.T) {
 	require.NotContains(t, string(body), "--attempt "+p.AttemptUID, "a stale resolution must not suggest resolving the newer attempt")
 	require.Equal(t, p.AttemptUID, mismatch.Error.Data["attempt_uid"])
 	require.Equal(t, i.UID, mismatch.Error.Data["issue_uid"])
+	claim, err = s.ClaimIssuePublication(t.Context(), db.IssuePublicationClaimParams{ProjectID: h.project.ID, IssueID: i.ID, Provider: "github", Now: time.Now().UTC(), StaleBefore: now.Add(-time.Hour), Recovery: true})
+	require.NoError(t, err)
+	require.NoError(t, s.RecordIssuePublicationCreated(t.Context(), claim.Guard, p.AttemptUID, db.IssuePublicationRemote{ExternalID: "issue-id:123", Status: "open", Version: now}))
+	require.NoError(t, s.ReleaseIssuePublication(t.Context(), claim.Guard))
+	for _, tc := range []struct {
+		code, prefix string
+		body         map[string]any
+	}{
+		{"issue_publication_pending", "publication_source_unavailable: ", map[string]any{"issue_ref": i.ShortID, "actor": "worker"}},
+		{"publication_attempt_mismatch", "Attempt 01K00000000000000000000000 is not pending; ", map[string]any{"issue_ref": i.ShortID, "actor": "worker", "resolve_not_created": true, "attempt": "01K00000000000000000000000", "message": "Inspected an earlier attempt"}},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			resp, raw := daemontest.PostJSON(t, h.server, issueSyncEndpoint(h.project.ID, "github", "publish"), tc.body)
+			out := daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, tc.code)
+			require.Equal(t, tc.prefix+"unresolved publication (created); run kata sync github publish spoke-project#"+i.ShortID+" again", out.Error.Message)
+			require.Empty(t, out.Error.Hint)
+			require.Equal(t, p.AttemptUID, out.Error.Data["attempt_uid"])
+			require.Equal(t, "created", out.Error.Data["phase"])
+		})
+	}
 	sub := h.broadcaster.Subscribe(httpd.SubFilter{ProjectID: h.project.ID})
 	defer sub.Unsub()
 	response, body = daemontest.PostJSON(t, h.server, issueSyncEndpoint(h.project.ID, "github", "publish"), map[string]any{"issue_ref": i.ShortID, "actor": "worker", "resolve_not_created": true, "attempt": p.AttemptUID, "message": "Inspected source and found no matching item"})
