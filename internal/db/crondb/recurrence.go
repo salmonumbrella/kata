@@ -23,7 +23,6 @@ var syncApps = []string{"github", "gitlab", "linear", "plane", "notion", "todois
 
 // WithoutSyncText removes only presentation copied from the issue into the repeat.
 // Imports can update title and body independently, so find the last write of each.
-// Joining a hub replaces those writes with snapshots that name no source.
 func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db.RecurrenceTemplate) (db.RecurrenceTemplate, error) {
 	var source string
 	var snapshot sql.Null[db.SourceSnapshot]
@@ -38,8 +37,8 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 	if !slices.Contains(syncApps, app) { // No mapping leaves app empty.
 		return template, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT type, payload FROM events
-		WHERE issue_id = $1 AND type IN ('issue.created', 'issue.updated', 'issue.snapshot')
+	rows, err := tx.QueryContext(ctx, `SELECT payload FROM events
+		WHERE issue_id = $1 AND type IN ('issue.created', 'issue.updated')
 		ORDER BY id DESC`, issueID)
 	if err != nil {
 		return template, err
@@ -47,9 +46,8 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 	defer func() { _ = rows.Close() }()
 	var haveTitle, haveBody bool
 	for (!haveTitle || !haveBody) && rows.Next() {
-		var kind string
 		var payload []byte
-		if err := rows.Scan(&kind, &payload); err != nil {
+		if err := rows.Scan(&payload); err != nil {
 			return template, err
 		}
 		var event struct {
@@ -60,7 +58,7 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 		if err := json.Unmarshal(payload, &event); err != nil {
 			return template, err
 		}
-		if kind != "issue.snapshot" && !strings.HasPrefix(event.Source, app+":") {
+		if !strings.HasPrefix(event.Source, app+":") {
 			continue
 		}
 		if !haveTitle && event.Title != nil {
@@ -102,12 +100,11 @@ func removeImportLine(body, recorded, app string) string {
 	if i < 0 {
 		return body
 	}
-	name, link, ok := strings.Cut(recorded[i+len(marker):], ": ")
+	name, _, ok := strings.Cut(recorded[i+len(marker):], ": ")
 	if !ok || !strings.EqualFold(name, app) {
 		return body
 	}
-	link, _, _ = strings.Cut(link, "\n") // A snapshot may hold text typed below.
-	footer := "---\nImported from " + name + ": " + link
+	footer := recorded[i+1:]
 	plain := strings.ReplaceAll(body, "\r\n", "\n")
 	start := strings.LastIndex("\n"+plain+"\n", "\n"+footer+"\n")
 	if start < 0 {

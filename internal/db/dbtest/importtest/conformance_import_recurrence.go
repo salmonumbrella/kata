@@ -24,7 +24,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	const customBody = "Details\n---\nImported from GitHub: https://example.org/issues/10"
 	for _, name := range []string{
 		"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "ticktick-no-prefix", "twenty",
-		"custom", "no-snapshot", "duplicate", "join-leave", "github-no-prefix", "ticktick-add-label", "ticktick-remove-label", "crlf",
+		"custom", "no-snapshot", "duplicate", "github-no-prefix", "ticktick-add-label", "ticktick-remove-label", "crlf",
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
@@ -32,7 +32,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 			require.NoError(t, err)
 			provider, wantTitle, wantBody := name, title, body
 			switch name {
-			case "custom", "no-snapshot", "join-leave", "crlf":
+			case "custom", "no-snapshot", "crlf":
 				provider = "github"
 			case "github-no-prefix":
 				wantTitle = customTitle
@@ -52,10 +52,6 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 				batch.SourceOwnsContent = false
 			}
 			batch.ProjectID = project.ID
-			var binding db.IssueSyncBinding
-			if name == "join-leave" {
-				binding = bindRepeatSync(t, store, provider, batch)
-			}
 			_, _, err = store.ImportBatch(ctx, batch)
 			require.NoError(t, err)
 			m, err := store.ImportMappingBySource(ctx, project.ID, batch.Source, "issue", batch.Items[0].ExternalID)
@@ -67,16 +63,6 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 				return
 			case "no-snapshot":
 				require.Nil(t, m.SourceSnapshot)
-			case "join-leave":
-				_, err = store.DisableIssueSyncBindingByID(ctx, binding.ID)
-				require.NoError(t, err)
-				_, err = store.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{
-					ProjectID: project.ID, HubURL: "https://daemon.example", HubProjectID: 42,
-					HubProjectUID: "01ARZ3NDEKTSV4RRFFQ69G5FAW", HubEventFeatures: db.SupportedEventFeatures, Actor: "user-a",
-				})
-				require.NoError(t, err)
-				_, err = store.LeaveFederationReplica(ctx, project.ID)
-				require.NoError(t, err)
 			case "github-no-prefix":
 				wantTitle += " today"
 				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *m.IssueID, Actor: "user-a", Title: &wantTitle})
@@ -106,6 +92,7 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	}{
 		{"native", "", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
 		{"published", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
+		{"published-snapshot", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", false},
 		{"synced-github", "github", "[GitHub #1] Weekly report", "Details\n---\nImported from GitHub: https://example.org/issues/1", true},
 		{"retitled", "linear", title, body, true},
 		{"published-edit", "github", title, body, true},
@@ -120,6 +107,10 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 				batch := repeatBatch(t, tc.provider, tc.title, tc.body)
 				batch.ProjectID = project.ID
 				publishRepeatIssue(t, store, issue, tc.provider, batch)
+				if tc.name == "published-snapshot" {
+					_, err = store.EnableProjectFederation(ctx, project.ID, "user-a")
+					require.NoError(t, err)
+				}
 				if tc.name == "retitled" {
 					tc.title = "Monthly report"
 					batch = repeatBatch(t, tc.provider, tc.title, tc.body)
@@ -165,14 +156,13 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	return nil
 }
 
-func bindRepeatSync(t *testing.T, store db.Storage, provider string, batch db.ImportBatchParams) db.IssueSyncBinding {
+func bindRepeatSync(t *testing.T, store db.Storage, provider string, batch db.ImportBatchParams) {
 	t.Helper()
-	binding, err := store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
+	_, err := store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
 		ProjectID: batch.ProjectID, Provider: provider, SourceKey: batch.Source, RemoteID: "example",
 		DisplayName: "Example", Config: []byte("{}"), IntervalSeconds: 60,
 	})
 	require.NoError(t, err)
-	return binding
 }
 
 func publishRepeatIssue(t *testing.T, store db.Storage, issue db.Issue, provider string, batch db.ImportBatchParams) {
