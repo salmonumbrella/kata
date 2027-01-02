@@ -231,7 +231,25 @@ describe('Checklist', () => {
     expect(await screen.findByRole('button', { name: 'Edit Keep this draft' })).toBeTruthy()
   })
 
-  it('resets the add-item draft after authentication authority changes', async () => {
+  it('removes the retry row when a refresh confirms an item after a lost reply', async () => {
+    const drafts = new TaskDrafts()
+    const { rerender } = render(Checklist, {
+      props: { issue: makeIssue(), drafts, onPatchMetadata: async () => false },
+    })
+    await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
+    const input = screen.getByLabelText('New checklist item')
+    await fireEvent.input(input, { target: { value: 'Buy milk' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await screen.findByRole('button', { name: 'Edit Buy milk' })
+
+    const row = drafts.unsent('issue-1').rows()[0]!
+    await rerender({ issue: makeIssue([{ ...row, done: false }]) })
+    expect(screen.getByRole('checkbox', { name: 'Buy milk' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Edit Buy milk' })).toBeNull()
+    expect(drafts.unsent('issue-1').rows()).toEqual([])
+  })
+
+  it('keeps the add-item draft when the session renews on the same task', async () => {
     const view = render(Checklist, {
       props: {
         issue: makeIssue(),
@@ -242,11 +260,11 @@ describe('Checklist', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
     await fireEvent.input(screen.getByLabelText('New checklist item'), {
-      target: { value: 'Old authority item' },
+      target: { value: 'Call Ann' },
     })
     await view.rerender({ draftFenceGeneration: 1 })
 
-    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('')
+    expect(screen.getByLabelText<HTMLInputElement>('New checklist item').value).toBe('Call Ann')
   })
 
   it('keeps checklist mutations disabled while the owning snapshot is stale', async () => {

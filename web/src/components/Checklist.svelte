@@ -41,6 +41,14 @@
   const openItems = $derived(checklistItems().filter((item) => !item.done))
 
   $effect(() => {
+    // A refresh can confirm a save whose reply was lost.
+    const confirmed = issue.issue.metadata.checklist
+    for (const row of rows) {
+      if (confirmed?.some((item) => item.id === row.id)) unsent.take(row.id)
+    }
+  })
+
+  $effect(() => {
     const nextGeneration = draftFenceGeneration
     if (lastDraftFenceGeneration === null) {
       lastDraftFenceGeneration = nextGeneration
@@ -48,7 +56,6 @@
     }
     if (nextGeneration === lastDraftFenceGeneration) return
     lastDraftFenceGeneration = nextGeneration
-    checklistDraft = ''
     renamingID = null
     queueMicrotask(focusInput)
   })
