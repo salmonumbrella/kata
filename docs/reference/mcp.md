@@ -1107,9 +1107,11 @@ still disable an operator-configured binding and run `kata_sync_once` against
 it.
 
 With two-way status sync, `status_updated` in the `kata_sync_once` result counts
-issues closed or reopened from the provider, even if `import` lists them as
-`unchanged`. With one-way sync it is always `0`, and `import.updated` includes
-those issues.
+issues that this call's status check closed or reopened, even if `import` lists
+them as `unchanged`. With one-way sync it is always `0`, and `import.updated`
+includes those issues. The daemon also syncs on its own schedule, so an earlier
+run may have closed an issue even when this call returns `0`. Read an issue
+again before you continue work on it.
 
 Federation leave exposes `preflight`, `prepare`, `abort`, and `commit` phases
 so an operator can keep the normal revoke-before-local-teardown order, and the
