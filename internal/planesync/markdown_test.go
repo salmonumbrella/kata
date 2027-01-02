@@ -18,6 +18,19 @@ func TestDescriptionMarkdownPreservesRichContent(t *testing.T) {
 	require.NotContains(t, got, "unsafe code")
 }
 
+func wideTableHTML(wide string) string {
+	return "<table><tr><th>Value</th></tr><tr><td>" + wide + "</td></tr>" +
+		strings.Repeat("<tr><td>short</td></tr>", 200) + "</table>"
+}
+
+func TestDescriptionMarkdownWideTable(t *testing.T) {
+	wide := strings.Repeat("x", 6000)
+	got, err := descriptionMarkdown(wideTableHTML(wide), "https://plane.example/")
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(got), maxDescriptionBytes)
+	require.Equal(t, "| Value |\n|---|\n| "+wide+" |"+strings.Repeat("\n| short |", 200), got)
+}
+
 func TestDescriptionRejectsExpansionAndMalformedText(t *testing.T) {
 	for _, input := range []string{strings.Repeat("*", 600000), "<p>\x00</p>", "<p>\xff</p>", strings.Repeat("<div>", 300) + "Deep" + strings.Repeat("</div>", 300)} {
 		_, err := descriptionMarkdown(input, "https://plane.example/")

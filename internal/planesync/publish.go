@@ -12,7 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
+	"github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/issuesync"
@@ -34,8 +38,51 @@ type planeCreatePayload struct {
 var publishMarkdown = goldmark.New(goldmark.WithParser(parser.NewParser(
 	parser.WithBlockParsers(without(parser.DefaultBlockParsers(), parser.NewHTMLBlockParser())...),
 	parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
+	parser.WithInlineParsers(util.Prioritized(doubleTildeParser{extension.NewStrikethroughParser()}, 500)),
 	parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
-)))
+	parser.WithParagraphTransformers(util.Prioritized(boundedTableTransformer{}, 200)),
+	parser.WithASTTransformers(util.Prioritized(extension.NewTableASTTransformer(), 0)),
+)), goldmark.WithRendererOptions(
+	renderer.WithNodeRenderers(util.Prioritized(extension.NewTableHTMLRenderer(), 500)),
+	renderer.WithNodeRenderers(util.Prioritized(extension.NewStrikethroughHTMLRenderer(), 500)),
+))
+
+type boundedTableTransformer struct{}
+
+var tableCellsKey = parser.NewContextKey()
+
+// Goldmark pads short rows to the delimiter's width. The delimiter is among
+// the lines counted here and cannot contain empty cells, so outer pipes are safe to trim.
+func (boundedTableTransformer) Transform(p *ast.Paragraph, reader text.Reader, pc parser.Context) {
+	const maxCells = maxDescriptionBytes / len("<td></td>\n")
+	lines := p.Lines()
+	cols := 1
+	for i := range lines.Len() {
+		line := lines.At(i)
+		row := bytes.Trim(bytes.TrimSpace(line.Value(reader.Source())), "|")
+		cols = max(cols, bytes.Count(row, []byte("|"))+1)
+	}
+	used, _ := pc.Get(tableCellsKey).(int)
+	before := lines.Len()
+	if before > (maxCells-used)/cols {
+		return
+	}
+	extension.NewTableParagraphTransformer().Transform(p, reader, pc)
+	if tableLines := before - lines.Len(); tableLines > 0 {
+		pc.Set(tableCellsKey, used+tableLines*cols)
+	}
+}
+
+// Goldmark also pairs single tildes, which would strike out text between ranges like 5~10 and 20~30.
+type doubleTildeParser struct{ parser.InlineParser }
+
+func (p doubleTildeParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) ast.Node {
+	line, _ := block.PeekLine()
+	if !bytes.HasPrefix(line, []byte("~~")) {
+		return nil
+	}
+	return p.InlineParser.Parse(parent, block, pc)
+}
 
 func without(parsers []util.PrioritizedValue, omit any) []util.PrioritizedValue {
 	return slices.DeleteFunc(parsers, func(p util.PrioritizedValue) bool { return p.Value == omit })

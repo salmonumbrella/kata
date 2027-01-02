@@ -28,9 +28,45 @@ func openPublishPlane(t *testing.T, origin string) issuesync.PublishSession {
 func publishPlanePrefix() string {
 	return "/api/v1/workspaces/example-workspace/projects/" + testProjectID + "/"
 }
+func TestPublishPlaneTableBudget(t *testing.T) {
+	header := strings.Repeat("| h ", 400) + "|\n" + strings.Repeat("| --- ", 400) + "|\n"
+	medium := header + strings.Repeat("x\n", 150)
+	var html strings.Builder
+	require.NoError(t, publishMarkdown.Convert([]byte(medium+"\n"+medium), &html))
+	require.Equal(t, 1, strings.Count(html.String(), "<table>"))
+	require.True(t, strings.HasSuffix(html.String(), "<p>"+strings.TrimSpace(medium)+"</p>\n"))
+
+	html.Reset()
+	huge := header + strings.Repeat("x\n", 300)
+	require.NoError(t, publishMarkdown.Convert([]byte(huge), &html))
+	require.True(t, strings.HasPrefix(html.String(), "<p>"+strings.TrimSpace(huge)+"</p>\n"))
+
+	html.Reset()
+	// Charging this paragraph as 408 columns by 257 lines would leave just one cell.
+	prose := strings.Repeat("x|", 407) + "x" + strings.Repeat("\ntext", 256)
+	small := "| Key | Qty |\n| --- | --- |\n| Pen | 2 |"
+	require.NoError(t, publishMarkdown.Convert([]byte(prose+"\n\n"+small), &html))
+	require.Equal(t, 1, strings.Count(html.String(), "<table>"))
+
+	html.Reset()
+	five := "|a|b|c|d|e|\n|---|---|---|---|---|\n" + strings.Repeat("|1|2|3|4|5|\n", 15000)
+	require.NoError(t, publishMarkdown.Convert([]byte(five), &html))
+	require.LessOrEqual(t, html.Len(), maxDescriptionBytes)
+	require.Equal(t, 15000*5, strings.Count(html.String(), "<td>"))
+}
+
 func TestPublishPlaneEscapedBodyAndRecovery(t *testing.T) {
 	for _, tc := range []struct{ body, html, imported string }{
 		{"", "", ""},
+		{"~~Old~~ Retries wait 5~10 s, then 20~30 s.",
+			"<p><del>Old</del> Retries wait 5~10 s, then 20~30 s.</p>\n",
+			`~~Old~~ Retries wait 5\~10 s, then 20\~30 s.`},
+		{"| Key | Qty |\n| --- | --: |\n| Pen | 2 |",
+			"<table>\n<thead>\n<tr>\n<th>Key</th>\n<th style=\"text-align:right\">Qty</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Pen</td>\n<td style=\"text-align:right\">2</td>\n</tr>\n</tbody>\n</table>\n",
+			"| Key | Qty |\n|-----|-----|\n| Pen | 2   |"},
+		{"| Code | Qty |\n| --- | --- |\n| `a \\| b` | 2 |",
+			"<table>\n<thead>\n<tr>\n<th>Code</th>\n<th>Qty</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td><code>a | b</code></td>\n<td>2</td>\n</tr>\n</tbody>\n</table>\n",
+			"| Code     | Qty |\n|----------|-----|\n| `a \\| b` | 2   |"},
 		{"# Heading\n\n**bold** and [link](https://example.com)", `<h1>Heading</h1>` + "\n" + `<p><strong>bold</strong> and <a href="https://example.com">link</a></p>` + "\n", "# Heading\n\n**bold** and [link](https://example.com)"},
 		{"Run `x <y>` or kata show <ref> with Vec<String>.\n\n<details>\n**note**\n</details>\n\n<script>alert(1)</script>",
 			"<p>Run <code>x &lt;y&gt;</code> or kata show &lt;ref&gt; with Vec&lt;String&gt;.</p>\n<p>&lt;details&gt;\n<strong>note</strong>\n&lt;/details&gt;</p>\n<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>\n",

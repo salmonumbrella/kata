@@ -284,6 +284,34 @@ func TestAdapterCutoffAndProgress(t *testing.T) {
 	require.Equal(t, 1, r.Import.Created)
 }
 
+func TestAdapterWideTableKeepsLocalEdit(t *testing.T) {
+	ctx := t.Context()
+	store := adapterStore(t)
+	binding := adapterBinding(t, store, testConfig())
+	source := newAdapterSession()
+	row := &source.items[0]
+	row.DescriptionHTML = wideTableHTML(strings.Repeat("x", 6000))
+	_, err := convertDescription(row.DescriptionHTML, testConfig().WebOrigin, true)
+	require.ErrorContains(t, err, "exceeds 1 MiB")
+
+	runner := NewRunner(RunnerConfig{Store: store, Fetcher: source})
+	_, err = runner.RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	issue := importedIssue(t, store, binding)
+	require.Contains(t, issue.Body, "| Value |\n|---|")
+	local := issue.Body + "\nCheck quantities"
+	_, err = store.EditIssueAtomic(ctx, db.EditIssueAtomicParams{IssueID: issue.ID, Actor: "editor", Body: &local})
+	require.NoError(t, err)
+
+	row.UpdatedAt = importedIssue(t, store, binding).UpdatedAt.Add(time.Second)
+	row.Priority = new(int64(1))
+	_, err = runner.RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	got := importedIssue(t, store, binding)
+	require.Equal(t, row.Priority, got.Priority)
+	require.Equal(t, local, got.Body)
+}
+
 func TestAdapterTableUpgrade(t *testing.T) {
 	const old = "PartQtyPrice\n\nBolts1250\n\nNut\n\nSet"
 	const path = "/example-workspace/projects/" + testProjectID + "/issues/" + testItemID + "/"
