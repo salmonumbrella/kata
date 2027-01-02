@@ -1,7 +1,7 @@
 ---
 title: Twenty sync
 description: Mirror Twenty workspace tasks into native Kata issues with self-hosted support and optional two-way status sync.
-last_edited: 2026-12-23
+last_edited: 2027-01-01
 ---
 
 # Twenty sync
@@ -117,11 +117,12 @@ kata sync twenty enable --status-sync=two-way \
 
 Every live status option in Twenty must have an unambiguous classification. The
 closed value cannot also appear as an open value, and open values must be
-distinct and nonempty. A null status maps to open. If Kata sees an unknown
-status value, it fails the run instead of guessing whether the task is closed.
-Enabling two-way mode requires both write targets to exist in the live schema.
-In one-way mode, a binding may keep removed targets as long as every current
-option stays classified.
+distinct and nonempty. A null status maps to open. If a status is not listed,
+`enable` and sync runs fail instead of guessing whether its tasks are closed.
+The error names the status and the options that classify it: `--open-statuses`
+for open, `--closed-status` for closed. Enabling two-way mode requires both
+write targets to exist in the live schema. One-way mode does not. If a target is
+deleted later, see [Two-way status and recovery](#two-way-status-and-recovery).
 
 Changing `closed_status`, `open_statuses`, the cutoff, or title presentation
 resets the content cursor. Changing only the interval, status direction, or
@@ -182,10 +183,19 @@ task status.
 Kata attempts each `PATCH` once and never retries it blindly. If a reply is lost
 or readback fails, Kata keeps the pending intent, and a later scan checks the
 current state before writing again. Missing or deleted tasks, a mismatched
-workspace identity, unsupported metadata, or removed targets block delivery and
-keep the pending intent. Run `kata sync twenty status` to see the mode, pending
-count, and sanitized error. `kata sync twenty once` reports incoming status
-updates separately from content import counts.
+workspace identity, or unsupported metadata block delivery and keep the pending
+intent.
+
+If a write target is deleted in Twenty, new tasks, edits, and completed tasks
+still arrive from Twenty. Only closes or reopens that need the deleted status
+wait. The error names that status and the option to change: `--closed-status`
+for closes, `--open-status` for reopens. Run `kata sync twenty enable` with that
+option set to an existing status, and the next sync tries the waiting changes
+again. A new reopen status must also be listed in `--open-statuses`.
+
+Run `kata sync twenty status` to see the mode, pending count, and sanitized
+error. `kata sync twenty once` reports incoming status updates separately from
+content import counts.
 
 Disabling pauses polling and delivery while keeping mappings and pending intent.
 Switching back to one-way mode cancels pending writes, even when a retained
