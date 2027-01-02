@@ -306,9 +306,9 @@ func (a *Adapter) appendParentReconcileItems(ctx context.Context, batch db.Impor
 
 // fetchNotes reads notes for commented issues updated after changedSince, for
 // every commented issue when changedSince is nil, and, when a rescan supplies
-// mapped, for any issue newer than its imported version. A page shift can hide
-// an update from the incremental window; the rescan then catches it, whether
-// the issue was never imported or gained comments since its last import.
+// mapped, for any issue newer than its imported version. A deletion between
+// pages can skip an issue. The rescan recovers its notes even if the issue
+// was never imported or its update has fallen outside the incremental window.
 func fetchNotes(ctx context.Context, session Session, issues []Issue, changedSince *time.Time, mapped map[string]*time.Time) (map[int][]Note, error) {
 	var commented []Issue
 	for _, issue := range issues {

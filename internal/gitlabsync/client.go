@@ -462,13 +462,14 @@ func (s *httpSession) Project(ctx context.Context) (Project, error) {
 }
 
 // Issues lists every issue-type work item visible through the Issues API,
-// oldest update first. Confidential issues are excluded server-side.
+// oldest first by creation time so edits preserve the relative order of issues.
+// Confidential issues are excluded server-side.
 func (s *httpSession) Issues(ctx context.Context, since *time.Time) ([]Issue, error) {
 	segments, err := s.projectSegments("issues")
 	if err != nil {
 		return nil, err
 	}
-	query := url.Values{"scope": {"all"}, "state": {"all"}, "order_by": {"updated_at"}, "sort": {"asc"}, "per_page": {strconv.Itoa(pageSize)}, "confidential": {"false"}}
+	query := url.Values{"scope": {"all"}, "state": {"all"}, "order_by": {"created_at"}, "sort": {"asc"}, "per_page": {strconv.Itoa(pageSize)}, "confidential": {"false"}}
 	if since != nil {
 		query.Set("updated_after", since.UTC().Format(time.RFC3339))
 	}
@@ -476,8 +477,8 @@ func (s *httpSession) Issues(ctx context.Context, since *time.Time) ([]Issue, er
 	if err != nil {
 		return nil, err
 	}
-	// Offset pages ordered by updated_at shift when an issue changes mid-list,
-	// so one issue can appear twice. Keep its newest row once.
+	// An older issue entering the updated_after window can push a row onto
+	// the next page. Keep the newest copy of each repeated row.
 	out := make([]Issue, 0, len(rows))
 	seen := make(map[int64]int, len(rows))
 	for _, row := range rows {

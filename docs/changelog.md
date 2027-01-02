@@ -9,6 +9,10 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 ## Unreleased
 
+- Edit issues in GitLab while Kata syncs the project, without making it skip
+  other issues. Before, an edit during a sync of more than 100 issues could leave
+  issues missing from Kata, or hide a close or reopen, for up to a day. Deleting
+  an issue, or marking it confidential, during a sync can still do that.
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
   could edit one task could link, and so download, any file in the vault.
