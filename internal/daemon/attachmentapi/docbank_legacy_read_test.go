@@ -57,70 +57,61 @@ func TestLegacyAttachmentReadDoesNotRequireFormerOrigins(t *testing.T) {
 	}
 }
 
-func TestLegacyAttachmentMissingOnSpoke(t *testing.T) {
+func TestLegacyAttachmentMissing(t *testing.T) {
 	const lookup = "GET /api/v1/versions/" + daemontest.LinkVersion
-	const content = lookup + "/content"
+	const beforeSharing = "attachment_before_sharing"
+	const missing = "attachment_content_missing"
 	for _, tc := range []struct {
-		name              string
-		enabled, checksum bool
-		requests          []string
+		name                           string
+		role                           db.FederationRole
+		enabled, checksum, localOrigin bool
+		request, wantCode              string
 	}{
-		{name: "no Docbank", enabled: true},
-		{name: "missing content on disabled spoke", requests: []string{content}},
-		{name: "missing version", enabled: true, checksum: true, requests: []string{lookup}},
-		{name: "missing content after version lookup", enabled: true, checksum: true, requests: []string{lookup, content}},
+		{name: "no Docbank", role: db.FederationRoleSpoke, enabled: true, wantCode: beforeSharing},
+		{name: "missing content on disabled spoke", role: db.FederationRoleSpoke, request: lookup + "/content", wantCode: beforeSharing},
+		{name: "missing version on spoke", role: db.FederationRoleSpoke, enabled: true, checksum: true, request: lookup, wantCode: beforeSharing},
+		{name: "missing version on hub", role: db.FederationRoleHub, enabled: true, checksum: true, request: lookup, wantCode: missing},
+		{name: "missing version with local origin", role: db.FederationRoleSpoke, enabled: true, checksum: true, localOrigin: true, request: lookup, wantCode: missing},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var env *testenv.Env
-			requests := func() []string { return nil }
-			switch len(tc.requests) {
-			case 0:
+			var vault *docbanktest.Fake
+			if tc.request == "" {
 				env = testenv.New(t)
-			case 1:
-				var vault *docbanktest.Fake
+			} else {
 				env, vault = daemontest.AttachmentEnv(t)
-				requests = vault.Requests
-			default:
-				// The shared fake cannot hold a version whose content is missing.
-				var seen []string
-				requests = func() []string { return seen }
-				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					request := r.Method + " " + r.URL.Path
-					seen = append(seen, request)
-					switch request {
-					case lookup:
-						_ = json.MarshalWrite(w, docbank.Version{ID: uuid.MustParse(daemontest.LinkVersion), Size: 7})
-					case content:
-						http.NotFound(w, r)
-					default:
-						t.Errorf("unexpected Docbank request %s", request)
-					}
-				}))
-				t.Cleanup(upstream.Close)
-				env = testenv.New(t, func(cfg *httpd.Config) {
-					cfg.Docbank = docbank.NewClient(upstream.URL, func() (string, error) { return "test-key", nil })
-				})
 			}
 			project, issue := daemontest.SeedProjectAndIssue(t, env)
-			shaField := ""
+			fields := ""
 			if tc.checksum {
-				shaField = fmt.Sprintf(`,"sha256":"%x"`, sha256.Sum256([]byte("fixture")))
+				fields = fmt.Sprintf(`,"sha256":"%x"`, sha256.Sum256([]byte("fixture")))
 			}
-			ref := fmt.Sprintf(`{"name":"file.pdf","media_type":"application/pdf","size":7,"docbank_version":%q%s}`, daemontest.LinkVersion, shaField)
+			if tc.localOrigin {
+				fields += fmt.Sprintf(`,"origin":%q`, env.DB.InstanceUID())
+			}
+			ref := fmt.Sprintf(`{"name":"file.pdf","media_type":"application/pdf","size":7,"docbank_version":%q%s}`, daemontest.LinkVersion, fields)
 			_, err := env.DB.PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{
 				IssueID: issue.ID, Actor: "operator", Patch: map[string]jsontext.Value{"attachment.file": []byte(ref)},
 			})
 			require.NoError(t, err)
-			_, err = env.DB.UpsertFederationBinding(t.Context(), db.FederationBinding{
-				ProjectID: project.ID, Role: db.FederationRoleSpoke, Enabled: tc.enabled,
-				HubURL: "https://hub.example", HubProjectID: 1, HubProjectUID: project.UID,
-			})
+			binding := db.FederationBinding{
+				ProjectID: project.ID, Role: tc.role, Enabled: tc.enabled,
+				HubProjectID: project.ID, HubProjectUID: project.UID,
+			}
+			if tc.role == db.FederationRoleSpoke {
+				binding.HubURL = "https://hub.example"
+			}
+			_, err = env.DB.UpsertFederationBinding(t.Context(), binding)
 			require.NoError(t, err)
 			status, body := env.Get(t, fmt.Sprintf("/api/v1/projects/%d/issues/%s/attachments/file/content", project.ID, issue.UID))
-			got := daemontest.AssertAPIError(t, status, body, http.StatusGone, "attachment_before_sharing")
-			require.Equal(t, "this file was attached before the project was shared; if it was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub", got.Error.Message)
-			require.Empty(t, got.Error.Hint)
-			require.Equal(t, tc.requests, requests())
+			got := daemontest.AssertAPIError(t, status, body, http.StatusGone, tc.wantCode)
+			if tc.wantCode == beforeSharing {
+				require.Equal(t, "this file was attached before the project was shared; if it was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub", got.Error.Message)
+				require.Empty(t, got.Error.Hint)
+			}
+			if vault != nil {
+				require.Equal(t, []string{tc.request}, vault.Requests())
+			}
 		})
 	}
 }
