@@ -2,6 +2,7 @@ package importtest
 
 import (
 	"encoding/json/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,19 +22,27 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	const title, body = "Weekly report", "Details"
 	const customTitle = "[GitHub #9] Reference"
 	const customBody = "Details\n---\nImported from GitHub: https://example.org/issues/10"
-	for _, name := range []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "ticktick-no-prefix", "twenty", "custom", "no-snapshot", "duplicate"} {
+	for _, name := range []string{
+		"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "ticktick-no-prefix", "twenty",
+		"custom", "no-snapshot", "duplicate", "join-leave", "github-no-prefix", "ticktick-add-label", "ticktick-remove-label", "crlf",
+	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			project, err := store.CreateProject(ctx, "repeat-"+name)
 			require.NoError(t, err)
 			provider, wantTitle, wantBody := name, title, body
 			switch name {
-			case "custom", "no-snapshot":
+			case "custom", "no-snapshot", "join-leave", "crlf":
 				provider = "github"
+			case "github-no-prefix":
+				wantTitle = customTitle
 			case "duplicate":
 				provider = "github"
 				wantBody += "\n---\nImported from GitHub: https://example.org/issues/1"
-			case "ticktick-no-prefix":
+			case "ticktick-add-label":
+				provider = "ticktick"
+			case "ticktick-no-prefix", "ticktick-remove-label":
+				provider = "ticktick-no-prefix"
 				wantTitle = "[TickTick] cleanup"
 			case "todoist":
 				wantTitle = "[Todoist] " + title
@@ -43,17 +52,50 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 				batch.SourceOwnsContent = false
 			}
 			batch.ProjectID = project.ID
+			var binding db.IssueSyncBinding
+			if name == "join-leave" {
+				binding = bindRepeatSync(t, store, provider, batch)
+			}
 			_, _, err = store.ImportBatch(ctx, batch)
 			require.NoError(t, err)
 			m, err := store.ImportMappingBySource(ctx, project.ID, batch.Source, "issue", batch.Items[0].ExternalID)
 			require.NoError(t, err)
 			require.NotNil(t, m.IssueID)
-			if name == "custom" {
+			switch name {
+			case "custom":
 				checkTemplate(t, store, *m.IssueID, db.RecurrenceTemplate{Title: customTitle, Body: customBody}, customTitle, customBody)
 				return
-			}
-			if name == "no-snapshot" {
+			case "no-snapshot":
 				require.Nil(t, m.SourceSnapshot)
+			case "join-leave":
+				_, err = store.DisableIssueSyncBindingByID(ctx, binding.ID)
+				require.NoError(t, err)
+				_, err = store.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{
+					ProjectID: project.ID, HubURL: "https://daemon.example", HubProjectID: 42,
+					HubProjectUID: "01ARZ3NDEKTSV4RRFFQ69G5FAW", HubEventFeatures: db.SupportedEventFeatures, Actor: "user-a",
+				})
+				require.NoError(t, err)
+				_, err = store.LeaveFederationReplica(ctx, project.ID)
+				require.NoError(t, err)
+			case "github-no-prefix":
+				wantTitle += " today"
+				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *m.IssueID, Actor: "user-a", Title: &wantTitle})
+				require.NoError(t, err)
+				batch = repeatBatch(t, provider, wantTitle, wantBody)
+				batch.ProjectID = project.ID
+				batch.Items[0].UpdatedAt = batch.Items[0].UpdatedAt.Add(time.Hour)
+				_, _, err = store.ImportBatch(ctx, batch)
+				require.NoError(t, err)
+			case "ticktick-add-label":
+				_, _, err = store.AddLabelAndEvent(ctx, *m.IssueID, db.LabelEventParams{EventType: "issue.labeled", Label: "ticktick", Actor: "user-a"})
+				require.NoError(t, err)
+			case "ticktick-remove-label":
+				_, err = store.RemoveLabelAndEvent(ctx, *m.IssueID, db.LabelEventParams{EventType: "issue.unlabeled", Label: "ticktick", Actor: "user-a"})
+				require.NoError(t, err)
+			case "crlf":
+				edited := strings.ReplaceAll(batch.Items[0].Body, "\n", "\r\n")
+				_, _, _, err = store.EditIssue(ctx, db.EditIssueParams{IssueID: *m.IssueID, Actor: "user-a", Body: &edited})
+				require.NoError(t, err)
 			}
 			checkNextText(t, store, *m.IssueID, wantTitle, wantBody)
 		})
@@ -123,14 +165,20 @@ func checkImportRecurrence(t *testing.T, store db.Storage) error {
 	return nil
 }
 
-func publishRepeatIssue(t *testing.T, store db.Storage, issue db.Issue, provider string, batch db.ImportBatchParams) {
+func bindRepeatSync(t *testing.T, store db.Storage, provider string, batch db.ImportBatchParams) db.IssueSyncBinding {
 	t.Helper()
-	ctx := t.Context()
-	_, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
-		ProjectID: issue.ProjectID, Provider: provider, SourceKey: batch.Source, RemoteID: "example",
+	binding, err := store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
+		ProjectID: batch.ProjectID, Provider: provider, SourceKey: batch.Source, RemoteID: "example",
 		DisplayName: "Example", Config: []byte("{}"), IntervalSeconds: 60,
 	})
 	require.NoError(t, err)
+	return binding
+}
+
+func publishRepeatIssue(t *testing.T, store db.Storage, issue db.Issue, provider string, batch db.ImportBatchParams) {
+	t.Helper()
+	ctx := t.Context()
+	bindRepeatSync(t, store, provider, batch)
 	p := store.(db.IssuePublicationStore)
 	now := time.Now().UTC()
 	claim, err := p.ClaimIssuePublication(ctx, db.IssuePublicationClaimParams{
@@ -204,10 +252,11 @@ func repeatBatch(t *testing.T, provider, title, body string) db.ImportBatchParam
 	var batch db.ImportBatchParams
 	var err error
 	switch provider {
-	case "github":
-		batch = githubsync.BuildImportBatch("github:example", []githubsync.Issue{{
+	case "github", "github-no-prefix":
+		c := githubsync.Config{TitlePrefix: new(provider == "github")}
+		batch = githubsync.BuildImportBatchWithConfig("github:example", c, []githubsync.Issue{{
 			ID: 1, Number: 1, Title: title, Body: body, State: "open", HTMLURL: link, CreatedAt: &at, UpdatedAt: &at,
-		}}, nil, at)
+		}}, nil, githubsync.ParentData{}, at)
 	case "gitlab":
 		batch = gitlabsync.BuildImportBatch("gitlab:example", gitlabsync.Config{}, []gitlabsync.Issue{{
 			ID: 1, IID: 1, Title: title, Description: &body, State: "opened", WebURL: link, CreatedAt: &at, UpdatedAt: &at,

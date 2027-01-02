@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,24 +19,37 @@ import (
 
 var syncTitlePrefix = regexp.MustCompile(`^\[([A-Za-z]+)(?: (?:#[0-9]+|[^\]\n]+-[0-9]+|[0-9a-fA-F]{8}))?\] `)
 
+var syncApps = []string{"github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "twenty"}
+
 // WithoutSyncText removes only presentation copied from the issue into the repeat.
 // Imports can update title and body independently, so find the last write of each.
+// Joining a hub replaces those writes with snapshots that name no source.
 func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db.RecurrenceTemplate) (db.RecurrenceTemplate, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT e.payload, m.source_snapshot,
-		EXISTS (SELECT 1 FROM issue_labels WHERE issue_id = $1 AND label = 'ticktick')
-		FROM events e LEFT JOIN import_mappings m ON m.issue_id = e.issue_id AND m.object_type = 'issue'
-		WHERE e.issue_id = $1 AND e.type IN ('issue.created', 'issue.updated')
-		ORDER BY e.id DESC`, issueID)
+	var source string
+	var snapshot sql.Null[db.SourceSnapshot]
+	var tickTickLabel bool // Only labels the sync added have a mapping.
+	err := tx.QueryRowContext(ctx, `SELECT source, source_snapshot,
+		EXISTS (SELECT 1 FROM import_mappings WHERE issue_id = $1 AND object_type = 'label' AND label = 'ticktick')
+		FROM import_mappings WHERE issue_id = $1 AND object_type = 'issue'`, issueID).Scan(&source, &snapshot, &tickTickLabel)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return template, err
+	}
+	app, _, _ := strings.Cut(source, ":")
+	if !slices.Contains(syncApps, app) { // No mapping leaves app empty.
+		return template, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT type, payload FROM events
+		WHERE issue_id = $1 AND type IN ('issue.created', 'issue.updated', 'issue.snapshot')
+		ORDER BY id DESC`, issueID)
 	if err != nil {
 		return template, err
 	}
 	defer func() { _ = rows.Close() }()
 	var haveTitle, haveBody bool
-	for rows.Next() {
+	for (!haveTitle || !haveBody) && rows.Next() {
+		var kind string
 		var payload []byte
-		var rawSnapshot *string
-		var tickTickLabel bool
-		if err := rows.Scan(&payload, &rawSnapshot, &tickTickLabel); err != nil {
+		if err := rows.Scan(&kind, &payload); err != nil {
 			return template, err
 		}
 		var event struct {
@@ -45,37 +60,29 @@ func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db
 		if err := json.Unmarshal(payload, &event); err != nil {
 			return template, err
 		}
-		app, _, _ := strings.Cut(event.Source, ":")
-		switch app {
-		case "github", "gitlab", "linear", "plane", "notion", "todoist", "ticktick", "twenty":
-		default:
+		if kind != "issue.snapshot" && !strings.HasPrefix(event.Source, app+":") {
 			continue
 		}
 		if !haveTitle && event.Title != nil {
 			haveTitle = true
-			var snapshot db.SourceSnapshot
-			if rawSnapshot != nil {
-				if err := snapshot.Scan(*rawSnapshot); err != nil {
-					return template, err
-				}
-			}
 			if app != "ticktick" || !tickTickLabel {
-				template.Title = removeImportPrefix(template.Title, *event.Title, app, snapshot.Title)
+				template.Title = removeImportPrefix(template.Title, *event.Title, app, snapshot.V)
 			}
 		}
 		if !haveBody && event.Body != nil {
 			haveBody = true
 			template.Body = removeImportLine(template.Body, *event.Body, app)
 		}
-		if haveTitle && haveBody {
-			break
-		}
 	}
 	return template, rows.Err()
 }
 
-func removeImportPrefix(title, recorded, app string, sourceTitle *string) string {
-	if sourceTitle != nil && strings.TrimSpace(*sourceTitle) == strings.TrimSpace(recorded) {
+func removeImportPrefix(title, recorded, app string, snapshot db.SourceSnapshot) string {
+	// A Kata edit that matches the source records no event, so prefer the saved pair.
+	if snapshot.ImportedTitle != nil {
+		recorded = *snapshot.ImportedTitle
+	}
+	if snapshot.Title != nil && strings.TrimSpace(*snapshot.Title) == strings.TrimSpace(recorded) {
 		return title
 	}
 	match := syncTitlePrefix.FindStringSubmatch(recorded)
@@ -90,21 +97,24 @@ func removeImportPrefix(title, recorded, app string, sourceTitle *string) string
 
 func removeImportLine(body, recorded, app string) string {
 	const marker = "\n---\nImported from "
+	recorded = strings.ReplaceAll(recorded, "\r\n", "\n")
 	i := strings.LastIndex(recorded, marker)
 	if i < 0 {
 		return body
 	}
 	name, link, ok := strings.Cut(recorded[i+len(marker):], ": ")
-	if !ok || !strings.EqualFold(name, app) || strings.ContainsAny(link, "\r\n") {
+	if !ok || !strings.EqualFold(name, app) {
 		return body
 	}
-	footer := recorded[i+1:]
-	start := strings.LastIndex("\n"+body+"\n", "\n"+footer+"\n")
+	link, _, _ = strings.Cut(link, "\n") // A snapshot may hold text typed below.
+	footer := "---\nImported from " + name + ": " + link
+	plain := strings.ReplaceAll(body, "\r\n", "\n")
+	start := strings.LastIndex("\n"+plain+"\n", "\n"+footer+"\n")
 	if start < 0 {
 		return body
 	}
-	before := strings.TrimRight(body[:start], "\r\n")
-	after := body[start+len(footer):]
+	before := strings.TrimRight(plain[:start], "\n")
+	after := plain[start+len(footer):]
 	if before == "" {
 		return strings.TrimPrefix(after, "\n")
 	}
