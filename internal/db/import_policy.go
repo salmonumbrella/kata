@@ -213,9 +213,8 @@ func importReopenWins(previous *SourceSnapshot, item ImportItem, reopenedAt time
 		return false
 	}
 	// An edit time cannot establish a second close after a local reopen.
-	// A close marked during adoption has no saved state to reconsider.
 	return reopenedAt.After(*item.ClosedAt) ||
-		(item.ClosedAtFromEdit && previous.ClosedBeforeAttach && previous.State != nil)
+		(item.ClosedAtFromEdit && previous.ClosedBeforeAttach)
 }
 
 // ImportOwnsSameSourceVersionStatus permits derived workflow changes only

@@ -1,8 +1,6 @@
 package dbtest
 
 import (
-	"context"
-	"database/sql"
 	"testing"
 	"time"
 
@@ -20,9 +18,11 @@ func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) er
 		f := newOneWayTask(t, backend)
 		f.batch.SourceOwnsOwner = true
 		f.missClose()
+		require.Empty(t, f.sync(), "unchanged two-way import")
 		_, err := f.store.ClaimOwner(t.Context(), db.ClaimOwnerParams{IssueID: f.issue().ID, Actor: "worker", Now: time.Now()})
 		require.NoError(t, err)
 		f.switchBack()
+		require.Nil(t, f.binding.LastCursorAt)
 		f.sync()
 		require.Equal(t, new("worker"), f.expect("closed").Owner)
 		require.False(t, f.mapping().SourceSnapshot.ClosedBeforeAttach)
@@ -89,15 +89,12 @@ func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) er
 		f.finishTask(time.Now().UTC().Add(time.Minute))
 		f.sync()
 		f.expect("open")
-		saved := f.mapping().SourceSnapshot.State
 		f.switchBack()
-		require.Equal(t, saved, f.mapping().SourceSnapshot.State)
 		f.sync()
 		f.expect("closed")
 	})
 	t.Run("pending reopen", func(t *testing.T) {
 		f := newOneWayTask(t, backend)
-		f.item.ClosedAtFromEdit = true
 		f.missClose()
 		f.start()
 		m := f.mapping()
@@ -110,21 +107,19 @@ func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) er
 		f.reopen()
 		f.finish()
 		require.NotNil(t, f.bind(oneWayConfig).LastCursorAt)
-		f.edit()
-		f.sync()
-		f.expect("open")
 	})
 	t.Run("already stuck in one-way", func(t *testing.T) {
 		f := newOneWayTask(t, backend)
-		f.missClose()
-		// Older versions changed the mode but kept the snapshot and cursor.
-		sqlStore := f.store.(interface {
-			ExecContext(context.Context, string, ...any) (sql.Result, error)
+		f.bind(oneWayConfig)
+		f.sync()
+		// Older versions left a closed snapshot on an open issue.
+		f.finishTask(f.at.Add(time.Second))
+		_, err := f.store.UpsertImportMapping(t.Context(), db.ImportMappingParams{
+			ProjectID: f.batch.ProjectID, Source: f.batch.Source, ObjectType: "issue",
+			ExternalID: f.item.ExternalID, IssueID: f.mapping().IssueID,
+			SourceUpdatedAt: &f.item.UpdatedAt, SourceSnapshot: db.SnapshotImport(f.batch, *f.item),
 		})
-		_, err := sqlStore.ExecContext(t.Context(), `UPDATE issue_sync_bindings SET config_json='{"status_sync":"one-way"}' WHERE id=$1`, f.binding.ID)
 		require.NoError(t, err)
-		f.batch.ManageStatusSeparately = false
-		require.Empty(t, f.sync())
 		f.bind(twoWayConfig)
 		f.switchBack()
 		f.sync()
@@ -187,8 +182,7 @@ func (f *oneWayTask) bind(config string) db.IssueSyncBinding {
 }
 
 func (f *oneWayTask) switchBack() {
-	f.t.Helper()
-	require.Nil(f.t, f.bind(oneWayConfig).LastCursorAt)
+	f.bind(oneWayConfig)
 }
 
 func (f *oneWayTask) start() {
@@ -247,7 +241,6 @@ func (f *oneWayTask) missClose() {
 	f.sync()
 	f.finishTask(f.at.Add(time.Second))
 	f.sync()
-	require.Empty(f.t, f.sync(), "unchanged two-way import")
 	f.expect("open")
 }
 

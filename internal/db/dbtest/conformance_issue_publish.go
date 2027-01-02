@@ -186,9 +186,9 @@ func observeAdoptedClose(t *testing.T, store db.Storage, claim db.IssuePublicati
 // close the issue. Local edits and a later reopen in Kata stand.
 func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) error {
 	for _, tc := range []struct {
-		name, adoptConfig       string
-		snapshot, editing, open bool
-		reopen, twoWay          bool
+		name, adoptConfig          string
+		snapshot, editing, open    bool
+		reopen, remoteEdit, twoWay bool
 	}{
 		{name: "snapshot", snapshot: true},
 		{name: "timestamp only"},
@@ -197,6 +197,7 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 		{name: "adopt snapshot", adoptConfig: `{}`, snapshot: true},
 		{name: "adopt timestamp only", adoptConfig: `{}`},
 		{name: "adopt then reopen before import", adoptConfig: `{}`, reopen: true},
+		{name: "adopt then reopen then remote edit before import", adoptConfig: `{}`, snapshot: true, reopen: true, remoteEdit: true},
 		{name: "adopt two-way", adoptConfig: `{"status_sync":"two-way"}`, snapshot: true, twoWay: true},
 		{name: "adopt two-way then enable one-way", adoptConfig: `{"status_sync":"two-way"}`, snapshot: true},
 		{name: "adopt open", adoptConfig: `{}`, snapshot: true, open: true},
@@ -253,6 +254,12 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 				_, _, _, err = store.ReopenIssue(ctx, claim.Issue.ID, "worker")
 				require.NoError(t, err)
 			}
+			if tc.remoteEdit {
+				edited := time.Now().UTC().Add(time.Minute)
+				task := &batch.Items[0]
+				task.Title, task.UpdatedAt = "Edited task", edited
+				task.ClosedAt, task.ClosedAtFromEdit = &edited, true
+			}
 			pull := func() db.Issue {
 				_, _, err := store.ImportBatch(ctx, batch)
 				require.NoError(t, err)
@@ -263,6 +270,9 @@ func checkIssuePublishRemoteClose(t *testing.T, _ db.Storage, backend Backend) e
 			issue := pull()
 			if tc.reopen {
 				require.Equal(t, "open", issue.Status)
+				if tc.remoteEdit {
+					require.Equal(t, batch.Items[0].Title, issue.Title)
+				}
 				return
 			}
 			require.Equal(t, item.Status, issue.Status)
