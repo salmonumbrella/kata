@@ -210,6 +210,17 @@ func closeFormAttachments() []tuiclient.CloseAttachment {
 func TestCloseFormWithoutAttachmentsHasNoAttachmentField(t *testing.T) {
 	s := newCloseForm(formTarget{projectID: 7, issueShortID: "abc4"}, nil)
 	assert.Nil(t, s.field(fieldCloseAttachment))
+
+	// Radio rows wrap between choices, never inside one.
+	t.Setenv("KATA_COLOR_MODE", "dark")
+	t.Setenv("NO_COLOR", "")
+	applyDefaultColorMode()
+	t.Cleanup(applyDefaultColorMode)
+	view := ansi.Strip(renderCenteredForm(s, 100, 30, time.Time{}))
+	view = strings.NewReplacer("\u00a0", " ", "\u2011", "-").Replace(view)
+	for _, choice := range slices.Concat(closeReasonChoices, closeEvidenceTypeChoices) {
+		assert.Regexp(t, "[◉○] "+choice, view)
+	}
 }
 
 func TestCloseFormReasonKeysToggleAttachmentField(t *testing.T) {
