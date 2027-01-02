@@ -3,27 +3,34 @@ package dbtest
 import (
 	"context"
 	"database/sql"
-	"encoding/json/jsontext"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 )
 
-// Status-only settings do not change what content imports fetch or produce, so
-// changing them keeps the content cursor. Other config changes still reset it.
+func statusBindingFixture(t *testing.T, store db.Storage) func(string) db.IssueSyncBinding {
+	t.Helper()
+	project, err := store.CreateProject(t.Context(), "example-project")
+	require.NoError(t, err)
+	return func(config string) db.IssueSyncBinding {
+		t.Helper()
+		binding, err := store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
+			ProjectID: project.ID, Provider: "notion", SourceKey: "notion:example-source",
+			RemoteID: "example-source", DisplayName: "Example tasks", Config: []byte(config), IntervalSeconds: 60,
+		})
+		require.NoError(t, err)
+		return binding
+	}
+}
+
+// Status-only changes keep the content cursor when no close needs another import.
 func checkIssueStatusSettingsKeepContentCursor(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	sqlStore := store.(interface {
 		ExecContext(context.Context, string, ...any) (sql.Result, error)
 	})
-	project, err := store.CreateProject(ctx, "example-project")
-	require.NoError(t, err)
-	upsert := func(config string) db.IssueSyncBinding {
-		binding, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{ProjectID: project.ID, Provider: "notion", SourceKey: "notion:example-source", RemoteID: "example-source", DisplayName: "Example tasks", Config: jsontext.Value(config), IntervalSeconds: 60})
-		require.NoError(t, err)
-		return binding
-	}
+	upsert := statusBindingFixture(t, store)
 	binding := upsert(`{"complete_group_id":"g-done"}`)
 	setCursor := func() {
 		_, err := sqlStore.ExecContext(ctx, `UPDATE issue_sync_bindings SET last_cursor_at=$1 WHERE id=$2`, "2026-09-29T12:00:00.000Z", binding.ID)

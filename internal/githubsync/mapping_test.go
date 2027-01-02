@@ -142,6 +142,7 @@ func TestBuildImportBatch(t *testing.T) {
 	assert.Equal(t, "wontfix", *wontfix.ClosedReason)
 	require.NotNil(t, wontfix.ClosedAt)
 	assert.Equal(t, closedUpdatedAt, *wontfix.ClosedAt)
+	assert.True(t, wontfix.ClosedAtFromEdit)
 
 	done := itemByExternalID(t, batch.Items, "issue:I_done")
 	assert.Equal(t, "[GitHub #126] Done", done.Title)
@@ -152,6 +153,7 @@ func TestBuildImportBatch(t *testing.T) {
 	assert.Equal(t, "done", *done.ClosedReason)
 	require.NotNil(t, done.ClosedAt)
 	assert.Equal(t, closedAt, *done.ClosedAt)
+	assert.False(t, done.ClosedAtFromEdit)
 
 	for _, item := range batch.Items {
 		assert.NotEqual(t, "issue:I_pr", item.ExternalID)
@@ -497,6 +499,7 @@ func TestBuildImportBatchClampsInvalidTimestamps(t *testing.T) {
 	assert.Equal(t, afterCreatedAt, invertedClosedAt.UpdatedAt)
 	require.NotNil(t, invertedClosedAt.ClosedAt)
 	assert.Equal(t, afterCreatedAt, *invertedClosedAt.ClosedAt)
+	assert.True(t, invertedClosedAt.ClosedAtFromEdit)
 }
 
 func TestBuildImportBatchClosedIssueMissingCreatedAt(t *testing.T) {

@@ -1,7 +1,7 @@
 ---
 title: Plane sync
 description: Mirror a Plane project into native Kata issues with daemon-owned API credentials and optional two-way status sync.
-last_edited: 2026-12-24
+last_edited: 2027-01-01
 ---
 
 # Plane sync
@@ -114,7 +114,8 @@ empty `--since ''` to clear the cutoff, or `--title-prefix=true` to restore
 title prefixes. Dates mean midnight UTC, timestamp offsets normalize to UTC, and
 Kata rejects fractional seconds. Config changes reset the stored cursor, while
 interval-only changes and status-only changes (`--status-sync`,
-`--closed-state`, `--open-state`) preserve it. The cursor records successful run
+`--closed-state`, `--open-state`) preserve it, unless switching back to one-way
+finds missed closes. The cursor records successful run
 starts for diagnostics. Every run traverses the whole collection and applies the
 cutoff locally, so workflow schema changes and items missed during concurrent
 pagination can arrive on a later pass. This is eventual polling rather than an

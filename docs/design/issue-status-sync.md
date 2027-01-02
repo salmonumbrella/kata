@@ -363,8 +363,11 @@ locator is only for a provider API identifier not already in the mapping.
 
 Pending explicit Kata intent wins until verified acknowledgement. Later
 upstream transitions then flow inward. Returning to one-way clears pending
-pointers transactionally while preserving a retiring claim. A new two-way
-opt-in creates no pending pointers for historical local differences.
+pointers transactionally while preserving a retiring claim. It also marks saved
+closes on open issues without a pending reopen and resets the content cursor,
+so the next import applies them. If the source supplies only an edit time, any
+recorded reopen in Kata wins. A new two-way opt-in creates no pending pointers
+for historical local differences.
 
 ## Approved persisted state
 

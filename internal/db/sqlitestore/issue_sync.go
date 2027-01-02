@@ -74,11 +74,10 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 			if err != nil {
 				return db.IssueSyncBinding{}, err
 			}
+			var refetchCloses bool
 			if oldMode == "two-way" && nextMode == "one-way" {
-				if _, err := tx.ExecContext(ctx, `UPDATE import_mappings SET pending_event_uid=NULL WHERE project_id=$1 AND source=$2`, existing.ProjectID, existing.SourceKey); err != nil {
-					return db.IssueSyncBinding{}, err
-				}
-				if err := publications.ClearStatusIntent(ctx, tx, existing); err != nil {
+				refetchCloses, err = publications.PrepareOneWay(ctx, tx, existing)
+				if err != nil {
 					return db.IssueSyncBinding{}, err
 				}
 			}
@@ -95,7 +94,7 @@ func (d *Store) UpsertIssueSyncBinding(ctx context.Context, p db.UpsertIssueSync
 				       enabled = 1, interval_seconds = ?,
 				       updated_at = ?
 				 WHERE id = ?`,
-				p.DisplayName, !matches, string(config), p.IntervalSeconds, db.NextIssueSyncBindingUpdatedAt(existing.UpdatedAt, time.Now()).Format(sqliteTimeFormat), existing.ID); err != nil {
+				p.DisplayName, !matches || refetchCloses, string(config), p.IntervalSeconds, db.NextIssueSyncBindingUpdatedAt(existing.UpdatedAt, time.Now()).Format(sqliteTimeFormat), existing.ID); err != nil {
 				return db.IssueSyncBinding{}, fmt.Errorf("update issue sync binding: %w", err)
 			}
 			if _, err := tx.ExecContext(ctx, `

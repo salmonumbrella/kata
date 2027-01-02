@@ -86,11 +86,10 @@ func (s *Store) UpsertIssueSyncBinding(
 			if err != nil {
 				return err
 			}
+			var refetchCloses bool
 			if oldMode == "two-way" && nextMode == "one-way" {
-				if _, err := tx.ExecContext(ctx, `UPDATE import_mappings SET pending_event_uid=NULL WHERE project_id=$1 AND source=$2`, existing.ProjectID, existing.SourceKey); err != nil {
-					return err
-				}
-				if err := publications.ClearStatusIntent(ctx, tx, existing); err != nil {
+				refetchCloses, err = publications.PrepareOneWay(ctx, tx, existing)
+				if err != nil {
 					return err
 				}
 			}
@@ -103,7 +102,7 @@ func (s *Store) UpsertIssueSyncBinding(
 			if _, err := tx.ExecContext(ctx, `UPDATE issue_sync_bindings SET
  display_name=$1, last_cursor_at=CASE WHEN $6 THEN NULL ELSE last_cursor_at END,
  config_json=$2, enabled=1, interval_seconds=$3, updated_at=$4 WHERE id=$5`,
-				params.DisplayName, string(config), params.IntervalSeconds, updatedAt, existing.ID, !matches,
+				params.DisplayName, string(config), params.IntervalSeconds, updatedAt, existing.ID, !matches || refetchCloses,
 			); err != nil {
 				return mapSQLError(err, nil)
 			}

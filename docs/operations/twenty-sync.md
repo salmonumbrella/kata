@@ -1,7 +1,7 @@
 ---
 title: Twenty sync
 description: Mirror Twenty workspace tasks into native Kata issues with self-hosted support and optional two-way status sync.
-last_edited: 2026-12-23
+last_edited: 2027-01-01
 ---
 
 # Twenty sync
@@ -125,7 +125,8 @@ option stays classified.
 
 Changing `closed_status`, `open_statuses`, the cutoff, or title presentation
 resets the content cursor. Changing only the interval, status direction, or
-`open_status` keeps the cursor intact. The cursor records successful run starts
+`open_status` keeps the cursor intact, unless switching back to one-way finds
+missed closes. The cursor records successful run starts
 for diagnostics. Each run reads the entire collection and skips tasks updated at
 or before the cutoff before inspecting their content, so an older task with
 unsupported rich text cannot block newer imports. Pagination uses eventual
