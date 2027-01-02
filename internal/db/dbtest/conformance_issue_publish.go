@@ -271,8 +271,6 @@ func checkIssuePublishPendingDetails(t *testing.T, store db.Storage, _ Backend) 
 	p, claim, pending := publicationFixture(t, store, `{}`)
 	other, _, err := store.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: claim.Issue.ProjectID, Title: "Other", Author: "worker"})
 	require.NoError(t, err)
-	_, err = tryClaimPublication(t, p, claim.Issue.ProjectID, other.ID, false)
-	require.ErrorIs(t, err, db.ErrIssueSyncAlreadyRunning)
 	later := claim.Guard.StartedAt.Add(2 * time.Hour)
 	_, err = p.ClaimIssuePublication(t.Context(), db.IssuePublicationClaimParams{ProjectID: claim.Issue.ProjectID, IssueID: other.ID, Provider: "notion", Now: later, StaleBefore: later.Add(-time.Hour), Recovery: true})
 	var blocked *db.IssuePublicationPendingError

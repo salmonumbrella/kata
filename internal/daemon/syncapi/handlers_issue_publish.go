@@ -124,6 +124,7 @@ func issuePublicationAttemptMismatchError(attempt string, p *db.IssuePublication
 	if p.Phase == db.IssuePublicationCreated {
 		answer := httpd.IssuePublicationPendingError(p)
 		answer.Code = "publication_attempt_mismatch"
+		answer.Message = fmt.Sprintf("Attempt %s is not pending; %s", attempt, answer.Message)
 		return answer
 	}
 	return api.NewError(http.StatusConflict, "publication_attempt_mismatch",
