@@ -73,10 +73,9 @@ zone is --timezone, else the recurrence's own zone when changing, else the
 issue's timezone metadata, else the daemon's default timezone, else your
 own IANA zone (TZ, then the /etc/localtime link; an empty TZ means UTC),
 else UTC.
-Starting rewrites scheduled_on to the first occurrence, so a future date
-takes the issue out of kata ready until then. --repeat - stops the
-recurrence; occurrences already created stay, and the issue cannot start a
-new recurrence afterwards: start it from a new issue.
+Only a repeat starting on the scheduled date keeps the time.
+--repeat - stops the recurrence; occurrences already created stay, and
+the issue cannot start a new recurrence afterwards: start it from a new issue.
 An issue that parents a recurring cron job (cron.progress.* metadata) is
 refused: closing it as done would pause the job. Use kata cron job create
 --parent for work that repeats under an issue.`,
