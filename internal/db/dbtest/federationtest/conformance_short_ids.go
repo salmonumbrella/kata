@@ -23,7 +23,7 @@ func checkHubShortIDs(t *testing.T, store db.Storage) error {
 		return issue
 	}
 	first := create("01ARZ3NDEKTSV4RRFFQ69F2SJ1")
-	binding := db.FederationBinding{ProjectID: project.ID, HubProjectUID: project.UID, CreatedAt: time.Now(), ReplayHorizonEventID: 1, PullCursorEventID: 5}
+	binding := db.FederationBinding{ProjectID: project.ID, HubProjectUID: project.UID, CreatedAt: time.Now()}
 	interrupt := func() error { return context.Canceled }
 	require.NoError(t, store.ReconcileHubShortIDHistory(ctx, binding, interrupt))
 	second := create("01ARZ3NDEKTSV4RRFFQ68F2SJ1")

@@ -1487,10 +1487,11 @@ the move, it may differ from the source `short_id` if the target project already
 has a collision. Stable issue UIDs do not change. Old project-qualified short
 IDs keep resolving while their move history and original project identity
 remain, and those IDs stay reserved while retained so new issues cannot reuse
-them. Purging history or merging a former project ends that compatibility; use
-the current reference returned by the move instead. When an old reference
-resolves a moved issue, human and agent output from `show`, `edit`, and label
-commands qualifies its current project.
+them. On a computer joined directly to a hub, the hub's short ID wins. Purging
+history or merging a former project ends that compatibility; use the current
+reference returned by the move instead. When an old reference resolves a moved
+issue, human and agent output from `show`, `edit`, and label commands qualifies
+its current project.
 
 [Daemon event hooks](../design/architecture.md#hooks-local-automation-with-a-hard-boundary)
 subscribed to `issue.moved`, `issue.*`, or `*` receive one event for each moved

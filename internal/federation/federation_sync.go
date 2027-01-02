@@ -2409,9 +2409,6 @@ func reconcileHubShortIDs(ctx context.Context, store db.Storage, binding db.Fede
 			ids[*ev.IssueUID] = *ev.IssueShortID
 		}
 	}
-	if len(ids) == 0 {
-		return nil
-	}
 	local, err := store.IssueQualifiersByUIDs(ctx, slices.Collect(maps.Keys(ids)))
 	if err != nil {
 		return err

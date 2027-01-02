@@ -282,6 +282,8 @@ func (s *Store) AdvanceFederationPullCursor(ctx context.Context, projectID, next
 	return s.updateFederationCursor(ctx, projectID, nextCursor, false)
 }
 
+// ReconcileHubShortIDHistory repairs replicas that synced before hub short IDs
+// were applied.
 func (s *Store) ReconcileHubShortIDHistory(ctx context.Context, binding db.FederationBinding, replay func() error) error {
 	return feddb.ReconcileHubShortIDHistory(ctx, s, binding, replay)
 }

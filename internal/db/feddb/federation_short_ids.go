@@ -12,8 +12,9 @@ import (
 	"go.kenn.io/kata/internal/shortid"
 )
 
-// ReconcileHubShortIDHistory checks an older binding once. Fresh joins and
-// rejoins already read from the replay horizon.
+// ReconcileHubShortIDHistory repairs a binding that synced before hub short IDs
+// were applied: its cursor is past the clashing events. It succeeds once per
+// binding, and skips the replay when no longer ID shows a past clash.
 func ReconcileHubShortIDHistory(ctx context.Context, q db.Transaction, b db.FederationBinding, replay func() error) error {
 	key := fmt.Sprintf("%s%d", db.FederationShortIDsPrefix, b.ProjectID)
 	value := fmt.Sprintf("%s/%d", b.HubProjectUID, b.CreatedAt.UnixNano())
@@ -21,16 +22,14 @@ func ReconcileHubShortIDHistory(ctx context.Context, q db.Transaction, b db.Fede
 	if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM meta WHERE key=$1 AND value=$2)`, key, value).Scan(&done); err != nil || done {
 		return err
 	}
-	if b.PullCursorEventID >= b.ReplayHorizonEventID {
-		var extended bool
-		if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issues WHERE project_id=$1 AND length(short_id)>$2)`,
-			b.ProjectID, shortid.MinLength).Scan(&extended); err != nil {
+	var extended bool
+	if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issues WHERE project_id=$1 AND length(short_id)>$2)`,
+		b.ProjectID, shortid.MinLength).Scan(&extended); err != nil {
+		return err
+	}
+	if extended {
+		if err := replay(); err != nil {
 			return err
-		}
-		if extended {
-			if err := replay(); err != nil {
-				return err
-			}
 		}
 	}
 	_, err := q.ExecContext(ctx, `INSERT INTO meta(key,value) VALUES($1,$2) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)

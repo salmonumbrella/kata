@@ -17,6 +17,8 @@ const FederationRetainedProjectPrefix = "federation_retained_project."
 // FederationLeaveFencePrefix records a prepared replica leave.
 const FederationLeaveFencePrefix = "federation_leave_fence."
 
+// FederationShortIDsPrefix marks bindings whose older hub short IDs were
+// checked, so the history replay runs only once.
 const FederationShortIDsPrefix = "hub_short_ids:"
 
 // IsFederationLocalMetaKey identifies federation state tied to this instance.

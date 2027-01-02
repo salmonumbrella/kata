@@ -570,6 +570,8 @@ type Storage interface {
 	AdvanceFederationPushCursor(ctx context.Context, projectID, nextCursor int64) error
 	// ApplyHubShortIDs reconciles a direct replica's issue labels with the hub.
 	ApplyHubShortIDs(ctx context.Context, projectID int64, ids map[string]string) error
+	// ReconcileHubShortIDHistory runs replay once for a binding that may have
+	// synced before hub short IDs were applied. A failed replay runs again.
 	ReconcileHubShortIDHistory(ctx context.Context, binding FederationBinding, replay func() error) error
 	// AcknowledgeFederationPush advances the push cursor. It also deletes this
 	// home's own adoption snapshots that the hub acknowledged without storing

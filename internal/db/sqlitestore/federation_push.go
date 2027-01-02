@@ -179,6 +179,8 @@ func federationPushEventTypeCondition(column string) string {
 	return column + " IN (" + db.FederationPushEventTypesSQL() + ")"
 }
 
+// ReconcileHubShortIDHistory repairs replicas that synced before hub short IDs
+// were applied.
 func (d *Store) ReconcileHubShortIDHistory(ctx context.Context, binding db.FederationBinding, replay func() error) error {
 	return feddb.ReconcileHubShortIDHistory(ctx, d, binding, replay)
 }

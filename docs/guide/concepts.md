@@ -58,12 +58,11 @@ Legacy numeric refs such as `#12` and `12` no longer resolve.
 Inside a workspace bound to one project, the bare short ID is usually enough.
 Use a qualified short ID to tell teammates which project you mean.
 
-When you sync directly with a hub, the hub's issue keeps `abc4` if yours
-also used it. Yours gets a longer ID without notice, whether the clash
-arose before joining or between syncs. An ID you purged stays reserved
-on your computer, so the hub's issue keeps its longer local ID there.
-If you moved an issue to another project before joining, its old ID
-can now select the hub's issue.
+When you sync directly with a hub and both have an `abc4`, the hub's issue
+keeps it. Yours gets a longer ID without notice, whether the clash arose
+before joining or between syncs. If you purged your `abc4`, that ID stays
+reserved and the hub's issue has a longer one on your computer. If you moved
+yours to another project before joining, `abc4` can select the hub's issue.
 
 Share the full ULID before both computers have synced, when sharing through
 a project relay, and in permanent records such as commit messages.
