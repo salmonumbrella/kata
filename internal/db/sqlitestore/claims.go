@@ -1214,8 +1214,7 @@ func (d *Store) releaseClaimTx(
 }
 
 type claimWorkMutationInput struct {
-	ClosesIssue                bool
-	Imported                   bool
+	ImportedClose              bool
 	ProjectID                  int64
 	ProjectName                string
 	IssueID                    int64
@@ -1276,7 +1275,6 @@ func (d *Store) annotateFederationIngestClaimWorkTx(
 			return nil, err
 		}
 		auditEvents, err := d.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
-			ClosesIssue:                db.EventClosesIssue(ev.Type, ev.Payload) && (ev.Type == "issue.closed" || target.Status != "closed"),
 			ProjectID:                  target.ProjectID,
 			ProjectName:                target.ProjectName,
 			IssueID:                    target.IssueID,
@@ -1368,19 +1366,22 @@ func (d *Store) annotateClaimWorkMutationTx(
 		return events, nil
 	}
 	// Release first so the close does not clear its own violation.
-	if in.ClosesIssue {
+	if in.EventType == "issue.closed" || in.ImportedClose {
 		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
 			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
 		events = append(events, evt)
+		if in.ImportedClose {
+			return events, nil
+		}
 	}
 	holderActor := in.HolderActor
 	if holderActor == "" {
 		holderActor = in.Actor
 	}
-	if !in.Imported && !claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
+	if !claimWorkCoveredByLiveClaim(live, in.HolderInstanceUID, holderActor) {
 		offendingOrigin := in.OffendingOriginInstanceUID
 		if offendingOrigin == "" {
 			offendingOrigin = in.HolderInstanceUID
@@ -1449,7 +1450,6 @@ func enabledHubFederationBindingTx(ctx context.Context, tx claimStore, projectID
 }
 
 type federationClaimAuditTarget struct {
-	Status      string
 	IssueID     int64
 	ProjectID   int64
 	ProjectName string
@@ -1471,12 +1471,12 @@ func issueForClaimAuditInGroupTx(
 	var target federationClaimAuditTarget
 	//nolint:gosec // IN values use generated ? placeholders with separately bound integer IDs.
 	err := tx.QueryRowContext(ctx, `
-		SELECT i.id, i.project_id, p.name, i.status
+		SELECT i.id, i.project_id, p.name
 		  FROM issues i
 		  JOIN projects p ON p.id = i.project_id
 		 WHERE i.uid = ?
 		   AND i.project_id IN (`+placeholders+`)`, args...).
-		Scan(&target.IssueID, &target.ProjectID, &target.ProjectName, &target.Status)
+		Scan(&target.IssueID, &target.ProjectID, &target.ProjectName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return federationClaimAuditTarget{}, db.ErrNotFound
 	}
@@ -1618,7 +1618,11 @@ func (d *Store) insertClaimEventTx(ctx context.Context, tx claimStore, in claimE
 // the neutral Storage contract); this file only references it as
 // db.ClaimViolationSummary.
 
-// UnresolvedClaimViolationsForIssue returns violations since the last lease began or ended.
+// UnresolvedClaimViolationsForIssue returns recent unresolved violations for a
+// single issue plus the full unresolved count. A release, expiry, or force
+// release resolves prior violations; without a release boundary, violations are
+// considered after the first claim acquisition. If the issue has never had a
+// claim acquisition, no violations are unresolved for display yet.
 func (d *Store) UnresolvedClaimViolationsForIssue(
 	ctx context.Context,
 	projectID int64,
@@ -1689,7 +1693,12 @@ const projectClaimViolationsQuery = claimViolationSelect + `
 				   FROM events r
 				  WHERE +r.project_id = e.project_id
 				    AND r.issue_uid = e.issue_uid
-				    AND r.type IN ('claim.acquired', 'claim.released', 'claim.expired', 'claim.force_released')),
+				    AND r.type IN ('claim.released', 'claim.expired', 'claim.force_released')),
+				(SELECT MIN(a.id)
+				   FROM events a
+				  WHERE +a.project_id = e.project_id
+				    AND a.issue_uid = e.issue_uid
+				    AND a.type = 'claim.acquired'),
 				9223372036854775807)
 		 ORDER BY e.id DESC
 		 LIMIT ?`
@@ -1730,9 +1739,14 @@ func claimViolationCutoffForIssue(ctx context.Context, q queryer, projectID int6
 			   FROM events
 			  WHERE +project_id = ?
 			    AND issue_uid = ?
-			    AND type IN ('claim.acquired', 'claim.released', 'claim.expired', 'claim.force_released')),
+			    AND type IN ('claim.released', 'claim.expired', 'claim.force_released')),
+			(SELECT MIN(id)
+			   FROM events
+			  WHERE +project_id = ?
+			    AND issue_uid = ?
+			    AND type = 'claim.acquired'),
 			9223372036854775807)`,
-		projectID, issueUID).Scan(&cutoff)
+		projectID, issueUID, projectID, issueUID).Scan(&cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("claim violation cutoff: %w", err)
 	}
@@ -1773,7 +1787,12 @@ func countUnresolvedClaimViolationsForProject(ctx context.Context, q queryer, pr
 				   FROM events r
 				  WHERE +r.project_id = e.project_id
 				    AND r.issue_uid = e.issue_uid
-				    AND r.type IN ('claim.acquired', 'claim.released', 'claim.expired', 'claim.force_released')),
+				    AND r.type IN ('claim.released', 'claim.expired', 'claim.force_released')),
+				(SELECT MIN(a.id)
+				   FROM events a
+				  WHERE +a.project_id = e.project_id
+				    AND a.issue_uid = e.issue_uid
+				    AND a.type = 'claim.acquired'),
 				9223372036854775807)`, projectID).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count unresolved claim violations for project: %w", err)

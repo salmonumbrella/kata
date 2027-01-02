@@ -42,7 +42,7 @@ func TestClaimViolationCutoffSeeksIssueEvents(t *testing.T) {
 
 	joined := explainQueryPlan(t, store, capture.query, capture.args...)
 	require.NotContains(t, joined, "idx_events_project", "cutoff must not walk the project's events: %s", joined)
-	require.Equal(t, 1, strings.Count(joined, "USING INDEX idx_events_issue_uid"), "the cutoff must seek the issue's events: %s", joined)
+	require.Equal(t, 2, strings.Count(joined, "USING INDEX idx_events_issue_uid"), "both cutoff subqueries must seek the issue's events: %s", joined)
 
 	countCapture := &capturedCutoffQuery{store: store}
 	count, err := countUnresolvedClaimViolationsForIssue(ctx, countCapture, project.ID, "01ARZ3NDEKTSV4RRFFQ69AAA11", 1)
@@ -94,7 +94,7 @@ func TestProjectClaimViolationsCountSeeksViolations(t *testing.T) {
 	} {
 		require.Contains(t, plan, "SEARCH e USING INDEX idx_events_claim_violated", plan)
 		require.NotContains(t, plan, "idx_events_project", plan)
-		require.Equal(t, 1, strings.Count(plan, "USING INDEX idx_events_issue_uid"), plan)
+		require.Equal(t, 2, strings.Count(plan, "USING INDEX idx_events_issue_uid"), plan)
 	}
 }
 

@@ -18,48 +18,24 @@ func leaseTask(t *testing.T, store db.Storage, issue db.Issue, holder db.ClaimPr
 }
 
 func checkProviderCloseReleasesClaim(t *testing.T, store db.Storage) error {
-	for _, path := range []string{"batch", "observation"} {
-		t.Run(path, func(t *testing.T) {
+	for _, mode := range []string{"one-way", "two-way"} {
+		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			f, err := CreateIssueFixture(ctx, store, path, "Mapped task", "worker", nil)
+			issue, observe := providerIssue(t, store, mode)
+			_, err := store.EnableProjectFederation(ctx, issue.ProjectID, "worker")
 			require.NoError(t, err)
-			_, err = store.EnableProjectFederation(ctx, f.Project.ID, "worker")
-			require.NoError(t, err)
-			b, err := store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
-				ProjectID: f.Project.ID, Provider: "github", SourceKey: "github:example-repository", RemoteID: "example-repository",
-				DisplayName: "example-owner/example-repo", Config: []byte(`{}`), IntervalSeconds: 60})
-			require.NoError(t, err)
-			m, err := store.UpsertImportMapping(ctx, db.ImportMappingParams{ProjectID: f.Project.ID, Source: b.SourceKey, ObjectType: "issue", ExternalID: "issue-id:123", IssueID: &f.Issue.ID})
-			require.NoError(t, err)
-			at := f.Issue.CreatedAt.Add(time.Hour)
-			_, ok, err := store.ClaimIssueSyncBinding(ctx, b.ID, b.Provider, at, at.Add(-time.Hour))
-			require.NoError(t, err)
-			require.True(t, ok)
-			leaseTask(t, store, f.Issue, db.ClaimPrincipal{HolderInstanceUID: MustUID(t), Holder: "alice"})
-			syncStatus := func(status, reason string, version time.Time) []db.Event {
+			leaseTask(t, store, issue, db.ClaimPrincipal{HolderInstanceUID: MustUID(t), Holder: "alice"})
+			syncStatus := func(status, reason string) []db.Event {
 				t.Helper()
-				var events []db.Event
-				if path == "batch" {
-					item := db.ImportItem{ExternalID: m.ExternalID, Title: f.Issue.Title, Author: f.Issue.Author, CreatedAt: f.Issue.CreatedAt, UpdatedAt: version, Status: status}
-					if status == "closed" {
-						item.ClosedReason = &reason
-						item.ClosedAt = &version
-					}
-					_, events, err = store.ImportBatch(ctx, db.ImportBatchParams{ProjectID: f.Project.ID, Source: b.SourceKey, Actor: "sync", Items: []db.ImportItem{item}})
-				} else {
-					_, events, err = store.(db.IssueStatusWriter).ObserveIssueStatus(ctx, db.IssueStatusObservationParams{
-						Guard: db.IssueSyncImportGuard{BindingID: b.ID, Provider: b.Provider, StartedAt: at}, MappingID: m.ID, ExternalID: m.ExternalID, IssueUID: f.Issue.UID,
-						Observation: db.IssueStatusObservation{Raw: &status, Version: version}, Status: status, ClosedReason: reason})
-				}
+				events := observe(status, reason)
+				current, err := store.IssueByID(ctx, issue.ID)
 				require.NoError(t, err)
-				issue, err := store.IssueByID(ctx, f.Issue.ID)
-				require.NoError(t, err)
-				require.Equal(t, status, issue.Status)
+				require.Equal(t, status, current.Status)
 				return events
 			}
-			events := syncStatus("closed", "wontfix", at)
-			events = append(events, syncStatus("open", "", at.Add(time.Minute))...)
-			assert.NoError(t, store.CheckClaimGate(ctx, db.ClaimGateParams{ProjectID: f.Project.ID, IssueRef: f.Issue.UID, Principal: db.ClaimPrincipal{HolderInstanceUID: store.InstanceUID(), Holder: "bob"}}))
+			events := syncStatus("closed", "wontfix")
+			events = append(events, syncStatus("open", "")...)
+			assert.NoError(t, store.CheckClaimGate(ctx, db.ClaimGateParams{ProjectID: issue.ProjectID, IssueRef: issue.UID, Principal: db.ClaimPrincipal{HolderInstanceUID: store.InstanceUID(), Holder: "bob"}}))
 			var claims []string
 			for _, event := range events {
 				if event.Type == "claim.released" || event.Type == "claim.violated" {
@@ -111,7 +87,21 @@ func checkClosingClaimViolation(t *testing.T, store db.Storage) error {
 	assert.Equal(t, closeUID, rows[0].OffendingEventUID)
 	assert.Equal(t, "bob", rows[0].Actor)
 	assert.Equal(t, peer, rows[0].OffendingOriginInstanceUID)
-	leaseTask(t, store, second, holder)
+	closer := db.ClaimPrincipal{HolderInstanceUID: peer, Holder: "bob"}
+	leaseTask(t, store, second, closer)
+	rows, count, err = store.UnresolvedClaimViolationsForIssue(ctx, p.ID, second.UID, 5)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+	require.Len(t, rows, 1)
+	assert.Equal(t, closeUID, rows[0].OffendingEventUID)
+	rows, count, err = store.UnresolvedClaimViolationsForProject(ctx, p.ID, 5)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, count)
+	require.Len(t, rows, 2)
+	assert.Equal(t, closeUID, rows[0].OffendingEventUID)
+	released, err := store.ReleaseClaim(ctx, db.ReleaseClaimParams{ProjectID: p.ID, IssueRef: second.UID, Principal: closer})
+	require.NoError(t, err)
+	require.True(t, released.Granted)
 	_, count, err = store.UnresolvedClaimViolationsForIssue(ctx, p.ID, second.UID, 5)
 	require.NoError(t, err)
 	require.Zero(t, count)
@@ -121,18 +111,5 @@ func checkClosingClaimViolation(t *testing.T, store db.Storage) error {
 	require.NoError(t, err)
 	assert.Zero(t, count)
 	assert.Empty(t, rows)
-
-	third := task()
-	update := push(third, "issue.updated", `{"status":"closed","closed_reason":"done","closed_at":"2026-10-19T12:00:00Z"}`)
-	rows, count, err = store.UnresolvedClaimViolationsForIssue(ctx, p.ID, third.UID, 5)
-	require.NoError(t, err)
-	require.EqualValues(t, 1, count)
-	require.Len(t, rows, 1)
-	require.Equal(t, update, rows[0].OffendingEventUID)
-	leaseTask(t, store, third, db.ClaimPrincipal{HolderInstanceUID: peer, Holder: "bob"})
-	push(third, "issue.updated", `{"status":"closed","closed_reason":"wontfix","closed_at":"2026-10-19T12:00:00Z"}`)
-	status, err := store.ClaimStatusReadOnly(ctx, p.ID, third.UID, time.Now())
-	require.NoError(t, err)
-	require.True(t, status.Held)
 	return nil
 }

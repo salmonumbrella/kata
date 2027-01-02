@@ -93,7 +93,7 @@ func (d *Store) importBatch(ctx context.Context, p db.ImportBatchParams) (db.Imp
 			if state.closed {
 				audit, err := d.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
 					ProjectID: p.ProjectID, ProjectName: projectName, IssueID: state.issue.ID, IssueUID: state.issue.UID,
-					EventType: evt.Type, Actor: evt.Actor, OffendingEventUID: evt.UID, ClosesIssue: true, Imported: true,
+					EventType: evt.Type, Actor: evt.Actor, OffendingEventUID: evt.UID, ImportedClose: true,
 				})
 				if err != nil {
 					return db.ImportBatchResult{}, nil, err

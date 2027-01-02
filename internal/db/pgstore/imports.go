@@ -82,7 +82,7 @@ func (s *Store) ImportBatch(
 				if state.closed {
 					audit, err := s.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
 						Project: project, Issue: state.issue,
-						EventType: event.Type, Actor: event.Actor, OffendingEventUID: event.UID, ClosesIssue: true, Imported: true,
+						EventType: event.Type, Actor: event.Actor, OffendingEventUID: event.UID, ImportedClose: true,
 					})
 					if err != nil {
 						return err

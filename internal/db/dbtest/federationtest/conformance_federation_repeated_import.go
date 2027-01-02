@@ -977,36 +977,3 @@ func checkFederatedMoveOfflineUnlinkedCrossProjectBlocker(t *testing.T, hub db.S
 	require.Equal(t, destHub.ID, hubX.ProjectID)
 	return nil
 }
-
-func checkRepeatedImportClaimClose(t *testing.T, source db.Storage, backend dbtest.Backend) error {
-	ctx := t.Context()
-	h := newRepeatedImportHub(t, source, backend)
-	closedAt := h.commentAt.Add(time.Hour).UTC().Format(db.EventTimestampFormat)
-	for i, title := range []string{"Closed copy", "Retitled copy"} {
-		_, err := h.hub.AcquireClaim(ctx, db.AcquireClaimParams{
-			ProjectID: h.target.ID, IssueRef: h.issueUID, ClaimKind: "hard",
-			Principal: db.ClaimPrincipal{HolderInstanceUID: dbtest.MustUID(t), Holder: "alice"},
-		})
-		require.NoError(t, err)
-		origin, enrollment, events := h.repeatedImportCopy(t, h.target, func(id string, payload map[string]any) {
-			if id == h.issueUID {
-				repeatedImportShiftUpdatedAt(t, payload, time.Duration(i+2)*time.Hour)
-				payload["title"], payload["status"], payload["closed_reason"], payload["closed_at"] = title, "closed", "done", closedAt
-			}
-		})
-		_, err = pushRepeatedImportBaseline(t, h.hub, h.target.ID, enrollment, origin, events)
-		require.NoError(t, err)
-		issue, err := h.hub.IssueByUID(ctx, h.issueUID, db.IncludeDeletedNo)
-		require.NoError(t, err)
-		require.Equal(t, title, issue.Title)
-		status, err := h.hub.ClaimStatusReadOnly(ctx, h.target.ID, h.issueUID, time.Now())
-		require.NoError(t, err)
-		require.Equal(t, i == 1, status.Held)
-		rows, count, err := h.hub.UnresolvedClaimViolationsForIssue(ctx, h.target.ID, h.issueUID, 5)
-		require.NoError(t, err)
-		require.EqualValues(t, 1, count)
-		require.Len(t, rows, 1)
-		require.Equal(t, db.RepeatedImportEventType, rows[0].OffendingEventType)
-	}
-	return nil
-}

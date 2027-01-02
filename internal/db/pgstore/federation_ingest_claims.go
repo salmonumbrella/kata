@@ -59,8 +59,7 @@ func (s *Store) annotateFederationIngestClaimWorkTx(
 			return nil, lookupErr
 		}
 		events, auditErr := s.annotateClaimWorkMutationTx(ctx, tx, claimWorkMutationInput{
-			ClosesIssue: db.EventClosesIssue(event.Type, event.Payload) && (event.Type == "issue.closed" || issue.Status != "closed"),
-			Project:     project, Issue: issue, OffendingEventUID: event.EventUID,
+			Project: project, Issue: issue, OffendingEventUID: event.EventUID,
 			EventType: event.Type, Actor: event.Actor,
 			HolderActor: rootHolder.Holder, HolderInstanceUID: rootHolder.HolderInstanceUID,
 			OffendingOriginInstanceUID: event.OriginInstanceUID, RequireClaim: candidate.RequireClaim,
@@ -107,8 +106,7 @@ func federationIngestClaimAuditIssueUIDs(
 }
 
 type claimWorkMutationInput struct {
-	ClosesIssue                bool
-	Imported                   bool
+	ImportedClose              bool
 	Project                    db.Project
 	Issue                      db.Issue
 	OffendingEventUID          string
@@ -141,20 +139,23 @@ func (s *Store) annotateClaimWorkMutationTx(
 		return nil, err
 	}
 	// Release first so the close does not clear its own violation.
-	if input.ClosesIssue {
+	if input.EventType == "issue.closed" || input.ImportedClose {
 		_, released, err := s.releaseClaimTx(ctx, tx, input.Project, input.Issue, live,
 			"claim.released", input.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
 		events = append(events, released)
+		if input.ImportedClose {
+			return events, nil
+		}
 	}
 	holderActor := input.HolderActor
 	if holderActor == "" {
 		holderActor = input.Actor
 	}
 	if (input.RequireClaim || claimWorkMutationRequiresClaim(input.EventType)) &&
-		!input.Imported && !claimWorkCoveredByLiveClaim(live, input.HolderInstanceUID, holderActor) {
+		!claimWorkCoveredByLiveClaim(live, input.HolderInstanceUID, holderActor) {
 		violation, err := s.insertClaimViolationEventTx(ctx, tx, input, live)
 		if err != nil {
 			return nil, err
