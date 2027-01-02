@@ -683,12 +683,15 @@ func TestMCPServeSyncOutlivesHandshakeTimeout(t *testing.T) {
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = writer.Write([]byte(`{"projects":[{"id":42,"uid":"01HAAAAAAAAAAAAAAAAAAAAAAA","name":"spoke-project","metadata":{},"revision":1,"created_at":"2026-08-11T00:00:00Z"}]}`))
 		case "/api/v1/projects/42/issue-sync/github/once":
+			updated := statusUpdated.Swap(0)
 			// A sync pass writes nothing, headers included, until it
 			// completes; hold past the SSE handshake and request timeouts.
-			select {
-			case <-request.Context().Done():
-				return
-			case <-time.After(time.Second):
+			if updated != 0 {
+				select {
+				case <-request.Context().Done():
+					return
+				case <-time.After(time.Second):
+				}
 			}
 			writer.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprintf(writer, `{
@@ -696,7 +699,7 @@ func TestMCPServeSyncOutlivesHandshakeTimeout(t *testing.T) {
 				"binding": {"id": 1, "project_id": 42, "provider": "github", "source_key": "github:node", "remote_id": "node", "display_name": "example/repo", "enabled": true, "interval_seconds": 900, "created_at": "2026-08-11T00:00:00Z", "updated_at": "2026-08-11T00:00:00Z"},
 				"import": {"source": "github", "created": 0, "updated": 0, "unchanged": 0, "comments": 0, "links": 0, "errors": [], "items": []},
 				"status": {"binding_id": 1, "project_id": 42, "provider": "github", "state": "idle", "enabled": true, "last_created": 0, "last_updated": 0, "last_unchanged": 0, "last_comments": 0}
-			}`, statusUpdated.Swap(0))
+			}`, updated)
 		default:
 			http.NotFound(writer, request)
 		}
