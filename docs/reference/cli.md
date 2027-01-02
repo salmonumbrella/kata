@@ -2029,6 +2029,11 @@ change, so its `timezone` can differ from the recurrence's. If the recurrence
 changed after the CLI read it, Kata writes nothing and the error reports the
 recurrence's current rule.
 
+Kata keeps the old rule if the new one has no possible date, such as February 30.
+A rule whose dates have all passed is still valid. If you move the latest issue
+forward and then change the repeat so its first occurrence falls on that day,
+the issue counts as that occurrence. Closing it as done gives you the next date.
+
 Kata sends the rule as written; the daemon is the only validator, and the CLI
 prints its error. Kata picks the timezone from `--timezone` first. If you omit
 it, Kata falls back to the recurrence's own zone when changing an existing

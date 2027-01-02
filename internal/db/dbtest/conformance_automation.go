@@ -492,10 +492,10 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	}
 	require.NotNil(t, rescheduled.Recurrence.NextOccurrenceKey)
 	assert.Equal(t, "2026-08-10", *rescheduled.Recurrence.NextOccurrenceKey)
-	untilRule := "FREQ=DAILY;UNTIL=20260810T000000Z"
+	untilRule := "FREQ=WEEKLY;UNTIL=20260810T000000Z"
 	utcSchedule, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
 		RecurrenceID: attached.Recurrence.ID, IfMatchRev: rescheduled.NewRevision, Actor: "scheduler",
-		Update: db.RecurrenceUpdate{Rule: &untilRule},
+		Update: db.RecurrenceUpdate{Rule: &untilRule, DTStart: linkedIssue.OccurrenceKey},
 	})
 	if err != nil {
 		return fmt.Errorf("bound attached recurrence: %w", err)
@@ -510,6 +510,41 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 		return fmt.Errorf("retime attached recurrence: %w", err)
 	}
 	assert.Nil(t, localSchedule.Recurrence.NextOccurrenceKey)
+
+	_, err = store.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{
+		IssueID: linkedIssue.ID, Actor: "scheduler", Patch: map[string]jsontext.Value{"scheduled_on": []byte(`"2026-08-05"`)},
+	})
+	require.NoError(t, err)
+	wednesday, weekly := "2026-08-05", "FREQ=WEEKLY"
+	moved, err := store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: attached.Recurrence.ID, IfMatchRev: localSchedule.NewRevision, Actor: "scheduler",
+		Update: db.RecurrenceUpdate{Rule: &weekly, DTStart: &wednesday},
+	})
+	require.NoError(t, err)
+	nextWednesday := "2026-08-12"
+	require.NotNil(t, moved.Recurrence.NextOccurrenceKey)
+	assert.Equal(t, nextWednesday, *moved.Recurrence.NextOccurrenceKey)
+	_, _, _, err = store.CloseIssueWithEvents(ctx, linkedIssue.ID, "done", "scheduler", "completed", nil)
+	require.NoError(t, err)
+	current, err := store.GetRecurrenceByID(ctx, attached.Recurrence.ID)
+	require.NoError(t, err)
+	require.NotNil(t, current.LastMaterializedUID)
+	successor, err := store.IssueByUID(ctx, *current.LastMaterializedUID, db.IncludeDeletedNo)
+	require.NoError(t, err)
+	var successorMetadata map[string]any
+	require.NoError(t, json.Unmarshal([]byte(successor.Metadata), &successorMetadata))
+	assert.Equal(t, nextWednesday, successorMetadata["scheduled_on"])
+
+	impossible := "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30"
+	_, err = store.PatchRecurrence(ctx, db.PatchRecurrenceIn{
+		RecurrenceID: current.ID, IfMatchRev: current.Revision, Actor: "scheduler",
+		Update: db.RecurrenceUpdate{Rule: &impossible},
+	})
+	assert.EqualError(t, err, "invalid recurrence: recurrence has no first occurrence")
+	unchanged, err := store.GetRecurrenceByID(ctx, current.ID)
+	require.NoError(t, err)
+	assert.Equal(t, weekly, unchanged.RRule)
+
 	owner := "alice"
 	priority := int64(2)
 	_, _, err = store.CreateRecurrence(ctx, db.CreateRecurrenceIn{

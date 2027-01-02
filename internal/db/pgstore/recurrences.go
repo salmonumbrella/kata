@@ -414,11 +414,6 @@ func (s *Store) PatchRecurrence(ctx context.Context, input db.PatchRecurrenceIn)
 		if err := crondb.ValidateRecurrenceTemplatePatch(next.TemplateTitle, jsontext.Value(current.TemplateMetadata), input.Update.TemplateMetadata); err != nil {
 			return err
 		}
-		if input.Update.Rule != nil || input.Update.DTStart != nil || input.Update.Timezone != nil {
-			if _, err := crondb.ValidateRecurrenceCore(next.RRule, next.DTStart, next.Timezone); err != nil {
-				return err
-			}
-		}
 		if len(diff) == 0 {
 			output = db.PatchRecurrenceOut{Recurrence: current, NewRevision: current.Revision}
 			return nil
@@ -428,19 +423,8 @@ func (s *Store) PatchRecurrence(ctx context.Context, input db.PatchRecurrenceIn)
 		_, dtstartChanged := diff["dtstart"]
 		_, timezoneChanged := diff["timezone"]
 		if ruleChanged || dtstartChanged || timezoneChanged {
-			var lastOccurrenceKey *string
-			if current.LastMaterializedUID != nil {
-				var key string
-				if err := tx.QueryRowContext(ctx,
-					`SELECT occurrence_key FROM issues WHERE uid = $1 AND recurrence_id = $2`,
-					*current.LastMaterializedUID, current.ID,
-				).Scan(&key); err != nil {
-					return fmt.Errorf("load last materialized recurrence issue: %w", err)
-				}
-				lastOccurrenceKey = &key
-			}
 			nextCursor, err := crondb.RecomputeRecurrenceCursor(
-				next.RRule, next.DTStart, next.Timezone, lastOccurrenceKey,
+				ctx, tx, current, next.RRule, next.DTStart, next.Timezone,
 			)
 			if err != nil {
 				return err

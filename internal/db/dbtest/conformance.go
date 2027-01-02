@@ -668,7 +668,7 @@ var storageScenarios = []Scenario{
 		methods: []string{
 			"CloseIssueWithEvents", "CreateIssue", "CreateProject", "CreateRecurrence", "CreateRecurrenceForIssue", "EventsAfter", "GetRecurrenceByID",
 			"GetRecurrenceByUID", "IssueByID", "LabelsForIssue", "ListIssues", "ListRecurrencesByProject",
-			"MaterializeNext", "PatchRecurrence", "PurgeIssue", "SoftDeleteRecurrence",
+			"IssueByUID", "MaterializeNext", "PatchIssueMetadata", "PatchRecurrence", "PurgeIssue", "SoftDeleteRecurrence",
 		},
 		run: checkRecurrences,
 	},

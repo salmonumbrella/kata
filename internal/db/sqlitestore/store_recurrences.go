@@ -342,28 +342,6 @@ func (d *Store) patchRecurrence(ctx context.Context, in db.PatchRecurrenceIn) (d
 		}
 	}
 
-	// Validate the effective (rrule, dtstart, timezone) triple if any leg
-	// changes. The current row was valid when written, so unchanged values
-	// don't need re-checking — but the new combination might not parse
-	// (e.g. dtstart format swap that the current rule can't iterate from).
-	if in.Update.Rule != nil || in.Update.DTStart != nil || in.Update.Timezone != nil {
-		nextRule := cur.RRule
-		if in.Update.Rule != nil {
-			nextRule = *in.Update.Rule
-		}
-		nextDTStart := cur.DTStart
-		if in.Update.DTStart != nil {
-			nextDTStart = *in.Update.DTStart
-		}
-		nextTZ := cur.Timezone
-		if in.Update.Timezone != nil {
-			nextTZ = *in.Update.Timezone
-		}
-		if _, err := crondb.ValidateRecurrenceCore(nextRule, nextDTStart, nextTZ); err != nil {
-			return out, err
-		}
-	}
-
 	type diffEntry struct {
 		From jsontext.Value `json:"from"`
 		To   jsontext.Value `json:"to"`
@@ -472,19 +450,8 @@ func (d *Store) patchRecurrence(ctx context.Context, in db.PatchRecurrenceIn) (d
 		if in.Update.Timezone != nil {
 			nextTimezone = *in.Update.Timezone
 		}
-		var lastOccurrenceKey *string
-		if cur.LastMaterializedUID != nil {
-			var key string
-			if err := tx.QueryRowContext(ctx,
-				`SELECT occurrence_key FROM issues WHERE uid = ? AND recurrence_id = ?`,
-				*cur.LastMaterializedUID, cur.ID,
-			).Scan(&key); err != nil {
-				return out, fmt.Errorf("load last materialized recurrence issue: %w", err)
-			}
-			lastOccurrenceKey = &key
-		}
 		nextCursor, err := crondb.RecomputeRecurrenceCursor(
-			nextRule, nextDTStart, nextTimezone, lastOccurrenceKey,
+			ctx, tx, cur, nextRule, nextDTStart, nextTimezone,
 		)
 		if err != nil {
 			return out, err

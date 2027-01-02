@@ -3,11 +3,35 @@ package crondb
 import (
 	"encoding/json/jsontext"
 	"testing"
+	_ "time/tzdata"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 )
+
+func TestShouldMoveOccurrence(t *testing.T) {
+	const monday, wednesday = "2027-01-04", "2027-01-06"
+	const scheduled = `{"scheduled_on":"2027-01-06"}`
+	for _, tc := range []struct {
+		name, key, latest, raw string
+		want                   bool
+	}{
+		{"local time", monday, monday, `{"scheduled_on":"2027-01-06T10:00"}`, true},
+		{"instant in new zone", monday, monday, `{"scheduled_on":"2027-01-07T01:00:00Z"}`, true},
+		{"different day", monday, monday, `{"scheduled_on":"2027-01-07"}`, false},
+		{"missing", monday, monday, `{}`, false},
+		{"unreadable", monday, monday, `{"scheduled_on":"bad"}`, false},
+		{"already there", wednesday, wednesday, scheduled, false},
+		{"would move backward", "2027-01-08", "2027-01-08", scheduled, false},
+		{"day taken", monday, wednesday, scheduled, false},
+		{"later task", monday, "2027-01-08", scheduled, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, shouldMoveOccurrence(tc.key, tc.latest, wednesday, tc.raw, "America/New_York"))
+		})
+	}
+}
 
 func TestValidateRecurrenceTemplateValidatesReservedMetadata(t *testing.T) {
 	err := ValidateRecurrenceTemplate("Review", jsontext.Value(`{"timezone":"Not/AZone"}`))
