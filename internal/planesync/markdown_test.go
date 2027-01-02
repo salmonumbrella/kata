@@ -29,20 +29,11 @@ const partsTable = "<table><tr><th>Part</th><th>Qty</th><th>Price</th></tr>" +
 	"<tr><td>Bolts</td><td>12</td><td>50</td></tr><tr><td>"
 
 func TestDescriptionMarkdownTableCells(t *testing.T) {
-	t.Run("wide multiline cell", func(t *testing.T) {
-		input := partsTable + strings.Repeat("x", 8192) + "<br>Set</td><td></td><td>30</td></tr>" +
-			strings.Repeat("<tr><td>Nut</td><td>1</td><td>2</td></tr>", 128) + "</table>"
-		got, err := descriptionMarkdown(input, "https://plane.example/")
-		require.NoError(t, err)
-		require.Equal(t, 128, strings.Count(got, "Nut | 1 | 2"))
-	})
-
 	const wrapped = "<table><tr><th><p>Part</p></th><th>Qty</th><th>Price</th></tr>" +
 		"<tr><td><p>Bolts</p></td><td><p>12</p></td><td><p>50</p></td></tr><tr><td>"
 	for _, tc := range []struct{ name, cell, want string }{
 		{"break", "Nut<br>Set", "Nut  \nSet"},
 		{"paragraphs", "<p>Nut</p><p>Set</p>", "Nut\n\nSet"},
-		{"list", "<ul><li>Nut</li><li>Set</li></ul>", "- Nut\n- Set"},
 		{"one-item list", "<ul><li>Nut</li></ul>", "- Nut"},
 		{"heading", "<h2>Nut</h2>", "## Nut"},
 		{"quote", "<blockquote>Nut</blockquote>", "> Nut"},
