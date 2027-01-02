@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -253,6 +254,40 @@ func closeAttachmentChoice(form inputState, reason string) (tuiclient.CloseAttac
 		return tuiclient.CloseAttachment{}, false
 	}
 	return form.attachments[f.radio.index-1], true
+}
+
+// The form has room for one typed value and one linked attachment. Name
+// everything else so submitting the form never silently drops old evidence.
+func (s *inputState) prefillUndoClose(in tuiclient.CloseInput, refusal error) {
+	s.field(fieldCloseMessage).setValue(in.Message)
+	var omitted []string
+	for _, e := range in.Evidence {
+		value := cmp.Or(e.SHA, e.URL, e.Command, strings.Join(e.Paths, ", "), e.Account, e.Rationale, e.IssueRef, e.Comment, e.AttachmentID)
+		if e.File != nil {
+			value = e.File.Source + ":" + e.File.Path
+		}
+		if e.Type == api.EvidenceAttachment {
+			idx := slices.IndexFunc(s.attachments, func(a tuiclient.CloseAttachment) bool { return a.ID == e.AttachmentID })
+			if f := s.field(fieldCloseAttachment); f != nil && f.radio.index == 0 && idx >= 0 {
+				f.radio.index = idx + 1
+				continue
+			}
+		} else if s.fieldValue(fieldEvidenceValue) == "" && slices.Contains(closeEvidenceTypeChoices, string(e.Type)) {
+			s.field(fieldEvidenceType).setValue(string(e.Type))
+			s.field(fieldEvidenceValue).setValue(value)
+			if item, err := typedCloseEvidence(e.Type, strings.TrimSpace(s.fieldValue(fieldEvidenceValue))); err == nil && reflect.DeepEqual(item, e) {
+				continue
+			}
+			s.field(fieldEvidenceValue).setValue("")
+		}
+		omitted = append(omitted, evidenceLabel(string(e.Type), value))
+	}
+	if len(omitted) != 0 {
+		s.err = fmt.Sprintf("%d omitted (see history): %s", len(omitted), strings.Join(omitted, ", "))
+	}
+	if refusal != nil {
+		s.err = strings.TrimSpace(s.err + " " + refusal.Error())
+	}
 }
 
 func closeInputFromForm(form inputState, actor string) (tuiclient.CloseInput, error) {

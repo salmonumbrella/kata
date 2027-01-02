@@ -357,6 +357,27 @@ func TestCloseClearsThePriorityPrefix(t *testing.T) {
 	}
 }
 
+func TestUndoReopenPrefillsRejectedClose(t *testing.T) {
+	m := initialModel(Options{})
+	m.undoHistory.push(undoEntry{kind: "reopen", uid: "01TEST-abc4", after: attachmentIssue(t, "report.pdf")})
+	in := tuiclient.CloseInput{Message: "Reviewed the report", Evidence: []api.Evidence{
+		{Type: api.EvidenceTest, Command: "go test ./report"},
+		{Type: api.EvidenceAttachment, AttachmentID: reportAttachmentID},
+		{Type: api.EvidenceCommit, SHA: "abc1234"},
+		{Type: api.EvidenceConfirmed, Comment: "c:abc4"},
+	}}
+	m, _ = m.handleUndoDone(undoDoneMsg{entryID: 1, outcome: undoOutcome{
+		needsEvidence: true, previous: in, err: fmt.Errorf("message too short"),
+	}})
+	got, err := closeInputFromForm(m.input, "alice")
+	require.NoError(t, err)
+	require.Equal(t, in.Message, got.Message)
+	require.Equal(t, in.Evidence[:2], got.Evidence)
+	require.Contains(t, m.input.err, "abc1234")
+	require.Contains(t, m.input.err, "c:abc4")
+	require.Contains(t, m.input.err, "message too short")
+}
+
 func TestUndoCloseFormOffersTheIssuesAttachments(t *testing.T) {
 	m := initialModel(Options{})
 	m.undoHistory.entries = []undoEntry{{id: 1, uid: "01TEST-abc4", after: attachmentIssue(t, "report.pdf")}}

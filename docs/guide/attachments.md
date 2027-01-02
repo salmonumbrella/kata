@@ -1,7 +1,7 @@
 ---
 title: Issue attachments
 description: Attach files through Docbank and view images and videos in Kata.
-last_edited: 2026-12-23
+last_edited: 2027-01-01
 ---
 
 # Issue attachments
@@ -323,9 +323,10 @@ combine with `--dry-run` (or `--dry`), `--if-match`, or
 `kata tui` offers the same citation in its close form. Press `V` on an issue in
 the list or detail view to open the form on any daemon. `x` closes at once and
 shows the form only when the daemon requires evidence for a close (for example
-with an issue-scoped credential). Undoing a reopen and completing it as `done`
-opens the same form. While the reason is `done` and the issue has valid
-attachment references, an **Attachment evidence** row starts at `none`; press
+with an issue-scoped credential). Undoing a reopen reuses the previous
+message and evidence. If a cited attachment changed or was removed, Kata
+opens the form for review. While the reason is `done` and the issue has valid
+attachment references, use the **Attachment evidence** row. Press
 left and right to step through the attachments, showing the name and size in
 bytes. Kata cites the chosen file next to any typed evidence, or alone when the
 evidence value is left empty. Other reasons do not show the choice. The events

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/metadata"
 	"go.kenn.io/kata/internal/testenv"
 	"go.kenn.io/kata/internal/tui/tuiclient"
 )
@@ -163,6 +165,49 @@ func TestTypedReplyPreflightFailurePreservesUndo(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUndoReopenRestoresClose(t *testing.T) {
+	ctx := t.Context()
+	env := testenv.New(t)
+	project, err := env.DB.CreateProject(ctx, "example-project")
+	require.NoError(t, err)
+	issue, _, err := env.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Report", Author: "alice"})
+	require.NoError(t, err)
+	_, err = env.DB.PatchIssueMetadata(ctx, db.PatchIssueMetadataIn{IssueID: issue.ID, Actor: "alice", Patch: map[string]jsontext.Value{
+		metadata.AttachmentPrefix + reportAttachmentID: jsontext.Value(`{"name":"report.pdf","media_type":"application/pdf","size":2048,"docbank_version":"6f1c2e8a-2222-4222-8222-222222222222"}`),
+	}})
+	require.NoError(t, err)
+	base := tuiclient.NewClient(env.URL, env.HTTP)
+	const message = "Completed the report and checked the exported document."
+	_, err = base.CloseWithEvidence(ctx, project.ID, issue.UID, tuiclient.CloseInput{
+		Actor: "alice", Reason: "done", Message: message, Evidence: []api.Evidence{
+			{Type: api.EvidenceAttachment, AttachmentID: reportAttachmentID},
+			{Type: api.EvidenceTest, Command: "go test ./report"},
+		},
+	})
+	require.NoError(t, err)
+	client := newConnectedUndoClient(t, base)
+	reopened, err := client.Reopen(ctx, project.ID, issue.UID, "alice")
+	require.NoError(t, err)
+	attempt := undoAttemptOf(reopened)
+	attempt.complete()
+	out := client.undo(ctx, *attempt.entry, undoOptions{})
+	out.attempt.complete()
+	require.NoError(t, out.err)
+	require.True(t, out.changed)
+	events, err := base.ListEvents(ctx, project.ID, issue.UID)
+	require.NoError(t, err)
+	var closes []tuiclient.EventLogEntry
+	for _, event := range events {
+		if event.Type == "issue.closed" {
+			closes = append(closes, event)
+		}
+	}
+	require.Len(t, closes, 2)
+	require.Equal(t, message, closes[1].Payload["message"])
+	require.Len(t, closes[0].Payload["evidence"], 2)
+	require.Equal(t, closes[0].Payload["evidence"], closes[1].Payload["evidence"])
 }
 
 func TestUndoClientRealDaemonCloseAndParentLink(t *testing.T) {

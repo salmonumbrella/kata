@@ -384,11 +384,12 @@ func (c *Client) ReadIssue(ctx context.Context, projectID int64, ref string) (*I
 		lease = body.Claim
 	}
 	return &IssueDetail{
-		Issue:    &body.Issue,
-		Comments: body.Comments,
-		Parent:   body.Parent,
-		Children: body.Children,
-		Lease:    lease,
+		CloseSnapshot: body.CloseSnapshot,
+		Issue:         &body.Issue,
+		Comments:      body.Comments,
+		Parent:        body.Parent,
+		Children:      body.Children,
+		Lease:         lease,
 	}, nil
 }
 

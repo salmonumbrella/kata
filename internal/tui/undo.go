@@ -66,6 +66,7 @@ type undoEntry struct {
 	instanceUID string
 	auth        tuiclient.AuthInfo
 	before      tuiclient.Issue
+	close       tuiclient.CloseSnapshot
 	after       tuiclient.Issue
 	revision    int64
 	link        *tuiclient.LinkEntry
@@ -158,7 +159,9 @@ func (m Model) handleUndoDone(msg undoDoneMsg) (Model, tea.Cmd) {
 	}
 	switch {
 	case out.needsEvidence:
-		return m.openUndoCloseForm(), nil
+		m = m.openUndoCloseForm()
+		m.input.prefillUndoClose(out.previous, out.err)
+		return m, nil
 	case out.backlog > 1:
 		return m.promptReopenBacklog(reopenPrompt{ref: target, count: out.backlog, undoEntryID: entry.id}), nil
 	case out.conflict != "":
