@@ -204,24 +204,27 @@ GitLab, so close it when the work is finished.
 
 If the new issue or its project is later deleted, GitLab no longer shows the old
 issue as moved. With two-way status, the next sync then closes an open task as
-`done`. Reopen the task if the work isn't finished. This also reopens the old
-issue in GitLab.
+`done`. Reopen the task if the work isn't finished.
+
+If an earlier Kata version closed the task of a moved issue, the task stays
+closed. It gets the comment by the next daily rescan, unless `--since` excludes
+the issue. The comment says "another project" unless the GitLab issue changed
+since its last import, because Kata reads notes only for changed issues. The old
+issue's page in GitLab shows the new place. Reopen the task if the work isn't
+finished.
 
 An issue closed as a duplicate in GitLab closes as `wontfix`, so a repeating
-task doesn't create its next one. Like any close, this releases the tasks that
-wait for it. If the token can't read the other issue, GitLab doesn't report the
-duplicate and the task closes as `done`.
+task doesn't create its next one. If the token can't read the other issue,
+GitLab doesn't report the duplicate and the task closes as `done`.
+
+A task may already be closed as `done` when GitLab marks the duplicate, or when
+you upgrade from a Kata version that ignored duplicates. With two-way status, it
+stays `done`. With one-way status, it becomes `wontfix` no later than the issue's
+next update in GitLab. It changes back to `done` if GitLab stops reporting the
+duplicate, for example after the other issue is deleted.
 
 GitLab reports moves from version 12.6 and duplicates from 15.2. On older
 versions, these issues still close as `done`.
-
-Tasks that an earlier Kata version closed as `done`:
-
-- The task of a moved issue stays closed and gets the comment at the next daily
-  rescan, unless `--since` excludes the issue. Reopen the task if the work isn't
-  finished.
-- The task of a duplicate stays `done` with two-way status. With one-way status,
-  it becomes `wontfix` no later than the issue's next update in GitLab.
 
 ## Ownership and hierarchy
 

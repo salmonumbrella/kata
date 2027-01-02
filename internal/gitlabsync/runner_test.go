@@ -827,7 +827,7 @@ func TestMovedIssueKeepsBlockingWithoutRepeating(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, comments, 1)
 				assert.Equal(t, "gitlab-sync", comments[0].Author)
-				assert.Equal(t, "This issue was moved to example-group/other-project#5 in GitLab. While GitLab shows it as moved, this task doesn't follow its GitLab status, and closing or reopening the task sends nothing to GitLab. Close it when the work is finished. Old issue: "+h.fake.project.WebURL+"/-/issues/1", comments[0].Body)
+				assert.Equal(t, "This issue was moved to example-group/other-project#5 in GitLab. While GitLab shows it as moved, this task doesn't follow its GitLab status, and closing or reopening the task sends nothing to GitLab. Close the task when the work is finished, or reopen it if it was closed too early. Old issue: "+h.fake.project.WebURL+"/-/issues/1", comments[0].Body)
 				assert.Empty(t, h.warnings)
 			}
 		})

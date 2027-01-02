@@ -133,7 +133,7 @@ func moveComment(issue Issue, notes []Note, updatedAt time.Time) db.ImportCommen
 		ExternalID: fmt.Sprintf("moved:%d:%d", issue.ID, *issue.MovedToID),
 		Author:     actorGitLab,
 		CreatedAt:  updatedAt,
-		Body:       fmt.Sprintf("This issue was moved to %s in GitLab. While GitLab shows it as moved, this task doesn't follow its GitLab status, and closing or reopening the task sends nothing to GitLab. Close it when the work is finished. Old issue: %s", destination, issue.WebURL),
+		Body:       fmt.Sprintf("This issue was moved to %s in GitLab. While GitLab shows it as moved, this task doesn't follow its GitLab status, and closing or reopening the task sends nothing to GitLab. Close the task when the work is finished, or reopen it if it was closed too early. Old issue: %s", destination, issue.WebURL),
 	}
 }
 
