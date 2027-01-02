@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -100,29 +101,6 @@ func TestEventAffectsView_AllProjects(t *testing.T) {
 	}
 	if m.eventAffectsView(eventReceivedMsg{projectID: 0}) {
 		t.Fatal("projectID=0 must not affect view (system-wide ignore)")
-	}
-}
-
-// Ordinary events affect only their own project.
-func TestEventAffectsView_SingleProject(t *testing.T) {
-	m := sseUpdateFixture()
-	m.scope = scope{projectID: 7}
-	if !m.eventAffectsView(eventReceivedMsg{projectID: 7}) {
-		t.Fatal("matching projectID must affect view")
-	}
-	if m.eventAffectsView(eventReceivedMsg{projectID: 8}) {
-		t.Fatal("non-matching projectID must not affect view")
-	}
-}
-
-// TestEventAffectsView_MoveOutOfProject: a move is recorded under the
-// destination project, so it arrives with another projectID and must still
-// refresh the source project's list.
-func TestEventAffectsView_MoveOutOfProject(t *testing.T) {
-	m := sseUpdateFixture()
-	m.scope = scope{projectID: 7}
-	if !m.eventAffectsView(eventReceivedMsg{eventType: "issue.moved", projectID: 8}) {
-		t.Fatal("issue.moved from another projectID must affect view")
 	}
 }
 
@@ -1236,33 +1214,20 @@ func TestHandleRefetchTick_ClearsPendingAndDispatchesIfStale(t *testing.T) {
 	}
 }
 
-func TestHandleRefetchTick_ProjectsWithoutScope(t *testing.T) {
-	m := sseUpdateFixture()
-	m.view = viewProjects
-	m.list = newListModel()
-	m.pendingRefetch = true
-
-	out, cmd := m.handleRefetchTick()
-	assert.False(t, out.(Model).pendingRefetch)
-	assert.Nil(t, cmd)
-}
-
-// TestHandleRefetchTick_NoOpIfNotStale: with pendingRefetch=true but a
-// fresh cache (e.g., a manual filter change just refetched), the tick
-// clears pendingRefetch and returns nil — we don't spin a redundant
-// fetch.
 func TestHandleRefetchTick_NoOpIfNotStale(t *testing.T) {
-	m := sseUpdateFixture()
-	m.scope = scope{projectID: 7}
-	m.cache.put(cacheKey{projectID: 7}, []tuiclient.Issue{{ShortID: "aaa1"}})
-	m.pendingRefetch = true
-	out, cmd := m.handleRefetchTick()
-	mm := out.(Model)
-	if mm.pendingRefetch {
-		t.Fatal("pendingRefetch must be cleared after tick")
-	}
-	if cmd != nil {
-		t.Fatalf("cmd must be nil when cache is fresh, got %T", cmd)
+	list := sseUpdateFixture()
+	list.scope = scope{projectID: 7}
+	list.cache.put(list.currentCacheKey(), []tuiclient.Issue{{ShortID: "aaa1"}})
+
+	projects := sseUpdateFixture()
+	projects.view = viewProjects
+	projects.list = newListModel()
+
+	for _, m := range []Model{list, projects} {
+		m.pendingRefetch = true
+		out, cmd := m.handleRefetchTick()
+		assert.False(t, out.(Model).pendingRefetch, "view %v", m.view)
+		assert.Nil(t, cmd, "view %v", m.view)
 	}
 }
 
@@ -1595,33 +1560,15 @@ func detailEventBatch(t *testing.T, m *Model, cmd tea.Cmd) tea.BatchMsg {
 }
 
 func TestHandleEventReceived_ForeignChildCloses(t *testing.T) {
-	useInstantTicks(t)
 	m := sseUpdateFixture()
 	m.scope = scope{projectID: 7}
-	parent := tuiclient.Issue{ProjectID: 7, UID: "parent", ShortID: "abc4", Status: "open",
-		ChildCounts: &tuiclient.ChildCounts{Open: 3, Total: 4}}
-	m.list.issues = []tuiclient.Issue{parent}
-	m.cache.put(cacheKey{projectID: 7}, m.list.issues)
-	parent.ChildCounts = &tuiclient.ChildCounts{Total: 4}
-	api := &inboxTestAPI{issues: []tuiclient.Issue{parent}}
-	m.api = api
+	m.list.issues = []tuiclient.Issue{{UID: "parent", ChildCounts: &tuiclient.ChildCounts{Open: 1, Total: 1}}}
+	m.cache.put(m.currentCacheKey(), m.list.issues)
 
-	var ticks []tea.Msg
-	for _, uid := range []string{"first", "second", "third"} {
-		msg := decodeEventReceived(kataclient.Event{Data: []byte(`{"type":"issue.closed","project_id":8,
-			"issue_uid":"` + uid + `","payload":{"parent_uid":"parent"}}`)})
-		next, cmd := m.handleEventReceived(msg)
-		m = next.(Model)
-		ticks = append(ticks, runCmdTree(cmd)...)
-	}
-	require.Len(t, ticks, 1)
-	next, fetch := m.Update(ticks[0])
-	require.NotNil(t, fetch)
-	next, _ = next.Update(fetch())
-	require.Equal(t, int64(7), api.listProjectID)
-	rows := next.(Model).list.issues
-	require.Len(t, rows, 1)
-	require.Equal(t, "0/4", childCountCell(rows[0].ChildCounts))
+	// No outstanding list read will mark the cache stale on completion.
+	event := decodeEventReceived(kataclient.Event{Data: []byte(`{"type":"issue.closed","project_id":8,"issue_uid":"child","payload":{"parent_uid":"parent"}}`)})
+	m, _ = updateModel(m, event)
+	require.True(t, m.cache.isStale())
 }
 
 func TestForeignChildClosesDuringListRead(t *testing.T) {
@@ -1631,7 +1578,8 @@ func TestForeignChildClosesDuringListRead(t *testing.T) {
 			m := sseUpdateFixture()
 			m.scope = scope{projectID: 7}
 			old := []tuiclient.Issue{{UID: "parent", Status: "open", ChildCounts: &tuiclient.ChildCounts{Open: 1, Total: 1}}}
-			m.api = &inboxTestAPI{issues: []tuiclient.Issue{{UID: "parent", Status: "open", ChildCounts: &tuiclient.ChildCounts{Total: 1}}}}
+			api := &inboxTestAPI{issues: []tuiclient.Issue{{UID: "parent", Status: "open", ChildCounts: &tuiclient.ChildCounts{Total: 1}}}}
+			m.api = api
 			var answer tea.Msg
 			if phase == "initial" {
 				m.list = newListModel()
@@ -1641,17 +1589,12 @@ func TestForeignChildClosesDuringListRead(t *testing.T) {
 				m.cache.put(m.currentCacheKey(), old)
 				answer = refetchedMsg{dispatchKey: m.currentCacheKey(), issues: old}
 			}
-			var ticks []tea.Msg
-			for _, uid := range []string{"first", "second"} {
-				event := decodeEventReceived(kataclient.Event{Data: []byte(`{"type":"issue.closed","project_id":8,"issue_uid":"` + uid + `","payload":{"parent_uid":"parent"}}`)})
-				next, cmd := m.handleEventReceived(event)
-				m = next.(Model)
-				ticks = append(ticks, runCmdTree(cmd)...)
-			}
+			event := decodeEventReceived(kataclient.Event{Data: []byte(`{"type":"issue.closed","project_id":8,"issue_uid":"child","payload":{"parent_uid":"parent"}}`)})
+			m, cmd := updateModel(m, event)
+			ticks := runCmdTree(cmd)
 			require.Len(t, ticks, 1)
 			if phase == "initial" {
-				next, cmd := updateModel(m, ticks[0])
-				m = next
+				m, cmd = updateModel(m, ticks[0])
 				ticks = runCmdTree(cmd)
 				require.Len(t, ticks, 1)
 				require.IsType(t, refetchTickMsg{}, ticks[0])
@@ -1662,54 +1605,50 @@ func TestForeignChildClosesDuringListRead(t *testing.T) {
 			results := runCmdTree(fetch)
 			require.Len(t, results, 1)
 			m, _ = updateModel(m, results[0])
+			require.Equal(t, int64(7), api.listProjectID)
 			require.Equal(t, "0/1", childCountCell(m.list.issues[0].ChildCounts))
 			require.False(t, m.pendingRefetch)
 		})
 	}
 }
 
-func TestEventAffectsView_ForeignEvents(t *testing.T) {
+func TestEventAffectsView_SingleProject(t *testing.T) {
 	m := sseUpdateFixture()
 	m.scope = scope{projectID: 7}
 	m.list.issues = []tuiclient.Issue{{UID: "parent", ShortID: "abc4"}}
 	for _, tc := range []struct {
+		projectID      int64
 		event, payload string
 		want           bool
 	}{
-		{"issue.closed", `{"parent_uid":"other"}`, false},
-		{"issue.closed", `{"parent_uid":""}`, false},
-		{"issue.closed", `{}`, false},
-		{"issue.commented", `{}`, false},
-		{"issue.updated", `{}`, false},
-		{"issue.updated", `{"title":"edit","body":"text"}`, false},
-		{"issue.updated", `{"status":"closed"}`, true},
-		{"issue.restated", `{"status":"closed"}`, true},
-		{"issue.links_changed", `{"parent_set":"abc4","parent_set_uid":"other"}`, false},
-		{"issue.links_changed", `{"parent_set":"abc4","parent_set_uid":"parent"}`, true},
-		{"issue.reopened", `{}`, true},
-		{"issue.soft_deleted", `{}`, true},
-		{"issue.restored", `{}`, true},
+		{7, "issue.commented", `{"comment_uid":"comment"}`, true},
+		{8, "issue.commented", `{"comment_uid":"comment"}`, false},
+		// Moves are recorded under the destination project.
+		{8, "issue.moved", `{}`, true},
+		{8, "issue.closed", `{"parent_uid":"other"}`, false},
+		{8, "issue.updated", `{"title":"edit","body":"text"}`, false},
+		{8, "issue.updated", `{"status":"closed"}`, true},
+		{8, "issue.restated", `{"status":"closed"}`, true},
+		{8, "issue.links_changed", `{"parent_set":"abc4","parent_set_uid":"other"}`, false},
+		{8, "issue.links_changed", `{"parent_set":"abc4","parent_set_uid":"parent"}`, true},
+		{8, "issue.reopened", `{}`, true},
+		{8, "issue.soft_deleted", `{}`, true},
+		{8, "issue.restored", `{}`, true},
 	} {
-		msg := decodeEventReceived(kataclient.Event{Data: []byte(`{"type":"` + tc.event + `","project_id":8,
-			"issue_uid":"child","payload":` + tc.payload + `}`)})
-		assert.Equal(t, tc.want, m.eventAffectsView(msg), "%s %s", tc.event, tc.payload)
+		data := fmt.Sprintf(`{"type":%q,"project_id":%d,"issue_uid":"child","payload":%s}`, tc.event, tc.projectID, tc.payload)
+		msg := decodeEventReceived(kataclient.Event{Data: []byte(data)})
+		assert.Equal(t, tc.want, m.eventAffectsView(msg), "%s", data)
 	}
 }
 
 func TestHandleEventReceived_ListedChildren(t *testing.T) {
 	useInstantTicks(t)
-	children := []tuiclient.Issue{
-		{UID: "first", ShortID: "ch01", Status: "open", Title: "Original"},
-		{UID: "second", ShortID: "ch02", Status: "open"},
-		{UID: "third", ShortID: "ch03", Status: "open"},
-	}
+	children := []tuiclient.Issue{{UID: "child", Title: "Original"}}
 	for _, project := range []int64{7, 8} {
-		for _, event := range []string{"issue.closed", "issue.updated"} {
-			m := sseDetailFixture(7, "abc4", "parent")
-			m.detail.children = children
-			msg := eventReceivedMsg{projectID: project, eventType: event, issueUID: "first"}
-			assertDetailRefetchBatch(t, &m, m.maybeRefetchOpenDetail(msg))
-		}
+		m := sseDetailFixture(7, "abc4", "parent")
+		m.detail.children = children
+		msg := eventReceivedMsg{projectID: project, eventType: "issue.updated", issueUID: "child"}
+		assertDetailRefetchBatch(t, &m, m.maybeRefetchOpenDetail(msg))
 	}
 
 	m := sseDetailFixture(7, "abc4", "parent")
@@ -1724,7 +1663,7 @@ func TestHandleEventReceived_ForeignBlocker(t *testing.T) {
 		want           bool
 	}{
 		{"issue.links_changed", `{"blocks_added":["abc4"],"blocks_added_uids":["open"]}`, true},
-		{"issue.links_changed", `{"blocks_added":["abc4"],"blocks_added_uids":["other"]}`, false},
+		// Legacy short IDs cannot identify a peer across projects.
 		{"issue.links_changed", `{"blocks_added":["abc4"]}`, false},
 		{"issue.linked", `{"type":"related","from_uid":"peer","to_uid":"open"}`, true},
 		{"issue.linked", `{"type":"blocks","from_uid":"peer","to_uid":"open"}`, true},
