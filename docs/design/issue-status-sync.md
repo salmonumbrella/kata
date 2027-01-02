@@ -364,10 +364,11 @@ locator is only for a provider API identifier not already in the mapping.
 Pending explicit Kata intent wins until verified acknowledgement. Later
 upstream transitions then flow inward. Before clearing pending pointers on
 return to one-way, Kata removes the saved closed state for open issues
-without a pending reopen. If any qualify, it resets the content cursor so
-the next import can apply those closes. The transaction preserves a retiring
-claim. A new two-way opt-in creates no pending pointers for historical local
-differences.
+without a pending reopen. Tasks reopened in Kata keep their saved state and
+stay open if the other app gives no close time. If Kata removes any states,
+it resets the content cursor so the next import can apply those closes.
+The transaction preserves a retiring claim. A new two-way opt-in creates no
+pending pointers for historical local differences.
 
 ## Approved persisted state
 

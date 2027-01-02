@@ -1,6 +1,7 @@
 package dbtest
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"testing"
@@ -12,15 +13,18 @@ import (
 )
 
 func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) error {
+	const oneWay = `{"status_sync":"one-way"}`
+	const twoWay = `{"status_sync":"two-way"}`
 	for _, tc := range []struct {
-		name                       string
-		adopt, edit, reopen, stuck bool
+		name, reopenIn     string
+		adopt, edit, stuck bool
 	}{
 		{name: "unread close"},
 		{name: "already stuck in one-way", stuck: true},
 		{name: "later edit", edit: true},
-		{name: "pending reopen", reopen: true},
-		{name: "pending reopen then edit", reopen: true, edit: true},
+		{name: "pending reopen", reopenIn: twoWay},
+		{name: "pending reopen then edit", reopenIn: twoWay, edit: true},
+		{name: "one-way reopen then edit before switch", reopenIn: oneWay},
 		{name: "adopted closed", adopt: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -37,12 +41,11 @@ func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) er
 				require.NoError(t, err)
 				return b
 			}
-			const twoWay = `{"status_sync":"two-way"}`
-			b := bind(twoWay)
+			b := bind(cmp.Or(tc.reopenIn, twoWay))
 			at := time.Now().UTC().Truncate(time.Millisecond).Add(-time.Hour)
 			remote := publicationRemote()
 			batch := db.ImportBatchParams{ProjectID: project.ID, Source: b.SourceKey, Actor: "notion-sync",
-				SourceOwnsContent: true, ManageStatusSeparately: true,
+				SourceOwnsContent: true, ManageStatusSeparately: tc.reopenIn != oneWay,
 				Items: []db.ImportItem{{ExternalID: remote.ExternalID, Title: "Task", Author: "worker", Status: "open", CreatedAt: at, UpdatedAt: at}},
 			}
 			item := &batch.Items[0]
@@ -69,7 +72,11 @@ func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) er
 			}
 			closed := at.Add(time.Second)
 			item.Status, item.UpdatedAt, item.ClosedAt = "closed", closed, &closed
-			item.ClosedAtFromEdit = tc.edit
+			item.ClosedAtFromEdit = tc.edit || tc.reopenIn == oneWay
+			edit := func() {
+				item.Title, item.UpdatedAt = "Edited task", time.Now().UTC().Add(time.Minute)
+				item.ClosedAt = &item.UpdatedAt
+			}
 			if tc.adopt {
 				issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: item.Title, Author: "worker"})
 				require.NoError(t, err)
@@ -86,25 +93,46 @@ func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) er
 			}
 			start()
 			pull()
-			if !tc.adopt {
+			if !tc.adopt && batch.ManageStatusSeparately {
 				require.Empty(t, pull(), "unchanged two-way import")
 			}
 			m, err := store.ImportMappingBySource(ctx, project.ID, b.SourceKey, "issue", item.ExternalID)
 			require.NoError(t, err)
 			issue, err := store.IssueByID(ctx, *m.IssueID)
 			require.NoError(t, err)
-			require.Equal(t, "open", issue.Status)
-			if tc.reopen {
+			if tc.reopenIn == oneWay {
+				require.Equal(t, "closed", issue.Status)
+			} else {
+				require.Equal(t, "open", issue.Status)
+			}
+			if tc.reopenIn == twoWay {
 				changed, _, err := store.(db.IssueStatusWriter).ObserveIssueStatus(ctx, db.IssueStatusObservationParams{
 					Guard: *batch.IssueSyncGuard, MappingID: m.ID, ExternalID: item.ExternalID, IssueUID: issue.UID,
 					Observation: db.IssueStatusObservation{Raw: new("done"), Version: closed}, Status: "closed",
 				})
 				require.NoError(t, err)
 				require.True(t, changed)
+			}
+			if tc.reopenIn != "" {
 				_, _, _, err = store.ReopenIssue(ctx, issue.ID, "worker")
 				require.NoError(t, err)
 			}
 			finish()
+			if tc.reopenIn == oneWay {
+				edit()
+				start()
+				pull()
+				finish()
+				issue, err = store.IssueByID(ctx, issue.ID)
+				require.NoError(t, err)
+				require.Equal(t, "open", issue.Status)
+				b = bind(twoWay)
+				start()
+				current, err := store.(db.IssueStatusReader).IssueStatusMappingByID(ctx, *batch.IssueSyncGuard, m.ID)
+				require.NoError(t, err)
+				require.Empty(t, current.State.PendingEventUID)
+				finish()
+			}
 			b, err = store.IssueSyncBindingByID(ctx, b.ID)
 			require.NoError(t, err)
 			require.NotNil(t, b.LastCursorAt)
@@ -121,17 +149,16 @@ func checkIssueStatusOneWayClose(t *testing.T, _ db.Storage, backend Backend) er
 				finish()
 				bind(twoWay)
 			}
-			switched := bind(`{"status_sync":"one-way"}`)
+			switched := bind(oneWay)
 			want := "closed"
-			if tc.reopen {
+			if tc.reopenIn != "" {
 				want = "open"
-				require.Equal(t, b.LastCursorAt, switched.LastCursorAt)
+				assert.Equal(t, b.LastCursorAt, switched.LastCursorAt)
 			} else {
 				assert.Nil(t, switched.LastCursorAt)
 			}
 			if tc.edit {
-				item.Title, item.UpdatedAt = "Edited task", time.Now().UTC().Add(time.Minute)
-				item.ClosedAt = &item.UpdatedAt
+				edit()
 			}
 			batch.ManageStatusSeparately = false
 			start()

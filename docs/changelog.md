@@ -11,7 +11,8 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 - When you switch back to one-way sync, the next sync closes tasks finished
   in the other app that Kata missed. If a task is already stuck open this
-  way, switch to two-way and back to one-way, then sync again.
+  way, switch to two-way and back to one-way, then sync again. Tasks you
+  reopened in Kata stay open if the other app gives no close time.
 - After a restore, the next one-way sync closes issues you now adopt with
   `--adopt` if they were already closed in the other app. Issues adopted before
   this release may still be open in Kata. Close those issues by hand.
