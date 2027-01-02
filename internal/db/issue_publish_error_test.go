@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestIssuePublicationPendingErrorOmitsRepeatedAttemptID(t *testing.T) {
+func TestIssuePublicationPendingError(t *testing.T) {
 	const attemptUID = "attempt-example"
 	err := &IssuePublicationPendingError{
 		AttemptUID: attemptUID,
@@ -24,5 +24,12 @@ func TestIssuePublicationPendingErrorOmitsRepeatedAttemptID(t *testing.T) {
 	}
 	if !strings.Contains(message, "--attempt "+attemptUID) {
 		t.Fatalf("recovery message should retain the --attempt argument, got %q", message)
+	}
+	if !strings.Contains(message, "kata sync notion publish spoke-project#abc4 --adopt <remote-id> or --resolve-not-created") {
+		t.Fatalf("missing recovery options in %q", message)
+	}
+	err.Phase = IssuePublicationCreated
+	if got := err.Error(); got != "Run kata sync notion publish spoke-project#abc4 again." {
+		t.Fatalf("expected only a plain publish retry, got %q", got)
 	}
 }

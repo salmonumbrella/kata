@@ -2527,11 +2527,12 @@ exposes only the attempt UID, issue UID, provider, and phase: `dispatching`
 means the create may or may not have reached the provider, while `created` means
 Kata holds a confirmed remote identity. Neither phase exposes issue content.
 
-1. Inspect the provider for the object. Allow an in-flight request to finish;
-   a retained claim can require waiting up to 30 minutes before recovery.
-2. If Kata retained a confirmed remote identity, rerun the plain publish command
-   to read it and finish attachment. If the identity is unknown, use `--adopt`
-   with the confirmed remote identity. GitHub takes an issue number; Notion,
+If Kata asks you to try again later, wait. After an unknown result, recovery
+can take up to 30 minutes to become available.
+
+1. For `created`, rerun `kata sync <provider> publish <ref>` to finish linking.
+2. For `dispatching`, inspect the provider. If you find the object, use
+   `--adopt` with its ID. GitHub takes an issue number; Notion,
    Linear, Plane, and Twenty take UUIDs; TickTick and Todoist take task IDs.
    Kata verifies the object belongs to the same bound source and never creates
    an object during adoption.

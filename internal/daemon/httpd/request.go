@@ -53,10 +53,13 @@ func ResolveLimit(rawLimit api.OptionalInt) (int, error) {
 	return rawLimit.Value, nil
 }
 
-// IssuePublicationPendingError is the conflict for an issue whose last publish
-// attempt has no known result.
+// IssuePublicationPendingError reports an unfinished publish.
 func IssuePublicationPendingError(p *db.IssuePublicationPendingError) error {
-	return api.NewError(http.StatusConflict, "issue_publication_pending", p.Error(), "Inspect the provider first.", map[string]any{"attempt_uid": p.AttemptUID, "provider": p.Provider, "issue_uid": p.IssueUID, "phase": p.Phase})
+	hint := ""
+	if p.Phase == db.IssuePublicationDispatching {
+		hint = "Inspect the provider first."
+	}
+	return api.NewError(http.StatusConflict, "issue_publication_pending", p.Error(), hint, map[string]any{"attempt_uid": p.AttemptUID, "provider": p.Provider, "issue_uid": p.IssueUID, "phase": p.Phase})
 }
 
 // IssueWebURL returns the browser link to an issue, or "" when the server has

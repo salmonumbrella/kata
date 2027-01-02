@@ -1,6 +1,7 @@
 package syncapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,7 +13,58 @@ import (
 	"go.kenn.io/kata/internal/daemon/daemontest"
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
+	"go.kenn.io/kata/internal/issuesync"
 )
+
+type uncertainCreate func()
+
+func (f uncertainCreate) OpenPublish(context.Context, db.IssueSyncBinding) (issuesync.PublishSession, error) {
+	return f, nil
+}
+
+func (f uncertainCreate) Create(ctx context.Context, _ db.Issue, admit func(context.Context) error) (db.IssuePublicationRemote, error) {
+	if err := admit(ctx); err != nil {
+		return db.IssuePublicationRemote{}, err
+	}
+	f()
+	return db.IssuePublicationRemote{}, io.ErrUnexpectedEOF
+}
+
+func (uncertainCreate) ReadCreated(context.Context, db.IssuePublicationRemote) (db.IssuePublicationRemote, error) {
+	panic("unexpected read")
+}
+
+func TestIssuePublishLiveClaim(t *testing.T) {
+	h := newGitHubSyncHandlerHarness(t)
+	create := func(title string) db.Issue {
+		i, _, err := h.store.CreateIssue(t.Context(), db.CreateIssueParams{ProjectID: h.project.ID, Title: title, Author: "worker"})
+		require.NoError(t, err)
+		return i
+	}
+	first, second := create("First"), create("Second")
+	_, err := h.store.UpsertIssueSyncBinding(t.Context(), db.UpsertIssueSyncBindingParams{
+		ProjectID: h.project.ID, Provider: "github", SourceKey: "github:source", RemoteID: "source",
+		DisplayName: "Example source", Config: []byte(`{}`), IntervalSeconds: 300,
+	})
+	require.NoError(t, err)
+	check := func(t *testing.T, body map[string]any) {
+		t.Helper()
+		resp, raw := daemontest.PostJSON(t, h.server, issueSyncEndpoint(h.project.ID, "github", "publish"), body)
+		out := daemontest.AssertAPIError(t, resp.StatusCode, raw, http.StatusConflict, "issue_sync_already_running")
+		require.Equal(t, "Another publish or sync may still be running. Try again later. If the result is unknown, Kata may wait up to 30 minutes.", out.Error.Message)
+		require.Empty(t, out.Error.Hint)
+	}
+	publisher := issuesync.NewPublisher(issuesync.PublisherConfig{Store: h.store, Adapter: uncertainCreate(func() {
+		t.Run("during create", func(t *testing.T) {
+			check(t, map[string]any{"issue_ref": second.ShortID, "actor": "worker"})
+		})
+	})})
+	_, err = publisher.Publish(t.Context(), issuesync.PublishRequest{ProjectID: h.project.ID, IssueID: first.ID, Provider: "github", Actor: "worker"})
+	require.ErrorContains(t, err, "publication_create_unconfirmed")
+	t.Run("after unknown result", func(t *testing.T) {
+		check(t, map[string]any{"issue_ref": first.ShortID, "actor": "worker", "adopt": "123"})
+	})
+}
 
 func TestIssuePublishRejectsInvalidRecoveryRequest(t *testing.T) {
 	h := newGitHubSyncHandlerHarness(t)

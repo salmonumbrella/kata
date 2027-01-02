@@ -104,7 +104,8 @@ func issuePublishError(err error, provider, attempt string) error {
 		return api.NewError(status, publication.Code, strings.ReplaceAll(publication.Code, "_", " "), "Check the binding and provider access; inspect sync status before retrying.", nil)
 	}
 	if errors.Is(err, db.ErrIssueSyncAlreadyRunning) {
-		return issueSyncRunError(err)
+		return api.NewError(http.StatusConflict, "issue_sync_already_running",
+			"Another publish or sync may still be running. Try again later. If the result is unknown, Kata may wait up to 30 minutes.", "", nil)
 	}
 	return issueSyncStorageError(err, provider)
 }
