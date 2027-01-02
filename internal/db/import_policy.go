@@ -202,10 +202,20 @@ func ImportOwnsSameSourceVersionTitle(mapping ImportMapping, existing Issue, ite
 		SameImportTimestamp(existing.UpdatedAt, item.UpdatedAt)
 }
 
-// ImportClosesPublished reports whether an import still has to apply a close
-// that happened upstream before the publication was recorded.
+// ImportClosesPublished reports whether an open issue has an upstream close
+// to reconsider after publication or a switch to one-way sync.
 func ImportClosesPublished(mapping ImportMapping, existing Issue, item ImportItem) bool {
 	return mapping.SourceSnapshot != nil && mapping.SourceSnapshot.ClosedBeforeAttach && item.Status == "closed" && existing.Status == "open"
+}
+
+func importReopenWins(previous *SourceSnapshot, item ImportItem, reopenedAt time.Time) bool {
+	if item.Status != "closed" || reopenedAt.IsZero() {
+		return false
+	}
+	// An edit time cannot establish a second close after a local reopen.
+	// A close marked during adoption has no saved state to reconsider.
+	return reopenedAt.After(*item.ClosedAt) ||
+		(item.ClosedAtFromEdit && previous.ClosedBeforeAttach && previous.State != nil)
 }
 
 // ImportOwnsSameSourceVersionStatus permits derived workflow changes only
@@ -213,7 +223,7 @@ func ImportClosesPublished(mapping ImportMapping, existing Issue, item ImportIte
 // a newer local edit or give an older replay current-version authority.
 func ImportOwnsSameSourceVersionStatus(params ImportBatchParams, mapping ImportMapping, existing Issue, item ImportItem, reopenedAt time.Time) bool {
 	if ImportClosesPublished(mapping, existing, item) {
-		return !reopenedAt.After(*item.ClosedAt)
+		return !importReopenWins(mapping.SourceSnapshot, item, reopenedAt)
 	}
 	if (mapping.SourceSnapshot != nil && mapping.SourceSnapshot.Title != nil) ||
 		!params.ReconcileStatusForUnchanged || mapping.SourceUpdatedAt == nil ||
@@ -277,8 +287,8 @@ type SourceSnapshot struct {
 	DeadlineOn  *string `json:"deadline_on,omitzero"`
 	// KeepPublishedOwner retains the native owner until the tracker assigns someone.
 	KeepPublishedOwner bool `json:"keep_published_owner,omitzero"`
-	// ClosedBeforeAttach tells the first import to apply an upstream close
-	// that occurred during publication or before adoption after a restore.
+	// ClosedBeforeAttach marks an upstream close for import after publication,
+	// adoption, or a switch back to one-way sync.
 	ClosedBeforeAttach bool     `json:"closed_before_attach,omitzero"`
 	ImportedTitle      *string  `json:"imported_title,omitzero"`
 	Title              *string  `json:"title,omitzero"`
@@ -538,7 +548,8 @@ func ImportedContent(params ImportBatchParams, mapping ImportMapping, existing I
 	if equalImportOptionalString(previous.Body, incoming.Body) || mapping.keepEditedBeadsBody(previous.Body, existing.Body, item.UpdatedAt) {
 		item.Body = existing.Body
 	}
-	if !item.OccurrenceMoved && (equalImportOptionalString(previous.State, incoming.State) || (item.Status == "closed" && reopenedAt.After(*item.ClosedAt))) {
+	keepStatus := equalImportOptionalString(previous.State, incoming.State) && !ImportClosesPublished(mapping, existing, item)
+	if !item.OccurrenceMoved && (keepStatus || importReopenWins(previous, item, reopenedAt)) {
 		item.Status, item.ClosedReason, item.ClosedAt = existing.Status, existing.ClosedReason, existing.ClosedAt
 	}
 	incoming.keepImportedDates(previous)

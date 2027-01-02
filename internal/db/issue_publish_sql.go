@@ -653,20 +653,17 @@ func (a IssuePublicationSQL) RecordStatusIntent(ctx context.Context, tx Transact
 func (a IssuePublicationSQL) PrepareOneWay(ctx context.Context, tx Transaction, binding IssueSyncBinding) (bool, error) {
 	// Keep the content baseline. A pending event on an open issue is a local
 	// reopen, so check it before clearing the pending pointers.
-	// Only a UTC close time ends the saved state in Z. Without one, a later
-	// edit cannot tell us whether the task closed again after a reopen.
-	state, withoutState := `json_extract(source_snapshot, '$.state')`, `json_remove(source_snapshot, '$.state')`
+	state := `json_extract(source_snapshot, '$.state')`
+	marked := `json_set(source_snapshot, '$.closed_before_attach', json('true'))`
 	if a.Postgres {
-		state, withoutState = `source_snapshot::jsonb ->> 'state'`, `(source_snapshot::jsonb - 'state')::text`
+		state = `source_snapshot::jsonb ->> 'state'`
+		marked = `jsonb_set(source_snapshot::jsonb, '{closed_before_attach}', 'true')::text`
 	}
-	result, err := tx.ExecContext(ctx, `UPDATE import_mappings SET source_snapshot=`+withoutState+`
+	result, err := tx.ExecContext(ctx, `UPDATE import_mappings SET source_snapshot=`+marked+`
 		WHERE project_id=$1 AND source=$2 AND object_type='issue' AND pending_event_uid IS NULL
 		  AND `+state+` LIKE 'closed%'
 		  AND EXISTS (
 		      SELECT 1 FROM issues i WHERE i.id=import_mappings.issue_id AND i.status='open'
-		        AND (`+state+` LIKE '%Z' OR NOT EXISTS (
-		            SELECT 1 FROM events e WHERE e.issue_uid=i.uid AND e.type='issue.reopened'
-		        ))
 		  )`,
 		binding.ProjectID, binding.SourceKey)
 	if err != nil {

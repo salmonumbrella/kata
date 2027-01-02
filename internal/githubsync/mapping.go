@@ -63,6 +63,7 @@ func BuildImportBatchWithConfig(sourceKey string, config Config, issues []Issue,
 			closedAt := timeValue(issue.ClosedAt)
 			if closedAt.IsZero() || closedAt.Before(createdAt) {
 				closedAt = updatedAt
+				item.ClosedAtFromEdit = true
 			}
 			item.ClosedAt = &closedAt
 		}
