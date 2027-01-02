@@ -1,7 +1,7 @@
 ---
 title: Web UI
 description: Browse and manage Kata projects and issues in the daemon-served browser application.
-last_edited: 2026-12-30
+last_edited: 2027-01-01
 ---
 
 # Web UI
@@ -315,7 +315,11 @@ back gesture closes it.
 On a project board, **Add card** at the foot of Open creates an issue in that
 project. Press **Enter** to add and keep typing the next card, or **Esc** to
 close the form and keep the unsent title for next time. **Discard** throws it
-away. A new card is open and has no owner, labels, or links, so a
+away. You don't need to wait for a card to save: cards save in the order you
+enter them. If a save fails, the cards waiting behind it aren't added either.
+A title that wasn't added returns to the field, or to a **Not added** row below
+if the field already has text. Select **Edit** on the row to put the title back
+in the field. A new card is open and has no owner, labels, or links, so a
 **Closed** status filter or an owner, label, or relationship filter hides it,
 as does a search its title does not match. The board then says the card was
 added but is hidden, and offers **Clear filters**, which returns the board to
@@ -341,7 +345,10 @@ referenced issue. The panel also supports:
 
 - starting or renewing a temporary assignment from the **Assignment** control;
   the owner row shows its expiry;
-- adding, completing, and removing checklist items;
+- adding, completing, renaming, and removing checklist items. You don't need to
+  wait between edits: they save in order. If one can't be saved, it and the edits
+  waiting behind it are undone, and the text of each new item returns in a
+  **Not added** row with an **Edit** button;
 - adding comments with issue-reference completion;
 - adding related links and navigating or filtering existing parent, child,
   blocking, blocked-by, and related links;
@@ -401,7 +408,8 @@ actions so it stays readable.
 
 Mutations use the same daemon validation, actor attribution, revision checks,
 events, and hooks as the CLI. Controls stay disabled while the latest data is
-loading, while you lack write access, or while another change is saving. A
+loading, while you lack write access, or while another change is saving, except
+that you can keep adding cards or editing a checklist while earlier ones save. A
 change that Kata cannot make shows
 `Can't make changes. Refresh or check access.`
 
