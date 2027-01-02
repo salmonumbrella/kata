@@ -26,12 +26,10 @@ func TestCloseTranscript_ContextAndOptionalLink(t *testing.T) {
 		name, id, thread, session, claude, pi, variables, base, wantID, agent, wantAgent, warning string
 	}{
 		{name: "no context", warning: "current session unavailable"},
-		{name: "conflicting Codex context", thread: transcriptSessionOne, session: transcriptSessionTwo, warning: "ambiguous"},
-		{name: "differently cased IDs for one agent", thread: "00000000-0000-4000-8000-00000000000a", session: "00000000-0000-4000-8000-00000000000A", warning: "ambiguous"},
+		{name: "Codex subagent uses its thread", thread: transcriptSessionOne, session: transcriptSessionTwo, wantAgent: "codex", wantID: transcriptSessionOne},
 		{name: "configured session", variables: `pi = "PI_SESSION_ID"`, pi: transcriptSessionTwo, wantID: transcriptSessionTwo, wantAgent: "pi"},
 		{name: "invalid configured session names variable", variables: `pi = "PI_SESSION_ID"`, pi: "/private/session/chat.jsonl", warning: "PI_SESSION_ID"},
 		{name: "default ignores unconfigured session", pi: transcriptSessionOne, warning: "current session unavailable"},
-		{name: "equal aliases", wantAgent: "codex", thread: transcriptSessionOne, session: transcriptSessionOne, wantID: transcriptSessionOne},
 		{name: "Claude Code context", wantAgent: "claude", claude: transcriptSessionOne, wantID: transcriptSessionOne},
 		{name: "different agents with equal UUIDs", claude: transcriptSessionOne, thread: transcriptSessionOne, warning: "ambiguous"},
 		{name: "ID without agent", id: transcriptSessionOne, warning: "current session unavailable or invalid; skipping attachment"},
@@ -42,6 +40,7 @@ func TestCloseTranscript_ContextAndOptionalLink(t *testing.T) {
 		{name: "bad link retains ID", wantAgent: "codex", thread: transcriptSessionOne, base: "https://user:secret@agentsview.example?token=secret", wantID: transcriptSessionOne, warning: "URL invalid"},
 		{name: "agent without session skips discovery", claude: transcriptSessionOne, agent: "codex", warning: "current session unavailable or invalid; skipping attachment"},
 		{name: "configured alias retains Claude agent", variables: `claude = "PI_SESSION_ID"`, pi: transcriptSessionOne, claude: transcriptSessionOne, wantID: transcriptSessionOne, wantAgent: "claude"},
+		{name: "configured variable for one agent must match exactly", variables: `claude = "PI_SESSION_ID"`, claude: "00000000-0000-4000-8000-00000000000a", pi: "00000000-0000-4000-8000-00000000000A", warning: "ambiguous"},
 		{name: "configured variable cannot hide built-in conflict", variables: `pi = "PI_SESSION_ID"`, pi: transcriptSessionOne, thread: transcriptSessionTwo, warning: "ambiguous"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

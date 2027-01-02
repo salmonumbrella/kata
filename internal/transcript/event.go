@@ -85,6 +85,10 @@ func Discover(getenv func(string) string, configured map[string]string) (*Transc
 			variables = append(variables, sessionVariable{Agent: a, Name: n})
 		}
 		for _, v := range variables {
+			// In a Codex subagent, CODEX_SESSION_ID names the parent chat.
+			if source == "CODEX_THREAD_ID" && v.Agent == "codex" && v.Name == "CODEX_SESSION_ID" {
+				continue
+			}
 			value := getenv(v.Name)
 			if value == "" {
 				continue

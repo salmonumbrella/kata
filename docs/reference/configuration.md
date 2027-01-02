@@ -1,7 +1,7 @@
 ---
 title: Configuration
 description: Reference Kata environment variables, workspace files, daemon settings, authentication, and integrations.
-last_edited: 2026-12-30
+last_edited: 2027-01-01
 ---
 
 # Configuration
@@ -98,9 +98,12 @@ passed. Kata copies no transcript body, local filename, token, or hook
 ownership hash. This setting affects CLI closes, including remote-daemon calls.
 Browser closes do not infer a session from the daemon's environment.
 
-Kata always checks `CLAUDE_CODE_SESSION_ID` for `claude`, then
-`CODEX_THREAD_ID` and `CODEX_SESSION_ID` for `codex`, in that fixed order. Use
-the `session_id_env` table to map each additional agent name to one session
+Kata checks `CLAUDE_CODE_SESSION_ID` for `claude`, then `CODEX_THREAD_ID` for
+`codex`. It uses `CODEX_SESSION_ID` only if `CODEX_THREAD_ID` is unset or empty.
+In a Codex subagent, `CODEX_THREAD_ID` identifies the subagent's session.
+`CODEX_SESSION_ID` identifies the main chat.
+
+Use the `session_id_env` table to map each additional agent name to one session
 variable. For example, pi passes its session ID to shell commands as
 `PI_SESSION_ID`:
 
@@ -126,10 +129,10 @@ For the link to open, the agent name must match the ID prefix AgentsView uses
 for that agent's sessions, such as `pi` or `omp`. Agent names must match
 `^[a-z0-9][a-z0-9-]*$` and contain at most 32 characters. If you configure any
 other name, `kata close` warns that the configuration is unavailable, names the
-key, and skips attachment. Each nonempty variable supplies both its agent and
-session ID. Different agents are ambiguous even when their IDs match, and
-variables for the same agent must agree on the ID case-insensitively. When
-context is ambiguous, Kata warns and skips attachment.
+key, and skips attachment. Different agents are ambiguous even when their IDs
+match. If you configure an extra variable for the same agent, its ID must
+match the selected ID exactly. When context is ambiguous, Kata warns and
+skips attachment.
 
 Setting either `KATA_TRANSCRIPT_AGENT` or `KATA_TRANSCRIPT_SESSION_ID` skips
 variable discovery. Set both to supply an explicit agent and session ID. The
