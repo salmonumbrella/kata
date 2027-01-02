@@ -117,23 +117,28 @@ func checkEvidenceLoops(ctx context.Context, store db.Storage, closing db.Issue,
 
 func checkSuccessorLoop(ctx context.Context, store db.Storage, closing, target db.Issue) (string, []db.IssueRevision, error) {
 	scan := db.WithoutIssueRegistries(db.WithAuthorizedProjects(ctx, nil))
-	path, loop, err := db.FollowCloseSuccessors(closing, &target, func(current db.Issue) (*db.Issue, error) {
-		event, err := httpd.FoldIssueCloseEvent(scan, store, current, true)
-		if err != nil || event == nil {
-			return nil, err
-		}
-		return successorFromEvent(scan, store, event, db.IncludeDeletedYes)
-	})
-	if err != nil {
-		return "", nil, err
-	}
-	if loop {
-		message, err := successorLoopMessage(ctx, store, closing, path)
-		return message, nil, err
-	}
+	seen := map[int64]bool{}
+	var path []db.Issue
 	var chain []db.IssueRevision
-	for _, current := range path {
+	for current := &target; !seen[current.ID]; {
+		if current.ID == closing.ID {
+			message, err := successorLoopMessage(ctx, store, closing, path)
+			return message, nil, err
+		}
 		chain = append(chain, db.IssueRevision{IssueID: current.ID, Revision: current.Revision})
+		if !db.HasCloseSuccessor(*current) {
+			break
+		}
+		seen[current.ID] = true
+		path = append(path, *current)
+		event, err := httpd.FoldIssueCloseEvent(scan, store, *current, true)
+		if err != nil || event == nil {
+			return "", chain, err
+		}
+		current, err = successorFromEvent(scan, store, event, db.IncludeDeletedYes)
+		if err != nil || current == nil {
+			return "", chain, err
+		}
 	}
 	return "", chain, nil
 }

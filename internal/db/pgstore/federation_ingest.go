@@ -516,13 +516,8 @@ func (s *Store) IngestFederationEvents(
 					}
 				}
 			}
-			var adopted []db.FoldEvent
 			if err := db.ImportAdoptionCloses(ctx, tx, history, &result, func(event db.RemoteEvent) (bool, error) {
-				inserted, err := s.insertFederationEventTx(ctx, tx, params.ProjectID, projectName, event, cronValidator)
-				if inserted {
-					adopted = append(adopted, db.FoldEvent{UID: event.EventUID, IssueUID: db.EventIssueUID(event.IssueUID), Payload: event.Payload})
-				}
-				return inserted, err
+				return s.insertFederationEventTx(ctx, tx, params.ProjectID, projectName, event, cronValidator)
 			}); err != nil {
 				return err
 			}
@@ -548,7 +543,7 @@ func (s *Store) IngestFederationEvents(
 				return err
 			}
 			project := db.Project{ID: params.ProjectID, UID: projectUID, Name: projectName}
-			reopened, err := db.ReopenCloseLoops(ctx, tx, project, append(closes, adopted...), federationFoldEventsForIssues,
+			reopened, err := db.ReopenCloseLoops(ctx, tx, project, closes, history, federationFoldEventsForIssues,
 				func(ctx context.Context, uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) }, s.reopenIssueTx)
 			if err != nil {
 				return err

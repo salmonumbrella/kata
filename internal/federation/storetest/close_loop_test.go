@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"go.kenn.io/kata/internal/config"
+
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/federation"
 )
@@ -22,20 +22,12 @@ func TestSyncedCloseLoop(t *testing.T) {
 			spokes := []db.Storage{nativeStore(t, backend), nativeStore(t, backend)}
 			var sync [2]func()
 			for i, spoke := range spokes {
-				grant, err := hub.CreateFederationEnrollment(ctx, db.CreateFederationEnrollmentParams{ProjectID: &project.ID, SpokeInstanceUID: spoke.InstanceUID(), Capabilities: "pull,push", Actor: "member"})
-				require.NoError(t, err)
-				local, err := spoke.CreateProjectWithUID(ctx, "spoke-project", project.UID)
-				require.NoError(t, err)
-				_, err = spoke.UpsertFederationBinding(ctx, db.FederationBinding{
-					ProjectID: local.ID, Role: db.FederationRoleSpoke, HubURL: server.URL, HubProjectID: project.ID, HubProjectUID: project.UID,
-					ReplayHorizonEventID: root.ReplayHorizonEventID, Enabled: true, PushEnabled: true, Actor: "member",
-				})
-				require.NoError(t, err)
+				local, _, cred := joinDirectSpoke(t, hub, spoke, server.URL, project, root, "spoke-project")
 				sync[i] = func() {
 					t.Helper()
 					binding, err := spoke.FederationBindingByProject(ctx, local.ID)
 					require.NoError(t, err)
-					require.NoError(t, federation.SyncFederationOnce(ctx, spoke, binding, config.FederationCredential{HubURL: server.URL, HubProjectID: project.ID, Token: grant.Token}))
+					require.NoError(t, federation.SyncFederationOnce(ctx, spoke, binding, cred))
 				}
 			}
 			for first := range 2 {

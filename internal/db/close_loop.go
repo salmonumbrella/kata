@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -33,116 +34,122 @@ func SuccessorUID(payload []byte) string {
 	return ""
 }
 
-// FollowCloseSuccessors includes the last issue checked so a local close can guard its revision.
-func FollowCloseSuccessors(origin Issue, target *Issue, next func(Issue) (*Issue, error)) ([]Issue, bool, error) {
-	seen := map[int64]bool{}
-	var path []Issue
-	for current := target; current != nil && !seen[current.ID]; {
-		if current.ID == origin.ID {
-			return path, true, nil
-		}
-		seen[current.ID] = true
-		path = append(path, *current)
-		if !HasCloseSuccessor(*current) {
-			break
-		}
-		var err error
-		current, err = next(*current)
-		if err != nil {
-			return nil, false, err
-		}
-	}
-	return path, false, nil
-}
-
 // HasCloseSuccessor reports whether the close reason names a successor.
 func HasCloseSuccessor(i Issue) bool {
 	return i.Status == "closed" && i.ClosedReason != nil && (*i.ClosedReason == "duplicate" || *i.ClosedReason == "superseded")
 }
 
 // ReopenCloseLoops breaks loops completed by newly accepted closes at the hub.
-func ReopenCloseLoops(ctx context.Context, tx *sql.Tx, project Project, closes []FoldEvent,
-	history func(context.Context, *sql.Tx, int64, []string) ([]FoldEvent, error),
+func ReopenCloseLoops(ctx context.Context, tx *sql.Tx, project Project, closes []FoldEvent, history []RemoteEvent,
+	read func(context.Context, *sql.Tx, int64, []string) ([]FoldEvent, error),
 	issue func(context.Context, string) (Issue, error),
 	reopen func(context.Context, *sql.Tx, Issue, Project, string, *EventHLCTimestamp) (Event, error),
 ) ([]Event, error) {
 	scan := WithoutIssueRegistries(WithAuthorizedProjects(ctx, nil))
-	lookup := func(uid string) (*Issue, error) {
+	lookup := func(uid string) (Issue, error) {
 		if uid == "" {
-			return nil, nil
+			return Issue{}, nil
 		}
 		i, err := issue(scan, uid)
 		if errors.Is(err, ErrNotFound) {
-			return nil, nil
+			return Issue{}, nil
 		}
-		return &i, err
+		return i, err
 	}
-	clocks := make(map[int64]FoldClock)
-	successor := func(i Issue, expected string) (*Issue, error) {
-		events, err := history(scan, tx, i.ProjectID, []string{i.UID})
+	var starts []string
+	batch := map[string]bool{}
+	for _, e := range closes {
+		named, err := lookup(SuccessorUID(e.Payload))
 		if err != nil {
 			return nil, err
 		}
-		folded := FoldEvents(events).Issues[i.UID]
-		clocks[i.ID] = folded.StatusClock
-		intent := folded.StatusIntentUID
-		if expected != "" && intent != expected {
-			return nil, nil
-		}
-		for _, e := range events {
-			if e.UID == intent && e.Type == "issue.closed" {
-				return lookup(SuccessorUID(e.Payload))
+		if HasCloseSuccessor(named) {
+			starts = append(starts, e.IssueUID)
+			// Include the last close in a chain even when it points to an open task.
+			if named.ProjectID == project.ID {
+				batch[named.UID] = true
 			}
 		}
+	}
+	for _, e := range history {
+		starts = append(starts, EventIssueUID(e.IssueUID))
+	}
+	var roots []Issue
+	for _, id := range starts {
+		i, err := lookup(id)
+		if err != nil {
+			return nil, err
+		}
+		if i.ProjectID == project.ID && HasCloseSuccessor(i) {
+			roots = append(roots, i)
+			batch[id] = true
+		}
+	}
+	if len(roots) == 0 {
 		return nil, nil
 	}
-	next := func(i Issue) (*Issue, error) { return successor(i, "") }
-	var generated []Event
-	for _, arrived := range closes {
-		named, err := lookup(SuccessorUID(arrived.Payload))
+
+	next := map[string]string{}
+	clocks := map[string]FoldClock{}
+	load := func(projectID int64, ids []string) error {
+		events, err := read(scan, tx, projectID, ids)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if named == nil || !HasCloseSuccessor(*named) {
-			continue
+		folded := FoldEvents(events)
+		for _, id := range ids {
+			clocks[id] = folded.Issues[id].StatusClock
 		}
-		origin, err := lookup(arrived.IssueUID)
-		if err != nil {
-			return nil, err
-		}
-		if origin == nil || origin.ProjectID != project.ID || !HasCloseSuccessor(*origin) {
-			continue
-		}
-		target, err := successor(*origin, arrived.UID)
-		if err != nil {
-			return nil, err
-		}
-		path, loop, err := FollowCloseSuccessors(*origin, target, next)
-		if err != nil {
-			return nil, err
-		}
-		if !loop {
-			continue
-		}
-		candidates := append(path, *origin)
-		slices.SortFunc(candidates, func(a, b Issue) int {
-			return cmp.Or(closeTime(b).Compare(closeTime(a)), strings.Compare(b.UID, a.UID))
-		})
-		for _, i := range candidates {
-			// The push authorizes changes only in this project.
-			if i.ProjectID != project.ID {
-				continue
+		for _, e := range events {
+			if e.Type == "issue.closed" && e.UID == folded.Issues[e.IssueUID].StatusIntentUID {
+				next[e.IssueUID] = SuccessorUID(e.Payload)
 			}
-			// Repair the folded status without overriding a later close still in transit.
-			clock := clocks[i.ID]
-			hlc := EventHLCTimestamp{PhysicalMS: clock.HLCPhysicalMS, Counter: clock.HLCCounter + 1}
-			event, err := reopen(WithoutEventTeammate(ctx), tx, i, project, SystemActor, &hlc)
+		}
+		return nil
+	}
+	if err := load(project.ID, slices.Collect(maps.Keys(batch))); err != nil {
+		return nil, err
+	}
+
+	// Each task has one successor and reopening only removes a link.
+	walked := map[string]bool{}
+	var generated []Event
+	for _, current := range roots {
+		var path []Issue
+		for HasCloseSuccessor(current) && !walked[current.UID] {
+			walked[current.UID] = true
+			path = append(path, current)
+			if _, ok := clocks[current.UID]; !ok {
+				if err := load(current.ProjectID, []string{current.UID}); err != nil {
+					return nil, err
+				}
+			}
+			var err error
+			current, err = lookup(next[current.UID])
 			if err != nil {
 				return nil, err
 			}
-			generated = append(generated, event)
-			break
 		}
+		start := slices.IndexFunc(path, func(i Issue) bool { return i.UID == current.UID })
+		if start < 0 {
+			continue
+		}
+		// The push authorizes changes only in this project.
+		candidates := slices.DeleteFunc(path[start:], func(i Issue) bool { return i.ProjectID != project.ID })
+		if len(candidates) == 0 {
+			continue
+		}
+		i := slices.MaxFunc(candidates, func(a, b Issue) int {
+			return cmp.Or(closeTime(a).Compare(closeTime(b)), strings.Compare(a.UID, b.UID))
+		})
+		// Repair the folded status without overriding a later close still in transit.
+		clock := clocks[i.UID]
+		hlc := EventHLCTimestamp{PhysicalMS: clock.HLCPhysicalMS, Counter: clock.HLCCounter + 1}
+		event, err := reopen(WithoutEventTeammate(ctx), tx, i, project, SystemActor, &hlc)
+		if err != nil {
+			return nil, err
+		}
+		generated = append(generated, event)
 	}
 	return generated, nil
 }

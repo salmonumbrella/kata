@@ -19,6 +19,33 @@ import (
 	"go.kenn.io/kata/internal/uid"
 )
 
+func joinDirectSpoke(t *testing.T, hub, target db.Storage, url string, project db.Project, rootBinding db.FederationBinding, name string) (db.Project, db.FederationBinding, config.FederationCredential) {
+	t.Helper()
+	ctx := t.Context()
+	grant, err := hub.CreateFederationEnrollment(ctx, db.CreateFederationEnrollmentParams{
+		ProjectID:        &project.ID,
+		SpokeInstanceUID: target.InstanceUID(),
+		Capabilities:     "pull,push",
+		Actor:            "member",
+	})
+	require.NoError(t, err)
+	local, err := target.CreateProjectWithUID(ctx, name, project.UID)
+	require.NoError(t, err)
+	binding, err := target.UpsertFederationBinding(ctx, db.FederationBinding{
+		ProjectID:            local.ID,
+		Role:                 db.FederationRoleSpoke,
+		HubURL:               url,
+		HubProjectID:         project.ID,
+		HubProjectUID:        project.UID,
+		ReplayHorizonEventID: rootBinding.ReplayHorizonEventID,
+		Enabled:              true,
+		PushEnabled:          true,
+		Actor:                "member",
+	})
+	require.NoError(t, err)
+	return local, binding, config.FederationCredential{HubURL: url, HubProjectID: project.ID, Token: grant.Token}
+}
+
 // Contract: a hub baseline includes the current close's message, evidence,
 // author, timestamp, and successor for every closed task, so direct spokes keep
 // audit closes, close-message search, and show evidence/successors across hub
@@ -36,34 +63,7 @@ func TestDirectSpokeKeepsCloseEvidenceAfterHubPurge(t *testing.T) {
 			rootBinding, err := hub.EnableProjectFederation(ctx, project.ID, "admin")
 			require.NoError(t, err)
 
-			joinDirectSpoke := func(target db.Storage, name string) (db.Project, db.FederationBinding, config.FederationCredential) {
-				t.Helper()
-				grant, err := hub.CreateFederationEnrollment(ctx, db.CreateFederationEnrollmentParams{
-					ProjectID:        &project.ID,
-					SpokeInstanceUID: target.InstanceUID(),
-					Capabilities:     "pull,push",
-					Actor:            "member",
-				})
-				require.NoError(t, err)
-				local, err := target.CreateProjectWithUID(ctx, name, project.UID)
-				require.NoError(t, err)
-				binding, err := target.UpsertFederationBinding(ctx, db.FederationBinding{
-					ProjectID:            local.ID,
-					Role:                 db.FederationRoleSpoke,
-					HubURL:               httpHub.URL,
-					HubProjectID:         project.ID,
-					HubProjectUID:        project.UID,
-					ReplayHorizonEventID: rootBinding.ReplayHorizonEventID,
-					Enabled:              true,
-					PushEnabled:          true,
-					Actor:                "member",
-				})
-				require.NoError(t, err)
-				cred := config.FederationCredential{HubURL: httpHub.URL, HubProjectID: project.ID, Token: grant.Token}
-				return local, binding, cred
-			}
-
-			replica, binding, cred := joinDirectSpoke(spoke, "spoke-project")
+			replica, binding, cred := joinDirectSpoke(t, hub, spoke, httpHub.URL, project, rootBinding, "spoke-project")
 
 			// Create 4 tasks closed in different ways plus 2 unrelated tasks to purge.
 			t1, _, err := hub.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: "Login fails after reset", Author: "alice"})
@@ -216,7 +216,7 @@ func TestDirectSpokeKeepsCloseEvidenceAfterHubPurge(t *testing.T) {
 
 			// A new direct spoke joining after the purges gets all 4 closes from the start.
 			lateSpoke := nativeStore(t, backend)
-			lateReplica, lateBinding, lateCred := joinDirectSpoke(lateSpoke, "late-spoke-project")
+			lateReplica, lateBinding, lateCred := joinDirectSpoke(t, hub, lateSpoke, httpHub.URL, project, rootBinding, "late-spoke-project")
 			require.NoError(t, federation.SyncFederationOnce(ctx, lateSpoke, lateBinding, lateCred))
 			assertSpokeHasAllCloses(lateSpoke, lateReplica)
 
@@ -581,32 +581,6 @@ func TestDirectSpokePurgeThenRejoinAdoptionKeepsNewerClose(t *testing.T) {
 			rootBinding, err := hub.EnableProjectFederation(ctx, project.ID, "admin")
 			require.NoError(t, err)
 
-			joinDirectSpoke := func(target db.Storage, name string) (db.Project, db.FederationBinding, config.FederationCredential) {
-				t.Helper()
-				grant, err := hub.CreateFederationEnrollment(ctx, db.CreateFederationEnrollmentParams{
-					ProjectID:        &project.ID,
-					SpokeInstanceUID: target.InstanceUID(),
-					Capabilities:     "pull,push",
-					Actor:            "member",
-				})
-				require.NoError(t, err)
-				local, err := target.CreateProjectWithUID(ctx, name, project.UID)
-				require.NoError(t, err)
-				binding, err := target.UpsertFederationBinding(ctx, db.FederationBinding{
-					ProjectID:            local.ID,
-					Role:                 db.FederationRoleSpoke,
-					HubURL:               httpHub.URL,
-					HubProjectID:         project.ID,
-					HubProjectUID:        project.UID,
-					ReplayHorizonEventID: rootBinding.ReplayHorizonEventID,
-					Enabled:              true,
-					PushEnabled:          true,
-					Actor:                "member",
-				})
-				require.NoError(t, err)
-				return local, binding, config.FederationCredential{HubURL: httpHub.URL, HubProjectID: project.ID, Token: grant.Token}
-			}
-
 			task, _, err := hub.CreateIssue(ctx, db.CreateIssueParams{
 				ProjectID: project.ID,
 				Title:     "Rejoined closed task",
@@ -630,10 +604,10 @@ func TestDirectSpokePurgeThenRejoinAdoptionKeepsNewerClose(t *testing.T) {
 			rootBinding, err = hub.FederationBindingByProject(ctx, project.ID)
 			require.NoError(t, err)
 
-			spokeReplica, spokeBinding, spokeCred := joinDirectSpoke(spoke, "spoke-replica")
+			spokeReplica, spokeBinding, spokeCred := joinDirectSpoke(t, hub, spoke, httpHub.URL, project, rootBinding, "spoke-replica")
 			require.NoError(t, federation.SyncFederationOnce(ctx, spoke, spokeBinding, spokeCred))
 
-			peerReplica, peerBinding, peerCred := joinDirectSpoke(peer, "peer-replica")
+			peerReplica, peerBinding, peerCred := joinDirectSpoke(t, hub, peer, httpHub.URL, project, rootBinding, "peer-replica")
 			require.NoError(t, federation.SyncFederationOnce(ctx, peer, peerBinding, peerCred))
 
 			// Spoke leaves, reopens, recloses with newer evidence, and rejoins through adoption.
@@ -722,7 +696,7 @@ func TestDirectSpokePurgeThenRejoinAdoptionKeepsNewerClose(t *testing.T) {
 			require.Contains(t, hubEffective.Payload, "Newer close evidence")
 
 			late := nativeStore(t, backend)
-			_, lateBinding, lateCred := joinDirectSpoke(late, "late-replica")
+			_, lateBinding, lateCred := joinDirectSpoke(t, hub, late, httpHub.URL, project, rootBinding, "late-replica")
 			require.NoError(t, federation.SyncFederationOnce(ctx, late, lateBinding, lateCred))
 
 			lateGot, err := late.IssueByUID(ctx, task.UID, db.IncludeDeletedNo)
@@ -747,7 +721,7 @@ func TestDirectSpokePurgeThenRejoinAdoptionKeepsNewerClose(t *testing.T) {
 			require.NoError(t, err)
 
 			third := nativeStore(t, backend)
-			_, thirdBinding, thirdCred := joinDirectSpoke(third, "third-replica")
+			_, thirdBinding, thirdCred := joinDirectSpoke(t, hub, third, httpHub.URL, project, rootBinding, "third-replica")
 			require.NoError(t, federation.SyncFederationOnce(ctx, third, thirdBinding, thirdCred))
 			thirdGot, err := third.IssueByUID(ctx, task.UID, db.IncludeDeletedNo)
 			require.NoError(t, err)
@@ -771,32 +745,6 @@ func TestDirectSpokeTitleOnlyRejoinPreservesShiftedBaselineClose(t *testing.T) {
 			require.NoError(t, err)
 			rootBinding, err := hub.EnableProjectFederation(ctx, project.ID, "admin")
 			require.NoError(t, err)
-
-			joinDirectSpoke := func(target db.Storage, name string) (db.Project, db.FederationBinding, config.FederationCredential) {
-				t.Helper()
-				grant, err := hub.CreateFederationEnrollment(ctx, db.CreateFederationEnrollmentParams{
-					ProjectID:        &project.ID,
-					SpokeInstanceUID: target.InstanceUID(),
-					Capabilities:     "pull,push",
-					Actor:            "member",
-				})
-				require.NoError(t, err)
-				local, err := target.CreateProjectWithUID(ctx, name, project.UID)
-				require.NoError(t, err)
-				binding, err := target.UpsertFederationBinding(ctx, db.FederationBinding{
-					ProjectID:            local.ID,
-					Role:                 db.FederationRoleSpoke,
-					HubURL:               httpHub.URL,
-					HubProjectID:         project.ID,
-					HubProjectUID:        project.UID,
-					ReplayHorizonEventID: rootBinding.ReplayHorizonEventID,
-					Enabled:              true,
-					PushEnabled:          true,
-					Actor:                "member",
-				})
-				require.NoError(t, err)
-				return local, binding, config.FederationCredential{HubURL: httpHub.URL, HubProjectID: project.ID, Token: grant.Token}
-			}
 
 			task, _, err := hub.CreateIssue(ctx, db.CreateIssueParams{
 				ProjectID: project.ID,
@@ -846,9 +794,9 @@ func TestDirectSpokeTitleOnlyRejoinPreservesShiftedBaselineClose(t *testing.T) {
 			rootBinding, err = hub.FederationBindingByProject(ctx, project.ID)
 			require.NoError(t, err)
 
-			spokeReplica, spokeBinding, spokeCred := joinDirectSpoke(spoke, "spoke-replica")
+			spokeReplica, spokeBinding, spokeCred := joinDirectSpoke(t, hub, spoke, httpHub.URL, project, rootBinding, "spoke-replica")
 			require.NoError(t, federation.SyncFederationOnce(ctx, spoke, spokeBinding, spokeCred))
-			peerReplica, peerBinding, peerCred := joinDirectSpoke(peer, "peer-replica")
+			peerReplica, peerBinding, peerCred := joinDirectSpoke(t, hub, peer, httpHub.URL, project, rootBinding, "peer-replica")
 			require.NoError(t, federation.SyncFederationOnce(ctx, peer, peerBinding, peerCred))
 
 			// Spoke leaves, edits ONLY the title while closed, and rejoins through adoption.

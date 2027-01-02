@@ -306,7 +306,7 @@ func (d *Store) AcceptRelayDeliveries(ctx context.Context, bindingUID string, ba
 				return err
 			}
 			project := db.Project{ID: projectID, UID: projectUID, Name: projectName}
-			reopened, err := db.ReopenCloseLoops(ctx, tx, project, closes, federationFoldEventsForIssues,
+			reopened, err := db.ReopenCloseLoops(ctx, tx, project, closes, nil, federationFoldEventsForIssues,
 				func(ctx context.Context, uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) }, d.reopenIssueTx)
 			if err != nil {
 				return err
