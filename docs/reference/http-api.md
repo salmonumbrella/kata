@@ -1,7 +1,7 @@
 ---
 title: HTTP API schema
 description: Generate clients and inspect Kata's versioned OpenAPI schema, compatibility rules, and authentication.
-last_edited: 2026-12-27
+last_edited: 2027-01-01
 ---
 
 # HTTP API schema
@@ -1744,7 +1744,7 @@ set the query parameter `reuse_existing=true` to return the smallest existing
 attachment ID for the resolved Docbank version, or create a reference if none
 exists. On uploads and links, reuse returns `attachment_invalid` if the daemon cannot read an existing reference. Omitting it or setting it to `false` creates a new reference. `GET
 /api/v1/projects/{project_id}/issues/{ref}/attachments/{attachment_id}/content`
-streams the file back. `POST /api/v1/projects/{project_id}/issues/{ref}/attachments/links` saves a reference to an existing Docbank file version. Its JSON body takes exactly one of `node_id` or `path`, an optional `version_id`, and `actor`. Set `reuse_existing` to `true` to return the smallest existing attachment ID for that version without adding another reference; if no reference exists, the route creates one. Omitting this field creates a new reference. Linking an existing Docbank file, or writing a non-null `attachment.*` metadata key directly, requires access to every project on the daemon: issue-scoped credentials receive `403 scoped_operation_forbidden`, and callers restricted by team visibility, `X-Kata-Project-Scope`, or an enrollment actor hidden from any project receive `403 docbank_link_forbidden`. Setting an `attachment.*` key to `null` to unlink an attachment remains permitted. Local routes return `docbank_not_configured` when the daemon has no Docbank (the hint names `kata docbank setup`), relayed routes return `docbank_hub_not_configured` when the project's hub has none, and `503 docbank_key_unavailable` when the daemon cannot resolve its Docbank key. See [Issue attachments](../guide/attachments.md).
+streams the file back. `POST /api/v1/projects/{project_id}/issues/{ref}/attachments/links` saves a reference to an existing Docbank file version. Its JSON body takes exactly one of `node_id` or `path`, an optional `version_id`, and `actor`. Set `reuse_existing` to `true` to return the smallest existing attachment ID for that version without adding another reference; if no reference exists, the route creates one. Omitting this field creates a new reference. Linking an existing Docbank file, or writing a non-null `attachment.*` metadata key directly, requires access to every project on the daemon: issue-scoped credentials receive `403 scoped_operation_forbidden`, and callers restricted by team visibility, `X-Kata-Project-Scope`, or an enrollment actor hidden from any project receive `403 docbank_link_forbidden`. Setting an `attachment.*` key to `null` to unlink an attachment remains permitted. Local routes normally return `docbank_not_configured` when the daemon has no Docbank (the hint names `kata docbank setup`), relayed routes return `docbank_hub_not_configured` when the project's hub has none, and `503 docbank_key_unavailable` when the daemon cannot resolve its Docbank key. See [Issue attachments](../guide/attachments.md).
 
 Federation transport uses these routes under `/api/v1/projects/{project_id}/federation/docbank`:
 
@@ -1753,7 +1753,7 @@ Federation transport uses these routes under `/api/v1/projects/{project_id}/fede
 - `POST /issues/{ref}/links` resolves a file reference unless another holder has an active claim on the issue.
 - `GET /versions/{version_id}/content` streams content from the origin.
 
-An attachment upload or link checks the route's capabilities before forwarding; a read requests content directly. References without an origin resolve in the local vault, including when a standalone project later becomes a hub. The UI attachment capability is enabled when the daemon has a local vault or any enabled spoke. A project without an available route can still show attachment controls; individual requests report route errors.
+An attachment upload or link checks the route's capabilities before forwarding; a read requests content directly. References without an origin resolve in the local vault, including when a standalone project later becomes a hub. On a spoke, even a disabled one, reading such a reference returns `410 attachment_before_sharing` when the local vault is not configured or lacks the version. If the file was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub. The UI attachment capability is enabled when the daemon has a local vault or any enabled spoke. A project without an available route can still show attachment controls; individual requests report route errors.
 
 ## File Evidence Endpoint
 

@@ -61,6 +61,42 @@ func docbankError(err error, statusErrors map[int]error) error {
 	return httpd.AttachmentError(502, "docbank_unreachable")
 }
 
+func localAttachmentContent(ctx context.Context, cfg httpd.Config, e metadata.Attachment) (*http.Response, error) {
+	if cfg.Docbank == nil {
+		return nil, httpd.AttachmentError(503, "docbank_not_configured")
+	}
+	if e.Origin == "" && e.SHA256 == "" {
+		// Unmarked legacy references without a saved checksum keep their reported-size behavior.
+		resp, err := cfg.Docbank.Content(ctx, e.DocbankVersion)
+		if err != nil {
+			return nil, docbankError(err, docbankContentErrors)
+		}
+		return resp, nil
+	}
+	version, err := cfg.Docbank.Version(ctx, e.DocbankVersion)
+	if err != nil {
+		return nil, docbankError(err, docbankContentErrors)
+	}
+	return localOriginContent(ctx, cfg, version, e.DocbankVersion, e.SHA256)
+}
+
+func localAttachmentReadError(ctx context.Context, cfg httpd.Config, projectID int64, origin string, err error) error {
+	failure, ok := errors.AsType[*api.APIError](err)
+	if origin != "" || !ok || (failure.Code != "docbank_not_configured" && failure.Code != "attachment_content_missing") {
+		return err
+	}
+	// Sharing leaves unmarked files in their original vault, even on a disabled spoke.
+	binding, lookupErr := cfg.DB.FederationBindingByProject(ctx, projectID)
+	if lookupErr != nil && !errors.Is(lookupErr, db.ErrNotFound) {
+		return httpd.InternalAPIError(lookupErr)
+	}
+	if lookupErr == nil && binding.Role == db.FederationRoleSpoke {
+		return api.NewError(http.StatusGone, "attachment_before_sharing",
+			"this file was attached before the project was shared; if it was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub", "", nil)
+	}
+	return err
+}
+
 // The ten extension entries work even on hosts without a MIME database.
 var attachmentTypes = map[string]string{
 	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
@@ -166,24 +202,9 @@ func registerAttachmentHandlers(h huma.API, cfg httpd.Config) {
 			return nil, err
 		}
 		if local {
-			if cfg.Docbank == nil {
-				return nil, httpd.AttachmentError(503, "docbank_not_configured")
-			}
-			if e.Origin == "" && e.SHA256 == "" {
-				// Unmarked legacy references without a saved checksum keep
-				// their reported-size behavior.
-				resp, err = cfg.Docbank.Content(ctx, e.DocbankVersion)
-				if err != nil {
-					return nil, docbankError(err, docbankContentErrors)
-				}
-			} else {
-				version, err := cfg.Docbank.Version(ctx, e.DocbankVersion)
-				if err != nil {
-					return nil, docbankError(err, docbankContentErrors)
-				}
-				if resp, err = localOriginContent(ctx, cfg, version, e.DocbankVersion, e.SHA256); err != nil {
-					return nil, err
-				}
+			resp, err = localAttachmentContent(ctx, cfg, e)
+			if err != nil {
+				return nil, localAttachmentReadError(ctx, cfg, iss.ProjectID, e.Origin, err)
 			}
 		} else {
 			project, err := httpd.ActiveProjectByID(ctx, cfg.DB, iss.ProjectID)

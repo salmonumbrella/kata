@@ -57,6 +57,65 @@ func TestLegacyAttachmentReadDoesNotRequireFormerOrigins(t *testing.T) {
 	}
 }
 
+func TestLegacyAttachmentMissing(t *testing.T) {
+	const lookup = "GET /api/v1/versions/" + daemontest.LinkVersion
+	const beforeSharing = "attachment_before_sharing"
+	const missing = "attachment_content_missing"
+	for _, tc := range []struct {
+		name                           string
+		role                           db.FederationRole
+		enabled, checksum, localOrigin bool
+		request, wantCode              string
+	}{
+		{name: "no Docbank", role: db.FederationRoleSpoke, enabled: true, wantCode: beforeSharing},
+		{name: "missing content on disabled spoke", role: db.FederationRoleSpoke, request: lookup + "/content", wantCode: beforeSharing},
+		{name: "missing version on spoke", role: db.FederationRoleSpoke, enabled: true, checksum: true, request: lookup, wantCode: beforeSharing},
+		{name: "missing version on hub", role: db.FederationRoleHub, enabled: true, checksum: true, request: lookup, wantCode: missing},
+		{name: "missing version with local origin", role: db.FederationRoleSpoke, enabled: true, checksum: true, localOrigin: true, request: lookup, wantCode: missing},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var env *testenv.Env
+			var vault *docbanktest.Fake
+			if tc.request == "" {
+				env = testenv.New(t)
+			} else {
+				env, vault = daemontest.AttachmentEnv(t)
+			}
+			project, issue := daemontest.SeedProjectAndIssue(t, env)
+			fields := ""
+			if tc.checksum {
+				fields = fmt.Sprintf(`,"sha256":"%x"`, sha256.Sum256([]byte("fixture")))
+			}
+			if tc.localOrigin {
+				fields += fmt.Sprintf(`,"origin":%q`, env.DB.InstanceUID())
+			}
+			ref := fmt.Sprintf(`{"name":"file.pdf","media_type":"application/pdf","size":7,"docbank_version":%q%s}`, daemontest.LinkVersion, fields)
+			_, err := env.DB.PatchIssueMetadata(t.Context(), db.PatchIssueMetadataIn{
+				IssueID: issue.ID, Actor: "operator", Patch: map[string]jsontext.Value{"attachment.file": []byte(ref)},
+			})
+			require.NoError(t, err)
+			binding := db.FederationBinding{
+				ProjectID: project.ID, Role: tc.role, Enabled: tc.enabled,
+				HubProjectID: project.ID, HubProjectUID: project.UID,
+			}
+			if tc.role == db.FederationRoleSpoke {
+				binding.HubURL = "https://hub.example"
+			}
+			_, err = env.DB.UpsertFederationBinding(t.Context(), binding)
+			require.NoError(t, err)
+			status, body := env.Get(t, fmt.Sprintf("/api/v1/projects/%d/issues/%s/attachments/file/content", project.ID, issue.UID))
+			got := daemontest.AssertAPIError(t, status, body, http.StatusGone, tc.wantCode)
+			if tc.wantCode == beforeSharing {
+				require.Equal(t, "this file was attached before the project was shared; if it was attached on this computer, connect the Docbank that holds it; otherwise it must be attached again where it was first attached, usually on the hub", got.Error.Message)
+				require.Empty(t, got.Error.Hint)
+			}
+			if vault != nil {
+				require.Equal(t, []string{tc.request}, vault.Requests())
+			}
+		})
+	}
+}
+
 // An origin-marked attachment served from this daemon's own Docbank must prove
 // both the saved size and saved checksum, rejecting same-sized substitutions
 // even when Docbank sends a matching replacement checksum header.
