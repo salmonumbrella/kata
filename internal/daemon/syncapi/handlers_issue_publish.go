@@ -84,13 +84,18 @@ func issuePublishAdapter(cfg httpd.Config, provider string) issuesync.PublishAda
 	}
 }
 func issuePublishError(err error, provider, attempt string) error {
-	if publication, ok := errors.AsType[*issuesync.PublishError](err); ok && publication.Code == "publication_attempt_mismatch" {
+	publication, ok := errors.AsType[*issuesync.PublishError](err)
+	if ok && publication.Code == "publication_attempt_mismatch" && (publication.Pending == nil || publication.Pending.Phase != db.IssuePublicationCreated) {
 		return issuePublicationAttemptMismatchError(attempt, publication.Pending)
 	}
-	if pending, ok := errors.AsType[*db.IssuePublicationPendingError](err); ok {
-		return httpd.IssuePublicationPendingError(pending)
+	if pending, found := errors.AsType[*db.IssuePublicationPendingError](err); found {
+		answer := httpd.IssuePublicationPendingError(pending)
+		if ok {
+			answer.Message = err.Error()
+		}
+		return answer
 	}
-	if publication, ok := errors.AsType[*issuesync.PublishError](err); ok {
+	if ok {
 		if publication.Code == "restore_adoption_requires_disabled_binding" {
 			return api.NewError(http.StatusConflict, publication.Code, "Disable sync before adopting a restored issue with --adopt.", "", nil)
 		}

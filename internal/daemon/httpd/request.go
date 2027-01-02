@@ -54,7 +54,7 @@ func ResolveLimit(rawLimit api.OptionalInt) (int, error) {
 }
 
 // IssuePublicationPendingError reports an unfinished publish.
-func IssuePublicationPendingError(p *db.IssuePublicationPendingError) error {
+func IssuePublicationPendingError(p *db.IssuePublicationPendingError) *api.APIError {
 	hint := ""
 	if p.Phase == db.IssuePublicationDispatching {
 		hint = "Inspect the provider first."

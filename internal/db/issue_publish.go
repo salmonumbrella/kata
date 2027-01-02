@@ -72,7 +72,6 @@ type IssuePublicationGuard struct {
 	BindingID        int64
 	BindingUpdatedAt time.Time
 	StartedAt        time.Time
-	staleBefore      time.Time
 	ContentRevision  int64
 	Recovery         bool
 }
@@ -159,7 +158,7 @@ func (e *IssuePublicationPendingError) Error() string {
 		issueRef = e.IssueUID
 	}
 	if e.Phase == IssuePublicationCreated {
-		return fmt.Sprintf("Run kata sync %s publish %s again.", e.Provider, issueRef)
+		return fmt.Sprintf("unresolved publication (%s); run kata sync %s publish %s again", e.Phase, e.Provider, issueRef)
 	}
 	return fmt.Sprintf("unresolved publication (%s); recover with kata sync %s publish %s --adopt <remote-id> or --resolve-not-created --attempt %s --message '<inspection evidence>'", e.Phase, e.Provider, issueRef, e.AttemptUID)
 }

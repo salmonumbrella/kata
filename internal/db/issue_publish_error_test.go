@@ -29,7 +29,7 @@ func TestIssuePublicationPendingError(t *testing.T) {
 		t.Fatalf("missing recovery options in %q", message)
 	}
 	err.Phase = IssuePublicationCreated
-	if got := err.Error(); got != "Run kata sync notion publish spoke-project#abc4 again." {
+	if got := err.Error(); got != "unresolved publication (created); run kata sync notion publish spoke-project#abc4 again" {
 		t.Fatalf("expected only a plain publish retry, got %q", got)
 	}
 }

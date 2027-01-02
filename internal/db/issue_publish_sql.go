@@ -179,7 +179,7 @@ func (a IssuePublicationSQL) guardedIssue(ctx context.Context, tx *sql.Tx, g Iss
 const publicationClaimAvailable = `(sync_started_at IS NULL OR (sync_started_at<$2 AND COALESCE(last_attempt_at,'')<$2))`
 
 // A competing publish can appear before we claim or during provider preflight.
-// Only offer recovery once its own binding's claim is released or stale.
+// During preflight, a competing claim is new, so a zero cutoff treats it as live.
 func (a IssuePublicationSQL) publishConflict(ctx context.Context, tx Transaction, p *IssuePublication, staleBefore time.Time) error {
 	var live bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM issue_sync_status WHERE binding_id=$1 AND NOT `+publicationClaimAvailable+`)`,
@@ -255,7 +255,7 @@ func (a IssuePublicationSQL) ClaimIssuePublication(ctx context.Context, in Issue
 		}
 		out = IssuePublicationClaim{Binding: b, Issue: issue, Pending: pending, Guard: IssuePublicationGuard{
 			ProjectID: in.ProjectID, ProjectUID: issue.ProjectUID, IssueID: in.IssueID, IssueUID: issue.UID,
-			BindingID: b.ID, BindingUpdatedAt: b.UpdatedAt, StartedAt: in.Now, staleBefore: in.StaleBefore,
+			BindingID: b.ID, BindingUpdatedAt: b.UpdatedAt, StartedAt: in.Now,
 			ContentRevision: issue.ContentRevision, Recovery: recovery,
 		}}
 		return nil
@@ -282,7 +282,7 @@ func (a IssuePublicationSQL) BeginIssuePublication(ctx context.Context, g IssueP
 			return err
 		}
 		if old != nil {
-			return a.publishConflict(ctx, tx, old, g.staleBefore)
+			return a.publishConflict(ctx, tx, old, time.Time{})
 		}
 		issue, err := a.guardedIssue(ctx, tx, g)
 		if err != nil {
