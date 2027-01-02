@@ -1187,13 +1187,13 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 	}
 	output := CloseOutput{MutationOutput: mutation}
 	if !response.Changed && (response.Reused == nil || !*response.Reused) && !input.DryRun {
-		lost := "the message from this call was not saved"
+		lost := "the message from this call was not saved. Unless an earlier close saved it, add it with kata_comment."
 		if len(evidence) > 0 {
-			lost = "the message and evidence from this call were not saved"
+			lost = "the message and evidence from this call were not saved. Unless an earlier close saved them, add both as text in one kata_comment."
 		}
 		output.Hints = []searchhint.Hint{{
 			Code:    "already_closed",
-			Message: "The issue was already closed, so " + lost + ". Unless an earlier close saved the message, add it with kata_comment.",
+			Message: "The issue was already closed, so " + lost,
 		}}
 	}
 	return result, output, nil

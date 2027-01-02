@@ -44,7 +44,7 @@ func TestCloseHintsForUnsavedMessage(t *testing.T) {
 	require.Equal(t, "already_closed", hint["code"])
 	require.Contains(t, hint["message"], "message and evidence")
 	require.Contains(t, hint["message"], "were not saved")
-	require.Contains(t, hint["message"], "kata_comment")
+	require.Contains(t, hint["message"], "add both as text in one kata_comment")
 	require.Contains(t, hint["message"], "earlier close")
 
 	args["reason"] = "wontfix"
