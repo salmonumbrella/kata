@@ -2,7 +2,6 @@ package issueapi
 
 import (
 	"context"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,7 +10,6 @@ import (
 	"go.kenn.io/kata/internal/api"
 	"go.kenn.io/kata/internal/daemon/httpd"
 	"go.kenn.io/kata/internal/db"
-	"go.kenn.io/kata/internal/shortid"
 )
 
 // closeSuccessor resolves the issue named by the effective close of a
@@ -78,23 +76,11 @@ func visibleSuccessor(ctx context.Context, store db.Storage, names *projectNames
 }
 
 func successorFromEvent(ctx context.Context, store db.Storage, event *db.Event, deleted db.IncludeDeleted) (*db.Issue, error) {
-	var payload struct {
-		Evidence []db.Evidence `json:"evidence"`
-	}
-	if json.Unmarshal([]byte(event.Payload), &payload) != nil {
+	uid := db.SuccessorUID([]byte(event.Payload))
+	if uid == "" {
 		return nil, nil
 	}
-	idx := slices.IndexFunc(payload.Evidence, func(e db.Evidence) bool {
-		return (e.Type == "duplicate-of" || e.Type == "superseded-by") && e.IssueRef != ""
-	})
-	if idx < 0 {
-		return nil, nil
-	}
-	parsed, err := shortid.Parse(payload.Evidence[idx].IssueRef)
-	if err != nil || parsed.ULID == "" {
-		return nil, nil
-	}
-	target, err := store.IssueByUID(ctx, parsed.ULID, deleted)
+	target, err := store.IssueByUID(ctx, uid, deleted)
 	if errors.Is(err, db.ErrNotFound) {
 		return nil, nil
 	}
@@ -134,29 +120,23 @@ func checkEvidenceLoops(ctx context.Context, store db.Storage, closing db.Issue,
 
 func checkSuccessorLoop(ctx context.Context, store db.Storage, closing, target db.Issue) (string, []db.IssueRevision, error) {
 	scan := db.WithoutIssueRegistries(db.WithAuthorizedProjects(ctx, nil))
-	seen := map[int64]bool{}
-	var path []db.Issue
-	var chain []db.IssueRevision
-	for current := &target; !seen[current.ID]; {
-		if current.ID == closing.ID {
-			message, err := successorLoopMessage(ctx, store, closing, path)
-			return message, nil, err
-		}
-		chain = append(chain, db.IssueRevision{IssueID: current.ID, Revision: current.Revision})
-		if current.Status != "closed" || current.ClosedReason == nil ||
-			(*current.ClosedReason != "duplicate" && *current.ClosedReason != "superseded") {
-			break
-		}
-		seen[current.ID] = true
-		path = append(path, *current)
-		event, err := httpd.FoldIssueCloseEvent(scan, store, *current, true)
+	path, loop, err := db.FollowCloseSuccessors(closing, &target, func(current db.Issue) (*db.Issue, error) {
+		event, err := httpd.FoldIssueCloseEvent(scan, store, current, true)
 		if err != nil || event == nil {
-			return "", chain, err
+			return nil, err
 		}
-		current, err = successorFromEvent(scan, store, event, db.IncludeDeletedYes)
-		if err != nil || current == nil {
-			return "", chain, err
-		}
+		return successorFromEvent(scan, store, event, db.IncludeDeletedYes)
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if loop {
+		message, err := successorLoopMessage(ctx, store, closing, path)
+		return message, nil, err
+	}
+	var chain []db.IssueRevision
+	for _, current := range path {
+		chain = append(chain, db.IssueRevision{IssueID: current.ID, Revision: current.Revision})
 	}
 	return "", chain, nil
 }

@@ -466,7 +466,7 @@ func (d *Store) ingestFederationEventsOnce(
 			return db.FederationIngestResult{}, err
 		}
 		if ev.Type == "issue.closed" {
-			closes = append(closes, db.FoldEvent{UID: ev.EventUID, IssueUID: db.EventIssueUID(ev.IssueUID), Actor: ev.Actor})
+			closes = append(closes, db.FoldEvent{UID: ev.EventUID, IssueUID: db.EventIssueUID(ev.IssueUID), Actor: ev.Actor, Payload: ev.Payload})
 		}
 		result.Accepted++
 		result.InsertedEventUIDs = append(result.InsertedEventUIDs, ev.EventUID)
@@ -566,8 +566,13 @@ func (d *Store) ingestFederationEventsOnce(
 			return db.FederationIngestResult{}, err
 		}
 	}
+	var adopted []db.FoldEvent
 	if err := db.ImportAdoptionCloses(ctx, tx, history, &result, func(event db.RemoteEvent) (bool, error) {
-		return insertFederationEventTx(ctx, tx, p.ProjectID, projectName, event, cronValidator)
+		inserted, err := insertFederationEventTx(ctx, tx, p.ProjectID, projectName, event, cronValidator)
+		if inserted {
+			adopted = append(adopted, db.FoldEvent{UID: event.EventUID, IssueUID: db.EventIssueUID(event.IssueUID), Payload: event.Payload})
+		}
+		return inserted, err
 	}); err != nil {
 		return db.FederationIngestResult{}, err
 	}
@@ -612,6 +617,16 @@ func (d *Store) ingestFederationEventsOnce(
 			return db.FederationIngestResult{}, err
 		}
 	}
+	project := db.Project{ID: p.ProjectID, UID: projectUID, Name: projectName}
+	reopened, err := db.ReopenCloseLoops(ctx, tx, project, append(closes, adopted...), federationFoldEventsForIssues,
+		func(ctx context.Context, uid string) (db.Issue, error) { return eventIssueByUID(ctx, tx, uid) }, d.reopenIssueTx)
+	if err != nil {
+		return db.FederationIngestResult{}, err
+	}
+	for _, event := range reopened {
+		result.InsertedEventUIDs = append(result.InsertedEventUIDs, event.UID)
+	}
+	result.Events = append(result.Events, reopened...)
 	if err := feddb.RecordFederationCurrentProjectResets(ctx, tx, result.InsertedEventUIDs, nil); err != nil {
 		return db.FederationIngestResult{}, err
 	}

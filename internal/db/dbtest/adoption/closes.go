@@ -56,6 +56,35 @@ func (h Helpers) Push(t *testing.T, source db.Storage, project db.Project) (db.S
 // OlderCopy enrolls a second spoke with older copies of the same issues.
 type OlderCopy func(*testing.T, db.Storage, db.Project, []db.Event) (string, int64, []db.RemoteEvent)
 
+// CloseLoop checks that closes imported after a leave can complete a loop.
+func CloseLoop(t *testing.T, source db.Storage, push Push) error {
+	ctx := t.Context()
+	project, err := source.CreateProject(ctx, "spoke-project")
+	require.NoError(t, err)
+	var tasks [2]db.Issue
+	for i, title := range []string{"First", "Second"} {
+		tasks[i], _, err = source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "operator"})
+		require.NoError(t, err)
+	}
+	_, err = source.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{ProjectID: project.ID, HubURL: "https://first.example", HubProjectID: 42, HubProjectUID: "01HZZZZZZZZZZZZZZZZZZZZZ01", HubEventFeatures: db.SupportedEventFeatures, Actor: "operator"})
+	require.NoError(t, err)
+	_, err = source.LeaveFederationReplica(ctx, project.ID)
+	require.NoError(t, err)
+	for i, task := range tasks {
+		_, _, _, err = source.CloseIssue(ctx, task.ID, "duplicate", "operator", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: tasks[1-i].UID}})
+		require.NoError(t, err)
+	}
+	hub, _, _, _ := push(t, source, project)
+	var statuses []string
+	for _, task := range tasks {
+		got, err := hub.IssueByUID(ctx, task.UID, db.IncludeDeletedNo)
+		require.NoError(t, err)
+		statuses = append(statuses, got.Status)
+	}
+	require.ElementsMatch(t, []string{"closed", "open"}, statuses)
+	return nil
+}
+
 // CloseRejoin checks that leaving before upload preserves close order on rejoin.
 func CloseRejoin(t *testing.T, source db.Storage, push Push) error {
 	ctx := t.Context()

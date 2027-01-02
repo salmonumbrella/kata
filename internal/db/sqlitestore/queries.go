@@ -2048,8 +2048,23 @@ func (d *Store) reopenIssue(
 		}
 		return issue, nil, false, nil
 	}
-	if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, issue.ID); err != nil {
+	evt, err := d.reopenIssueTx(ctx, tx, issue, db.Project{Name: projectName}, p.Actor)
+	if err != nil {
 		return db.Issue{}, nil, false, err
+	}
+	updated, err := issueByIDTx(ctx, tx, p.IssueID)
+	if err != nil {
+		return db.Issue{}, nil, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return db.Issue{}, nil, false, err
+	}
+	return updated, &evt, true, nil
+}
+
+func (d *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, issue db.Issue, project db.Project, actor string) (db.Event, error) {
+	if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, issue.ID); err != nil {
+		return db.Event{}, err
 	}
 	reopenedAt := time.Now().UTC().Format(sqliteTimeFormat)
 	if _, err := tx.ExecContext(ctx,
@@ -2059,39 +2074,28 @@ func (d *Store) reopenIssue(
 		     closed_reason = NULL,
 		     closed_at     = NULL,
 		     updated_at    = ?
-		 WHERE id = ?`, reopenedAt, p.IssueID); err != nil {
-		return db.Issue{}, nil, false, fmt.Errorf("reopen: %w", err)
+		 WHERE id = ?`, reopenedAt, issue.ID); err != nil {
+		return db.Event{}, fmt.Errorf("reopen: %w", err)
 	}
 	payloadBytes, err := json.Marshal(struct {
 		ReopenedAt string `json:"reopened_at"`
 		UpdatedAt  string `json:"updated_at"`
 	}{ReopenedAt: reopenedAt, UpdatedAt: reopenedAt})
 	if err != nil {
-		return db.Issue{}, nil, false, fmt.Errorf("reopen payload: %w", err)
+		return db.Event{}, fmt.Errorf("reopen payload: %w", err)
 	}
 	evt, err := d.insertEventTx(ctx, tx, eventInsert{
 		ProjectID:   issue.ProjectID,
-		ProjectName: projectName,
+		ProjectName: project.Name,
 		IssueID:     &issue.ID,
 		Type:        "issue.reopened",
-		Actor:       p.Actor,
+		Actor:       actor,
 		Payload:     string(payloadBytes),
 	})
 	if err != nil {
-		return db.Issue{}, nil, false, err
+		return db.Event{}, err
 	}
-	if err := enqueueIssueStatusIntentTx(ctx, tx, evt); err != nil {
-		return db.Issue{}, nil, false, err
-	}
-
-	updated, err := issueByIDTx(ctx, tx, p.IssueID)
-	if err != nil {
-		return db.Issue{}, nil, false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return db.Issue{}, nil, false, err
-	}
-	return updated, &evt, true, nil
+	return evt, enqueueIssueStatusIntentTx(ctx, tx, evt)
 }
 
 // EditIssue mutates title/body/owner. ErrNoFields if none are set.

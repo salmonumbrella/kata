@@ -645,41 +645,30 @@ func (s *Store) transitionIssue(ctx context.Context, issueID int64, actor, delet
 			issue = current
 			return nil
 		}
-		if !deleteIssue {
-			if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, current.ID); err != nil {
-				return err
-			}
-		}
+		var created db.Event
 		if deleteIssue {
 			if err := rejectExternalRootContentMutationTx(ctx, tx, current.ID, true); err != nil {
 				return err
 			}
-		}
-		at := mutationTimestamp()
-		eventType := "issue.reopened"
-		payload := map[string]any{"reopened_at": at, "updated_at": at}
-		statement := `UPDATE issues SET status = 'open', revision = revision + 1, closed_reason = NULL, closed_at = NULL, updated_at = $1 WHERE id = $2`
-		if deleteIssue {
-			eventType = "issue.soft_deleted"
-			payload = map[string]any{"deleted_at": at}
+			at := mutationTimestamp()
+			payload := map[string]any{"deleted_at": at}
 			if deleteReason != "" {
 				payload["reason"] = deleteReason
 			}
-			statement = `UPDATE issues SET deleted_at = $1, updated_at = $1 WHERE id = $2`
-		}
-		if _, err := tx.ExecContext(ctx, statement, at, current.ID); err != nil {
-			return mapSQLError(err, nil)
-		}
-		body, err := json.Marshal(payload)
-		if err != nil {
-			return err
-		}
-		created, err := s.insertEventTx(ctx, tx, issueEventInput(current, project, eventType, actor, string(body)))
-		if err != nil {
-			return err
-		}
-		if eventType == "issue.reopened" {
-			if err := enqueueIssueStatusIntentTx(ctx, tx, created); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE issues SET deleted_at = $1, updated_at = $1 WHERE id = $2`, at, current.ID); err != nil {
+				return mapSQLError(err, nil)
+			}
+			body, err := json.Marshal(payload)
+			if err != nil {
+				return err
+			}
+			created, err = s.insertEventTx(ctx, tx, issueEventInput(current, project, "issue.soft_deleted", actor, string(body)))
+			if err != nil {
+				return err
+			}
+		} else {
+			created, err = s.reopenIssueTx(ctx, tx, current, project, actor)
+			if err != nil {
 				return err
 			}
 		}
@@ -688,6 +677,25 @@ func (s *Store) transitionIssue(ctx context.Context, issueID int64, actor, delet
 		return err
 	})
 	return issue, event, changed, err
+}
+
+func (s *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, current db.Issue, project db.Project, actor string) (db.Event, error) {
+	if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, current.ID); err != nil {
+		return db.Event{}, err
+	}
+	at := mutationTimestamp()
+	if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = 'open', revision = revision + 1, closed_reason = NULL, closed_at = NULL, updated_at = $1 WHERE id = $2`, at, current.ID); err != nil {
+		return db.Event{}, mapSQLError(err, nil)
+	}
+	body, err := json.Marshal(map[string]any{"reopened_at": at, "updated_at": at})
+	if err != nil {
+		return db.Event{}, err
+	}
+	created, err := s.insertEventTx(ctx, tx, issueEventInput(current, project, "issue.reopened", actor, string(body)))
+	if err != nil {
+		return db.Event{}, err
+	}
+	return created, enqueueIssueStatusIntentTx(ctx, tx, created)
 }
 
 func lockedIssueTx(ctx context.Context, tx *sql.Tx, issueID int64, includeDeleted bool) (db.Issue, db.Project, error) {
