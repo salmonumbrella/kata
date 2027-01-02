@@ -1,7 +1,7 @@
 ---
 title: TickTick sync
 description: Import a scoped TickTick task project into Kata and send ordinary task completion back through the public API.
-last_edited: 2026-12-23
+last_edited: 2027-01-01
 ---
 
 # TickTick sync
@@ -134,7 +134,9 @@ missing task on its own; it is not the original TickTick creation or edit time.
 Status changes do not advance the content version or replace local scalar edits,
 and changing only the status direction also keeps unchanged content at its saved
 version. In one-way mode, Kata records the current TickTick status on every run.
-Seeing the same status again changes nothing, so a local close or reopen stays
+After switching back to one-way, the next sync applies completions that Kata
+missed and preserves pending local reopens. Otherwise, seeing the same status
+again changes nothing, so a local close or reopen stays
 in place until TickTick's status changes or a
 [recurring task's date changes](#recurring-tasks).
 

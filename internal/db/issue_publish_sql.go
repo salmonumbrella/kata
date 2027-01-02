@@ -648,15 +648,36 @@ func (a IssuePublicationSQL) RecordStatusIntent(ctx context.Context, tx Transact
 	return a.Save(ctx, tx, p)
 }
 
-// ClearStatusIntent revokes the attempt's status intent when its binding
-// changes to one-way, as the same update does for existing mappings.
-func (a IssuePublicationSQL) ClearStatusIntent(ctx context.Context, tx Transaction, binding IssueSyncBinding) error {
+// PrepareOneWay cancels outbound intent and reports whether the next import
+// needs to fetch tasks whose close the two-way status pass hadn't applied.
+func (a IssuePublicationSQL) PrepareOneWay(ctx context.Context, tx Transaction, binding IssueSyncBinding) (bool, error) {
+	// Keep the content baseline. A pending event on an open issue is a local
+	// reopen, so check it before clearing the pending pointers.
+	state, withoutState := `json_extract(source_snapshot, '$.state')`, `json_remove(source_snapshot, '$.state')`
+	if a.Postgres {
+		state, withoutState = `source_snapshot::jsonb ->> 'state'`, `(source_snapshot::jsonb - 'state')::text`
+	}
+	result, err := tx.ExecContext(ctx, `UPDATE import_mappings SET source_snapshot=`+withoutState+`
+		WHERE project_id=$1 AND source=$2 AND object_type='issue' AND pending_event_uid IS NULL
+		  AND substr(`+state+`, 1, 7) IN ('closed', 'closed:')
+		  AND EXISTS (SELECT 1 FROM issues WHERE id=import_mappings.issue_id AND status='open')`,
+		binding.ProjectID, binding.SourceKey)
+	if err != nil {
+		return false, err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE import_mappings SET pending_event_uid=NULL WHERE project_id=$1 AND source=$2`, binding.ProjectID, binding.SourceKey); err != nil {
+		return false, err
+	}
 	p, err := a.Pending(ctx, tx, binding.ProjectID, false)
 	if err != nil || p == nil || p.SourceKey != binding.SourceKey || p.PendingEventUID == "" {
-		return err
+		return changed > 0, err
 	}
 	p.PendingEventUID = ""
-	return a.Save(ctx, tx, p)
+	return changed > 0, a.Save(ctx, tx, p)
 }
 
 // EnsureMoveAllowed keeps a move from carrying the issue's mappings onto an

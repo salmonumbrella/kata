@@ -10,8 +10,7 @@ import (
 	"go.kenn.io/kata/internal/db"
 )
 
-// Status-only settings do not change what content imports fetch or produce, so
-// changing them keeps the content cursor. Other config changes still reset it.
+// Status-only changes keep the content cursor when no close needs another import.
 func checkIssueStatusSettingsKeepContentCursor(t *testing.T, store db.Storage) error {
 	ctx := t.Context()
 	sqlStore := store.(interface {

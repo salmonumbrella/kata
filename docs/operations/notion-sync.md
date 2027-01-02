@@ -1,7 +1,7 @@
 ---
 title: Notion sync
 description: Mirror a Notion task data source into Kata with workflow groups, optional two-way status, and bounded polling.
-last_edited: 2026-12-30
+last_edited: 2027-01-01
 ---
 
 # Notion sync
@@ -159,9 +159,10 @@ kata sync notion enable --since ''
 When you re-enable, omitting the interval, cutoff, or title-prefix flag keeps
 your saved value. Passing an empty `--since` clears the cutoff. Dates mean
 midnight UTC, whole-second RFC3339 offsets normalize to UTC, and Kata rejects
-fractional seconds. Changing the config resets the cursor, while changing only
-the interval preserves it. Clearing a cutoff can make older pages eligible
-again, though unchanged pages never overwrite local edits.
+fractional seconds. Content settings reset the cursor. Changing only the
+interval or status settings preserves it unless switching back to one-way
+requires Kata to revisit a completed page. Clearing a cutoff can make older
+pages eligible again, though unchanged pages never overwrite local edits.
 Successful runs record their run-start cursor with a two-minute overlap for
 incremental queries. This is eventual polling rather than an atomic Notion
 snapshot. Kata reads title and people twice to detect changes between those

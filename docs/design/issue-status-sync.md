@@ -362,9 +362,12 @@ already come from that field, so Notion leaves `remote_locator` null; the extra
 locator is only for a provider API identifier not already in the mapping.
 
 Pending explicit Kata intent wins until verified acknowledgement. Later
-upstream transitions then flow inward. Returning to one-way clears pending
-pointers transactionally while preserving a retiring claim. A new two-way
-opt-in creates no pending pointers for historical local differences.
+upstream transitions then flow inward. Before clearing pending pointers on
+return to one-way, Kata removes the saved closed state for open issues
+without a pending reopen. If any qualify, it resets the content cursor so
+the next import can apply those closes. The transaction preserves a retiring
+claim. A new two-way opt-in creates no pending pointers for historical local
+differences.
 
 ## Approved persisted state
 
