@@ -1288,13 +1288,9 @@ func pullDirectSpoke(
 			if err := db.MaterializeFederatedEvents(applyCtx, store, binding.ProjectID, materializeUIDs); err != nil {
 				return err
 			}
-			if err := reconcileHubShortIDs(resetCtx, store, binding, body.Events); err != nil {
+			publishPullResets(resets, onPulledEvents)
+			if err := reconcileHubShortIDs(ctx, store, binding, body.Events, onPulledEvents); err != nil {
 				return err
-			}
-			if onPulledEvents != nil {
-				for _, reset := range resets.Resets {
-					onPulledEvents(reset.ProjectID, []db.Event{{ID: reset.EventID, ProjectID: reset.ProjectID, Type: db.ProjectScopeResetEventType}})
-				}
 			}
 		}
 		if shouldDeliverPage && len(deliverUIDs) > 0 {
@@ -1336,16 +1332,9 @@ func pullDirectSpoke(
 			start = end
 		}
 	}
-	completedAt := time.Now().UTC()
-	if completedAt.Before(pullStartedAt) {
-		completedAt = pullStartedAt
-	}
-	if err := store.RecordFederationSyncPullSuccess(ctx, binding.ProjectID, completedAt); err != nil {
-		return err
-	}
 	// Only revisit IDs through the old cursor. The ordinary pull has already
 	// committed and delivered its page, even if this catch-up needs a retry.
-	return store.ReconcileHubShortIDHistory(ctx, binding, func() error {
+	if err := store.ReconcileHubShortIDHistory(ctx, binding, func() error {
 		for after := max(binding.ReplayHorizonEventID-1, 0); after < binding.PullCursorEventID; {
 			page, err := client.PollProjectEvents(ctx, hubProjectID, after, federationPollLimit)
 			if err != nil {
@@ -1357,13 +1346,20 @@ func pullDirectSpoke(
 			if err := validateFederationRunnerLease(ctx, validateLease); err != nil {
 				return err
 			}
-			if err := reconcileHubShortIDs(ctx, store, binding, page.Events); err != nil {
+			if err := reconcileHubShortIDs(ctx, store, binding, page.Events, onPulledEvents); err != nil {
 				return err
 			}
 			after = page.NextAfterID
 		}
 		return nil
-	})
+	}); err != nil {
+		return recordPullError(err)
+	}
+	completedAt := time.Now().UTC()
+	if completedAt.Before(pullStartedAt) {
+		completedAt = pullStartedAt
+	}
+	return store.RecordFederationSyncPullSuccess(ctx, binding.ProjectID, completedAt)
 }
 
 func startFederationPull(ctx context.Context, store db.Storage, projectID int64) (bool, time.Time, error) {
@@ -2397,8 +2393,16 @@ func recordFederationPushQuarantine(
 	return err
 }
 
+func publishPullResets(resets *db.FederationMoveResetCapture, publish func(int64, []db.Event)) {
+	if publish != nil {
+		for _, reset := range resets.Resets {
+			publish(reset.ProjectID, []db.Event{{ID: reset.EventID, ProjectID: reset.ProjectID, Type: db.ProjectScopeResetEventType}})
+		}
+	}
+}
+
 // Even a local echo can carry a different short ID after the hub resolves a collision.
-func reconcileHubShortIDs(ctx context.Context, store db.Storage, binding db.FederationBinding, events []api.EventEnvelope) error {
+func reconcileHubShortIDs(ctx context.Context, store db.Storage, binding db.FederationBinding, events []api.EventEnvelope, publish func(int64, []db.Event)) error {
 	ids := make(map[string]string)
 	for _, ev := range events {
 		if ev.ProjectUID == binding.HubProjectUID && ev.IssueUID != nil && ev.IssueShortID != nil {
@@ -2419,7 +2423,12 @@ func reconcileHubShortIDs(ctx context.Context, store db.Storage, binding db.Fede
 	if len(ids) == 0 {
 		return nil
 	}
-	return store.ApplyHubShortIDs(ctx, binding.ProjectID, ids)
+	resetCtx, resets := db.WithFederationMoveResetCapture(ctx)
+	if err := store.ApplyHubShortIDs(resetCtx, binding.ProjectID, ids); err != nil {
+		return err
+	}
+	publishPullResets(resets, publish)
+	return nil
 }
 
 func remoteEventFromEnvelope(ev api.EventEnvelope) db.RemoteEvent {

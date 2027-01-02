@@ -11,8 +11,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -2546,6 +2544,31 @@ func TestFederationPushOfflineReconnect(t *testing.T) {
 	assert.Equal(t, "offline second", comments[0])
 }
 
+func TestFederationPollOmitsMovedIssueShortID(t *testing.T) {
+	ctx := t.Context()
+	hub, spoke := testenv.New(t), testenv.New(t)
+	source := createFederatedHubForPush(t, hub)
+	dest := matrixCreateHubProject(t, hub, "other")
+	issue, _, err := hub.DB.CreateIssue(ctx, db.CreateIssueParams{ProjectID: source.ID, Title: "moving", Author: "tester"})
+	require.NoError(t, err)
+	_, err = hub.DB.MoveIssueProject(ctx, db.MoveIssueProjectIn{
+		IssueID: issue.ID, FromProjectID: source.ID, ToProjectID: dest.ID, IfMatchRev: issue.Revision, Actor: "tester",
+	})
+	require.NoError(t, err)
+	enrollment := matrixCreateEnrollment(t, hub, spoke, source, "pull-token")
+	client, err := NewClient(ctx, hub.URL, enrollment.Token, clientpkg.Opts{})
+	require.NoError(t, err)
+	page, err := client.PollProjectEvents(ctx, source.ID, 0, 10)
+	require.NoError(t, err)
+	for _, event := range page.Events {
+		if event.Type == "issue.created" && db.EventIssueUID(event.IssueUID) == issue.UID {
+			require.Nil(t, event.IssueShortID)
+			return
+		}
+	}
+	t.Fatal("missing creation event in source project")
+}
+
 func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	ctx := t.Context()
 	hub, spoke := testenv.New(t), testenv.New(t)
@@ -2564,20 +2587,18 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	original := create(hub, project, "01ARZ3NDEKTSV4RRFFQ69A2SJ1")
 	adopted := create(spoke, local, "01ARZ3NDEKTSV4RRFFQ69F2SJ1")
 	enrollment := matrixCreateEnrollment(t, hub, spoke, project, "adopt-token")
-	target, err := url.Parse(hub.URL)
-	require.NoError(t, err)
-	proxy := httputil.NewSingleHostReverseProxy(target)
 	var polls atomic.Int32
-	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Has("after_id") {
-			polls.Add(1)
+	front := frontFederationHub(t, hub.URL, nil, func(w http.ResponseWriter, r *http.Request, proxy http.Handler) {
+		// Fail the first history poll after the upgrade.
+		if isEventPoll(r) && polls.Add(1) == 4 {
+			http.Error(w, "history unavailable", http.StatusBadGateway)
+			return
 		}
 		proxy.ServeHTTP(w, r)
-	}))
-	t.Cleanup(front.Close)
+	})
 	pair := &matrixFederationProject{hub: project, local: local,
-		credential: matrixCredential(front.URL, project.ID, enrollment.Token)}
-	matrixAdoptProject(t, hub.DB, spoke.DB, front.URL, pair)
+		credential: matrixCredential(front, project.ID, enrollment.Token)}
+	matrixAdoptProject(t, hub.DB, spoke.DB, front, pair)
 	credentials := newMoveCredentialStore()
 	matrixSyncProject(t, spoke.DB, pair, credentials)
 
@@ -2610,11 +2631,24 @@ func TestSyncAdoptionUsesHubShortIDs(t *testing.T) {
 	}))
 	binding, err := spoke.DB.FederationBindingByProject(ctx, local.ID)
 	require.NoError(t, err)
-	matrixSyncProject(t, spoke.DB, pair, credentials)
-	repaired := check()
+	lastSuccess := requireFederationSyncStatus(t, spoke.DB, local.ID).LastPullSuccessAt
+	require.Error(t, SyncFederationOnce(ctx, spoke.DB, binding, pair.credential, credentials))
 	require.EqualValues(t, 4, polls.Load())
+	status := requireFederationSyncStatus(t, spoke.DB, local.ID)
+	assert.NotNil(t, status.LastError)
+	assert.Equal(t, lastSuccess, status.LastPullSuccessAt)
+
+	var resets []db.Event
+	require.NoError(t, SyncFederationOnceWithPulledEvents(ctx, spoke.DB, binding, pair.credential, clientpkg.Opts{}, func(id int64, events []db.Event) {
+		assert.Equal(t, local.ID, id)
+		resets = append(resets, events...)
+	}, credentials))
+	require.Len(t, resets, 1)
+	assert.Equal(t, db.ProjectScopeResetEventType, resets[0].Type)
+	repaired := check()
+	require.EqualValues(t, 6, polls.Load())
 	matrixSyncProject(t, spoke.DB, pair, credentials)
-	require.EqualValues(t, 5, polls.Load())
+	require.EqualValues(t, 7, polls.Load())
 	require.Equal(t, repaired, check())
 	after, err := spoke.DB.FederationBindingByProject(ctx, local.ID)
 	require.NoError(t, err)

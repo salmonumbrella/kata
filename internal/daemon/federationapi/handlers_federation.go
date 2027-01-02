@@ -1071,6 +1071,25 @@ func registerFederationHandlers(humaAPI huma.API, cfg httpd.Config) {
 				return nil, err
 			}
 		}
+		// A move leaves history in the source project, but the joined
+		// short ID now belongs to the destination's namespace.
+		var uids []string
+		for _, event := range result.Events {
+			if event.IssueShortID != nil && event.IssueUID != nil {
+				uids = append(uids, *event.IssueUID)
+			}
+		}
+		if len(uids) > 0 {
+			issues, err := cfg.DB.IssueQualifiersByUIDs(ctx, uids)
+			if err != nil {
+				return nil, httpd.InternalAPIError(err)
+			}
+			for i, event := range result.Events {
+				if issues[db.EventIssueUID(event.IssueUID)].ProjectID != event.ProjectID {
+					result.Events[i].IssueShortID = nil
+				}
+			}
+		}
 		return &api.FederationPollEventsResponse{
 			EventFeatures: db.SupportedEventFeatures, RequiredEventFeatures: result.RequiredFeatures,
 			PollWaitMax: int(httpd.FederationPollWaitMax / time.Second), WatchMax: federationWatchAdvertised(cfg),
