@@ -203,7 +203,7 @@ where it went. Closing or reopening the task in Kata then sends nothing to
 GitLab, so close it when the work is finished.
 
 If the new issue or its project is later deleted, GitLab no longer shows the old
-issue as moved. With two-way status, the next sync then closes an open task as
+issue as moved. With two-way status, a later sync then closes an open task as
 `done`. Reopen the task if the work isn't finished.
 
 If an earlier Kata version closed the task of a moved issue, the task stays
