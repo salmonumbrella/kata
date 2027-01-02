@@ -189,7 +189,7 @@ func verifyTwentySyncSource(ctx context.Context, cfg httpd.Config, resolved twen
 			return resolved, "", twentySyncValidation(unmapped.Error())
 		}
 		message := "cannot read Twenty task status schema"
-		if status, ok := errors.AsType[*issuesync.StatusError](err); ok && (status.AuthFailure || status.HTTPStatus == http.StatusUnauthorized || status.HTTPStatus == http.StatusForbidden) {
+		if status, ok := errors.AsType[*issuesync.StatusError](err); ok && status.AuthFailure {
 			message = "cannot access Twenty task status schema; check API permissions"
 		}
 		return resolved, "", twentySyncEnableRemoteError(err, message)

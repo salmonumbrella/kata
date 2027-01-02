@@ -141,7 +141,7 @@ func TestTwentyEnableSelfHostedOriginsAndErrors(t *testing.T) {
 				f.schema.StatusOptions = append(f.schema.StatusOptions, "WAITING")
 				want = 400
 			case "denied":
-				f.schemaErr = &issuesync.StatusError{HTTPStatus: 403}
+				f.schemaErr = &issuesync.StatusError{AuthFailure: true}
 				want = 400
 			case "schema-error":
 				f.schemaErr = errors.New("example-secret")
