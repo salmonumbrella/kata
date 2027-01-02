@@ -2773,19 +2773,19 @@ Closing a task in Kata, on the hub or a joined computer, ends its lease. So does
 a close by a sync or `kata import` running on the hub, without a violation. Sync
 and import closes pushed from a joined computer do not.
 
-When anyone but the holder closes a leased task in Kata,
-`kata federation status` and `kata show` on the hub list the close with the time
-the hub recorded it, later for an offline close. It stays listed until a later
-lease on the task ends. To clear it, lease and release the task:
+On the hub, only the holder can close a leased task in Kata. Anyone else's close
+pushed from a joined computer is a violation, unresolved until a later lease on
+the task ends. On the hub, `kata federation status` lists a project's newest
+five and `kata show` a task's newest three. To resolve one, run:
 
 ```sh
 kata federation lease acquire abc4
 kata federation lease release abc4
 ```
 
-After an upgrade, closes recorded earlier stay out of the list. A lease that a
-sync's close left behind before the upgrade ends when the task is next closed or
-its holder releases it. An administrator can also end it on the hub:
+Closes recorded by older versions stay resolved. A lease they left after a sync's
+close ends at its expiry, its holder's release or the task's next close. An
+administrator can also end it on the hub:
 
 ```sh
 kata --as <actor> federation lease force-release abc4 --reason "left by a sync"

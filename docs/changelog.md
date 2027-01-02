@@ -11,10 +11,10 @@ All notable changes to kata, grouped by release. Versioned releases start with
 
 - Edit a shared task again after a provider's sync closed it and it was
   reopened. A sync or `kata import` close on the hub now ends the task's lease,
-  as closing it in Kata does. When somebody else closes your leased task in
-  Kata, `kata federation status` and `kata show` on the hub now list it until a
-  later lease on the task ends. Earlier closes stay out, and a lease a sync
-  already left behind needs one more close or a release. See
+  as closing it in Kata does. When somebody else closes your leased task from
+  another computer, that violation now stays unresolved until a later lease on
+  the task ends. Earlier ones stay resolved, and a lease a sync already left
+  behind ends on expiry, release or the next close. See
   [Leases and write gates](operations/federation.md#leases-and-write-gates).
 - Linking an existing Docbank file now needs access to every project on the
   daemon, because the vault has no access rules of its own. Before, anyone who
