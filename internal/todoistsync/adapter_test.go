@@ -1,6 +1,8 @@
 package todoistsync
 
 import (
+	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -300,27 +302,14 @@ func TestRunnerMissingTaskDoesNotReuseClosedResultForOpenIssue(t *testing.T) {
 	mapping, err := store.ImportMappingBySource(ctx, binding.ProjectID, binding.SourceKey, "issue", "task:"+f.row.ID)
 	require.NoError(t, err)
 
-	setMode := func(mode string) {
-		c, err := DecodeConfig(binding.Config)
-		require.NoError(t, err)
-		c.StatusSync = mode
-		raw, err := EncodeConfig(c)
-		require.NoError(t, err)
-		binding, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
-			ProjectID: binding.ProjectID, Provider: binding.Provider, SourceKey: binding.SourceKey,
-			RemoteID: binding.RemoteID, DisplayName: binding.DisplayName, Config: raw,
-			IntervalSeconds: binding.IntervalSeconds,
-		})
-		require.NoError(t, err)
-	}
-	setMode("one-way")
+	setRunnerMode(t, store, binding, "one-way")
 	_, _, changed, err := store.ReopenIssue(ctx, *mapping.IssueID, "worker")
 	require.NoError(t, err)
 	require.True(t, changed)
 	f.mu.Lock()
 	f.row.Deleted = true
 	f.mu.Unlock()
-	setMode("two-way")
+	setRunnerMode(t, store, binding, "two-way")
 	_, _ = f.runner(store).RunOnce(ctx, binding.ID)
 	issue, err := store.IssueByID(ctx, *mapping.IssueID)
 	require.NoError(t, err)
@@ -381,4 +370,211 @@ func TestRunnerReopensIssueWhenRepeatingTaskMovesOn(t *testing.T) {
 			require.Empty(t, f.posts)
 		})
 	}
+}
+
+func TestRunnerBackdatedCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		edited bool
+		setup  func(*apiFixture)
+	}{
+		{name: "repeating task ended before last edit", edited: true, setup: func(f *apiFixture) {
+			f.row.Recurring, f.row.OccurrenceDate = true, "2026-10-07"
+		}},
+		{name: "completion before added_at", setup: func(f *apiFixture) {
+			f.row.AddedAt = f.now.Add(-time.Hour)
+			f.row.UpdatedAt = f.row.AddedAt
+		}},
+		{name: "null added_at", setup: func(f *apiFixture) {
+			f.nullFields = []string{"added_at"}
+			f.row.UpdatedAt = f.now.Add(-time.Hour)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, binding, f := newRunnerFixture(t, "one-way")
+			tc.setup(f)
+			_, err := f.runner(store).RunOnce(ctx, binding.ID)
+			require.NoError(t, err)
+			at := f.now.Add(-3 * time.Hour)
+			if tc.edited {
+				f.row.Content = "Edited task"
+				f.row.UpdatedAt = f.now.Add(-time.Hour)
+				_, err = f.runner(store).RunOnce(ctx, binding.ID)
+				require.NoError(t, err)
+			}
+			f.completeInTodoist()
+			f.row.CompletedAt = &at
+			_, err = f.runner(store).RunOnce(ctx, binding.ID)
+			require.NoError(t, err)
+			issue := f.syncedIssue(t, store, binding)
+			require.Equal(t, "closed", issue.Status)
+			require.Equal(t, new("done"), issue.ClosedReason)
+			require.Equal(t, &at, issue.ClosedAt)
+		})
+	}
+}
+
+func (f *apiFixture) syncedIssue(t *testing.T, store db.Storage, binding db.IssueSyncBinding) db.Issue {
+	t.Helper()
+	mapping, err := store.ImportMappingBySource(t.Context(), binding.ProjectID, binding.SourceKey, "issue", "task:"+f.row.ID)
+	require.NoError(t, err)
+	issue, err := store.IssueByID(t.Context(), *mapping.IssueID)
+	require.NoError(t, err)
+	return issue
+}
+
+const historyPath = "/api/v1/tasks/completed/by_completion_date"
+
+func TestRunnerBackdatedCompletionBeforeUpgrade(t *testing.T) {
+	ctx := t.Context()
+	store, binding, f := newRunnerFixture(t, "one-way")
+	_, err := f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	// Simulate an older runner advancing the cursor despite missing the close.
+	claimed, ok, err := store.ClaimIssueSyncBinding(ctx, binding.ID, binding.Provider, f.now, f.now.Add(-time.Hour))
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, err = store.RecordIssueSyncSuccess(ctx, db.IssueSyncSuccessParams{
+		BindingID: binding.ID, BindingUpdatedAt: &claimed.UpdatedAt, StartedAt: f.now, At: f.now, CursorAt: f.now,
+	})
+	require.NoError(t, err)
+	f.now = f.now.Add(24 * time.Hour)
+	_, err = f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+}
+
+func TestRunnerMissingTaskSearchOnce(t *testing.T) {
+	store, binding, f := newRunnerFixture(t, "one-way")
+	run := func(want int, status string) {
+		t.Helper()
+		before := f.requestsTo(historyPath)
+		f.now = f.now.Add(time.Minute)
+		_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+		require.NoError(t, err)
+		require.Equal(t, want, f.requestsTo(historyPath)-before)
+		require.Equal(t, status, f.syncedIssue(t, store, binding).Status)
+	}
+	run(1, "open")
+	f.row.Deleted = true
+	run(2, "open")
+	run(1, "open")
+	f.row.Deleted = false
+	run(1, "open")
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	run(2, "closed")
+}
+
+type failedImportStore struct{ db.Storage }
+
+func (s failedImportStore) ImportBatch(context.Context, db.ImportBatchParams) (db.ImportBatchResult, []db.Event, error) {
+	return db.ImportBatchResult{}, nil, errors.New("injected import failure")
+}
+
+func TestRunnerBackdatedCompletionRetriesAfterImportFailure(t *testing.T) {
+	ctx := t.Context()
+	store, binding, f := newRunnerFixture(t, "one-way")
+	_, err := f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	before := f.requestsTo(historyPath)
+	_, err = f.runner(failedImportStore{store}).RunOnce(ctx, binding.ID)
+	require.ErrorContains(t, err, "injected import failure")
+	require.Equal(t, before+2, f.requestsTo(historyPath))
+	require.Equal(t, "open", f.syncedIssue(t, store, binding).Status)
+	_, err = f.runner(store).RunOnce(ctx, binding.ID)
+	require.NoError(t, err)
+	require.Equal(t, before+4, f.requestsTo(historyPath))
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+}
+
+// A task that reappears during the search can disappear again before the next run.
+func TestRunnerBackdatedCompletionReopensDuringSearch(t *testing.T) {
+	store, binding, f := newRunnerFixture(t, "one-way")
+	_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+	require.NoError(t, err)
+	for _, reopen := range []bool{true, false} {
+		f.reopenOnHistory = reopen
+		f.completeInTodoist()
+		f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+		_, err = f.runner(store).RunOnce(t.Context(), binding.ID)
+		require.NoError(t, err)
+		if reopen {
+			require.Equal(t, "open", f.syncedIssue(t, store, binding).Status)
+		}
+	}
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+}
+
+func setRunnerMode(t *testing.T, store db.Storage, binding db.IssueSyncBinding, mode string) {
+	t.Helper()
+	ctx := t.Context()
+	c, err := DecodeConfig(binding.Config)
+	require.NoError(t, err)
+	c.StatusSync = mode
+	raw, err := EncodeConfig(c)
+	require.NoError(t, err)
+	_, err = store.UpsertIssueSyncBinding(ctx, db.UpsertIssueSyncBindingParams{
+		ProjectID: binding.ProjectID, Provider: binding.Provider, SourceKey: binding.SourceKey,
+		RemoteID: binding.RemoteID, DisplayName: binding.DisplayName, Config: raw,
+		IntervalSeconds: binding.IntervalSeconds,
+	})
+	require.NoError(t, err)
+}
+
+func TestRunnerBackdatedCompletionDuringAnotherSearch(t *testing.T) {
+	for _, name := range []string{"completed", "active during search"} {
+		t.Run(name, func(t *testing.T) {
+			store, binding, f := newRunnerFixture(t, "one-way")
+			run := func() {
+				t.Helper()
+				_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+				require.NoError(t, err)
+			}
+			run()
+			// Only the second task is visible, so the first is searched once.
+			first := f.row
+			f.row.ID = "second"
+			run()
+			// The second disappears, triggering a search that also finds the first.
+			f.row = first
+			f.completeInTodoist()
+			f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+			f.reopenOnHistory = name == "active during search"
+			run()
+			if f.reopenOnHistory {
+				require.Equal(t, "open", f.syncedIssue(t, store, binding).Status)
+				f.reopenOnHistory = false
+				f.completeInTodoist()
+				f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+				run()
+			}
+			require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
+		})
+	}
+}
+
+func TestRunnerBackdatedCompletionAfterTwoWaySync(t *testing.T) {
+	store, binding, f := newRunnerFixture(t, "one-way")
+	run := func() {
+		t.Helper()
+		_, err := f.runner(store).RunOnce(t.Context(), binding.ID)
+		require.NoError(t, err)
+	}
+	run()
+	f.row.ProjectID = "elsewhere"
+	run()
+	setRunnerMode(t, store, binding, "two-way")
+	f.row.ProjectID = f.cfg().ProjectID
+	run()
+	setRunnerMode(t, store, binding, "one-way")
+	f.completeInTodoist()
+	f.row.CompletedAt = new(f.now.Add(-3 * time.Hour))
+	run()
+	require.Equal(t, "closed", f.syncedIssue(t, store, binding).Status)
 }

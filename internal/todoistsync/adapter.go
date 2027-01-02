@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +63,14 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 	if err != nil {
 		return prepared, err
 	}
+	previous := searchedTasks(binding.Config)
+	var missing []string
+	if c.StatusSync == "one-way" {
+		tasks, missing, err = a.recoverMissing(ctx, binding, session, c, startedAt, tasks, previous)
+		if err != nil {
+			return prepared, err
+		}
+	}
 	issuesync.ReportProgress(ctx, "tasks", len(tasks), len(tasks))
 	batch, err := BuildImportBatch(c, tasks)
 	if err != nil {
@@ -85,8 +95,52 @@ func (a *Adapter) Prepare(ctx context.Context, binding db.IssueSyncBinding, star
 		}
 		prepared.Binding = binding
 	}
+	if !slices.Equal(previous, missing) {
+		prepared.Finalize = a.recordSearch(binding, startedAt, missing)
+	}
 	prepared.Batch = batch
 	return prepared, nil
+}
+
+// recoverMissing searches once per disappearance. A completion can predate
+// task creation, so search from the history floor when any task is newly missing.
+// Apply the results to every missing task with an open issue.
+func (a *Adapter) recoverMissing(ctx context.Context, binding db.IssueSyncBinding, session Session, c Config, startedAt time.Time, tasks []Task, previous []string) ([]Task, []string, error) {
+	visible := make(map[string]bool, len(tasks))
+	for _, task := range tasks {
+		visible["task:"+task.ID] = true
+	}
+	missing, err := a.store.OpenIssueExternalIDs(ctx, binding.ProjectID, binding.SourceKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	for id := range visible {
+		delete(missing, id)
+	}
+	ids := slices.Sorted(maps.Keys(missing))
+	unsearched := maps.Clone(missing)
+	for _, id := range previous {
+		delete(unsearched, id)
+	}
+	if len(unsearched) == 0 {
+		return tasks, ids, nil
+	}
+	rows, err := session.Tasks(ctx, c, time.Time{}, startedAt)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, task := range rows {
+		if !missing["task:"+task.ID] {
+			continue
+		}
+		if !task.Checked {
+			// The task returned during the search. Its next disappearance is new.
+			visible["task:"+task.ID] = true
+		}
+		tasks = append(tasks, task)
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { return visible[id] })
+	return tasks, ids, nil
 }
 
 // occurrenceObservations reports the current date of each open repeating task.

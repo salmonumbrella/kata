@@ -1,7 +1,7 @@
 ---
 title: Todoist sync
 description: Import one Todoist project and optionally synchronize standalone task completion and reopening.
-last_edited: 2026-12-26
+last_edited: 2027-01-01
 ---
 
 # Todoist sync
@@ -185,6 +185,13 @@ Todoist allows per completion-date request:
   history from the configured floor.
 - Later runs read completions since the start of the last successful run, with a
   two-minute overlap. A failed run does not advance that checkpoint.
+
+In one-way sync, if an open issue's task is missing from both lists, Kata
+searches older history once, back to the history floor. This also covers
+tasks already missing when you upgrade. A backdated completion closes the
+issue at the reported time. Deleted or moved tasks leave the issue open.
+If a sync sees the task active again, Kata searches the next time it goes
+missing.
 
 A failed read prevents a partial content import. Status scans have their own
 durable checkpoints and can make progress even when content reads fail.
