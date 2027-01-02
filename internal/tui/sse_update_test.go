@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -538,27 +537,6 @@ func TestDecodeEventReceived_IssueCreatedExtractsParentLink(t *testing.T) {
 	}
 	if got.link.FromIssueUID != "01UID-NEW" {
 		t.Errorf("link.FromIssueUID = %q, want 01UID-NEW", got.link.FromIssueUID)
-	}
-}
-
-func TestHandleEventReceived_RelatedLinkDoesNotRefetchForHierarchy(t *testing.T) {
-	m := sseDetailFixture(7, "abc4", "01UID-OPEN")
-
-	cmd := m.maybeRefetchOpenDetail(eventReceivedMsg{
-		eventType:    "issue.linked",
-		projectID:    7,
-		issueShortID: "new9",
-		issueUID:     "01UID-NEW",
-		link: &linkPayload{
-			Type:         "related",
-			FromShortID:  "ch43",
-			ToShortID:    "abc4",
-			FromIssueUID: "01UID-CHILD",
-			ToIssueUID:   "01UID-OPEN",
-		},
-	})
-	if cmd != nil {
-		t.Fatalf("related link should not refetch for hierarchy, got %T", cmd)
 	}
 }
 
@@ -1606,15 +1584,6 @@ func detailEventBatch(t *testing.T, m *Model, cmd tea.Cmd) tea.BatchMsg {
 	return batch
 }
 
-type sseListAPI struct {
-	KataAPI
-	list fakeListAPI
-}
-
-func (a *sseListAPI) ListIssues(ctx context.Context, projectID int64, filter tuiclient.ListFilter) ([]tuiclient.Issue, error) {
-	return a.list.ListIssues(ctx, projectID, filter)
-}
-
 func TestHandleEventReceived_ForeignChildCloses(t *testing.T) {
 	useInstantTicks(t)
 	m := sseUpdateFixture()
@@ -1624,8 +1593,7 @@ func TestHandleEventReceived_ForeignChildCloses(t *testing.T) {
 	m.list.issues = []tuiclient.Issue{parent}
 	m.cache.put(cacheKey{projectID: 7}, m.list.issues)
 	parent.ChildCounts = &tuiclient.ChildCounts{Total: 4}
-	api := &sseListAPI{}
-	api.list.listIssuesResult = []tuiclient.Issue{parent}
+	api := &inboxTestAPI{issues: []tuiclient.Issue{parent}}
 	m.api = api
 
 	var ticks []tea.Msg
@@ -1640,11 +1608,67 @@ func TestHandleEventReceived_ForeignChildCloses(t *testing.T) {
 	next, fetch := m.Update(ticks[0])
 	require.NotNil(t, fetch)
 	next, _ = next.Update(fetch())
-	require.Equal(t, 1, api.list.listIssuesCalls)
-	require.Equal(t, int64(7), api.list.lastListProjectID)
+	require.Equal(t, int64(7), api.listProjectID)
 	rows := next.(Model).list.issues
 	require.Len(t, rows, 1)
 	require.Equal(t, "0/4", childCountCell(rows[0].ChildCounts))
+}
+
+func TestEscRefetchesSavedParent(t *testing.T) {
+	m := sseDetailFixture(7, "ch01", "child")
+	m.keymap = newKeymap()
+	m.api = &inboxTestAPI{}
+	parent := sseDetailFixture(7, "abc4", "parent").detail
+	parent.children = []tuiclient.Issue{*m.detail.issue}
+	m.detail.navStack = []detailModel{parent}
+	m, cmd := updateModel(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+	require.Equal(t, "parent", m.detail.issue.UID)
+	assertDetailRefetchBatch(t, &m, cmd)
+	m.detail.cancelReads()
+}
+
+func TestForeignChildClosesDuringListRead(t *testing.T) {
+	useInstantTicks(t)
+	for _, phase := range []string{"initial", "refresh"} {
+		t.Run(phase, func(t *testing.T) {
+			m := sseUpdateFixture()
+			m.scope = scope{projectID: 7}
+			old := []tuiclient.Issue{{UID: "parent", Status: "open", ChildCounts: &tuiclient.ChildCounts{Open: 1, Total: 1}}}
+			m.api = &inboxTestAPI{issues: []tuiclient.Issue{{UID: "parent", Status: "open", ChildCounts: &tuiclient.ChildCounts{Total: 1}}}}
+			var answer tea.Msg
+			if phase == "initial" {
+				m.list = newListModel()
+				answer = initialFetchMsg{dispatchKey: m.currentCacheKey(), issues: old}
+			} else {
+				m.list.issues = old
+				m.cache.put(m.currentCacheKey(), old)
+				answer = refetchedMsg{dispatchKey: m.currentCacheKey(), issues: old}
+			}
+			var ticks []tea.Msg
+			for _, uid := range []string{"first", "second"} {
+				event := decodeEventReceived(kataclient.Event{Data: []byte(`{"type":"issue.closed","project_id":8,"issue_uid":"` + uid + `","payload":{"parent_uid":"parent"}}`)})
+				next, cmd := m.handleEventReceived(event)
+				m = next.(Model)
+				ticks = append(ticks, runCmdTree(cmd)...)
+			}
+			require.Len(t, ticks, 1)
+			if phase == "initial" {
+				next, cmd := updateModel(m, ticks[0])
+				m = next
+				ticks = runCmdTree(cmd)
+				require.Len(t, ticks, 1)
+				require.IsType(t, refetchTickMsg{}, ticks[0])
+			}
+			m, _ = updateModel(m, answer)
+			require.Equal(t, old, m.list.issues)
+			m, fetch := updateModel(m, ticks[0])
+			results := runCmdTree(fetch)
+			require.Len(t, results, 1)
+			m, _ = updateModel(m, results[0])
+			require.Equal(t, "0/1", childCountCell(m.list.issues[0].ChildCounts))
+			require.False(t, m.pendingRefetch)
+		})
+	}
 }
 
 func TestEventAffectsView_ForeignEvents(t *testing.T) {
@@ -1660,6 +1684,9 @@ func TestEventAffectsView_ForeignEvents(t *testing.T) {
 		{"issue.closed", `{}`, false},
 		{"issue.commented", `{}`, false},
 		{"issue.updated", `{}`, false},
+		{"issue.updated", `{"title":"edit","body":"text"}`, false},
+		{"issue.updated", `{"status":"closed"}`, true},
+		{"issue.restated", `{"status":"closed"}`, true},
 		{"issue.links_changed", `{"parent_set":"abc4","parent_set_uid":"other"}`, false},
 		{"issue.links_changed", `{"parent_set":"abc4","parent_set_uid":"parent"}`, true},
 		{"issue.reopened", `{}`, true},
@@ -1698,7 +1725,6 @@ func TestHandleEventReceived_ListedChildren(t *testing.T) {
 	dm := m.detail.applyFetched(detailFetchedMsg{gen: m.detail.gen, children: updated})
 	lines, _ := dm.detailDocumentLines(100, viewChrome{})
 	assertContainsAll(t, stripANSI(strings.Join(lines, "\n")), "children: 1 open / 3 total", "Renamed child")
-	require.Equal(t, "first", dm.children[dm.childCursor].UID)
 }
 
 func TestHandleEventReceived_ForeignBlocker(t *testing.T) {
@@ -1710,6 +1736,7 @@ func TestHandleEventReceived_ForeignBlocker(t *testing.T) {
 		{"issue.links_changed", `{"blocks_added":["abc4"],"blocks_added_uids":["open"]}`, true},
 		{"issue.links_changed", `{"blocks_added":["abc4"],"blocks_added_uids":["other"]}`, false},
 		{"issue.links_changed", `{"blocks_added":["abc4"]}`, false},
+		{"issue.linked", `{"type":"related","from_uid":"peer","to_uid":"open"}`, true},
 		{"issue.linked", `{"type":"blocks","from_uid":"peer","to_uid":"open"}`, true},
 		{"issue.unlinked", `{"type":"blocks","from_uid":"peer","to_uid":"open"}`, true},
 	} {

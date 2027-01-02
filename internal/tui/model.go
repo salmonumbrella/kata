@@ -2,6 +2,8 @@ package tui
 
 import (
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -445,14 +447,19 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// the capability only when one of them disagrees with it.
 		m.detail = m.detail.withAttachmentsEnabled(m.attachmentsEnabled)
 	}
+	back := len(m.detail.navStack) < previousDetailNavDepth
 	if rows := m.connectionHeaderRows(); rows != m.connectionRows {
 		m.connectionRows = rows
 		m.detail = m.applyDetailViewportCache(m.detail)
 		m = m.applyListViewportCache()
-	} else if len(m.detail.navStack) < previousDetailNavDepth {
+	} else if back {
 		// Back restores a saved detail model whose viewport cache may
 		// predate connection or terminal changes made while its child was open.
 		m.detail = m.applyDetailViewportCache(m.detail)
+	}
+	// Saved pages miss events. Detail Back may already have started fresh reads.
+	if back && (m.detail.reads == nil || m.detail.reads.remaining == 0) {
+		cmd = combineCmds(cmd, m.refetchOpenDetail())
 	}
 	query := strings.TrimSpace(m.list.filter.Search)
 	if query != m.searchQuery {
@@ -2993,6 +3000,10 @@ func (m Model) populateCache(msg tea.Msg) Model {
 	if err == nil && m.cache != nil {
 		issues, _ = m.list.trimWorkingSet(issues)
 		m.cache.put(m.currentCacheKey(), issues)
+		// Show this answer, but keep changes received since the read began.
+		if m.pendingRefetch {
+			m.cache.markStale()
+		}
 	}
 	m.list = m.list.applyFetched(msg)
 	return m
@@ -3123,7 +3134,17 @@ func (m Model) eventAffectsView(msg eventReceivedMsg) bool {
 	// Moves are recorded at the destination. Reopens, deletes and restores
 	// can change a child count without identifying the parent.
 	switch msg.eventType {
-	case "issue.moved", "issue.reopened", "issue.soft_deleted", "issue.restored":
+	case "issue.moved", "issue.reopened", "issue.soft_deleted", "issue.restored", "issue.restated":
+		return true
+	case "issue.updated":
+		var fields map[string]jsontext.Value
+		if json.Unmarshal(msg.cronPayload, &fields) == nil {
+			_, changed := fields["status"]
+			return changed
+		}
+	}
+	// Until the first answer arrives we cannot match link endpoints to rows.
+	if m.list.loading && (msg.link != nil || msg.linksChanged != nil) {
 		return true
 	}
 	return slices.ContainsFunc(m.list.issues, func(row tuiclient.Issue) bool {
@@ -3217,7 +3238,7 @@ func (msg eventReceivedMsg) matchesIssue(ref, uid string) bool {
 
 // Pass an empty ref across projects, where short IDs can collide.
 func (msg eventReceivedMsg) matchesLinks(ref, uid string) bool {
-	if fromUID, toUID, ok := msg.parentLinkEndpointUIDs(); ok && uid != "" {
+	if fromUID, toUID, ok := msg.linkEndpointUIDs(); ok && uid != "" {
 		if fromUID == uid || toUID == uid {
 			return true
 		}
@@ -3347,15 +3368,14 @@ func (lc *linksChangedParents) hasAnyUIDs() bool {
 	return len(lc.RefUIDs) > 0
 }
 
-// parentLinkEndpointUIDs recognizes parent and blocker links. Creation
-// and close events carry their parent in the same shape after decoding.
-func (msg eventReceivedMsg) parentLinkEndpointUIDs() (fromUID, toUID string, ok bool) {
+// linkEndpointUIDs returns both ends of an event's link.
+func (msg eventReceivedMsg) linkEndpointUIDs() (fromUID, toUID string, ok bool) {
 	switch msg.eventType {
 	case "issue.linked", "issue.unlinked", "issue.created", "issue.closed":
 	default:
 		return "", "", false
 	}
-	if msg.link == nil || (msg.link.Type != "parent" && msg.link.Type != "blocks") {
+	if msg.link == nil {
 		return "", "", false
 	}
 	if msg.link.FromIssueUID == "" || msg.link.ToIssueUID == "" {
@@ -3364,9 +3384,11 @@ func (msg eventReceivedMsg) parentLinkEndpointUIDs() (fromUID, toUID string, ok 
 	return msg.link.FromIssueUID, msg.link.ToIssueUID, true
 }
 
-// handleRefetchTick fires after the debounce window. Clears the
-// pending flag and refetches when the cache is stale.
+// handleRefetchTick waits for the first list before consuming a pending refresh.
 func (m Model) handleRefetchTick() (tea.Model, tea.Cmd) {
+	if m.pendingRefetch && m.list.loading {
+		return m, debouncedRefetch(refetchDebounce)
+	}
 	m.pendingRefetch = false
 	if !m.cache.isStale() {
 		return m, m.waitForSSE()

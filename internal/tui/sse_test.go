@@ -107,7 +107,7 @@ func TestSSEParser_CommentEditedPayloadUID(t *testing.T) {
 // (`from_uid` / `to_uid` — see queries_links.go::CreateLinkAndEvent and
 // DeleteLinkAndEvent). Earlier the struct's JSON tags spelled
 // `from_issue_uid` / `to_issue_uid`, so both UIDs decoded as empty
-// strings and parentLinkEndpointUIDs lost the (from, to) pair the
+// strings and linkEndpointUIDs lost the (from, to) pair the
 // detail-pane refetch logic needs to invalidate the OTHER endpoint of
 // a parent transition.
 func TestSSEParser_LinkPayloadDecodesDaemonWireShape(t *testing.T) {
