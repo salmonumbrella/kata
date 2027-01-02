@@ -1462,7 +1462,7 @@ describe('IssueBoard add card', () => {
     )
   })
 
-  it.each(['failure', 'match'])(
+  it.each(['failure', 'match', 'match while typing'])(
     'restores a card after a %s without losing later edits',
     async (reason) => {
       const candidates = [{ uid: 'u1', short_id: 'k-1', title: 'Order oat milk' }]
@@ -1486,9 +1486,11 @@ describe('IssueBoard add card', () => {
         expect(screen.getByText('Matches 1 existing task')).toBeTruthy()
         expect(onAddCard).toHaveBeenLastCalledWith('Call Ann')
       } else {
-        first.resolve(false)
+        first.resolve(reason === 'failure' ? false : { candidates })
         const edit = await screen.findByRole('button', { name: 'Edit Buy milk' })
-        expect(edit.closest('[role="status"]')?.textContent).toContain('Not added: Buy milk')
+        if (reason === 'match while typing')
+          expect(screen.queryByText('Buy milk matches an existing task.')).toBeTruthy()
+        expect(edit.closest('[role="status"]')?.textContent).toContain('Not confirmed: Buy milk')
         expect(input.value).toBe('Call Ann')
         await fireEvent.click(edit)
         expect(document.activeElement).toBe(input)

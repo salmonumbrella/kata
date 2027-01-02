@@ -10,7 +10,7 @@
   <div class="not-added">
     {#each rows as row (row.id)}
       <div class="row" role="status">
-        <span>Not added: {row.text}</span>
+        <span>Not confirmed: {row.text}</span>
         <Button
           size="sm"
           label="Edit"

@@ -1021,7 +1021,12 @@
       // The queued list only includes our own edits, even if a newer snapshot arrived.
       let next: string | undefined
       const accepted = await runTaskMutation(
-        { draft: patch, startedOn, revision: typeof previous === 'string' ? previous : revision },
+        {
+          uid,
+          draft: patch,
+          startedOn,
+          revision: typeof previous === 'string' ? previous : revision,
+        },
         async (context) => {
           const response = await patchIssueMetadata(
             { projectId: target.project_id, ref: target.ref },
@@ -1573,10 +1578,10 @@
 
   // A write to the open task, whose result shows in the task pane.
   function runTaskMutation(
-    options: Parameters<typeof runMutation>[0],
+    options: Parameters<typeof runMutation>[0] & { uid?: string },
     mutate: (context: MutationContext) => Promise<MutationResult>,
   ): Promise<boolean> {
-    const uid = selectedIssue()?.uid
+    const uid = options.uid ?? selectedIssue()?.uid
     const controller = new MutationController({
       authority: mutationAuthority,
       refresh: () => refreshEditedTask(uid),
@@ -1654,7 +1659,10 @@
     // The task's planning days are worked out in this zone.
     if (shown.timeZone) intent.timeZone = shown.timeZone
     const readBack = snapshots.patch(intent, withSelectedTask)
-    return Promise.race([reload, readBack.then((patched) => patched || reload)])
+    return Promise.race([
+      reload,
+      readBack.then((patched) => (patched && authority?.canMutate) || reload),
+    ])
   }
 
   function takeMutationState(): MutationState {

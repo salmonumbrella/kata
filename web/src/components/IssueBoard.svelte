@@ -836,11 +836,12 @@
         if (
           generation === draftFenceGeneration &&
           draftKey === cardDraftKey &&
-          addInput()?.isConnected &&
-          !addDraft
+          addInput()?.isConnected
         ) {
-          addDraft = list.take(id)
-          addMatches = result ? { title, tasks: result.candidates } : matches
+          if (!addDraft) {
+            addDraft = list.take(id)
+            addMatches = result ? { title, tasks: result.candidates } : matches
+          } else if (result) showFlash(`${title} matches an existing task.`)
         }
         announcement = result ? '' : `Could not add ${title}.`
       }

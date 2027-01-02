@@ -79,7 +79,7 @@ test('a 412 refresh preserves the current checklist draft for explicit retry', a
   await page.getByRole('textbox', { name: 'New checklist item' }).press('Enter')
   await expect(page.getByRole('alert')).toContainText(/changed|conflict/i)
   await expect(
-    page.getByRole('status').filter({ hasText: 'Not added: Local conflict draft' }),
+    page.getByRole('status').filter({ hasText: 'Not confirmed: Local conflict draft' }),
   ).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'New checklist item' })).toHaveValue('')
   await page.getByRole('button', { name: 'Edit Local conflict draft' }).click()
@@ -182,7 +182,7 @@ test('structured 409 refusals preserve the draft and expose code and detail', as
     'example_refusal: The example transition is unavailable.',
   )
   await expect(
-    page.getByRole('status').filter({ hasText: 'Not added: Preserved refusal draft' }),
+    page.getByRole('status').filter({ hasText: 'Not confirmed: Preserved refusal draft' }),
   ).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'New checklist item' })).toHaveValue('')
   await page.getByRole('button', { name: 'Edit Preserved refusal draft' }).click()

@@ -19,6 +19,11 @@ import { normalizeKataUISnapshot } from './lib/kata/projection'
 import { preferencesStorageKey } from './lib/state/preferences'
 import { isRecord, jsonRecord, requestJSON, requestURL } from './test/fetch'
 import { reference } from './test/reference'
+import { createULID } from './lib/ulid'
+
+function checklistItem(text: string) {
+  return { id: createULID(), text, done: false }
+}
 
 // The app sidebar's footer is also a navigation named Settings; the categories are the one `SettingsLayout` renders.
 function settingsCategories() {
@@ -185,30 +190,37 @@ describe('App', () => {
     })
   })
 
-  it.each([false, true])(
-    'saves four quick ticks in order with each returned revision (close pane: %s)',
-    async (close) => {
-      const checklist = ['One', 'Two', 'Three', 'Four'].map((text) => ({
-        id: text,
-        text,
-        done: false,
-      }))
+  it.each(['stay', 'close', 'Logbook', 'switch task'])(
+    'saves four quick ticks in order with each returned revision (%s)',
+    async (action) => {
+      const checklist = ['One', 'Two', 'Three', 'Four'].map(checklistItem)
       const first = Promise.withResolvers<void>()
       const server = stubTaskEdits({
-        path: '/kata?scope=01J00000000000000000000002&layout=board&issue=01J00000000000000000000001',
+        path:
+          action === 'switch task'
+            ? '/kata?issue=01J00000000000000000000001'
+            : '/kata?scope=01J00000000000000000000002&layout=board&issue=01J00000000000000000000001',
         fields: { metadata: { checklist } },
         write: () => first.promise,
       })
       render(App)
       for (const { text } of checklist) await fireEvent.click(await screen.findByLabelText(text))
       expect(server.writes).toHaveLength(1)
-      if (close) {
+      if (action === 'close') {
         await fireEvent.click(screen.getByRole('button', { name: 'Close' }))
         await waitFor(() => expect(screen.queryByLabelText('One')).toBeNull())
       }
+      if (action === 'switch task') await switchTask('Second issue')
+      if (action === 'Logbook')
+        await fireEvent.click(screen.getByRole('button', { name: 'Logbook' }))
       first.resolve()
+      if (action === 'Logbook') {
+        await waitFor(() => expect(server.taskReads).toHaveLength(1))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
       server.releaseList()
       await waitFor(() => expect(server.writes).toHaveLength(4))
+      if (action === 'switch task') expect(server.taskReads).toHaveLength(0)
       for (const [index, request] of server.writes.entries()) {
         expect(request.headers.get('If-Match')).toBe(`"rev-${index + 1}"`)
         expect(await jsonRecord(request.clone())).toMatchObject({
@@ -229,7 +241,7 @@ describe('App', () => {
 
   it.each(['ticks', 'items'])('keeps failed checklist edits on their task (%s)', async (edit) => {
     const first = Promise.withResolvers<Response | void>()
-    const checklist = ['One', 'Two'].map((text) => ({ id: text, text, done: false }))
+    const checklist = ['One', 'Two'].map(checklistItem)
     const server = stubTaskEdits({
       fields: { metadata: { checklist } },
       write: vi
@@ -262,6 +274,26 @@ describe('App', () => {
         expect(screen.getByRole('button', { name })).toBeTruthy()
   })
 
+  it('reports an unconfirmed item when the write succeeded but its reply was lost', async () => {
+    const server = stubTaskEdits({
+      write: async () => {
+        const { patch } = await jsonRecord(server.writes[0]!.clone())
+        Object.assign(server.task.metadata, patch)
+        server.task.revision++
+        throw new TypeError('Connection lost')
+      },
+    })
+    render(App)
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add item' }))
+    const input = screen.getByLabelText('New checklist item')
+    await fireEvent.input(input, { target: { value: 'Buy milk' } })
+    await fireEvent.keyDown(input, { key: 'Enter' })
+    await screen.findByText(/write result is uncertain/)
+    expect(screen.getByLabelText('Buy milk')).toBeTruthy()
+    const edit = await screen.findByRole('button', { name: 'Edit Buy milk' })
+    expect(edit.closest('[role="status"]')?.textContent).toContain('Not confirmed: Buy milk')
+  })
+
   it('clears the add-item draft when the selected task changes', async () => {
     stubTaskEdits()
     render(App)
@@ -276,7 +308,7 @@ describe('App', () => {
 
   it('rejects a queued tick when another writer added an item before the first reply', async () => {
     const first = Promise.withResolvers<Response>()
-    const checklist = ['One', 'Two'].map((text) => ({ id: text, text, done: false }))
+    const checklist = ['One', 'Two'].map(checklistItem)
     const server = stubTaskEdits({
       fields: { metadata: { checklist } },
       write: async () => {
@@ -294,7 +326,7 @@ describe('App', () => {
     checklist[0]!.done = true
     server.task.revision++
     const reply = Response.json({ changed: true, issue: server.task })
-    checklist.push({ id: 'r', text: 'Remote item', done: false })
+    checklist.push(checklistItem('Remote item'))
     server.task.revision++
     await switchTask('Second issue')
     await switchTask('Example issue')
@@ -8389,7 +8421,7 @@ function stubTaskEdits(
         ...(selected ? { selected: { ...availableSelection(selected), labels } } : {}),
       })
       const headers = { 'Content-Type': 'application/json', ETag: `"snapshot-${data.cursor}"` }
-      if (!oneTask && saved) await held
+      if (!oneTask && (saved || target.searchParams.get('view') === 'logbook')) await held
       return new Response(answer, { headers })
     }),
   )

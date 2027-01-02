@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { KataTaskDetail } from '../lib/kata/types'
+import { TaskDrafts } from '../lib/kata/taskDrafts'
+import { createULID } from '../lib/ulid'
 
 import Checklist from './Checklist.svelte'
 
@@ -62,7 +64,7 @@ describe('Checklist', () => {
     first.resolve(true)
     await rerender({
       ...props,
-      issue: makeIssue([{ id: 'milk', text: 'Buy milk', done: false }]),
+      issue: makeIssue([{ id: createULID(), text: 'Buy milk', done: false }]),
       disabled: false,
     })
     expect(input.value).toBe('Call Ann')
@@ -70,7 +72,9 @@ describe('Checklist', () => {
 
   it('keeps a failed item beside newer text and swaps them on Edit', async () => {
     const first = Promise.withResolvers<boolean>()
-    render(Checklist, { props: { issue: makeIssue(), onPatchMetadata: () => first.promise } })
+    const drafts = new TaskDrafts()
+    const onPatchMetadata = vi.fn(() => first.promise)
+    render(Checklist, { props: { issue: makeIssue(), drafts, onPatchMetadata } })
     await fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
     const input = screen.getByLabelText<HTMLInputElement>('New checklist item')
     await fireEvent.input(input, { target: { value: 'Buy milk' } })
@@ -78,13 +82,17 @@ describe('Checklist', () => {
     await fireEvent.input(input, { target: { value: 'Call Ann' } })
     first.resolve(false)
     const edit = await screen.findByRole('button', { name: 'Edit Buy milk' })
-    expect(screen.getByRole('status').textContent).toContain('Not added: Buy milk')
+    const [row] = drafts.unsent('issue-1').rows()
+    expect(onPatchMetadata).toHaveBeenCalledWith('issue-1', {
+      checklist: [{ ...row, done: false }],
+    })
+    expect(screen.getByRole('status').textContent).toContain('Not confirmed: Buy milk')
     expect(input.value).toBe('Call Ann')
 
     await fireEvent.click(edit)
     expect(input.value).toBe('Buy milk')
     expect(document.activeElement).toBe(input)
-    expect(screen.getByRole('status').textContent).toContain('Not added: Call Ann')
+    expect(screen.getByRole('status').textContent).toContain('Not confirmed: Call Ann')
 
     await fireEvent.input(input, { target: { value: '' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Edit Call Ann' }))
@@ -95,7 +103,7 @@ describe('Checklist', () => {
   it('undoes failed and waiting ticks', async () => {
     const first = Promise.withResolvers<boolean>()
     const onPatchMetadata = vi.fn(() => first.promise)
-    const issue = makeIssue(['One', 'Two'].map((text) => ({ id: text, text, done: false })))
+    const issue = makeIssue(['One', 'Two'].map((text) => ({ id: createULID(), text, done: false })))
     const view = render(Checklist, { props: { issue, onPatchMetadata } })
     const boxes = screen.getAllByRole<HTMLInputElement>('checkbox')
     await fireEvent.click(boxes[0]!)

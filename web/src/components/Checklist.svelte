@@ -8,7 +8,6 @@
   import XIcon from '@lucide/svelte/icons/x'
 
   import type { KataTaskChecklistItem, KataTaskDetail } from '../lib/kata/types'
-  import { createULID } from '../lib/ulid'
 
   interface Props {
     issue: KataTaskDetail
@@ -100,7 +99,7 @@
     const id = list.send(text)
     checklistDraft = ''
     checklistInput?.focus()
-    if (await save([...checklistItems(), { id: createULID(), text, done: false }])) list.take(id)
+    if (await save([...checklistItems(), { id, text, done: false }])) list.take(id)
     else list.failed(id)
   }
 

@@ -317,7 +317,7 @@ project. Press **Enter** to add and keep typing the next card, or **Esc** to
 close the form and keep the unsent title for next time. **Discard** throws it
 away. You don't need to wait for a card to save: cards save in the order you
 enter them. If a save fails, the cards waiting behind it aren't added either.
-A title that wasn't added returns to the field, or to a **Not added** row below
+A title whose save wasn't confirmed returns to the field, or to a **Not confirmed** row below
 if the field already has text. Select **Edit** on the row to put the title back
 in the field. A new card is open and has no owner, labels, or links, so a
 **Closed** status filter or an owner, label, or relationship filter hides it,
@@ -348,7 +348,7 @@ referenced issue. The panel also supports:
 - adding, completing, renaming, and removing checklist items. You don't need to
   wait between edits: they save in order. If one can't be saved, it and the edits
   waiting behind it are undone, and the text of each new item returns in a
-  **Not added** row with an **Edit** button;
+  **Not confirmed** row with an **Edit** button;
 - adding comments with issue-reference completion;
 - adding related links and navigating or filtering existing parent, child,
   blocking, blocked-by, and related links;
