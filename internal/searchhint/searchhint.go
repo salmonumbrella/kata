@@ -1,9 +1,9 @@
-// Package searchhint explains empty lexical searches for CLI and MCP callers.
+// Package searchhint provides CLI and MCP hints.
 package searchhint
 
 import "strings"
 
-// Hint explains an empty search.
+// Hint explains a result.
 type Hint struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

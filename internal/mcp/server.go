@@ -1297,6 +1297,12 @@ type MutationOutput struct {
 	PreviousOwner *string         `json:"previous_owner,omitempty"`
 }
 
+// CloseOutput is the result of kata_close.
+type CloseOutput struct {
+	MutationOutput
+	Hints []searchhint.Hint `json:"hints,omitempty"`
+}
+
 // BlockingCycleUndo contains arguments for removing the new link.
 type BlockingCycleUndo struct {
 	Ref             string   `json:"ref" jsonschema:"Issue to edit"`

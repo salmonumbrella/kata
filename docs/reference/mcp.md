@@ -533,6 +533,10 @@ at most 100 comments. Create and comment calls require idempotency keys, while
 optional `revision` for a conditional close; an exact retry returns the
 original close event in the mutation output.
 
+An `already_closed` hint in `hints` means the issue was already closed and the
+call saved neither its message nor its evidence. Unless an earlier close saved
+them, add them as text in one `kata_comment`.
+
 Use `kata_audit_closes` with `issue` to find the sessions that closed an issue
 or with `session` to match an exact session ID across agents. In multi-project
 mode, pass `project` or a qualified `issue` within the server's scope.

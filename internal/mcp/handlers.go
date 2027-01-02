@@ -1121,23 +1121,23 @@ func (h toolHandlers) patchMetadata(ctx context.Context, project ProjectIdentity
 	return h.mutationResult(ctx, project, response.Issue, response.Changed, nil, response.Event)
 }
 
-func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, input CloseInput) (*sdkmcp.CallToolResult, MutationOutput, error) {
+func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, input CloseInput) (*sdkmcp.CallToolResult, CloseOutput, error) {
 	project, ref, err := h.options.Scope.IssueTarget(ctx, h.options.Client, input.Ref, true)
 	if err != nil {
-		return nil, MutationOutput{}, err
+		return nil, CloseOutput{}, err
 	}
 	reason := generated.CloseActionRequestBodyReason(input.Reason)
 	if err := reason.Validate(); err != nil || reason == generated.CloseActionRequestBodyReasonEmpty {
-		return nil, MutationOutput{}, errors.New(db.InvalidClosedReasonMessage)
+		return nil, CloseOutput{}, errors.New(db.InvalidClosedReasonMessage)
 	}
 	if strings.TrimSpace(input.Message) == "" {
-		return nil, MutationOutput{}, errors.New("message must not be empty")
+		return nil, CloseOutput{}, errors.New("message must not be empty")
 	}
 	evidence := make([]generated.Evidence, 0, len(input.Evidence))
 	for index, item := range input.Evidence {
 		converted, err := h.convertEvidence(ctx, project, item)
 		if err != nil {
-			return nil, MutationOutput{}, fmt.Errorf("evidence %d: %w", index+1, err)
+			return nil, CloseOutput{}, fmt.Errorf("evidence %d: %w", index+1, err)
 		}
 		evidence = append(evidence, converted)
 	}
@@ -1152,7 +1152,7 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 		}
 		if input.Revision != nil {
 			if *input.Revision < 0 {
-				return nil, MutationOutput{}, errors.New("revision must not be negative")
+				return nil, CloseOutput{}, errors.New("revision must not be negative")
 			}
 			ifMatch := `"rev-` + strconv.FormatInt(*input.Revision, 10) + `"`
 			headers.IfMatch = &ifMatch
@@ -1171,7 +1171,7 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 		Header: headers,
 	})
 	if err != nil {
-		return nil, MutationOutput{}, h.scopedCloseError(err)
+		return nil, CloseOutput{}, h.scopedCloseError(err)
 	}
 	event := &response.Event
 	if response.OriginalEvent != nil {
@@ -1179,9 +1179,24 @@ func (h toolHandlers) close(ctx context.Context, _ *sdkmcp.CallToolRequest, inpu
 	}
 	project, err = h.closeMutationProject(ctx, project, response.Issue)
 	if err != nil {
-		return nil, MutationOutput{}, err
+		return nil, CloseOutput{}, err
 	}
-	return h.mutationResult(ctx, project, response.Issue, response.Changed, response.Reused, event)
+	result, mutation, err := h.mutationResult(ctx, project, response.Issue, response.Changed, response.Reused, event)
+	if err != nil {
+		return nil, CloseOutput{}, err
+	}
+	output := CloseOutput{MutationOutput: mutation}
+	if !response.Changed && (response.Reused == nil || !*response.Reused) && !input.DryRun {
+		lost := "the message from this call was not saved. Unless an earlier close saved it, add it with kata_comment."
+		if len(evidence) > 0 {
+			lost = "the message and evidence from this call were not saved. Unless an earlier close saved them, add both as text in one kata_comment."
+		}
+		output.Hints = []searchhint.Hint{{
+			Code:    "already_closed",
+			Message: "The issue was already closed, so " + lost,
+		}}
+	}
+	return result, output, nil
 }
 
 // closeMutationProject keeps replayed close receipts inside the immutable MCP
