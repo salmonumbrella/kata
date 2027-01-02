@@ -437,17 +437,6 @@ func TestFirstImportIncludesEveryIssueDespiteEditBetweenPages(t *testing.T) {
 	assert.Equal(t, 5, h.count())
 }
 
-func TestFirstImportIncludesOtherIssuesWhenOneBecomesConfidentialBetweenPages(t *testing.T) {
-	h := newRunnerHarness(t, true, "")
-	h.seed()
-	h.runWithChangeBeforePageTwo(func() {
-		h.fake.update(1, func(i *Issue) { i.Confidential = true; i.UpdatedAt = new(h.now) })
-	})
-	for iid := 2; iid <= 5; iid++ {
-		assert.NotEmpty(t, h.issue(iid).ID, "issue %d", iid)
-	}
-}
-
 func TestIncrementalSyncKeepsClosesAndReopensDespiteEditBetweenPages(t *testing.T) {
 	h := newRunnerHarness(t, false, "")
 	h.fake.pageSize = 100

@@ -46,7 +46,7 @@ func TestIssuesFollowPaginationWithScopedBearer(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		f.addIssue(i, "issue", "opened", base.Add(time.Duration(i)*time.Minute))
 	}
-	f.addIssue(6, "secret", "opened", base.Add(6*time.Minute)).Confidential = true
+	f.addIssue(6, "secret", "opened", base).Confidential = true
 	issues, err := boundSession(t, f).Issues(t.Context(), new(base.Add(90*time.Second)))
 	require.NoError(t, err)
 	var iids []int
@@ -55,11 +55,11 @@ func TestIssuesFollowPaginationWithScopedBearer(t *testing.T) {
 	}
 	assert.Equal(t, []int{2, 3, 4, 5}, iids)
 	reqs := f.requestsTo(http.MethodGet, "/api/v4/projects/4242/issues")
-	require.Len(t, reqs, 3, "the last page contains only the confidential issue")
+	require.Len(t, reqs, 2, "two pages of two")
 	for _, r := range reqs {
 		assert.Equal(t, "Bearer "+fakeToken, r.Auth)
 		assert.Equal(t, "2026-11-01T00:01:30Z", r.Query.Get("updated_after"))
-		assert.False(t, r.Query.Has("confidential"))
+		assert.Equal(t, "false", r.Query.Get("confidential"))
 		assert.Equal(t, "all", r.Query.Get("state"))
 	}
 }

@@ -463,14 +463,13 @@ func (s *httpSession) Project(ctx context.Context) (Project, error) {
 
 // Issues lists every issue-type work item visible through the Issues API,
 // oldest first by creation time so edits preserve the relative order of issues.
-// Filter confidential issues locally so a change in confidentiality on an
-// earlier page doesn't shift other issues past the next offset.
+// Confidential issues are excluded server-side.
 func (s *httpSession) Issues(ctx context.Context, since *time.Time) ([]Issue, error) {
 	segments, err := s.projectSegments("issues")
 	if err != nil {
 		return nil, err
 	}
-	query := url.Values{"scope": {"all"}, "state": {"all"}, "order_by": {"created_at"}, "sort": {"asc"}, "per_page": {strconv.Itoa(pageSize)}}
+	query := url.Values{"scope": {"all"}, "state": {"all"}, "order_by": {"created_at"}, "sort": {"asc"}, "per_page": {strconv.Itoa(pageSize)}, "confidential": {"false"}}
 	if since != nil {
 		query.Set("updated_after", since.UTC().Format(time.RFC3339))
 	}

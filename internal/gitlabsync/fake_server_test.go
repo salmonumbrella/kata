@@ -264,6 +264,9 @@ func (f *fakeGitLab) listIssues(w http.ResponseWriter, r *http.Request) {
 		if !after.IsZero() && issue.UpdatedAt.Before(after) {
 			continue
 		}
+		if q.Get("confidential") == "false" && issue.Confidential {
+			continue
+		}
 		if len(iids) > 0 && !slices.Contains(iids, strconv.Itoa(issue.IID)) {
 			continue
 		}
