@@ -1,11 +1,13 @@
 package crondb
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/metadata"
@@ -71,30 +73,31 @@ func ComposeRecurrenceIssueMetadata(
 	occurrenceKey string,
 	timezone string,
 ) (jsontext.Value, error) {
-	return composeRecurrenceIssueMetadata(templateMetadata, occurrenceKey, timezone, true)
+	return composeRecurrenceIssueMetadata(templateMetadata, occurrenceKey, timezone, "", true)
 }
 
 // ComposeExistingRecurrenceIssueMetadata updates recurrence fields on an
 // existing issue while preserving its native recurring delivery metadata.
 func ComposeExistingRecurrenceIssueMetadata(
 	issueMetadata jsontext.Value,
-	occurrenceKey string,
-	timezone string,
+	occurrenceKey, timezone, defaultTimezone string,
 ) (jsontext.Value, error) {
-	return composeRecurrenceIssueMetadata(issueMetadata, occurrenceKey, timezone, false)
+	return composeRecurrenceIssueMetadata(issueMetadata, occurrenceKey, timezone, defaultTimezone, false)
 }
 
 func composeRecurrenceIssueMetadata(
-	metadataValue jsontext.Value,
-	occurrenceKey string,
-	timezone string,
+	metadataValue jsontext.Value, occurrenceKey, timezone, defaultTimezone string,
 	template bool,
 ) (jsontext.Value, error) {
 	object, err := decodeRecurrenceTemplateMetadata(metadataValue)
 	if err != nil {
 		return nil, err
 	}
-	scheduledOn, err := json.Marshal(occurrenceKey)
+	schedule := occurrenceKey
+	if !template {
+		schedule = firstOccurrenceSchedule(metadataValue, occurrenceKey, timezone, defaultTimezone)
+	}
+	scheduledOn, err := json.Marshal(schedule)
 	if err != nil {
 		return nil, fmt.Errorf("marshal recurrence scheduled_on: %w", err)
 	}
@@ -117,6 +120,38 @@ func composeRecurrenceIssueMetadata(
 		return nil, fmt.Errorf("marshal recurrence issue metadata: %w", err)
 	}
 	return value, nil
+}
+
+// firstOccurrenceSchedule returns the saved time of an issue that becomes the
+// first occurrence when it falls on occurrenceKey, else the plain date. A UTC
+// value that reads as another day in the repeat's timezone is saved as the same
+// instant, local to the timezone its day was judged in.
+func firstOccurrenceSchedule(raw jsontext.Value, occurrenceKey, timezone, defaultTimezone string) string {
+	var saved struct {
+		ScheduledOn string `json:"scheduled_on"`
+		Timezone    string `json:"timezone"`
+	}
+	if json.Unmarshal(raw, &saved) != nil || !strings.Contains(saved.ScheduledOn, ":") {
+		return occurrenceKey
+	}
+	day, _, err := metadata.CalendarDate(string(raw), "scheduled_on", nil, defaultTimezone)
+	if err != nil || day != occurrenceKey {
+		return occurrenceKey
+	}
+	instant, err := time.Parse(time.RFC3339, saved.ScheduledOn)
+	if err != nil {
+		return saved.ScheduledOn // A local time reads as its written day in any zone.
+	}
+	shown, _, err := metadata.CalendarDate(string(raw), "scheduled_on", &timezone, defaultTimezone)
+	if err == nil && shown == occurrenceKey {
+		return saved.ScheduledOn
+	}
+	zone := cmp.Or(saved.Timezone, defaultTimezone, "UTC")
+	location, err := time.LoadLocation(zone)
+	if err != nil {
+		return occurrenceKey
+	}
+	return instant.In(location).Format("2006-01-02T15:04:05.999999999") + "[" + zone + "]"
 }
 
 func validatedRecurrenceTemplateMetadata(value jsontext.Value) (map[string]jsontext.Value, error) {

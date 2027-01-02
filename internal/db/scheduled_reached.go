@@ -118,7 +118,7 @@ func ScheduledValueSet(history []Event, value string) (string, time.Time) {
 			}
 		case "recurrence.materialized":
 			occurrence := scheduledString(payload["occurrence_key"])
-			if occurrence != "" {
+			if occurrence != "" && setValue != value {
 				setValue, setBy, setAt = occurrence, event.Actor, event.CreatedAt
 			}
 		}

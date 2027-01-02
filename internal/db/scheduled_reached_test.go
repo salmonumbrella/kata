@@ -125,6 +125,19 @@ func TestPlanScheduledReachedUsesOrderedScheduleProvenance(t *testing.T) {
 		assert.Equal(t, "2026-09-01", reached.Value)
 	})
 
+	t.Run("repeat start preserves the original schedule assignment", func(t *testing.T) {
+		history := []Event{
+			event("created", "issue.created", 100, floor.Add(-time.Hour), `{"metadata":{"scheduled_on":"2026-09-01T17:00"}}`),
+			event("materialized", "recurrence.materialized", 200, now, `{"occurrence_key":"2026-09-01"}`),
+		}
+		history[0].Actor = "creator"
+		history[1].Actor = "scheduler"
+
+		setBy, setAt := ScheduledValueSet(history, "2026-09-01T17:00")
+		assert.Equal(t, "creator", setBy)
+		assert.Equal(t, floor.Add(-time.Hour), setAt)
+	})
+
 	t.Run("delayed older edit does not replace the HLC winner", func(t *testing.T) {
 		for _, test := range []struct {
 			name                                                     string

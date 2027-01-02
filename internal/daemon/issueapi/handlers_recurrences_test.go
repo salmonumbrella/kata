@@ -3,6 +3,7 @@ package issueapi_test
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
 	"io"
 	"math"
@@ -91,10 +92,12 @@ func TestRecurrencePriorityLabels(t *testing.T) {
 }
 
 func TestPostRecurrence_AttachesInitialIssueAndAdvancesOnClose(t *testing.T) {
-	env := testenv.New(t, testenv.WithAuthToken("tok"))
+	env := testenv.New(t, testenv.WithAuthToken("tok"), func(cfg *httpd.Config) { cfg.DefaultTimezone = "America/New_York" })
 	project := daemontest.SeedProject(t, env, "example-project")
 	issue, _, err := env.DB.CreateIssue(t.Context(), db.CreateIssueParams{
 		ProjectID: project.ID, Title: "Weekly review", Author: "user-a",
+		// Still August 3 in the daemon zone, already August 4 in the repeat zone.
+		Metadata: map[string]jsontext.Value{"scheduled_on": []byte(`"2026-08-04T01:00:00Z"`)},
 	})
 	require.NoError(t, err)
 
@@ -116,6 +119,7 @@ func TestPostRecurrence_AttachesInitialIssueAndAdvancesOnClose(t *testing.T) {
 	require.NotNil(t, attached.RecurrenceID)
 	require.NotNil(t, attached.OccurrenceKey)
 	assert.Equal(t, "2026-08-03", *attached.OccurrenceKey)
+	assert.JSONEq(t, `{"scheduled_on":"2026-08-03T21:00:00[America/New_York]","timezone":"UTC"}`, string(attached.Metadata))
 
 	_, events, changed, err := env.DB.CloseIssueWithEvents(
 		t.Context(), issue.ID, "done", "user-a", "Completed the scheduled review and recorded its outcome.", nil)

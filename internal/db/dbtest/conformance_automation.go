@@ -405,6 +405,7 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	}
 	initialIssue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{
 		ProjectID: attachmentProject.ID, Title: "Initial review", Author: "scheduler",
+		Metadata: map[string]jsontext.Value{"scheduled_on": jsontext.Value(`"2026-08-03T17:00"`)},
 	})
 	if err != nil {
 		return fmt.Errorf("create initial recurrence issue: %w", err)
@@ -459,7 +460,7 @@ func checkRecurrences(t *testing.T, store db.Storage) error {
 	assert.Equal(t, "2026-08-03", *linkedIssue.OccurrenceKey)
 	var linkedMetadata map[string]any
 	require.NoError(t, json.Unmarshal([]byte(linkedIssue.Metadata), &linkedMetadata))
-	assert.Equal(t, "2026-08-03", linkedMetadata["scheduled_on"])
+	assert.Equal(t, "2026-08-03T17:00", linkedMetadata["scheduled_on"])
 	assert.Equal(t, "UTC", linkedMetadata["timezone"])
 	require.NotNil(t, attached.Recurrence.NextOccurrenceKey)
 	assert.Equal(t, "2026-08-10", *attached.Recurrence.NextOccurrenceKey)
