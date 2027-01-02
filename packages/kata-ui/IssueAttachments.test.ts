@@ -385,7 +385,7 @@ it('asks the hub to reattach a file from before sharing without offering Connect
   await fireEvent.click(screen.getByRole('button', { name: 'Download screen.png' }))
   const failure = await screen.findByRole('alert')
   expect(failure.textContent).toContain(
-    'This file was attached before the project was shared. Somebody on the hub must attach it again.',
+    'This file was attached before the project was shared. It must be attached again where it was first attached, usually on the hub.',
   )
   expect(screen.queryByText('Connect here')).toBeNull()
 })

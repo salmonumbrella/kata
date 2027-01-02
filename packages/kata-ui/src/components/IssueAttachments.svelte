@@ -45,7 +45,7 @@
   const uploadDisabled = $derived(uploading || actionsDisabled)
   const docbankMessages: Record<string, string> = {
     attachment_before_sharing:
-      'This file was attached before the project was shared. Somebody on the hub must attach it again.',
+      'This file was attached before the project was shared. It must be attached again where it was first attached, usually on the hub.',
     docbank_not_configured: "Kata isn't connected to Docbank.",
     docbank_hub_not_configured: "The project's hub isn't connected to Docbank.",
     docbank_connected: 'Docbank is connected. Try again.',
