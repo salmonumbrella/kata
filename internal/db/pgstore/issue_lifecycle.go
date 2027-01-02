@@ -667,7 +667,10 @@ func (s *Store) transitionIssue(ctx context.Context, issueID int64, actor, delet
 				return err
 			}
 		} else {
-			created, err = s.reopenIssueTx(ctx, tx, current, project, actor)
+			if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, current.ID); err != nil {
+				return err
+			}
+			created, err = s.reopenIssueTx(ctx, tx, current, project, actor, nil)
 			if err != nil {
 				return err
 			}
@@ -679,10 +682,7 @@ func (s *Store) transitionIssue(ctx context.Context, issueID int64, actor, delet
 	return issue, event, changed, err
 }
 
-func (s *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, current db.Issue, project db.Project, actor string) (db.Event, error) {
-	if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, current.ID); err != nil {
-		return db.Event{}, err
-	}
+func (s *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, current db.Issue, project db.Project, actor string, hlc *db.EventHLCTimestamp) (db.Event, error) {
 	at := mutationTimestamp()
 	if _, err := tx.ExecContext(ctx, `UPDATE issues SET status = 'open', revision = revision + 1, closed_reason = NULL, closed_at = NULL, updated_at = $1 WHERE id = $2`, at, current.ID); err != nil {
 		return db.Event{}, mapSQLError(err, nil)
@@ -691,7 +691,9 @@ func (s *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, current db.Issue,
 	if err != nil {
 		return db.Event{}, err
 	}
-	created, err := s.insertEventTx(ctx, tx, issueEventInput(current, project, "issue.reopened", actor, string(body)))
+	input := issueEventInput(current, project, "issue.reopened", actor, string(body))
+	input.HLC = hlc
+	created, err := s.insertEventTx(ctx, tx, input)
 	if err != nil {
 		return db.Event{}, err
 	}

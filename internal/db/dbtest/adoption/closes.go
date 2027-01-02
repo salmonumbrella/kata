@@ -56,8 +56,8 @@ func (h Helpers) Push(t *testing.T, source db.Storage, project db.Project) (db.S
 // OlderCopy enrolls a second spoke with older copies of the same issues.
 type OlderCopy func(*testing.T, db.Storage, db.Project, []db.Event) (string, int64, []db.RemoteEvent)
 
-// CloseLoop checks that closes imported after a leave can complete a loop.
-func CloseLoop(t *testing.T, source db.Storage, push Push) error {
+func rejoinTasks(t *testing.T, source db.Storage) (db.Project, [2]db.Issue) {
+	t.Helper()
 	ctx := t.Context()
 	project, err := source.CreateProject(ctx, "spoke-project")
 	require.NoError(t, err)
@@ -66,12 +66,25 @@ func CloseLoop(t *testing.T, source db.Storage, push Push) error {
 		tasks[i], _, err = source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "operator"})
 		require.NoError(t, err)
 	}
-	_, err = source.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{ProjectID: project.ID, HubURL: "https://first.example", HubProjectID: 42, HubProjectUID: "01HZZZZZZZZZZZZZZZZZZZZZ01", HubEventFeatures: db.SupportedEventFeatures, Actor: "operator"})
+	return project, tasks
+}
+
+func adoptAndLeave(t *testing.T, source db.Storage, project db.Project) {
+	t.Helper()
+	ctx := t.Context()
+	_, err := source.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{ProjectID: project.ID, HubURL: "https://first.example", HubProjectID: 42, HubProjectUID: "01HZZZZZZZZZZZZZZZZZZZZZ01", HubEventFeatures: db.SupportedEventFeatures, Actor: "operator"})
 	require.NoError(t, err)
 	_, err = source.LeaveFederationReplica(ctx, project.ID)
 	require.NoError(t, err)
+}
+
+// CloseLoop checks that closes imported after a leave can complete a loop.
+func CloseLoop(t *testing.T, source db.Storage, push Push) error {
+	ctx := t.Context()
+	project, tasks := rejoinTasks(t, source)
+	adoptAndLeave(t, source, project)
 	for i, task := range tasks {
-		_, _, _, err = source.CloseIssue(ctx, task.ID, "duplicate", "operator", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: tasks[1-i].UID}})
+		_, _, _, err := source.CloseIssue(ctx, task.ID, "duplicate", "operator", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: tasks[1-i].UID}})
 		require.NoError(t, err)
 	}
 	hub, _, _, _ := push(t, source, project)
@@ -88,21 +101,15 @@ func CloseLoop(t *testing.T, source db.Storage, push Push) error {
 // CloseRejoin checks that leaving before upload preserves close order on rejoin.
 func CloseRejoin(t *testing.T, source db.Storage, push Push) error {
 	ctx := t.Context()
-	project, err := source.CreateProject(ctx, "spoke-project")
-	require.NoError(t, err)
+	project, tasks := rejoinTasks(t, source)
+	first := tasks[0]
 	var want []*db.Event
-	var first db.Issue
-	for _, title := range []string{"First", "Second"} {
-		issue, _, err := source.CreateIssue(ctx, db.CreateIssueParams{ProjectID: project.ID, Title: title, Author: "operator"})
-		require.NoError(t, err)
-		if title == "First" {
-			first = issue
-		}
-		_, ev, _, err := source.CloseIssue(ctx, issue.ID, "done", "alice", title, []db.Evidence{{Type: "commit", SHA: "abc1234"}})
+	for _, issue := range tasks {
+		_, ev, _, err := source.CloseIssue(ctx, issue.ID, "done", "alice", issue.Title, []db.Evidence{{Type: "commit", SHA: "abc1234"}})
 		require.NoError(t, err)
 		want = append(want, ev)
 	}
-	_, _, _, err = source.ReopenIssue(ctx, first.ID, "alice")
+	_, _, _, err := source.ReopenIssue(ctx, first.ID, "alice")
 	require.NoError(t, err)
 	_, ev, _, err := source.CloseIssue(ctx, first.ID, "done", "alice", "Fixed again", []db.Evidence{{Type: "test", Command: "make test"}})
 	require.NoError(t, err)
@@ -118,10 +125,7 @@ func CloseRejoin(t *testing.T, source db.Storage, push Push) error {
 	_, err = q.ExecContext(ctx, `UPDATE events SET hlc_physical_ms=1700000000101, hlc_counter=0 WHERE uid=$1`, ev.UID)
 	require.NoError(t, err)
 
-	_, err = source.AdoptProjectIntoFederation(ctx, db.AdoptProjectIntoFederationParams{ProjectID: project.ID, HubURL: "https://first.example", HubProjectID: 42, HubProjectUID: "01HZZZZZZZZZZZZZZZZZZZZZ01", HubEventFeatures: db.SupportedEventFeatures, Actor: "operator"})
-	require.NoError(t, err)
-	_, err = source.LeaveFederationReplica(ctx, project.ID)
-	require.NoError(t, err)
+	adoptAndLeave(t, source, project)
 	hub, _, _, _ := push(t, source, project)
 	for _, store := range []db.Storage{hub, source} {
 		issue, err := store.IssueByUID(ctx, first.UID, db.IncludeDeletedNo)

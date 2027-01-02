@@ -43,7 +43,7 @@ func FollowCloseSuccessors(origin Issue, target *Issue, next func(Issue) (*Issue
 		}
 		seen[current.ID] = true
 		path = append(path, *current)
-		if !hasSuccessor(*current) {
+		if !HasCloseSuccessor(*current) {
 			break
 		}
 		var err error
@@ -55,7 +55,8 @@ func FollowCloseSuccessors(origin Issue, target *Issue, next func(Issue) (*Issue
 	return path, false, nil
 }
 
-func hasSuccessor(i Issue) bool {
+// HasCloseSuccessor reports whether the close reason names a successor.
+func HasCloseSuccessor(i Issue) bool {
 	return i.Status == "closed" && i.ClosedReason != nil && (*i.ClosedReason == "duplicate" || *i.ClosedReason == "superseded")
 }
 
@@ -63,7 +64,7 @@ func hasSuccessor(i Issue) bool {
 func ReopenCloseLoops(ctx context.Context, tx *sql.Tx, project Project, closes []FoldEvent,
 	history func(context.Context, *sql.Tx, int64, []string) ([]FoldEvent, error),
 	issue func(context.Context, string) (Issue, error),
-	reopen func(context.Context, *sql.Tx, Issue, Project, string) (Event, error),
+	reopen func(context.Context, *sql.Tx, Issue, Project, string, *EventHLCTimestamp) (Event, error),
 ) ([]Event, error) {
 	scan := WithoutIssueRegistries(WithAuthorizedProjects(ctx, nil))
 	lookup := func(uid string) (*Issue, error) {
@@ -76,12 +77,15 @@ func ReopenCloseLoops(ctx context.Context, tx *sql.Tx, project Project, closes [
 		}
 		return &i, err
 	}
+	clocks := make(map[int64]FoldClock)
 	successor := func(i Issue, expected string) (*Issue, error) {
 		events, err := history(scan, tx, i.ProjectID, []string{i.UID})
 		if err != nil {
 			return nil, err
 		}
-		intent := FoldEvents(events).Issues[i.UID].StatusIntentUID
+		folded := FoldEvents(events).Issues[i.UID]
+		clocks[i.ID] = folded.StatusClock
+		intent := folded.StatusIntentUID
 		if expected != "" && intent != expected {
 			return nil, nil
 		}
@@ -95,14 +99,18 @@ func ReopenCloseLoops(ctx context.Context, tx *sql.Tx, project Project, closes [
 	next := func(i Issue) (*Issue, error) { return successor(i, "") }
 	var generated []Event
 	for _, arrived := range closes {
-		if SuccessorUID(arrived.Payload) == "" {
+		named, err := lookup(SuccessorUID(arrived.Payload))
+		if err != nil {
+			return nil, err
+		}
+		if named == nil || !HasCloseSuccessor(*named) {
 			continue
 		}
 		origin, err := lookup(arrived.IssueUID)
 		if err != nil {
 			return nil, err
 		}
-		if origin == nil || origin.ProjectID != project.ID || !hasSuccessor(*origin) {
+		if origin == nil || origin.ProjectID != project.ID || !HasCloseSuccessor(*origin) {
 			continue
 		}
 		target, err := successor(*origin, arrived.UID)
@@ -122,13 +130,13 @@ func ReopenCloseLoops(ctx context.Context, tx *sql.Tx, project Project, closes [
 		})
 		for _, i := range candidates {
 			// The push authorizes changes only in this project.
-			if i.ProjectID != project.ID || i.DeletedAt != nil {
+			if i.ProjectID != project.ID {
 				continue
 			}
-			event, err := reopen(WithoutEventTeammate(ctx), tx, i, project, SystemActor)
-			if errors.Is(err, ErrExternalRootClaimActive) {
-				continue
-			}
+			// Repair the folded status without overriding a later close still in transit.
+			clock := clocks[i.ID]
+			hlc := EventHLCTimestamp{PhysicalMS: clock.HLCPhysicalMS, Counter: clock.HLCCounter + 1}
+			event, err := reopen(WithoutEventTeammate(ctx), tx, i, project, SystemActor, &hlc)
 			if err != nil {
 				return nil, err
 			}
@@ -140,7 +148,7 @@ func ReopenCloseLoops(ctx context.Context, tx *sql.Tx, project Project, closes [
 }
 
 func closeTime(i Issue) time.Time {
-	if i.ClosedAt == nil {
+	if i.DeletedAt != nil || i.ClosedAt == nil {
 		return time.Time{}
 	}
 	return *i.ClosedAt

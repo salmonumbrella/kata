@@ -32,10 +32,7 @@ func closeSuccessor(ctx context.Context, store db.Storage, names *projectNames, 
 }
 
 func visibleSuccessor(ctx context.Context, store db.Storage, names *projectNames, issue db.Issue) (*db.Issue, error) {
-	if issue.Status != "closed" || issue.ClosedReason == nil {
-		return nil, nil
-	}
-	if reason := *issue.ClosedReason; reason != "duplicate" && reason != "superseded" {
+	if !db.HasCloseSuccessor(issue) {
 		return nil, nil
 	}
 	if httpd.IssueScopeFromContext(ctx) != nil {

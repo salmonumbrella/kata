@@ -2048,7 +2048,10 @@ func (d *Store) reopenIssue(
 		}
 		return issue, nil, false, nil
 	}
-	evt, err := d.reopenIssueTx(ctx, tx, issue, db.Project{Name: projectName}, p.Actor)
+	if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, issue.ID); err != nil {
+		return db.Issue{}, nil, false, err
+	}
+	evt, err := d.reopenIssueTx(ctx, tx, issue, db.Project{Name: projectName}, p.Actor, nil)
 	if err != nil {
 		return db.Issue{}, nil, false, err
 	}
@@ -2062,10 +2065,7 @@ func (d *Store) reopenIssue(
 	return updated, &evt, true, nil
 }
 
-func (d *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, issue db.Issue, project db.Project, actor string) (db.Event, error) {
-	if err := rejectReopenDuringExternalRootClaimTx(ctx, tx, issue.ID); err != nil {
-		return db.Event{}, err
-	}
+func (d *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, issue db.Issue, project db.Project, actor string, hlc *db.EventHLCTimestamp) (db.Event, error) {
 	reopenedAt := time.Now().UTC().Format(sqliteTimeFormat)
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE issues
@@ -2088,6 +2088,7 @@ func (d *Store) reopenIssueTx(ctx context.Context, tx *sql.Tx, issue db.Issue, p
 		ProjectID:   issue.ProjectID,
 		ProjectName: project.Name,
 		IssueID:     &issue.ID,
+		HLC:         hlc,
 		Type:        "issue.reopened",
 		Actor:       actor,
 		Payload:     string(payloadBytes),

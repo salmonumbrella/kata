@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kata/internal/db"
 	"go.kenn.io/kata/internal/uid"
@@ -28,6 +29,9 @@ func checkPushedLoops(t *testing.T, store db.Storage) error {
 	push := func(i, target db.Issue, at time.Time, reason, kind string) db.FederationIngestParams {
 		seq++
 		payload := fmt.Sprintf(`{"reason":%q,"closed_at":%q,"evidence":[{"type":%q,"issue_ref":%q}]}`, reason, at.UTC().Format(time.RFC3339Nano), kind, target.UID)
+		if reason == "done" {
+			payload = fmt.Sprintf(`{"reason":"done","closed_at":%q}`, at.UTC().Format(time.RFC3339Nano))
+		}
 		e := NewRemoteEvent(t, p, &i.UID, "issue.closed", "worker", peer, time.Now().UnixMilli()+seq, jsontext.Value(payload))
 		return db.FederationIngestParams{ProjectID: p.ID, SpokeInstanceUID: peer, Events: []db.FederationIngestEvent{{Event: e, SourceEventID: seq}}}
 	}
@@ -88,6 +92,53 @@ func checkPushedLoops(t *testing.T, store db.Storage) error {
 			require.Equal(t, "closed", status(b), tc.name)
 		}
 	}
+	for _, doneFirst := range []bool{false, true} {
+		a, b := create(p, "loop"), create(p, "later done")
+		at := time.Now()
+		ingest(push(b, a, at, "duplicate", "duplicate-of"))
+		done := push(b, db.Issue{}, at.Add(time.Hour), "done", "")
+		loop := push(a, b, at.Add(-time.Hour), "duplicate", "duplicate-of")
+		if doneFirst {
+			ingest(done)
+			ingest(loop)
+		} else {
+			ingest(loop)
+			ingest(done)
+		}
+		got, err := store.IssueByID(ctx, b.ID)
+		require.NoError(t, err)
+		assert.True(t, got.ClosedReason != nil && *got.ClosedReason == "done", "done first: %t", doneFirst)
+	}
+
+	a, b = create(p, "duplicate"), create(p, "claimed")
+	b, _, _, err = store.CloseIssue(ctx, b.ID, "duplicate", "worker", "same work", []db.Evidence{{Type: "duplicate-of", IssueRef: a.UID}})
+	require.NoError(t, err)
+	binding, _, err := store.CreateExternalRootBinding(ctx, db.CreateExternalRootBindingParams{
+		ProjectID: p.ID, IssueID: b.ID, ConnectorInstance: "notes", ExternalRootKey: "claimed",
+		ExternalAccountKey: "account", Actor: "worker", ReceiveCommentsAfter: time.Now().UTC(),
+	})
+	require.NoError(t, err)
+	now := time.Now().UTC()
+	_, acquired, err := store.ClaimExternalRootBinding(ctx, binding.ID, "completion-claim", now, now.Add(-time.Minute))
+	require.NoError(t, err)
+	require.True(t, acquired)
+	ingest(push(a, b, b.ClosedAt.Add(-time.Hour), "duplicate", "duplicate-of"))
+	assert.Equal(t, []string{"closed", "open"}, []string{status(a), status(b)}, "claimed")
+
+	a, b = create(p, "deleted A"), create(p, "deleted B")
+	ingest(push(b, a, time.Now(), "duplicate", "duplicate-of"))
+	for _, task := range []db.Issue{a, b} {
+		_, _, _, err = store.SoftDeleteIssue(ctx, task.ID, "worker", "obsolete")
+		require.NoError(t, err)
+	}
+	ingest(push(a, b, time.Now(), "duplicate", "duplicate-of"))
+	for _, task := range []db.Issue{a, b} {
+		_, _, changed, err := store.RestoreIssue(ctx, task.ID, "worker")
+		require.NoError(t, err)
+		require.True(t, changed)
+	}
+	assert.ElementsMatch(t, []string{"open", "closed"}, []string{status(a), status(b)}, "restored")
+
 	missing, err := uid.New()
 	require.NoError(t, err)
 	orphan := create(p, "missing successor")
