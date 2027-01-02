@@ -15,110 +15,86 @@ import (
 	"go.kenn.io/kata/internal/recurrence"
 )
 
-type syncText struct {
-	prefix, footer *regexp.Regexp
-}
-
-func syncPatterns(name, number string) syncText {
-	return syncText{
-		prefix: regexp.MustCompile(`^\[` + name + number + `\] `),
-		footer: regexp.MustCompile(`(?m)^---\r?\nImported from ` + name + `: https?://[^[:space:]]+\r?$`),
-	}
-}
-
-var recurrenceSyncText = map[string]syncText{
-	"github":   syncPatterns("GitHub", ` #[0-9]+`),
-	"gitlab":   syncPatterns("GitLab", ` #[0-9]+`),
-	"linear":   syncPatterns("Linear", ` [A-Za-z0-9_-]+-[0-9]+`),
-	"plane":    syncPatterns("Plane", ` .+?-[0-9]+`),
-	"notion":   syncPatterns("Notion", ""),
-	"todoist":  syncPatterns("Todoist", ""),
-	"ticktick": syncPatterns("TickTick", ""),
-	"twenty":   syncPatterns("Twenty", ` [0-9a-f]{8}`),
-}
+var syncTitlePrefix = regexp.MustCompile(`^\[([A-Za-z]+)(?: (?:#[0-9]+|[^\]\n]+-[0-9]+|[0-9a-fA-F]{8}))?\] `)
 
 // WithoutSyncText removes only presentation copied from the issue into the repeat.
+// Imports can update title and body independently, so find the last write of each.
 func WithoutSyncText(ctx context.Context, tx *sql.Tx, issueID int64, template db.RecurrenceTemplate) (db.RecurrenceTemplate, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT m.source, m.source_snapshot, i.title, i.body,
-		(SELECT payload FROM events WHERE issue_id = $1 AND type = $2 ORDER BY id DESC LIMIT 1)
-		FROM import_mappings m JOIN issues i ON i.id = m.issue_id
-		WHERE m.issue_id = $1 AND m.object_type = 'issue'`, issueID, db.IssuePublishedEventType)
+	rows, err := tx.QueryContext(ctx, `SELECT e.payload, m.source_snapshot
+		FROM events e LEFT JOIN import_mappings m ON m.issue_id = e.issue_id AND m.object_type = 'issue'
+		WHERE e.issue_id = $1 AND e.type IN ('issue.created', 'issue.updated')
+		ORDER BY e.id DESC`, issueID)
 	if err != nil {
 		return template, err
 	}
 	defer func() { _ = rows.Close() }()
+	var haveTitle, haveBody bool
 	for rows.Next() {
-		var source, title, body string
-		var snapshot *db.SourceSnapshot
-		var published *string
-		if err := rows.Scan(&source, &snapshot, &title, &body, &published); err != nil {
+		var payload []byte
+		var rawSnapshot *string
+		if err := rows.Scan(&payload, &rawSnapshot); err != nil {
 			return template, err
 		}
-		provider, _, _ := strings.Cut(source, ":")
-		p, ok := recurrenceSyncText[provider]
-		if !ok {
+		var event struct {
+			Source string  `json:"source"`
+			Title  *string `json:"title"`
+			Body   *string `json:"body"`
+		}
+		if err := json.Unmarshal(payload, &event); err != nil {
+			return template, err
+		}
+		app, _, _ := strings.Cut(event.Source, ":")
+		switch app {
+		case "github", "gitlab", "linear", "plane", "notion", "todoist", "twenty":
+		default:
 			continue
 		}
-		if snapshot == nil {
-			snapshot = &db.SourceSnapshot{}
+		if !haveTitle && event.Title != nil {
+			haveTitle = true
+			var snapshot db.SourceSnapshot
+			if rawSnapshot != nil {
+				if err := snapshot.Scan(*rawSnapshot); err != nil {
+					return template, err
+				}
+			}
+			template.Title = removeImportPrefix(template.Title, *event.Title, app, snapshot.Title)
 		}
-		prefix, footer := p.prefix.FindString(title), p.lastFooter(body)
-		if published != nil {
-			if snapshot.ImportedTitle == nil {
-				continue
-			}
-			var event struct {
-				URL string `json:"url"`
-			}
-			if err := json.Unmarshal([]byte(*published), &event); err != nil {
-				return template, err
-			}
-			if !strings.HasPrefix(*snapshot.ImportedTitle, prefix) {
-				prefix = ""
-			}
-			if !strings.HasSuffix(strings.TrimSuffix(footer, "\r"), ": "+event.URL) {
-				footer = ""
-			}
+		if !haveBody && event.Body != nil {
+			haveBody = true
+			template.Body = removeImportLine(template.Body, *event.Body, app)
 		}
-		original := p.originalText(provider, snapshot)
-		if original.Title == "" || !strings.HasPrefix(template.Title, original.Title) {
-			if plain := strings.TrimPrefix(template.Title, prefix); strings.TrimSpace(plain) != "" {
-				template.Title = plain
-			}
+		if haveTitle && haveBody {
+			break
 		}
-		template.Body = withoutFooter(template.Body, footer, original.Body)
 	}
 	return template, rows.Err()
 }
 
-// GitHub and TickTick snapshot the rendered body, including older GitHub
-// snapshots without ImportedTitle. TickTick also snapshots the rendered title.
-func (p syncText) originalText(provider string, snapshot *db.SourceSnapshot) db.RecurrenceTemplate {
-	var original db.RecurrenceTemplate
-	if snapshot.Title != nil && provider != "ticktick" {
-		original.Title = *snapshot.Title
+func removeImportPrefix(title, recorded, app string, sourceTitle *string) string {
+	if sourceTitle != nil && strings.TrimSpace(*sourceTitle) == strings.TrimSpace(recorded) {
+		return title
 	}
-	if snapshot.Body != nil {
-		original.Body = *snapshot.Body
-		if provider == "github" || provider == "ticktick" {
-			original.Body = strings.TrimSuffix(original.Body, p.lastFooter(original.Body))
-		}
+	match := syncTitlePrefix.FindStringSubmatch(recorded)
+	if match == nil || !strings.EqualFold(match[1], app) {
+		return title
 	}
-	return original
+	if plain := strings.TrimPrefix(title, match[0]); strings.TrimSpace(plain) != "" {
+		return plain
+	}
+	return title
 }
 
-func (p syncText) lastFooter(body string) string {
-	matches := p.footer.FindAllString(body, -1)
-	if len(matches) == 0 {
-		return ""
-	}
-	return matches[len(matches)-1]
-}
-
-func withoutFooter(body, footer, original string) string {
-	if footer == "" || strings.Contains("\n"+original+"\n", "\n"+footer+"\n") {
+func removeImportLine(body, recorded, app string) string {
+	const marker = "\n---\nImported from "
+	i := strings.LastIndex(recorded, marker)
+	if i < 0 {
 		return body
 	}
+	name, link, ok := strings.Cut(recorded[i+len(marker):], ": ")
+	if !ok || !strings.EqualFold(name, app) || strings.ContainsAny(link, "\r\n") {
+		return body
+	}
+	footer := recorded[i+1:]
 	start := strings.LastIndex("\n"+body+"\n", "\n"+footer+"\n")
 	if start < 0 {
 		return body
