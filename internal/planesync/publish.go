@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -40,9 +41,49 @@ var publishMarkdown = goldmark.New(goldmark.WithParser(parser.NewParser(
 	parser.WithInlineParsers(without(parser.DefaultInlineParsers(), parser.NewRawHTMLParser())...),
 	parser.WithInlineParsers(util.Prioritized(doubleTildeParser{extension.NewStrikethroughParser()}, 500)),
 	parser.WithParagraphTransformers(parser.DefaultParagraphTransformers()...),
-)), goldmark.WithExtensions(extension.Table), goldmark.WithRendererOptions(
+	parser.WithParagraphTransformers(util.Prioritized(boundedTableTransformer{}, 200)),
+	parser.WithASTTransformers(util.Prioritized(extension.NewTableASTTransformer(), 0)),
+)), goldmark.WithRendererOptions(
+	renderer.WithNodeRenderers(util.Prioritized(extension.NewTableHTMLRenderer(), 500)),
 	renderer.WithNodeRenderers(util.Prioritized(extension.NewStrikethroughHTMLRenderer(), 500)),
 ))
+
+type boundedTableTransformer struct{}
+
+// Match goldmark's first delimiter row, including optional outer pipes.
+const tableColumn = `[ \t\r\n]*:?-+:?[ \t\r\n]*`
+
+var tableDelimiter = regexp.MustCompile(`^\|?` + tableColumn + `(\|` + tableColumn + `)*\|?$`)
+var tableCellsKey = parser.NewContextKey()
+
+// Goldmark pads every row to the delimiter width. Count the header and body
+// before allocating those cells, leaving oversized tables as paragraph text.
+func (boundedTableTransformer) Transform(p *ast.Paragraph, reader text.Reader, pc parser.Context) {
+	const maxCells = maxDescriptionBytes / len("<td></td>\n")
+	lines := p.Lines()
+	for i := 1; i < lines.Len(); i++ {
+		segment := lines.At(i)
+		line := segment.Value(reader.Source())
+		if indent, _ := util.IndentWidth(line, 0); indent > 3 || len(bytes.Trim(line, "-")) == 0 {
+			continue
+		}
+		line = bytes.Trim(line, " \t\r\n")
+		if !tableDelimiter.Match(line) {
+			continue
+		}
+		used, _ := pc.Get(tableCellsKey).(int)
+		rows := lines.Len() - i
+		cols := bytes.Count(bytes.Trim(line, "|"), []byte("|")) + 1
+		if cols > (maxCells-used)/rows {
+			return
+		}
+		extension.NewTableParagraphTransformer().Transform(p, reader, pc)
+		if lines.Len() < i { // Goldmark accepted the header and removed the table lines.
+			pc.Set(tableCellsKey, used+rows*cols)
+		}
+		return
+	}
+}
 
 // Goldmark also pairs single tildes, which would strike out text between ranges like 5~10 and 20~30.
 type doubleTildeParser struct{ parser.InlineParser }

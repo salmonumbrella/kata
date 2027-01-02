@@ -28,6 +28,17 @@ func openPublishPlane(t *testing.T, origin string) issuesync.PublishSession {
 func publishPlanePrefix() string {
 	return "/api/v1/workspaces/example-workspace/projects/" + testProjectID + "/"
 }
+func TestPublishPlaneTableBudget(t *testing.T) {
+	header := strings.Repeat("| h ", 400) + "|\n" + strings.Repeat("| --- ", 400) + "|\n"
+	huge := header + strings.Repeat("x\n", 300)
+	medium := header + strings.Repeat("x\n", 90)
+	var html strings.Builder
+	require.NoError(t, publishMarkdown.Convert([]byte(huge+"\n"+strings.Repeat(medium+"\n", 3)), &html))
+	require.Equal(t, 2, strings.Count(html.String(), "<table>"))
+	require.True(t, strings.HasPrefix(html.String(), "<p>"+strings.TrimSpace(huge)+"</p>\n"))
+	require.True(t, strings.HasSuffix(html.String(), "<p>"+strings.TrimSpace(medium)+"</p>\n"))
+}
+
 func TestPublishPlaneEscapedBodyAndRecovery(t *testing.T) {
 	for _, tc := range []struct{ body, html, imported string }{
 		{"", "", ""},
