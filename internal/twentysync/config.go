@@ -169,7 +169,14 @@ func classifyStatus(c Config, value *string) (string, string, error) {
 	if slices.Contains(c.OpenStatuses, *value) {
 		return "open", "", nil
 	}
-	return "", "", fmt.Errorf("unmapped Twenty task status; configure open_statuses or closed_status")
+	return "", "", UnmappedStatusError(*value)
+}
+
+// UnmappedStatusError identifies a live option missing from the binding.
+type UnmappedStatusError string
+
+func (e UnmappedStatusError) Error() string {
+	return fmt.Sprintf("unmapped Twenty task status %q. Add it to --open-statuses or set --closed-status", string(e))
 }
 
 // ValidateSchema checks that every live option can be imported.

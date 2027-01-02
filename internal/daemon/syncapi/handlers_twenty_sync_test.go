@@ -26,6 +26,7 @@ type lifecycleTwentyFetcher struct {
 	schema          twentysync.Schema
 	tasks           []twentysync.Task
 	failure         error
+	schemaErr       error
 	beforeWorkspace func()
 	calls           atomic.Int32
 }
@@ -40,7 +41,13 @@ func (f *lifecycleTwentyFetcher) Workspace(ctx context.Context, _ twentysync.Con
 	}
 	return f.workspace, ctx.Err()
 }
-func (f *lifecycleTwentyFetcher) Schema(ctx context.Context, _ twentysync.Config) (twentysync.Schema, error) {
+func (f *lifecycleTwentyFetcher) Schema(ctx context.Context, c twentysync.Config) (twentysync.Schema, error) {
+	if f.schemaErr != nil {
+		return twentysync.Schema{}, f.schemaErr
+	}
+	if err := twentysync.ValidateSchema(c, f.schema); err != nil {
+		return twentysync.Schema{}, err
+	}
 	return f.schema, ctx.Err()
 }
 func (f *lifecycleTwentyFetcher) Tasks(ctx context.Context, _ twentysync.Config) ([]twentysync.Task, error) {
@@ -116,7 +123,7 @@ func TestTwentySyncAPILifecycle(t *testing.T) {
 }
 
 func TestTwentyEnableSelfHostedOriginsAndErrors(t *testing.T) {
-	for _, scenario := range []string{"self-hosted", "credentials", "timeout", "unknown-option"} {
+	for _, scenario := range []string{"self-hosted", "credentials", "timeout", "unknown-option", "denied", "schema-error"} {
 		t.Run(scenario, func(t *testing.T) {
 			d := daemontest.OpenTestDB(t)
 			p, err := d.Db.CreateProject(t.Context(), "example-project")
@@ -131,13 +138,29 @@ func TestTwentyEnableSelfHostedOriginsAndErrors(t *testing.T) {
 				f.failure = context.DeadlineExceeded
 				want = 504
 			case "unknown-option":
-				f.schema.StatusOptions = append(f.schema.StatusOptions, "CUSTOM")
+				f.schema.StatusOptions = append(f.schema.StatusOptions, "WAITING")
+				want = 400
+			case "denied":
+				f.schemaErr = &issuesync.StatusError{HTTPStatus: 403}
+				want = 400
+			case "schema-error":
+				f.schemaErr = errors.New("example-secret")
 				want = 400
 			}
 			server := daemontest.StartTestServer(t, httpd.Config{DB: d.Db, TwentySyncConfig: config.TwentySyncConfig{APIOrigin: "https://twenty.example", WebOrigin: "https://ui.example"}, TwentySyncFetcher: f})
 			resp, raw := daemontest.PostJSON(t, server, issueSyncEndpoint(p.ID, "twenty", "enable"), map[string]any{})
 			require.Equal(t, want, resp.StatusCode, string(raw))
 			require.NotContains(t, string(raw), "example-secret")
+			switch scenario {
+			case "unknown-option":
+				require.Contains(t, string(raw), "WAITING")
+				require.Contains(t, string(raw), "--open-statuses")
+				require.NotContains(t, string(raw), "permissions")
+			case "denied":
+				require.Contains(t, string(raw), "check API permissions")
+			case "schema-error":
+				require.NotContains(t, string(raw), "permissions")
+			}
 			if want == 200 {
 				require.Contains(t, string(raw), "twenty:https://twenty.example/")
 				require.Contains(t, string(raw), "https://ui.example")
