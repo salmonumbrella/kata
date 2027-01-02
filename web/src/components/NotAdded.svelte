@@ -78,5 +78,21 @@
       min-width: 44px;
       min-height: 44px;
     }
+
+    /* In the checklist Edit keeps Add's height, and its tap area stays 44px.
+       The inset counts from inside the 1px border. */
+    :global(.checklist-add) + .not-added .row {
+      min-height: 44px;
+    }
+
+    :global(.checklist-add) + .not-added .row :global(.kit-button) {
+      min-height: 24px;
+    }
+
+    :global(.checklist-add) + .not-added .row :global(.kit-button)::after {
+      content: '';
+      position: absolute;
+      inset: -11px 0;
+    }
   }
 </style>
