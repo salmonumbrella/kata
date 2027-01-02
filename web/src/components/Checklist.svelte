@@ -34,7 +34,7 @@
   const showInput = $derived(addingItem || rows.length > 0)
   let checklistDraft = $state('')
   let renamingID = $state<string | null>(null)
-  let checklistInput: HTMLInputElement | null = $state(null)
+  let checklistInput = $state<HTMLInputElement | null>(null)
   let lastDraftFenceGeneration = $state<number | null>(null)
 
   const doneItems = $derived(checklistItems().filter((item) => item.done))
@@ -57,12 +57,8 @@
     if (nextGeneration === lastDraftFenceGeneration) return
     lastDraftFenceGeneration = nextGeneration
     renamingID = null
-    queueMicrotask(focusInput)
+    queueMicrotask(() => checklistInput?.focus())
   })
-
-  function focusInput() {
-    checklistInput?.focus()
-  }
 
   function checklistItems(): KataTaskChecklistItem[] {
     return edited ?? issue.issue.metadata.checklist ?? []
@@ -173,7 +169,7 @@
         disabled={blocked}
         onclick={() => {
           addingItem = true
-          queueMicrotask(focusInput)
+          queueMicrotask(() => checklistInput?.focus())
         }}>Add item</button
       >
     {/if}
@@ -214,7 +210,7 @@
       disabled={blocked}
       onclick={() => {
         addingItem = true
-        queueMicrotask(focusInput)
+        queueMicrotask(() => checklistInput?.focus())
       }}><PlusIcon size={14} aria-hidden="true" />Add item</button
     >
   {/if}
