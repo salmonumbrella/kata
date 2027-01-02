@@ -337,12 +337,12 @@ func checkClaimLeaseLifecycle(t *testing.T, store db.Storage) error {
 	}
 	assert.True(t, changed)
 	require.Len(t, violationEvents, 3)
-	assert.Equal(t, []string{"issue.closed", "claim.violated", "claim.released"},
+	assert.Equal(t, []string{"issue.closed", "claim.released", "claim.violated"},
 		[]string{violationEvents[0].Type, violationEvents[1].Type, violationEvents[2].Type})
 	var violationPayload struct {
 		OffendingEventUID string `json:"offending_event_uid"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(violationEvents[1].Payload), &violationPayload))
+	require.NoError(t, json.Unmarshal([]byte(violationEvents[2].Payload), &violationPayload))
 	assert.Equal(t, violationEvents[0].UID, violationPayload.OffendingEventUID)
 	return nil
 }

@@ -140,6 +140,15 @@ func (s *Store) annotateClaimWorkMutationTx(
 	if err != nil {
 		return nil, err
 	}
+	// Release first so the close does not clear its own violation.
+	if input.ClosesIssue {
+		_, released, err := s.releaseClaimTx(ctx, tx, input.Project, input.Issue, live,
+			"claim.released", input.Actor, "issue_closed", time.Now().UTC())
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, released)
+	}
 	holderActor := input.HolderActor
 	if holderActor == "" {
 		holderActor = input.Actor
@@ -151,14 +160,6 @@ func (s *Store) annotateClaimWorkMutationTx(
 			return nil, err
 		}
 		events = append(events, violation)
-	}
-	if input.ClosesIssue {
-		_, released, err := s.releaseClaimTx(ctx, tx, input.Project, input.Issue, live,
-			"claim.released", input.Actor, "issue_closed", time.Now().UTC())
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, released)
 	}
 	return events, nil
 }

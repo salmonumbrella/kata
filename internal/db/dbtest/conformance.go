@@ -756,6 +756,11 @@ var storageScenarios = []Scenario{
 		run:     checkProviderCloseReleasesClaim,
 	},
 	{
+		name:    "closing claim violation",
+		methods: []string{"IngestFederationEvents", "UnresolvedClaimViolationsForIssue", "UnresolvedClaimViolationsForProject"},
+		run:     checkClosingClaimViolation,
+	},
+	{
 		name: "claim lease lifecycle",
 		methods: []string{
 			"AcquireClaim", "ClaimStatus", "ClaimStatusReadOnly", "CloseIssueWithEvents", "CountLiveClaims",

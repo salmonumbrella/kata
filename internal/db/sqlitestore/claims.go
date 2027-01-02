@@ -1367,6 +1367,15 @@ func (d *Store) annotateClaimWorkMutationTx(
 	if !shouldAuditClaim {
 		return events, nil
 	}
+	// Release first so the close does not clear its own violation.
+	if in.ClosesIssue {
+		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
+			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, evt)
+	}
 	holderActor := in.HolderActor
 	if holderActor == "" {
 		holderActor = in.Actor
@@ -1382,14 +1391,6 @@ func (d *Store) annotateClaimWorkMutationTx(
 			OffendingEventUID: in.OffendingEventUID, OffendingEventType: in.EventType,
 			OffendingOriginInstanceUID: offendingOrigin,
 		})
-		if err != nil {
-			return nil, err
-		}
-		events = append(events, evt)
-	}
-	if in.ClosesIssue {
-		_, evt, err := d.releaseClaimTx(ctx, tx, live, in.IssueID, in.ProjectName,
-			"claim.released", in.Actor, "issue_closed", time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
@@ -1617,11 +1618,7 @@ func (d *Store) insertClaimEventTx(ctx context.Context, tx claimStore, in claimE
 // the neutral Storage contract); this file only references it as
 // db.ClaimViolationSummary.
 
-// UnresolvedClaimViolationsForIssue returns recent unresolved violations for a
-// single issue plus the full unresolved count. A release, expiry, or force
-// release resolves prior violations; without a release boundary, violations are
-// considered after the first claim acquisition. If the issue has never had a
-// claim acquisition, no violations are unresolved for display yet.
+// UnresolvedClaimViolationsForIssue returns violations since the last lease began or ended.
 func (d *Store) UnresolvedClaimViolationsForIssue(
 	ctx context.Context,
 	projectID int64,
@@ -1692,12 +1689,7 @@ const projectClaimViolationsQuery = claimViolationSelect + `
 				   FROM events r
 				  WHERE +r.project_id = e.project_id
 				    AND r.issue_uid = e.issue_uid
-				    AND r.type IN ('claim.released', 'claim.expired', 'claim.force_released')),
-				(SELECT MIN(a.id)
-				   FROM events a
-				  WHERE +a.project_id = e.project_id
-				    AND a.issue_uid = e.issue_uid
-				    AND a.type = 'claim.acquired'),
+				    AND r.type IN ('claim.acquired', 'claim.released', 'claim.expired', 'claim.force_released')),
 				9223372036854775807)
 		 ORDER BY e.id DESC
 		 LIMIT ?`
@@ -1738,14 +1730,9 @@ func claimViolationCutoffForIssue(ctx context.Context, q queryer, projectID int6
 			   FROM events
 			  WHERE +project_id = ?
 			    AND issue_uid = ?
-			    AND type IN ('claim.released', 'claim.expired', 'claim.force_released')),
-			(SELECT MIN(id)
-			   FROM events
-			  WHERE +project_id = ?
-			    AND issue_uid = ?
-			    AND type = 'claim.acquired'),
+			    AND type IN ('claim.acquired', 'claim.released', 'claim.expired', 'claim.force_released')),
 			9223372036854775807)`,
-		projectID, issueUID, projectID, issueUID).Scan(&cutoff)
+		projectID, issueUID).Scan(&cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("claim violation cutoff: %w", err)
 	}
@@ -1786,12 +1773,7 @@ func countUnresolvedClaimViolationsForProject(ctx context.Context, q queryer, pr
 				   FROM events r
 				  WHERE +r.project_id = e.project_id
 				    AND r.issue_uid = e.issue_uid
-				    AND r.type IN ('claim.released', 'claim.expired', 'claim.force_released')),
-				(SELECT MIN(a.id)
-				   FROM events a
-				  WHERE +a.project_id = e.project_id
-				    AND a.issue_uid = e.issue_uid
-				    AND a.type = 'claim.acquired'),
+				    AND r.type IN ('claim.acquired', 'claim.released', 'claim.expired', 'claim.force_released')),
 				9223372036854775807)`, projectID).Scan(&count)
 	if err != nil {
 		return 0, fmt.Errorf("count unresolved claim violations for project: %w", err)

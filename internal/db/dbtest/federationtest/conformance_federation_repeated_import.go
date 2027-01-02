@@ -1002,6 +1002,11 @@ func checkRepeatedImportClaimClose(t *testing.T, source db.Storage, backend dbte
 		status, err := h.hub.ClaimStatusReadOnly(ctx, h.target.ID, h.issueUID, time.Now())
 		require.NoError(t, err)
 		require.Equal(t, i == 1, status.Held)
+		rows, count, err := h.hub.UnresolvedClaimViolationsForIssue(ctx, h.target.ID, h.issueUID, 5)
+		require.NoError(t, err)
+		require.EqualValues(t, 1, count)
+		require.Len(t, rows, 1)
+		require.Equal(t, db.RepeatedImportEventType, rows[0].OffendingEventType)
 	}
 	return nil
 }

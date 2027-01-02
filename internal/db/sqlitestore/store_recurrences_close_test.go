@@ -96,7 +96,7 @@ func TestCloseDone_ClaimAuditEventsAreReturnedOnceBeforeMaterialization(t *testi
 		types = append(types, event.Type)
 	}
 	assert.Equal(t, []string{
-		"issue.closed", "claim.violated", "claim.released", "issue.created", "recurrence.materialized",
+		"issue.closed", "claim.released", "claim.violated", "issue.created", "recurrence.materialized",
 	}, types)
 }
 

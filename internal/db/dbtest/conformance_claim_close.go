@@ -1,6 +1,7 @@
 package dbtest
 
 import (
+	"encoding/json/jsontext"
 	"testing"
 	"time"
 
@@ -68,5 +69,70 @@ func checkProviderCloseReleasesClaim(t *testing.T, store db.Storage) error {
 			assert.Equal(t, []string{"claim.released"}, claims)
 		})
 	}
+	return nil
+}
+
+func checkClosingClaimViolation(t *testing.T, store db.Storage) error {
+	ctx := t.Context()
+	p, err := store.CreateProject(ctx, "claim-hub")
+	require.NoError(t, err)
+	_, err = store.EnableProjectFederation(ctx, p.ID, "worker")
+	require.NoError(t, err)
+	holder := db.ClaimPrincipal{HolderInstanceUID: store.InstanceUID(), Holder: "alice"}
+	task := func() db.Issue {
+		issue, _, err := store.CreateIssue(ctx, db.CreateIssueParams{ProjectID: p.ID, Title: "Task", Author: "alice"})
+		require.NoError(t, err)
+		leaseTask(t, store, issue, holder)
+		return issue
+	}
+	first, second := task(), task()
+	peer := MustUID(t)
+	clock := time.Now().UnixMilli() + 1000
+	push := func(issue db.Issue, kind, payload string) string {
+		t.Helper()
+		clock++
+		e := NewRemoteEvent(t, p, &issue.UID, kind, "bob", peer, clock, jsontext.Value(payload))
+		_, err := store.IngestFederationEvents(ctx, db.FederationIngestParams{ProjectID: p.ID, SpokeInstanceUID: peer, Events: []db.FederationIngestEvent{{Event: e, SourceEventID: clock}}})
+		require.NoError(t, err)
+		return e.EventUID
+	}
+	edit := push(first, "issue.updated", `{"title":"Edited"}`)
+	closeUID := push(second, "issue.closed", `{"reason":"done","closed_at":"2026-10-19T12:00:00Z"}`)
+	rows, count, err := store.UnresolvedClaimViolationsForProject(ctx, p.ID, 5)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, count)
+	require.Len(t, rows, 2)
+	assert.Equal(t, closeUID, rows[0].OffendingEventUID)
+	assert.Equal(t, edit, rows[1].OffendingEventUID)
+	rows, count, err = store.UnresolvedClaimViolationsForIssue(ctx, p.ID, second.UID, 5)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+	require.Len(t, rows, 1)
+	assert.Equal(t, closeUID, rows[0].OffendingEventUID)
+	assert.Equal(t, "bob", rows[0].Actor)
+	assert.Equal(t, peer, rows[0].OffendingOriginInstanceUID)
+	leaseTask(t, store, second, holder)
+	_, count, err = store.UnresolvedClaimViolationsForIssue(ctx, p.ID, second.UID, 5)
+	require.NoError(t, err)
+	require.Zero(t, count)
+	_, _, _, err = store.CloseIssueWithEvents(ctx, first.ID, "done", "alice", "", nil)
+	require.NoError(t, err)
+	rows, count, err = store.UnresolvedClaimViolationsForProject(ctx, p.ID, 5)
+	require.NoError(t, err)
+	assert.Zero(t, count)
+	assert.Empty(t, rows)
+
+	third := task()
+	update := push(third, "issue.updated", `{"status":"closed","closed_reason":"done","closed_at":"2026-10-19T12:00:00Z"}`)
+	rows, count, err = store.UnresolvedClaimViolationsForIssue(ctx, p.ID, third.UID, 5)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+	require.Len(t, rows, 1)
+	require.Equal(t, update, rows[0].OffendingEventUID)
+	leaseTask(t, store, third, db.ClaimPrincipal{HolderInstanceUID: peer, Holder: "bob"})
+	push(third, "issue.updated", `{"status":"closed","closed_reason":"wontfix","closed_at":"2026-10-19T12:00:00Z"}`)
+	status, err := store.ClaimStatusReadOnly(ctx, p.ID, third.UID, time.Now())
+	require.NoError(t, err)
+	require.True(t, status.Held)
 	return nil
 }
